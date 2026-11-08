@@ -12,6 +12,7 @@ Kotlin · Jetpack Compose (Material 3) · Room · Hilt · Coroutines + Flow · D
 |---|---|
 | MVP 1.0 | Core loop: suggest → plan → shop → put away → cook → leftovers |
 | 1.1 | Pairings (rubs & marinades), substitutions, polish |
-| 1.2 | URL import, meal composition, cook mode |
-| 1.3 | Waste & variety stats, export/import |
+| 1.2 | Nutrition: per-serving panels, High in / caution badges, nutrition preferences |
+| 1.3 | URL import, meal composition, cook mode |
+| 1.4 | Waste & variety stats, export/import |
 | 2.0 | AI assistant (Gemini) |
