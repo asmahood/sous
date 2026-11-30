@@ -16,3 +16,7 @@ Kotlin · Jetpack Compose (Material 3) · Room · Hilt · Coroutines + Flow · D
 | 1.3 | URL import, meal composition, cook mode |
 | 1.4 | Waste & variety stats, export/import |
 | 2.0 | AI assistant (Gemini) |
+
+## License
+
+[MIT](LICENSE)
