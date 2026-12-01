@@ -1,23 +1,1176 @@
 seed_key,alias
+garlic,garlic clove
+garlic,garlic bulb
+garlic,head of garlic
+onion,onions
+onion,yellow onion
+onion,cooking onion
+onion,brown onion
+onion,white onion
+red-onion,red onions
+red-onion,purple onion
+sweet-onion,sweet onions
+sweet-onion,vidalia onion
+shallot,shallots
+shallot,french shallot
+green-onion,green onions
 green-onion,scallion
+green-onion,scallions
 green-onion,spring onion
+green-onion,spring onions
+leek,leeks
+ginger,ginger root
+ginger,fresh ginger
+potato,potatoes
+potato,russet potato
+potato,yukon gold potato
+potato,white potato
+potato,baking potato
+baby-potatoes,baby potato
+baby-potatoes,new potato
+baby-potatoes,new potatoes
+baby-potatoes,mini potato
+baby-potatoes,mini potatoes
+baby-potatoes,fingerling potato
+sweet-potato,sweet potatoes
+sweet-potato,yam
+sweet-potato,yams
+sweet-potato,kumara
+carrot,carrots
+baby-carrots,baby carrot
+celery,celery stalk
+celery,celery stalks
+celery,celery rib
+celery,celery stick
+celeriac,celery root
+celeriac,celeriacs
+parsnip,parsnips
+beet,beets
+beet,beetroot
+beet,red beet
+turnip,turnips
+turnip,white turnip
+rutabaga,rutabagas
+rutabaga,swede
+rutabaga,yellow turnip
+radish,radishes
+radish,red radish
+cabbage,green cabbage
+cabbage,cabbages
+red-cabbage,purple cabbage
+napa-cabbage,chinese cabbage
+napa-cabbage,nappa cabbage
+bok-choy,baby bok choy
+bok-choy,pak choi
+bok-choy,bok choi
+broccoli,broccoli crown
+broccoli,broccoli floret
+rapini,broccoli rabe
+rapini,broccoli raab
+cauliflower,cauliflower floret
+brussels-sprouts,brussels sprout
+brussels-sprouts,brussel sprout
+brussels-sprouts,brussel sprouts
+kale,curly kale
+kale,lacinato kale
+kale,tuscan kale
+swiss-chard,chard
+swiss-chard,rainbow chard
+spinach,baby spinach
+arugula,rocket
+arugula,baby arugula
+mixed-greens,spring mix
+mixed-greens,salad mix
+mixed-greens,mesclun
+mixed-greens,baby greens
+romaine,romaine
+romaine,cos lettuce
+romaine,romaine heart
+iceberg-lettuce,iceberg
+leaf-lettuce,green leaf lettuce
+leaf-lettuce,red leaf lettuce
+leaf-lettuce,lettuce
+asparagus,asparagus spear
+green-beans,green bean
+green-beans,string bean
+green-beans,string beans
+green-beans,snap beans
+wax-beans,wax beans
+wax-beans,wax bean
+wax-beans,yellow beans
+wax-beans,yellow bean
+snow-peas,snow pea
+snow-peas,mangetout
+snap-peas,snap peas
+snap-peas,snap pea
+snap-peas,sugar snap pea
+corn-on-the-cob,corn cob
+corn-on-the-cob,sweet corn
+corn-on-the-cob,ear of corn
+corn-on-the-cob,fresh corn
+cucumber,cucumbers
+cucumber,english cucumber
+cucumber,field cucumber
+mini-cucumbers,mini cucumber
+mini-cucumbers,persian cucumber
+mini-cucumbers,persian cucumbers
+zucchini,zucchinis
+zucchini,courgette
+zucchini,courgettes
+zucchini,summer squash
+butternut-squash,butternut
+pumpkin,pumpkins
+pumpkin,pie pumpkin
+pumpkin,sugar pumpkin
+eggplant,eggplants
+eggplant,aubergine
+eggplant,aubergines
+red-bell-pepper,red bell peppers
+red-bell-pepper,red pepper
+red-bell-pepper,red sweet pepper
+red-bell-pepper,red capsicum
+green-bell-pepper,green bell peppers
+green-bell-pepper,green pepper
+green-bell-pepper,green sweet pepper
+green-bell-pepper,green capsicum
+yellow-bell-pepper,yellow bell peppers
+yellow-bell-pepper,yellow pepper
+yellow-bell-pepper,yellow sweet pepper
+orange-bell-pepper,orange bell peppers
+orange-bell-pepper,orange pepper
+orange-bell-pepper,orange sweet pepper
+jalapeno,jalapeno
+jalapeno,jalapenos
+jalapeno,jalapeños
+jalapeno,jalapeno pepper
+thai-chili,thai chilies
+thai-chili,thai chile
+thai-chili,bird's eye chili
+thai-chili,bird's eye chilli
+thai-chili,red chili
+thai-chili,red chilli
+thai-chili,fresh chili
+poblano,poblano
+poblano,poblanos
+poblano,poblano peppers
+mushrooms,white mushroom
+mushrooms,button mushroom
+mushrooms,button mushrooms
+mushrooms,mushroom
+mushrooms,mushrooms
+cremini-mushrooms,cremini mushroom
+cremini-mushrooms,cremini
+cremini-mushrooms,brown mushroom
+cremini-mushrooms,brown mushrooms
+cremini-mushrooms,baby bella
+portobello,portobello
+portobello,portobello mushrooms
+portobello,portobella
+portobello,portabella
+shiitake,shiitake
+shiitake,shiitake mushroom
+shiitake,shitake
+oyster-mushrooms,oyster mushroom
+bean-sprouts,bean sprout
+bean-sprouts,mung bean sprouts
+bean-sprouts,mung bean sprout
+okra,lady finger
+okra,bhindi
+tomato,tomatoes
+tomato,field tomato
+tomato,vine tomato
+tomato,tomatoes on the vine
+roma-tomato,roma tomatoes
+roma-tomato,plum tomato
+roma-tomato,plum tomatoes
+cherry-tomatoes,cherry tomato
+cherry-tomatoes,grape tomato
+cherry-tomatoes,grape tomatoes
+lemongrass,lemon grass
 cilantro,coriander
 cilantro,coriander leaf
+cilantro,coriander leaves
 cilantro,chinese parsley
+cilantro,fresh coriander
+parsley,flat-leaf parsley
+parsley,italian parsley
+parsley,curly parsley
+parsley,fresh parsley
+basil,fresh basil
+basil,sweet basil
+basil,thai basil
+mint,fresh mint
+mint,mint leaves
+mint,spearmint
+dill,fresh dill
+dill,dill weed
+thyme,fresh thyme
+thyme,thyme sprig
+rosemary,fresh rosemary
+rosemary,rosemary sprig
+sage,fresh sage
+sage,sage leaves
+chives,chive
+chives,fresh chives
+lemon,lemons
+lime,limes
+orange,oranges
+orange,navel orange
+grapefruit,grapefruits
+grapefruit,pink grapefruit
+clementine,clementines
+clementine,mandarin
+clementine,mandarins
+clementine,mandarin orange
+clementine,tangerine
+clementine,tangerines
+apple,apples
+apple,gala apple
+apple,mcintosh apple
+apple,honeycrisp apple
+apple,granny smith apple
+banana,bananas
+avocado,avocados
+avocado,hass avocado
+pear,pears
+pear,bartlett pear
+pear,bosc pear
+peach,peaches
+nectarine,nectarines
+plum,plums
+apricot,apricots
+mango,mangoes
+mango,mangos
+mango,ataulfo mango
+pineapple,pineapples
+papaya,papayas
+kiwi,kiwis
+kiwi,kiwifruit
+kiwi,kiwi fruit
+pomegranate,pomegranates
+plantain,plantains
+watermelon,watermelons
+cantaloupe,cantaloupes
+cantaloupe,muskmelon
+cantaloupe,rockmelon
+honeydew,honeydew
+honeydew,honeydew melons
+strawberries,strawberry
+blueberries,blueberry
+blueberries,wild blueberries
+blueberries,wild blueberry
+raspberries,raspberry
+blackberries,blackberry
+grapes,grape
+grapes,red grapes
+grapes,green grapes
+cherries,cherry
+cherries,sweet cherries
+cherries,bing cherries
+cranberries,cranberry
+cranberries,fresh cranberries
+dates,date
+dates,medjool date
+dates,medjool dates
+rhubarb,rhubarb stalk
+chicken-breast,chicken breasts
 chicken-breast,boneless chicken breast
+chicken-breast,boneless skinless chicken breast
+chicken-breast,chicken breast fillet
+chicken-thigh,chicken thighs
+chicken-thigh,boneless chicken thigh
+chicken-thigh,boneless skinless chicken thighs
+chicken-thigh,bone-in chicken thigh
+chicken-drumstick,chicken drumsticks
+chicken-drumstick,chicken leg
+chicken-drumstick,chicken legs
+chicken-drumstick,drumstick
+chicken-drumstick,drumsticks
+chicken-wings,chicken wing
+chicken-wings,wings
+chicken-wings,party wings
+whole-chicken,roasting chicken
+whole-chicken,fryer chicken
+whole-chicken,whole chickens
+ground-chicken,minced chicken
+ground-chicken,chicken mince
+ground-turkey,minced turkey
+ground-turkey,turkey mince
+turkey-breast,turkey breasts
+turkey-breast,boneless turkey breast
+whole-turkey,turkey
+whole-turkey,whole turkeys
 ground-beef,minced beef
 ground-beef,beef mince
 ground-beef,hamburger meat
+ground-beef,lean ground beef
+ground-beef,extra lean ground beef
+ground-beef,medium ground beef
+ground-beef,regular ground beef
+stewing-beef,stew beef
+stewing-beef,beef stew meat
+stewing-beef,beef cubes
+stewing-beef,stewing meat
+sirloin-steak,sirloin
+sirloin-steak,top sirloin
+sirloin-steak,sirloin steaks
+striploin-steak,striploin
+striploin-steak,strip loin
+striploin-steak,new york strip
+striploin-steak,strip steak
+striploin-steak,new york steak
+rib-eye-steak,rib eye
+rib-eye-steak,ribeye
+rib-eye-steak,ribeye steak
+rib-eye-steak,rib steak
+flank-steak,flank
+flank-steak,flank steaks
+beef-tenderloin,filet mignon
+beef-tenderloin,tenderloin steak
+beef-tenderloin,beef fillet
+beef-chuck-roast,chuck roast
+beef-chuck-roast,blade roast
+beef-chuck-roast,pot roast
+beef-chuck-roast,cross rib roast
+beef-brisket,brisket
+beef-short-ribs,short ribs
+beef-short-ribs,short rib
+beef-short-ribs,kalbi
+beef-short-ribs,galbi
+beef-roast,eye of round roast
+beef-roast,inside round roast
+beef-roast,rump roast
+beef-roast,sirloin tip roast
+beef-roast,roast beef
+ground-veal,minced veal
+veal-cutlet,veal cutlets
+veal-cutlet,veal scaloppine
+veal-cutlet,veal scallopini
+pork-chop,pork chops
+pork-chop,boneless pork chop
+pork-chop,bone-in pork chop
+pork-chop,pork loin chop
+pork-tenderloin,pork fillet
+pork-loin-roast,pork loin
+pork-loin-roast,pork roast
+pork-shoulder,pork butt
+pork-shoulder,boston butt
+pork-shoulder,pork shoulder blade roast
+pork-belly,side pork
+pork-ribs,pork ribs
+pork-ribs,back ribs
+pork-ribs,baby back ribs
+pork-ribs,spare ribs
+pork-ribs,side ribs
+ground-pork,minced pork
+ground-pork,pork mince
+bacon,bacon strip
+bacon,bacon strips
+bacon,streaky bacon
+bacon,bacon slice
+bacon,rasher
+peameal-bacon,cornmeal bacon
+peameal-bacon,back bacon
+peameal-bacon,canadian bacon
+ham,cooked ham
+ham,smoked ham
+ham,ham steak
+ham,spiral ham
+deli-ham,deli ham
+deli-ham,black forest ham
+deli-ham,ham slices
+deli-turkey,deli turkey
+deli-turkey,turkey breast slices
+deli-turkey,smoked turkey breast
+salami,genoa salami
+salami,hard salami
+pepperoni,pepperoni slices
+prosciutto,parma ham
+italian-sausage,italian sausages
+italian-sausage,hot italian sausage
+italian-sausage,mild italian sausage
+italian-sausage,sausage
+italian-sausage,sausages
+breakfast-sausage,breakfast sausages
+breakfast-sausage,pork breakfast links
+breakfast-sausage,sausage links
+chorizo,chorizo sausage
+chorizo,mexican chorizo
+kielbasa,kolbasa
+kielbasa,polish sausage
+kielbasa,smoked sausage
+kielbasa,garlic sausage
+hot-dogs,hot dog
+hot-dogs,wieners
+hot-dogs,wiener
+hot-dogs,frankfurter
+hot-dogs,frankfurters
+ground-lamb,minced lamb
+ground-lamb,lamb mince
+lamb-chop,lamb chops
+lamb-chop,lamb loin chop
+lamb-chop,rack of lamb
+lamb-chop,lamb rack
+leg-of-lamb,lamb leg
+leg-of-lamb,boneless leg of lamb
+lamb-shoulder,lamb stew meat
+lamb-shoulder,lamb shanks
+lamb-shoulder,lamb shank
 salmon,salmon fillet
+salmon,salmon fillets
 salmon,atlantic salmon
+salmon,sockeye salmon
+salmon,coho salmon
+smoked-salmon,lox
+smoked-salmon,cold-smoked salmon
+rainbow-trout,trout
+rainbow-trout,trout fillet
+rainbow-trout,steelhead trout
+arctic-char,char
+arctic-char,arctic char fillet
+cod,cod fillet
+cod,cod fillets
+cod,atlantic cod
+cod,pacific cod
+haddock,haddock fillet
+haddock,haddock fillets
+halibut,halibut fillet
+halibut,halibut steak
+sole,sole fillet
+sole,sole fillets
+sole,flounder
+tilapia,tilapia fillet
+tilapia,tilapia fillets
+pollock,pollock fillet
+pollock,basa
+pollock,basa fillet
+tuna-steak,tuna steaks
+tuna-steak,ahi tuna
+tuna-steak,fresh tuna
+tuna-steak,yellowfin tuna
+mackerel,mackerel fillet
+shrimp,shrimps
+shrimp,prawn
+shrimp,prawns
+shrimp,raw shrimp
+shrimp,frozen shrimp
+shrimp,cooked shrimp
+scallops,scallop
+scallops,sea scallops
+scallops,bay scallops
+mussels,mussel
+mussels,pei mussels
+clams,clam
+clams,littleneck clams
+lobster,lobsters
+lobster,live lobster
+squid,calamari
+squid,squid rings
+milk,2% milk
+milk,1% milk
+milk,skim milk
+milk,whole milk
+milk,homogenized milk
+milk,homo milk
+milk,partly skimmed milk
+whipping-cream,heavy cream
+whipping-cream,heavy whipping cream
+whipping-cream,35% cream
+whipping-cream,double cream
+table-cream,18% cream
+table-cream,light cream
+table-cream,coffee cream
+table-cream,single cream
+half-and-half,half-and-half
+half-and-half,half and half
+half-and-half,10% cream
+half-and-half,cereal cream
+sour-cream,14% sour cream
+sour-cream,light sour cream
+plain-yogurt,yogurt
+plain-yogurt,yoghurt
+plain-yogurt,natural yogurt
+plain-yogurt,plain yoghurt
+greek-yogurt,greek yoghurt
+greek-yogurt,plain greek yogurt
+greek-yogurt,skyr
+cream-cheese,philadelphia
+cream-cheese,cream cheese spread
+butter,salted butter
+unsalted-butter,sweet butter
+margarine,tub margarine
+ghee,clarified butter
+egg,eggs
 egg,chicken egg
+egg,large egg
+egg,large eggs
+egg,egg yolk
+egg,egg yolks
+egg,egg white
+egg,egg whites
+cheddar,cheddar
+cheddar,old cheddar
+cheddar,medium cheddar
+cheddar,mild cheddar
+cheddar,aged cheddar
+cheddar,shredded cheddar
+mozzarella,mozzarella
+mozzarella,part-skim mozzarella
+mozzarella,shredded mozzarella
+mozzarella,pizza mozzarella
+fresh-mozzarella,bocconcini
+fresh-mozzarella,burrata
+fresh-mozzarella,mozzarella di bufala
+fresh-mozzarella,buffalo mozzarella
+parmesan,parmesan
+parmesan,parmigiano-reggiano
+parmesan,parmigiano reggiano
+parmesan,grana padano
+grated-parmesan,grated parmesan cheese
+grated-parmesan,shredded parmesan
+feta,feta
+feta,crumbled feta
+goat-cheese,chèvre
+goat-cheese,chevre
+goat-cheese,soft goat cheese
+brie,brie cheese
+brie,camembert
+swiss-cheese,swiss
+swiss-cheese,emmental
+swiss-cheese,gruyere
+swiss-cheese,gruyère
+gouda,gouda cheese
+gouda,smoked gouda
+monterey-jack,monterey jack cheese
+monterey-jack,jack cheese
+monterey-jack,pepper jack
+monterey-jack,tex-mex cheese
+monterey-jack,mexican blend cheese
+provolone,provolone cheese
+cheese-slices,cheese slices
+cheese-slices,processed cheese
+cheese-slices,american cheese
+cheese-slices,cheese singles
+cheese-curds,cheese curd
+cheese-curds,squeaky cheese
+ricotta,ricotta cheese
+mascarpone,mascarpone cheese
+paneer,panir
+paneer,indian cottage cheese
+halloumi,haloumi
+halloumi,grilling cheese
+almond-milk,unsweetened almond milk
+almond-milk,almond beverage
+soy-milk,soy beverage
+soy-milk,soymilk
+oat-milk,oat beverage
+oat-milk,oatmilk
 all-purpose-flour,flour
 all-purpose-flour,plain flour
 all-purpose-flour,ap flour
+all-purpose-flour,white flour
+all-purpose-flour,unbleached flour
+all-purpose-flour,all purpose flour
+bread-flour,strong flour
+bread-flour,baker's flour
+whole-wheat-flour,wholemeal flour
+whole-wheat-flour,whole grain flour
+whole-wheat-flour,whole-wheat flour
+cake-flour,cake flour
+cake-flour,pastry flour
+cake-flour,cake & pastry flour
+cornmeal,polenta
+cornmeal,yellow cornmeal
+cornmeal,corn meal
+cornstarch,corn starch
+cornstarch,cornflour
+cornstarch,corn flour
+granulated-sugar,sugar
+granulated-sugar,white sugar
+granulated-sugar,caster sugar
+granulated-sugar,berry sugar
+granulated-sugar,superfine sugar
+brown-sugar,golden brown sugar
+brown-sugar,dark brown sugar
+brown-sugar,light brown sugar
+brown-sugar,demerara sugar
+icing-sugar,powdered sugar
+icing-sugar,confectioners sugar
+icing-sugar,confectioners' sugar
+baking-soda,bicarbonate of soda
+baking-soda,bicarb
+baking-soda,sodium bicarbonate
+yeast,instant yeast
+yeast,active dry yeast
+yeast,quick-rise yeast
+yeast,bread machine yeast
+yeast,traditional yeast
+cocoa-powder,cocoa
+cocoa-powder,unsweetened cocoa
+cocoa-powder,dutch-process cocoa
+cocoa-powder,cacao powder
+chocolate-chips,chocolate chip
+chocolate-chips,semi-sweet chocolate chips
+chocolate-chips,chocolate chunks
+chocolate-chips,dark chocolate chips
+baking-chocolate,semi-sweet chocolate
+baking-chocolate,unsweetened chocolate
+baking-chocolate,bittersweet chocolate
+baking-chocolate,dark chocolate
+baking-chocolate,chocolate squares
+vanilla-extract,vanilla
+vanilla-extract,pure vanilla extract
+vanilla-extract,vanilla essence
+gelatin,unflavoured gelatin
+gelatin,unflavored gelatin
+gelatin,gelatine
+gelatin,gelatin powder
+shredded-coconut,desiccated coconut
+shredded-coconut,coconut flakes
+shredded-coconut,flaked coconut
+shredded-coconut,unsweetened coconut
+shortening,vegetable shortening
+shortening,crisco
+molasses,fancy molasses
+molasses,blackstrap molasses
+molasses,cooking molasses
+corn-syrup,golden corn syrup
+corn-syrup,light corn syrup
+corn-syrup,glucose syrup
+white-rice,long grain rice
+white-rice,long-grain white rice
+white-rice,rice
+white-rice,parboiled rice
+basmati-rice,basmati
+jasmine-rice,thai jasmine rice
+jasmine-rice,thai fragrant rice
+brown-rice,long grain brown rice
+arborio-rice,arborio
+arborio-rice,risotto rice
+arborio-rice,carnaroli rice
+sushi-rice,short grain rice
+sushi-rice,japanese rice
+sushi-rice,calrose rice
+quinoa,white quinoa
+quinoa,red quinoa
+couscous,pearl couscous
+couscous,israeli couscous
+bulgur,bulgur wheat
+bulgur,bulghur
+bulgur,cracked wheat
+pearl-barley,barley
+pearl-barley,pot barley
+rolled-oats,oats
+rolled-oats,oatmeal
+rolled-oats,old-fashioned oats
+rolled-oats,quick oats
+rolled-oats,quick-cooking oats
+rolled-oats,large flake oats
+spaghetti,spaghettini
+spaghetti,spaghetti noodles
+penne,penne rigate
+penne,penne pasta
+fusilli,rotini
+fusilli,fusilli pasta
+macaroni,elbow macaroni
+macaroni,elbows
+macaroni,macaroni noodles
+linguine,linguini
+fettuccine,fettucine
+fettuccine,fettuccini
+lasagna-noodles,lasagna
+lasagna-noodles,lasagne
+lasagna-noodles,lasagna sheets
+lasagna-noodles,oven-ready lasagna
+orzo,risoni
+egg-noodles,egg noodle
+egg-noodles,broad egg noodles
+rice-noodles,rice vermicelli
+rice-noodles,vermicelli
+rice-noodles,rice sticks
+rice-noodles,pad thai noodles
+soba-noodles,soba
+soba-noodles,buckwheat noodles
+ramen-noodles,instant noodles
+ramen-noodles,ramen
+ramen-noodles,instant ramen
+bread,bread
+bread,white bread
+bread,sliced bread
+bread,sandwich loaf
+whole-wheat-bread,brown bread
+whole-wheat-bread,whole grain bread
+whole-wheat-bread,multigrain bread
+baguette,french bread
+baguette,french stick
+baguette,baguettes
+pita,pita
+pita,pitas
+pita,pita pocket
+naan,naan bread
+naan,nan
+burger-buns,hamburger bun
+burger-buns,burger buns
+burger-buns,burger bun
+flour-tortillas,flour tortilla
+flour-tortillas,tortillas
+flour-tortillas,tortilla
+flour-tortillas,wraps
+flour-tortillas,wrap
+corn-tortillas,corn tortilla
+bagel,bagel
+bagel,plain bagel
+breadcrumbs,bread crumbs
+breadcrumbs,dry breadcrumbs
+breadcrumbs,italian breadcrumbs
+panko,panko breadcrumbs
+panko,panko bread crumbs
+panko,japanese breadcrumbs
+red-lentils,red lentil
+red-lentils,split red lentils
+red-lentils,masoor dal
+green-lentils,green lentil
+green-lentils,brown lentils
+green-lentils,brown lentil
+green-lentils,lentils
+green-lentils,french lentils
+green-lentils,du puy lentils
+dried-chickpeas,dry chickpeas
+dried-chickpeas,dried garbanzo beans
+dried-chickpeas,chana
+dried-black-beans,dry black beans
+dried-black-beans,black turtle beans
+dried-kidney-beans,dry kidney beans
+dried-kidney-beans,dried red kidney beans
+dried-kidney-beans,rajma
+split-peas,split peas
+split-peas,split pea
+split-peas,green split peas
+split-peas,chana dal
+almonds,almond
+almonds,whole almonds
+almonds,raw almonds
+sliced-almonds,slivered almonds
+sliced-almonds,flaked almonds
+sliced-almonds,almond slices
+ground-almonds,almond flour
+ground-almonds,almond meal
+walnuts,walnut
+walnuts,walnut halves
+walnuts,chopped walnuts
+pecans,pecan
+pecans,pecan halves
+pecans,chopped pecans
+cashews,cashew
+cashews,raw cashews
+cashews,cashew nuts
+peanuts,peanut
+peanuts,roasted peanuts
+pine-nuts,pine nut
+pine-nuts,pignoli
+pistachios,pistachio
+pistachios,shelled pistachios
+sesame-seeds,sesame seed
+sesame-seeds,toasted sesame seeds
+sesame-seeds,white sesame seeds
+sesame-seeds,black sesame seeds
+chia-seeds,chia
+chia-seeds,chia seed
+ground-flaxseed,flaxseed
+ground-flaxseed,flax seed
+ground-flaxseed,flax
+ground-flaxseed,ground flax
+ground-flaxseed,flaxseed meal
+ground-flaxseed,linseed
+sunflower-seeds,sunflower seed
+sunflower-seeds,shelled sunflower seeds
+pumpkin-seeds,pumpkin seed
+pumpkin-seeds,pepitas
+pumpkin-seeds,pepita
+raisins,raisin
+raisins,sultanas
+raisins,golden raisins
+dried-cranberries,dried cranberry
+dried-cranberries,craisins
+dried-apricots,dried apricot
 salt,table salt
+salt,iodized salt
+salt,fine salt
+kosher-salt,coarse salt
+kosher-salt,flaky salt
+kosher-salt,koshering salt
+sea-salt,fine sea salt
+sea-salt,coarse sea salt
+sea-salt,fleur de sel
+sea-salt,maldon salt
+black-pepper,pepper
+black-pepper,ground pepper
+black-pepper,ground black pepper
+black-pepper,freshly ground black pepper
+peppercorns,peppercorns
+peppercorns,peppercorn
+peppercorns,whole black pepper
+peppercorns,whole peppercorns
+cinnamon,cinnamon
+cinnamon-sticks,cinnamon stick
+cinnamon-sticks,cinnamon quill
+cumin,cumin
+cumin,cumin powder
+cumin,jeera powder
+cumin-seeds,cumin seed
+cumin-seeds,whole cumin
+cumin-seeds,jeera
+ground-coriander,coriander powder
+ground-coriander,dhania powder
+coriander-seeds,coriander seed
+coriander-seeds,whole coriander
+paprika,sweet paprika
+paprika,hungarian paprika
+smoked-paprika,pimenton
+smoked-paprika,pimentón
+smoked-paprika,spanish smoked paprika
+chili-powder,chilli powder
+chili-powder,chile powder
+cayenne,cayenne
+cayenne,ground cayenne
+cayenne,ground red pepper
+red-pepper-flakes,chili flakes
+red-pepper-flakes,chilli flakes
+red-pepper-flakes,crushed red pepper
+red-pepper-flakes,crushed red pepper flakes
+red-pepper-flakes,crushed chillies
+turmeric,turmeric
+turmeric,turmeric powder
+turmeric,haldi
+ground-ginger,ginger powder
+ground-ginger,dried ginger
+garlic-powder,granulated garlic
+onion-powder,granulated onion
+nutmeg,nutmeg
+nutmeg,whole nutmeg
+cloves,clove spice
+cloves,whole clove
+ground-cloves,cloves powder
+cardamom,green cardamom
+cardamom,cardamom pod
+cardamom,elaichi
+ground-cardamom,cardamom powder
+allspice,allspice
+allspice,pimento
+allspice,jamaica pepper
+bay-leaves,bay leaf
+bay-leaves,laurel leaves
+bay-leaves,dried bay leaves
+dried-oregano,oregano
+dried-oregano,oregano leaves
+dried-basil,basil leaves dried
+dried-thyme,thyme leaves
+dried-parsley,parsley flakes
+dried-dill,dill weed dried
+dried-dill,dried dill weed
+italian-seasoning,italian herbs
+italian-seasoning,herbes de provence
+curry-powder,madras curry powder
+five-spice,five spice powder
+five-spice,five-spice powder
+five-spice,5 spice
+cajun-seasoning,cajun spice
+cajun-seasoning,creole seasoning
+steak-spice,montreal steak spice
+steak-spice,montreal steak seasoning
+steak-spice,steak seasoning
+taco-seasoning,taco seasoning mix
+taco-seasoning,fajita seasoning
+poultry-seasoning,chicken seasoning
+zaatar,zaatar
+zaatar,zatar
+zaatar,za atar
+sumac,ground sumac
+sumac,sumak
+star-anise,star aniseed
+star-anise,star anise pod
+fennel-seeds,fennel seed
+mustard-seeds,mustard seed
+mustard-seeds,black mustard seeds
+mustard-seeds,yellow mustard seeds
+dry-mustard,mustard powder
+dry-mustard,ground mustard
+saffron,saffron threads
+chicken-bouillon,chicken bouillon cube
+chicken-bouillon,chicken stock cube
+chicken-bouillon,chicken bouillon cubes
+chicken-bouillon,chicken bouillon powder
+beef-bouillon,beef bouillon cube
+beef-bouillon,beef stock cube
+beef-bouillon,beef bouillon cubes
+beef-bouillon,oxo cube
+vegetable-bouillon,vegetable bouillon cube
+vegetable-bouillon,vegetable stock cube
+vegetable-bouillon,vegetable bouillon cubes
 olive-oil,extra virgin olive oil
 olive-oil,evoo
+olive-oil,extra-virgin olive oil
+olive-oil,light olive oil
+vegetable-oil,cooking oil
+vegetable-oil,neutral oil
+vegetable-oil,frying oil
+canola-oil,rapeseed oil
+sesame-oil,toasted sesame oil
+sesame-oil,dark sesame oil
+coconut-oil,virgin coconut oil
+peanut-oil,groundnut oil
+cooking-spray,non-stick cooking spray
+cooking-spray,oil spray
+cooking-spray,pam
+white-vinegar,distilled vinegar
+white-vinegar,vinegar
+white-vinegar,white distilled vinegar
+apple-cider-vinegar,cider vinegar
+apple-cider-vinegar,acv
+white-wine-vinegar,champagne vinegar
+balsamic-vinegar,balsamic
+balsamic-vinegar,balsamic glaze
+balsamic-vinegar,balsamic reduction
+rice-vinegar,rice wine vinegar
+rice-vinegar,seasoned rice vinegar
+soy-sauce,light soy sauce
+soy-sauce,dark soy sauce
+soy-sauce,tamari
+soy-sauce,low-sodium soy sauce
+soy-sauce,shoyu
+fish-sauce,nam pla
+fish-sauce,nuoc mam
+hoisin-sauce,hoisin
+teriyaki-sauce,teriyaki
+sriracha,sriracha sauce
+sriracha,sriracha hot sauce
+hot-sauce,pepper sauce
+hot-sauce,tabasco
+hot-sauce,louisiana hot sauce
+chili-garlic-sauce,chili-garlic sauce
+chili-garlic-sauce,garlic chili sauce
+sambal-oelek,sambal
+sambal-oelek,sambal olek
+gochujang,korean chili paste
+gochujang,red pepper paste
+gochujang,gochu jang
+black-bean-sauce,black bean garlic sauce
+miso,miso paste
+miso,white miso
+miso,red miso
+miso,shiro miso
+red-curry-paste,thai red curry paste
+green-curry-paste,thai green curry paste
+ketchup,tomato ketchup
+ketchup,catsup
+yellow-mustard,mustard
+yellow-mustard,prepared mustard
+yellow-mustard,ballpark mustard
+dijon-mustard,dijon
+dijon-mustard,whole grain mustard
+dijon-mustard,grainy mustard
+mayonnaise,mayo
+mayonnaise,real mayonnaise
+mayonnaise,miracle whip
+worcestershire-sauce,worcestershire
+worcestershire-sauce,worcester sauce
+bbq-sauce,bbq sauce
+bbq-sauce,barbeque sauce
+relish,sweet relish
+relish,green relish
+relish,hot dog relish
+relish,pickle relish
+horseradish,horseradish
+tahini,tahina
+tahini,sesame paste
+peanut-butter,smooth peanut butter
+peanut-butter,crunchy peanut butter
+peanut-butter,natural peanut butter
+jam,strawberry jam
+jam,raspberry jam
+jam,jelly
+jam,preserves
+jam,fruit spread
+jam,marmalade
+honey,liquid honey
+honey,creamed honey
+honey,raw honey
+maple-syrup,pure maple syrup
+maple-syrup,real maple syrup
 canned-tomatoes,canned tomato
 canned-tomatoes,tinned tomato
+canned-tomatoes,tinned tomatoes
+canned-tomatoes,diced tomatoes
+canned-tomatoes,whole tomatoes
+canned-tomatoes,canned diced tomatoes
+canned-tomatoes,san marzano tomatoes
+crushed-tomatoes,canned crushed tomatoes
+crushed-tomatoes,tomato puree
+crushed-tomatoes,passata
+crushed-tomatoes,strained tomatoes
+tomato-paste,tomato puree paste
+tomato-paste,double concentrated tomato paste
+tomato-sauce,canned tomato sauce
+pasta-sauce,marinara
+pasta-sauce,marinara sauce
+pasta-sauce,spaghetti sauce
+pasta-sauce,tomato basil sauce
+canned-chickpeas,chickpeas
+canned-chickpeas,chickpea
+canned-chickpeas,garbanzo beans
+canned-chickpeas,garbanzo bean
+canned-black-beans,black beans
+canned-black-beans,black bean
+canned-kidney-beans,kidney beans
+canned-kidney-beans,red kidney beans
+canned-kidney-beans,kidney bean
+canned-white-beans,white kidney beans
+canned-white-beans,cannellini beans
+canned-white-beans,cannellini
+canned-white-beans,navy beans
+canned-white-beans,great northern beans
+canned-white-beans,white beans
+canned-lentils,cooked lentils
+refried-beans,refried bean
+baked-beans,beans in tomato sauce
+baked-beans,pork and beans
+baked-beans,molasses baked beans
+coconut-milk,canned coconut milk
+coconut-milk,light coconut milk
+coconut-milk,coconut cream
+canned-tuna,tuna
+canned-tuna,tinned tuna
+canned-tuna,flaked tuna
+canned-tuna,solid white tuna
+canned-tuna,chunk light tuna
+canned-salmon,tinned salmon
+canned-salmon,canned sockeye salmon
+canned-salmon,canned pink salmon
+anchovies,anchovy
+anchovies,anchovy fillets
+anchovies,anchovy fillet
+canned-corn,corn niblets
+canned-corn,kernel corn
+canned-corn,creamed corn
+canned-corn,whole kernel corn
+pumpkin-puree,pumpkin puree
+pumpkin-puree,canned pumpkin
+pumpkin-puree,pure pumpkin
+chicken-broth,chicken stock
+chicken-broth,chicken broth carton
+chicken-broth,low-sodium chicken broth
+beef-broth,beef stock
+beef-broth,beef consommé
+beef-broth,beef consomme
+vegetable-broth,vegetable stock
+vegetable-broth,veggie broth
+vegetable-broth,veggie stock
+olives,olive
+olives,black olives
+olives,green olives
+olives,kalamata olives
+olives,kalamata olive
+olives,pitted olives
+capers,caper
+dill-pickles,pickles
+dill-pickles,pickle
+dill-pickles,dill pickle
+dill-pickles,gherkins
+dill-pickles,gherkin
+roasted-red-peppers,roasted red pepper
+roasted-red-peppers,roasted peppers
+roasted-red-peppers,fire-roasted peppers
+sun-dried-tomatoes,sun-dried tomato
+sun-dried-tomatoes,sundried tomatoes
+sun-dried-tomatoes,sun dried tomatoes
+salsa,tomato salsa
+salsa,chunky salsa
+salsa,salsa verde
+sauerkraut,fermented cabbage
+kimchi,kim chi
+kimchi,kimchee
+artichoke-hearts,artichoke heart
+artichoke-hearts,marinated artichokes
+artichoke-hearts,canned artichokes
+water-chestnuts,water chestnut
+water-chestnuts,sliced water chestnuts
+bamboo-shoots,bamboo shoot
+bamboo-shoots,sliced bamboo shoots
+evaporated-milk,canned milk
+evaporated-milk,evaporated skim milk
+condensed-milk,condensed milk
+condensed-milk,eagle brand
+mushroom-soup,condensed cream of mushroom soup
+mushroom-soup,cream of mushroom
+pesto,basil pesto
+pesto,pesto sauce
+pesto,sun-dried tomato pesto
 frozen-peas,frozen pea
 frozen-peas,green pea
+frozen-peas,green peas
+frozen-peas,garden peas
+frozen-peas,peas
+frozen-corn,frozen corn kernels
+frozen-corn,frozen kernel corn
+frozen-mixed-vegetables,mixed vegetables
+frozen-mixed-vegetables,frozen vegetables
+frozen-mixed-vegetables,frozen veggies
+frozen-mixed-vegetables,mixed veggies
+frozen-spinach,frozen chopped spinach
+frozen-broccoli,frozen broccoli florets
+frozen-edamame,frozen edamame
+frozen-edamame,shelled edamame
+frozen-edamame,edamame beans
+frozen-edamame,soybeans
+frozen-berries,frozen berries
+frozen-berries,mixed berries
+frozen-berries,frozen fruit
+frozen-blueberries,frozen wild blueberries
+frozen-mango,frozen mango chunks
+french-fries,frozen fries
+french-fries,fries
+french-fries,frozen french fries
+french-fries,oven fries
+hash-browns,frozen hash browns
+hash-browns,shredded hash browns
+hash-browns,hash brown
+hash-browns,potato patties
+puff-pastry,frozen puff pastry
+puff-pastry,puff pastry sheets
+phyllo,phyllo
+phyllo,filo
+phyllo,filo pastry
+phyllo,fillo dough
+pie-shells,pie shell
+pie-shells,pie crust
+pie-shells,frozen pie crust
+pie-shells,deep dish pie shell
+ice-cream,vanilla ice cream
+pierogies,pierogi
+pierogies,perogies
+pierogies,perogy
+pierogies,pierogy
+pierogies,varenyky
+tofu,tofu
+tofu,extra firm tofu
+tofu,extra-firm tofu
+tofu,medium firm tofu
+tofu,bean curd
+silken-tofu,soft tofu
+silken-tofu,soft silken tofu
+hummus,houmous
+hummus,hommus
+crackers,cracker
+crackers,saltines
+crackers,soda crackers
+crackers,water crackers
+red-wine,dry red wine
+red-wine,cooking red wine
+white-wine,dry white wine
+white-wine,cooking white wine
+dried-shiitake,dried mushrooms
+dried-shiitake,dried shiitake
+dried-shiitake,dried porcini
+dried-shiitake,dried porcini mushrooms
+nutritional-yeast,nooch
+nutritional-yeast,nutritional yeast flakes

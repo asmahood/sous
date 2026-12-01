@@ -1,6 +1,94 @@
 seed_key,health_canada_item,fridge,freezer
-chicken-breast,"Poultry, pieces (raw)",2-3 days,6 months
-ground-beef,"Ground meat (raw)",1-2 days,2-3 months
-salmon,"Fish, fatty (raw)",3-4 days,2 months
-milk,Milk,,6 weeks
-egg,"Eggs, in shell",3-4 weeks,none
+stewing-beef,Beef,2-4 days,10-12 months
+sirloin-steak,Beef,2-4 days,10-12 months
+striploin-steak,Beef,2-4 days,10-12 months
+rib-eye-steak,Beef,2-4 days,10-12 months
+flank-steak,Beef,2-4 days,10-12 months
+beef-tenderloin,Beef,2-4 days,10-12 months
+beef-chuck-roast,Beef,2-4 days,10-12 months
+beef-brisket,Beef,2-4 days,10-12 months
+beef-short-ribs,Beef,2-4 days,10-12 months
+beef-roast,Beef,2-4 days,10-12 months
+pork-chop,Pork,2-4 days,8-12 months
+pork-tenderloin,Pork,2-4 days,8-12 months
+pork-loin-roast,Pork,2-4 days,8-12 months
+pork-shoulder,Pork,2-4 days,8-12 months
+pork-belly,Pork,2-4 days,8-12 months
+pork-ribs,Pork,2-4 days,8-12 months
+lamb-chop,Lamb,2-4 days,8-12 months
+leg-of-lamb,Lamb,2-4 days,8-12 months
+lamb-shoulder,Lamb,2-4 days,8-12 months
+veal-cutlet,Veal,3-4 days,8-12 months
+ground-beef,Ground meat,1-2 days,2-3 months
+ground-pork,Ground meat,1-2 days,2-3 months
+ground-lamb,Ground meat,1-2 days,2-3 months
+ground-veal,Ground meat,1-2 days,2-3 months
+ground-chicken,Ground meat,1-2 days,2-3 months
+ground-turkey,Ground meat,1-2 days,2-3 months
+whole-chicken,Chicken/Turkey - whole,2-3 days,1 year
+whole-turkey,Chicken/Turkey - whole,2-3 days,1 year
+chicken-breast,Chicken/Turkey - pieces,2-3 days,6 months
+chicken-thigh,Chicken/Turkey - pieces,2-3 days,6 months
+chicken-drumstick,Chicken/Turkey - pieces,2-3 days,6 months
+chicken-wings,Chicken/Turkey - pieces,2-3 days,6 months
+turkey-breast,Chicken/Turkey - pieces,2-3 days,6 months
+cod,"Lean fish - cod, flounder etc.",3-4 days,6 months
+haddock,"Lean fish - cod, flounder etc.",3-4 days,6 months
+halibut,"Lean fish - cod, flounder etc.",3-4 days,6 months
+sole,"Lean fish - cod, flounder etc.",3-4 days,6 months
+tilapia,"Lean fish - cod, flounder etc.",3-4 days,6 months
+pollock,"Lean fish - cod, flounder etc.",3-4 days,6 months
+salmon,Fatty fish - salmon etc.,3-4 days,2 months
+rainbow-trout,Fatty fish - salmon etc.,3-4 days,2 months
+arctic-char,Fatty fish - salmon etc.,3-4 days,2 months
+tuna-steak,Fatty fish - salmon etc.,3-4 days,2 months
+mackerel,Fatty fish - salmon etc.,3-4 days,2 months
+mussels,"Shellfish - clams, crab, lobster etc.",,2-4 months
+clams,"Shellfish - clams, crab, lobster etc.",,2-4 months
+lobster,"Shellfish - clams, crab, lobster etc.",,2-4 months
+scallops,"Scallops, shrimp, cooked shellfish",1-2 days,2-4 months
+shrimp,"Scallops, shrimp, cooked shellfish",1-2 days,2-4 months
+ham,Cooked ham,3-4 days,2-3 months
+bacon,Bacon,1 week,1 month
+italian-sausage,Raw sausage,1-2 days,1-2 months
+breakfast-sausage,Raw sausage,1-2 days,1-2 months
+chorizo,Raw sausage,1-2 days,1-2 months
+kielbasa,Pre-cooked sausage links or patties,1 week,1-2 months
+hot-dogs,Un-opened hotdogs,2 weeks,1-2 months
+deli-ham,Un-opened lunch meat,2 weeks,1-2 months
+deli-turkey,Un-opened lunch meat,2 weeks,1-2 months
+egg,Eggs - Fresh in shell,3-4 weeks,none
+milk,Un-opened milk,,6 weeks
+cottage-cheese,Un-opened cottage cheese,,none
+plain-yogurt,Un-opened yogurt,,1-2 months
+greek-yogurt,Un-opened yogurt,,1-2 months
+fresh-mozzarella,Soft cheese,1 week,none
+feta,Soft cheese,1 week,none
+goat-cheese,Soft cheese,1 week,none
+brie,Soft cheese,1 week,none
+mozzarella,Semi-soft cheese,2-3 weeks,8 weeks
+monterey-jack,Semi-soft cheese,2-3 weeks,8 weeks
+provolone,Semi-soft cheese,2-3 weeks,8 weeks
+cheddar,Firm cheese,5 weeks,3 months
+swiss-cheese,Firm cheese,5 weeks,3 months
+gouda,Firm cheese,5 weeks,3 months
+parmesan,Hard cheese,10 months,1 year
+grated-parmesan,Hard cheese,10 months,1 year
+cheese-slices,Processed cheese,5 months,3 months
+butter,Un-opened salted butter,8 weeks,1 year
+unsalted-butter,Un-opened unsalted butter,8 weeks,3 months
+green-beans,Beans green or waxed,5 days,8 months
+wax-beans,Beans green or waxed,5 days,8 months
+carrot,Carrots,2 weeks,10-12 months
+baby-carrots,Carrots,2 weeks,10-12 months
+celery,Celery,2 weeks,10-12 months
+leaf-lettuce,Leaf lettuce,3-7 days,none
+iceberg-lettuce,Iceberg lettuce,1-2 weeks,none
+spinach,Spinach,2-4 weeks,10-12 months
+zucchini,Summer squash,1 week,10-12 months
+butternut-squash,Winter squash,2 weeks,10-12 months
+acorn-squash,Winter squash,2 weeks,10-12 months
+spaghetti-squash,Winter squash,2 weeks,10-12 months
+tomato,Tomatoes,none,2 months
+roma-tomato,Tomatoes,none,2 months
+cherry-tomatoes,Tomatoes,none,2 months

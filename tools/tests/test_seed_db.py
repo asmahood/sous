@@ -95,8 +95,8 @@ def test_seed_version(db):
 
 # -- ingredients ---------------------------------------------------------------
 
-def test_sample_has_ingredients(ingredients):
-    assert len(ingredients) >= 10
+def test_catalog_size(ingredients):
+    assert len(ingredients) >= 300
 
 
 def test_every_ingredient_has_required_fields(db, ingredients):
@@ -106,7 +106,8 @@ def test_every_ingredient_has_required_fields(db, ingredients):
         assert row["tracking_mode"] in bs.TRACKING_MODES, row["seed_key"]
         assert row["base_unit"] in bs.BASE_UNITS, row["seed_key"]
         assert row["usual_location"] in bs.LOCATIONS, row["seed_key"]
-        assert row["shelf_life_source"] in (bs.SOURCE_HEALTH_CANADA, bs.SOURCE_FOODKEEPER), row["seed_key"]
+        assert row["shelf_life_source"] in (
+            bs.SOURCE_HEALTH_CANADA, bs.SOURCE_FOODKEEPER, bs.SOURCE_ESTIMATE), row["seed_key"]
         assert row["protein"] in (None, *bs.PROTEINS), row["seed_key"]
         assert row["user_modified"] == 0
         assert row["keep_stocked_min"] is None
@@ -130,12 +131,18 @@ def test_usual_location_has_a_shelf_life(ingredients):
             assert days[row["usual_location"]] is not None, row["seed_key"]
 
 
+def estimated_keys():
+    return {r["seed_key"] for r in read_source("shelf-life-estimates.csv")}
+
+
 def test_health_canada_override_applied_with_lower_bound(db):
     hc = read_source("health-canada.csv")
-    assert hc, "sample should exercise Health Canada overrides"
+    assert hc, "seed should exercise Health Canada overrides"
+    estimated = estimated_keys()
     for source in hc:
         row = db.execute("SELECT * FROM ingredient WHERE seed_key = ?", (source["seed_key"],)).fetchone()
-        assert row["shelf_life_source"] == "HEALTH_CANADA"
+        expected = "SOUS_ESTIMATE" if source["seed_key"] in estimated else "HEALTH_CANADA"
+        assert row["shelf_life_source"] == expected, source["seed_key"]
         for column, cell in (("fridge_days", source["fridge"]), ("freezer_days", source["freezer"])):
             if cell.lower() == "none":
                 assert row[column] is None, (source["seed_key"], column)
@@ -146,9 +153,40 @@ def test_health_canada_override_applied_with_lower_bound(db):
 
 def test_ingredients_without_health_canada_use_foodkeeper(db):
     hc_keys = {r["seed_key"] for r in read_source("health-canada.csv")}
+    estimated = estimated_keys()
     for row in db.execute("SELECT seed_key, shelf_life_source FROM ingredient"):
-        expected = "HEALTH_CANADA" if row["seed_key"] in hc_keys else "FOODKEEPER"
+        if row["seed_key"] in estimated:
+            expected = "SOUS_ESTIMATE"
+        else:
+            expected = "HEALTH_CANADA" if row["seed_key"] in hc_keys else "FOODKEEPER"
         assert row["shelf_life_source"] == expected, row["seed_key"]
+
+
+def test_estimates_fill_their_location(db):
+    estimates = read_source("shelf-life-estimates.csv")
+    assert estimates, "seed should exercise shelf-life estimates"
+    for source in estimates:
+        row = db.execute("SELECT * FROM ingredient WHERE seed_key = ?", (source["seed_key"],)).fetchone()
+        column = {"PANTRY": "pantry_days", "FRIDGE": "fridge_days", "FREEZER": "freezer_days"}[source["location"]]
+        assert row[column] == bs.parse_duration(source["duration"], "test"), source["seed_key"]
+        assert source["reason"], source["seed_key"]
+
+
+@pytest.mark.parametrize("key, fridge, freezer", [
+    ("chicken-breast", 2, 180),  # Chicken/Turkey - pieces: 2-3 days, 6 months
+    ("ground-beef", 1, 60),  # Ground meat: 1-2 days, 2-3 months
+    ("salmon", 3, 60),  # Fatty fish: 3-4 days, 2 months
+    ("egg", 21, None),  # Fresh in shell: 3-4 weeks, don't freeze
+    ("tomato", None, 60),  # Tomatoes: don't refrigerate, 2 months
+])
+def test_health_canada_golden_values(db, key, fridge, freezer):
+    row = db.execute("SELECT fridge_days, freezer_days FROM ingredient WHERE seed_key = ?", (key,)).fetchone()
+    assert (row["fridge_days"], row["freezer_days"]) == (fridge, freezer)
+
+
+def test_never_expires(db):
+    keys = {r[0] for r in db.execute("SELECT seed_key FROM ingredient WHERE never_expires = 1")}
+    assert {"salt", "granulated-sugar"} <= keys
 
 
 def test_seed_keys_unique_and_well_formed(ingredients):
@@ -197,6 +235,9 @@ def test_unit_factors_positive(db):
     ("garlic", "Garlic"),
     ("evoo", "Olive oil"),
     ("flour", "All-purpose flour"),
+    ("tomatoes", "Tomato"),
+    ("chickpeas", "Canned chickpeas"),
+    ("prawns", "Shrimp"),
 ])
 def test_search_finds_names_and_aliases(db, query, name):
     rows = db.execute(
@@ -296,11 +337,17 @@ def append_line(path: Path, line: str) -> None:
         ("units.csv", "garlic,clove,1/12", "duplicate unit"),
         ("ingredients.csv", "Bad Key,Bad,Produce,,,each,,,,1", "seed_key"),
         ("ingredients.csv", "garlic,Garlic 2,Produce,,,bulb,PANTRY,,,1", "duplicate seed_key"),
-        ("ingredients.csv", "leek,Leek,Veg,,,,,,,2", "unknown category"),
-        ("ingredients.csv", "leek,Leek,Produce,,,stalk,,,PROTEINISH,2", "PROTEINISH"),
+        ("ingredients.csv", "fiddleheads,Fiddleheads,Veg,,,,,,,287", "unknown category"),
+        ("ingredients.csv", "fiddleheads,Fiddleheads,Produce,,GRAM,,,,PROTEINISH,287", "PROTEINISH"),
         ("health-canada.csv", "milk,Milk again,1 day,", "duplicate seed_key"),
         ("health-canada.csv", "garlic,Garlic,about a week,", "can't read duration"),
         ("cnf-links.csv", "garlic,2394,3,", "duplicate seed_key"),
+        ("shelf-life-estimates.csv", "milk,FRIDGE,5 days,again", "duplicate estimate"),
+        ("shelf-life-estimates.csv", "nope,FRIDGE,5 days,why", "unknown seed_key"),
+        ("shelf-life-estimates.csv", "garlic,PANTRY,5 days,", "reason is empty"),
+        ("shelf-life-estimates.csv", "garlic,PANTRY,5 days,already has one", "already has a PANTRY shelf life"),
+        ("shelf-life-estimates.csv", "egg,FREEZER,1 month,but Health Canada", "says not to keep 'egg' in FREEZER"),
+        ("shelf-life-estimates.csv", "salt,PANTRY,1 year,salt", "never expires"),
         ("cuisines.csv", "italian", "duplicate cuisine"),
     ],
 )
@@ -313,8 +360,8 @@ def test_bad_sources_fail_the_build(tmp_path, file, line, message):
 
 def test_ingredient_missing_from_cnf_links_fails(tmp_path):
     seed = copy_seed(tmp_path)
-    append_line(seed / "ingredients.csv", "leek,Leek,Produce,,,stalk,,,,2")
-    with pytest.raises(SeedError, match="no row for leek"):
+    append_line(seed / "ingredients.csv", "fiddleheads,Fiddleheads,Produce,,GRAM,,,,,287")
+    with pytest.raises(SeedError, match="no row for fiddleheads"):
         bs.load_seed(seed)
 
 
@@ -329,7 +376,7 @@ def test_unknown_cnf_code_fails(tmp_path):
 def test_links_report(capsys):
     assert bs.main(["--links"]) == 0
     out = capsys.readouterr().out
-    assert "garlic\tGarlic\t1: Garlic\t2394: Garlic, raw" in out
+    assert "garlic\tGarlic\t285: Garlic\t2394: Garlic, raw" in out
     assert "garam-masala" in out and "(unlinked)" in out
 
 

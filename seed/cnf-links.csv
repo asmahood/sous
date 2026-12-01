@@ -1,16 +1,446 @@
 seed_key,cnf_food_code,serving_grams,note
 garlic,2394,3,"Garlic, raw (1 clove)"
+onion,2401,,
+red-onion,2401,,Generic raw onion; CNF has no red onion
+sweet-onion,5414,,
+shallot,2326,,
 green-onion,2144,15,
+leek,2396,,
+ginger,2091,,
+potato,5284,,Russet
+baby-potatoes,5286,,Red potato
+sweet-potato,2240,,
+carrot,2380,,
+baby-carrots,2353,,
+celery,2386,,
+celeriac,2049,,
+parsnip,2406,,
+beet,2500,,
+turnip,2470,,
+rutabaga,2444,,
+radish,2443,,
+cabbage,2361,,
+red-cabbage,2034,,
+napa-cabbage,6304,,
+bok-choy,2038,,
+broccoli,2374,,
+rapini,5410,,
+cauliflower,2385,,
+brussels-sprouts,2378,,
+kale,2395,,
+swiss-chard,2052,,
+spinach,2213,,
+arugula,2352,,
+mixed-greens,6616,,
+romaine,2116,,
+iceberg-lettuce,2398,,
+leaf-lettuce,2117,,
+radicchio,2345,,
+asparagus,1990,,
+green-beans,2370,,
+wax-beans,3274,,
+snow-peas,2408,,
+snap-peas,2408,,Edible-podded peas
+corn-on-the-cob,2388,,Yellow sweet corn
+cucumber,2363,,
+mini-cucumbers,2363,,
+zucchini,2225,,
+butternut-squash,2451,,
+acorn-squash,2448,,
+spaghetti-squash,2458,,
+pumpkin,2441,,
+eggplant,2088,,
+red-bell-pepper,2484,,
+green-bell-pepper,2413,,
+yellow-bell-pepper,2344,,
+orange-bell-pepper,2344,,Yellow sweet pepper; CNF has no orange
+jalapeno,4860,,
+thai-chili,2322,,Hot chili pepper
+poblano,2322,,Hot chili pepper; CNF has no fresh poblano
+mushrooms,2399,,
+cremini-mushrooms,4974,,
+portobello,4973,,
+shiitake,6904,,
+oyster-mushrooms,4866,,
+bean-sprouts,,,CNF 2015 has no raw mung bean sprouts
+okra,2134,,
+tomato,2460,,
+roma-tomato,2460,,
+cherry-tomatoes,2460,,"Red tomato, year-round average"
+lemongrass,4853,,
 cilantro,2067,4,
+parsley,2405,,
+basil,212,,
+mint,4725,,Spearmint
+dill,,,CNF 2015 has dried dill weed only
+thyme,215,,
+rosemary,4723,,
+sage,,,CNF 2015 has ground dried sage only
+chives,2059,,
+lemon,1587,,Without peel
+lime,1593,,
+orange,1722,,
+grapefruit,1562,,Pink or red
+clementine,5956,,
+apple,1696,,With skin
+banana,1704,,
+avocado,1511,,
+pear,1731,,
+peach,1728,,
+nectarine,1611,,
+plum,1740,,
+apricot,1498,,
+mango,1603,,
+pineapple,1734,,
+papaya,1628,,
+kiwi,1585,,
+pomegranate,1667,,
+plantain,1661,,
+watermelon,1691,,
+cantaloupe,1721,,
+honeydew,1605,,
+strawberries,1749,,
+blueberries,1705,,
+raspberries,1747,,
+blackberries,1515,,
+grapes,1718,,
+cherries,1531,,
+cranberries,1538,,
+dates,5401,,Medjool
+rhubarb,1748,,
 chicken-breast,841,125,"Skinless, boneless"
+chicken-thigh,853,,Meat only
+chicken-drumstick,844,,Meat and skin
+chicken-wings,626,,Meat and skin
+whole-chicken,560,,Meat and skin
+ground-chicken,918,,Lean
+ground-turkey,815,,
+turkey-breast,742,,Meat only
+whole-turkey,754,,Meat and skin
 ground-beef,2786,100,Regular fat
+stewing-beef,6285,,
+sirloin-steak,6143,,"Top sirloin, lean"
+striploin-steak,6109,,Lean
+rib-eye-steak,6068,,Lean
+flank-steak,6022,,Lean
+beef-tenderloin,6131,,Lean
+beef-chuck-roast,5946,,"Blade roast, lean"
+beef-brisket,2676,,Lean
+beef-short-ribs,7360,,"Boneless, lean and fat"
+beef-roast,5993,,"Eye of round, lean"
+ground-veal,3561,,
+veal-cutlet,3513,,"Leg, lean and fat"
+pork-chop,1785,,"Centre cut, lean"
+pork-tenderloin,1931,,Lean
+pork-loin-roast,1777,,Lean
+pork-shoulder,1813,,Lean and fat
+pork-belly,1758,,
+pork-ribs,1893,,Back ribs
+ground-pork,6121,,Medium
+bacon,1936,,
+peameal-bacon,1981,,
+pancetta,1936,,Nearest: raw bacon; CNF has no pancetta
+ham,1873,,"Cured whole ham, lean"
+deli-ham,1148,,
+deli-turkey,1172,,
+salami,7161,,Genoa
+pepperoni,7164,,
+prosciutto,6306,,
+italian-sausage,1152,,Pork
+breakfast-sausage,1198,,Pork
+chorizo,7317,,
+kielbasa,7158,,
+hot-dogs,1185,,Beef wiener
+ground-lamb,3639,,
+lamb-chop,3445,,"Loin, lean"
+leg-of-lamb,3432,,Lean
+lamb-shoulder,3458,,Lean
 salmon,3182,100,Farmed Atlantic
-milk,61,258,2% M.F.; 1 cup
-egg,125,50,
+smoked-salmon,3129,,Lox
+rainbow-trout,3186,,Farmed
+arctic-char,3230,,
+cod,3194,,Atlantic
+haddock,3198,,
+halibut,3200,,
+sole,3216,,
+tilapia,5966,,
+pollock,3039,,
+tuna-steak,3085,,Yellowfin
+mackerel,3021,,Atlantic
+shrimp,3211,,
+scallops,3213,,
+mussels,3115,,
+clams,3109,,
+lobster,3209,,
+squid,3125,,
+milk,61,258,2% M.F.
+buttermilk,124,,1% M.F.
+whipping-cream,138,,35% M.F.
+table-cream,136,,18% M.F.
+half-and-half,150,,10% M.F.
+sour-cream,139,,14% M.F.
+plain-yogurt,6961,,2-3.9% M.F.
+greek-yogurt,7469,,2% M.F.
+cottage-cheese,120,,2% M.F.
+cream-cheese,28,,
 butter,118,14,
+unsalted-butter,92,,
+margarine,7575,,"Tub, canola oil"
+ghee,17,,Butter oil
+egg,125,50,
+cheddar,119,,
+mozzarella,110,,22.5% M.F.
+fresh-mozzarella,35,,Whole-milk mozzarella
+parmesan,40,,
+grated-parmesan,39,,
+feta,108,,
+goat-cheese,98,,Soft
+brie,20,,
+swiss-cheese,47,,
+gouda,109,,
+monterey-jack,34,,
+provolone,42,,
+cheese-slices,7012,,Processed cheddar
+cheese-curds,119,,Cheddar; curds are fresh cheddar
+ricotta,43,,Whole milk
+mascarpone,,,No mascarpone in the Canadian Nutrient File
+paneer,,,No paneer in the Canadian Nutrient File
+halloumi,,,No halloumi in the Canadian Nutrient File
+kefir,6291,,
+almond-milk,,,"CNF 2015 has only sweetened, flavoured almond beverages"
+soy-milk,6330,,"Enriched, unsweetened"
+oat-milk,,,No oat beverage in the Canadian Nutrient File
 all-purpose-flour,6642,30,Unbleached
+bread-flour,4445,,
+whole-wheat-flour,4500,,
+cake-flour,4446,,
+cornmeal,4470,,"Yellow, degermed"
+cornstarch,4419,,
+granulated-sugar,4318,,
+brown-sugar,4317,,
+icing-sugar,4319,,
+baking-powder,4003,,
+baking-soda,4005,,
+yeast,4008,,Active dry
+cocoa-powder,4223,,
+chocolate-chips,4148,,Semisweet
+baking-chocolate,4147,,Unsweetened
+vanilla-extract,216,,
+gelatin,4234,,
+shredded-coconut,2559,,Unsweetened
+shortening,5316,,
+molasses,4299,,Fancy
+corn-syrup,4323,,Light
+white-rice,4471,,
+basmati-rice,4471,,Long-grain white rice
+jasmine-rice,4471,,Long-grain white rice
+brown-rice,4496,,
+arborio-rice,4474,,Medium-grain white rice
+sushi-rice,4476,,Short-grain white rice
+wild-rice,4449,,
+quinoa,4495,,
+couscous,4420,,
+bulgur,4414,,
+pearl-barley,4411,,
+farro,6191,,Nearest: spelt
+rolled-oats,4421,,
+spaghetti,4515,,Enriched
+penne,4515,,Dry enriched pasta
+fusilli,4515,,Dry enriched pasta
+macaroni,4506,,Enriched
+linguine,4515,,Dry enriched pasta
+fettuccine,4515,,Dry enriched pasta
+rigatoni,4515,,Dry enriched pasta
+lasagna-noodles,4515,,Dry enriched pasta
+orzo,4515,,Dry enriched pasta
+egg-noodles,4512,,Enriched
+rice-noodles,4888,,
+soba-noodles,4460,,
+ramen-noodles,5347,,"Instant ramen, dry"
+bread,4066,,
+whole-wheat-bread,4067,,
+baguette,4063,,
+pita,3708,,
+naan,6606,,
+burger-buns,3985,,
+flour-tortillas,4049,,
+corn-tortillas,3997,,
+bagel,3671,,
+breadcrumbs,4069,,
+panko,4069,,Plain dry breadcrumbs
+red-lentils,4869,,
+green-lentils,3392,,
+dried-chickpeas,3389,,
+dried-black-beans,3252,,
+dried-kidney-beans,3381,,
+split-peas,3394,,
+almonds,2534,,
+sliced-almonds,2535,,Blanched
+ground-almonds,2535,,Blanched almonds
+walnuts,2590,,
+pecans,2582,,
+cashews,5709,,
+peanuts,3307,,
+pine-nuts,2586,,
+pistachios,2644,,
+sesame-seeds,2611,,
+chia-seeds,2511,,
+ground-flaxseed,4528,,
+sunflower-seeds,2526,,
+pumpkin-seeds,2516,,
+raisins,1745,,
+dried-cranberries,5390,,
+dried-apricots,1507,,
 salt,214,6,
+kosher-salt,214,,Table salt
+sea-salt,214,,Table salt
+black-pepper,198,,
+peppercorns,198,,
+cinnamon,178,,
+cinnamon-sticks,178,,Ground cinnamon
+cumin,182,,
+cumin-seeds,182,,
+ground-coriander,181,,
+coriander-seeds,181,,
+paprika,196,,
+smoked-paprika,196,,Paprika
+chili-powder,177,,
+cayenne,199,,
+red-pepper-flakes,199,,Red or cayenne pepper
+turmeric,211,,
+ground-ginger,189,,
+garlic-powder,188,,
+onion-powder,194,,
+nutmeg,193,,
+cloves,179,,
+ground-cloves,179,,
+cardamom,174,,
+ground-cardamom,174,,
+allspice,169,,
+bay-leaves,172,,
+dried-oregano,195,,
+dried-basil,171,,
+dried-thyme,210,,
+dried-rosemary,204,,
+dried-parsley,197,,
+dried-dill,185,,
+italian-seasoning,,,Herb blend; no match in the Canadian Nutrient File
+curry-powder,183,,
 garam-masala,,,No garam masala blend in the Canadian Nutrient File
+five-spice,,,Spice blend; no match in the Canadian Nutrient File
+cajun-seasoning,,,Spice blend; no match in the Canadian Nutrient File
+steak-spice,,,Spice blend; no match in the Canadian Nutrient File
+taco-seasoning,,,Spice blend; no match in the Canadian Nutrient File
+poultry-seasoning,202,,
+zaatar,,,Spice blend; no match in the Canadian Nutrient File
+sumac,,,No sumac in the Canadian Nutrient File
+star-anise,,,No star anise in the Canadian Nutrient File
+fennel-seeds,186,,
+mustard-seeds,192,,
+dry-mustard,192,,Yellow mustard seed
+saffron,205,,
+chicken-bouillon,973,,"Cubed, dehydrated"
+beef-bouillon,968,,"Cubed, dehydrated"
+vegetable-bouillon,,,No vegetable bouillon in the Canadian Nutrient File
 olive-oil,422,14,
+vegetable-oil,451,,Canola
+canola-oil,451,,
+sesame-oil,424,,
+coconut-oil,420,,
+avocado-oil,450,,
+peanut-oil,418,,
+cooking-spray,6465,,
+white-vinegar,14,,
+apple-cider-vinegar,13,,
+red-wine-vinegar,6195,,
+white-wine-vinegar,6195,,Red wine vinegar
+balsamic-vinegar,6196,,
+rice-vinegar,14,,Distilled vinegar
+soy-sauce,3403,,Shoyu
+fish-sauce,4731,,
+oyster-sauce,4730,,
+hoisin-sauce,4729,,
+teriyaki-sauce,997,,
+sriracha,1029,,Hot pepper sauce
+hot-sauce,1029,,
+chili-garlic-sauce,5354,,Red chili sauce
+sambal-oelek,5354,,Red chili sauce
+gochujang,,,No gochujang in the Canadian Nutrient File
+black-bean-sauce,,,No black bean sauce in the Canadian Nutrient File
+miso,3319,,
+red-curry-paste,,,No curry paste in the Canadian Nutrient File
+green-curry-paste,,,No curry paste in the Canadian Nutrient File
+ketchup,2494,,
+yellow-mustard,4970,,
+dijon-mustard,1135,,Brown mustard
+mayonnaise,531,,
+worcestershire-sauce,1133,,
+bbq-sauce,1017,,
+relish,2340,,Sweet
+horseradish,4891,,
+tahini,2593,,Roasted kernels
+peanut-butter,3414,,"Smooth, fat and sugar added"
+jam,4295,,
+honey,4294,,
+maple-syrup,6175,,
 canned-tomatoes,2462,125,
+crushed-tomatoes,4736,,
+tomato-paste,6579,,
+tomato-sauce,2465,,
+pasta-sauce,4735,,
+canned-chickpeas,7060,,Drained
+canned-black-beans,3254,,Solids and liquid
+canned-kidney-beans,7081,,Drained
+canned-white-beans,3266,,"Navy, solids and liquid"
+canned-lentils,3393,,Boiled lentils
+refried-beans,3314,,
+baked-beans,3374,,With pork
+coconut-milk,2565,,
+canned-tuna,3081,,"Light, in water, drained"
+canned-salmon,5965,,"Pink, with bone"
+anchovies,2985,,"In olive oil, drained"
+canned-corn,2070,,Drained
+pumpkin-puree,2192,,
+chicken-broth,6541,,
+beef-broth,927,,
+vegetable-broth,7374,,
+olives,1613,,Ripe
+capers,4890,,
+dill-pickles,2338,,Sour
+roasted-red-peppers,6484,,
+sun-dried-tomatoes,2349,,"Packed in oil, drained"
+salsa,1025,,
+sauerkraut,2201,,
+kimchi,,,No kimchi in the Canadian Nutrient File
+artichoke-hearts,6618,,
+water-chestnuts,2275,,
+bamboo-shoots,2367,,
+evaporated-milk,153,,2% M.F.
+condensed-milk,68,,
+mushroom-soup,949,,Condensed
+pesto,,,No pesto in the Canadian Nutrient File
 frozen-peas,2151,80,
+frozen-corn,2391,,
+frozen-mixed-vegetables,2271,,
+frozen-spinach,2216,,
+frozen-broccoli,2376,,
+frozen-edamame,2208,,
+frozen-berries,,,No mixed berry food in the Canadian Nutrient File
+frozen-blueberries,6659,,Wild
+frozen-mango,1603,,Raw mango
+french-fries,2434,,
+hash-browns,2430,,
+puff-pastry,3973,,
+phyllo,3974,,
+pie-shells,4034,,"Homemade, unbaked"
+ice-cream,4163,,"Vanilla, 11% M.F."
+pierogies,,,No pierogies in the Canadian Nutrient File
+tofu,3404,,
+silken-tofu,4911,,Firm
+tempeh,3321,,
+hummus,4870,,
+crackers,3872,,Saltine
+red-wine,2850,,
+white-wine,2852,,
+dried-shiitake,2124,,
+nutritional-yeast,,,No nutritional yeast in the Canadian Nutrient File
