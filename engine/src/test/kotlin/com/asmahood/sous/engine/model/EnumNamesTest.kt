@@ -17,7 +17,7 @@ class EnumNamesTest {
         TrackingMode.entries.names() shouldContainExactly listOf("EXACT", "LEVEL")
         BaseUnit.entries.names() shouldContainExactly listOf("GRAM", "MILLILITRE", "EACH")
         Location.entries.names() shouldContainExactly listOf("PANTRY", "FRIDGE", "FREEZER")
-        ShelfLifeSource.entries.names() shouldContainExactly listOf("HEALTH_CANADA", "FOODKEEPER", "CUSTOM")
+        ShelfLifeSource.entries.names() shouldContainExactly listOf("HEALTH_CANADA", "FOODKEEPER", "SOUS_ESTIMATE", "CUSTOM")
         Protein.entries.names() shouldContainExactly listOf(
             "CHICKEN", "BEEF", "PORK", "LAMB", "FISH", "SEAFOOD", "TOFU", "LEGUMES", "EGGS", "VEGETABLES", "NONE",
         )
