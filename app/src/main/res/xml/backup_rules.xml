@@ -1,13 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Auto Backup rules for API 30 and below (android:fullBackupContent).
+    API 31+ uses data_extraction_rules.xml instead; keep the two in sync.
+    See data_extraction_rules.xml for what each entry is and why photos are excluded.
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <include domain="database" path="sous.db" />
+    <include domain="database" path="sous.db-wal" />
+    <include domain="file" path="datastore/settings.preferences_pb" />
+    <!-- files/photos/ (recipe photos) is excluded by not being included. -->
 </full-backup-content>

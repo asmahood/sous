@@ -1,19 +1,34 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Auto Backup rules for API 31+ (cloud backup and device-to-device transfer).
+    Keep in sync with backup_rules.xml, which older devices use.
+
+    Included:
+      - Room database: databases/sous.db (SousDatabase.NAME) plus its write-ahead log,
+        so changes not yet checkpointed into the main file are restored too.
+        The -shm index is left out; SQLite rebuilds it on open.
+      - DataStore settings: files/datastore/settings.preferences_pb
+        (preferencesDataStoreFile("settings") in DataStoreModule).
+
+    Excluded:
+      - files/photos/ is reserved for recipe photos. Auto Backup caps each app's backup
+        size, so photos are deliberately left out: a restore brings recipes back without
+        their photos. Store recipe photos there, not anywhere else under files/.
+
+    Only the paths listed are backed up, so photos/ (and cache, no_backup and any other
+    file) is excluded by not being included. There is no <exclude> for it: lint rejects
+    an exclude that is not inside an included path. If a whole directory is ever
+    included that contains photos/, add <exclude domain="file" path="photos/" /> here.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <include domain="database" path="sous.db" />
+        <include domain="database" path="sous.db-wal" />
+        <include domain="file" path="datastore/settings.preferences_pb" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include domain="database" path="sous.db" />
+        <include domain="database" path="sous.db-wal" />
+        <include domain="file" path="datastore/settings.preferences_pb" />
     </device-transfer>
-    -->
 </data-extraction-rules>
