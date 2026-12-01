@@ -1,5 +1,7 @@
 package com.asmahood.sous
 
+import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.db.dao.IngredientDao
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -39,6 +41,12 @@ class HiltGraphTest {
     @Inject
     lateinit var sameSettingsRepository: SettingsRepository
 
+    @Inject
+    lateinit var database: SousDatabase
+
+    @Inject
+    lateinit var ingredientDao: IngredientDao
+
     @Before
     fun setUp() {
         hiltRule.inject()
@@ -53,6 +61,11 @@ class HiltGraphTest {
     fun `settings repository is a datastore-backed singleton`() {
         assertTrue(settingsRepository is OfflineSettingsRepository)
         assertSame(settingsRepository, sameSettingsRepository)
+    }
+
+    @Test
+    fun `database provides its daos`() {
+        assertSame(database.ingredientDao(), ingredientDao)
     }
 
     @Test
