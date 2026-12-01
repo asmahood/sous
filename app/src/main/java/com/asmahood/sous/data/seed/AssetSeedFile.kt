@@ -7,6 +7,8 @@ import java.io.File
  * Supplies the bundled seed as a file SQLite can open. Assets aren't files, so
  * the seed is copied to no-backup storage (it ships with the app, so backing it
  * up is pointless) the first time it's needed after each install or update.
+ * The copy is named after the install's time, so it's replaced exactly when the
+ * app is, whatever the wall clock has done in between.
  */
 class AssetSeedFile(private val context: Context) : () -> File {
 
@@ -14,16 +16,18 @@ class AssetSeedFile(private val context: Context) : () -> File {
     private var ready: File? = null
 
     override fun invoke(): File = ready ?: synchronized(this) {
-        ready ?: copyIfStale().also { ready = it }
+        ready ?: copyForThisInstall().also { ready = it }
     }
 
-    private fun copyIfStale(): File {
-        val target = File(context.noBackupFilesDir, ASSET_PATH)
+    private fun copyForThisInstall(): File {
         val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-        if (target.isFile && target.lastModified() >= installed) return target
+        val dir = File(context.noBackupFilesDir, "seed")
+        val target = File(dir, "sous-seed-$installed.db")
+        if (target.isFile) return target
 
-        target.parentFile?.mkdirs()
-        val partial = File(target.path + ".partial")
+        dir.mkdirs()
+        dir.listFiles()?.forEach { it.delete() }
+        val partial = File(dir, "${target.name}.partial")
         context.assets.open(ASSET_PATH).use { input ->
             partial.outputStream().use { output -> input.copyTo(output) }
         }

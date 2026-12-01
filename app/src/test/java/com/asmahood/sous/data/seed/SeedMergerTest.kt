@@ -265,6 +265,72 @@ class SeedMergerTest {
         assertEquals(listOf("prawn"), aliases(customId))
     }
 
+    // ---- competing names and aliases ---------------------------------------
+
+    private fun produce(version: Int) = TestSeed(version).category("Produce")
+
+    @Test
+    fun `a new ingredient gets a name that a rename frees, whatever the key order`() = runTest {
+        merger(produce(1).ingredient("b-onion", "Onion")).mergeIfNeeded()
+
+        merger(produce(2).ingredient("a-onion", "Onion").ingredient("b-onion", "Yellow onion")).mergeIfNeeded()
+
+        assertEquals("Onion", bySeedKey("a-onion").name)
+        assertEquals("Yellow onion", bySeedKey("b-onion").name)
+    }
+
+    @Test
+    fun `a rename onto a name another rename frees applies, whatever the key order`() = runTest {
+        merger(produce(1).ingredient("a", "Echalion").ingredient("b", "Shallot")).mergeIfNeeded()
+
+        merger(produce(2).ingredient("a", "Shallot").ingredient("b", "Banana shallot")).mergeIfNeeded()
+
+        assertEquals("Shallot", bySeedKey("a").name)
+        assertEquals("Banana shallot", bySeedKey("b").name)
+    }
+
+    @Test
+    fun `seeded ingredients can swap names`() = runTest {
+        merger(produce(1).ingredient("a", "Cilantro").ingredient("b", "Parsley")).mergeIfNeeded()
+        val idA = bySeedKey("a").id
+
+        merger(produce(2).ingredient("a", "Parsley").ingredient("b", "Cilantro")).mergeIfNeeded()
+
+        assertEquals(idA, bySeedKey("a").id)
+        assertEquals("Parsley", bySeedKey("a").name)
+        assertEquals("Cilantro", bySeedKey("b").name)
+        assertEquals(listOf(idA), search("parsley"))
+    }
+
+    @Test
+    fun `a rename onto a custom ingredient's name keeps the current name`() = runTest {
+        merger(produce(1).ingredient("a", "Echalion").ingredient("b", "Shallot")).mergeIfNeeded()
+        val produceId = db.categoryDao().observeAll().first().single().id
+        db.ingredientDao().insert(ingredient(produceId, name = "Banana shallot"))
+
+        merger(
+            produce(2).ingredient("a", "Shallot").ingredient("b", "Banana shallot", fridgeDays = 9),
+        ).mergeIfNeeded()
+
+        // b can't take the custom name, so it keeps "Shallot", which in turn blocks a.
+        assertEquals("Shallot", bySeedKey("b").name)
+        assertEquals(9, bySeedKey("b").fridgeDays)
+        assertEquals("Echalion", bySeedKey("a").name)
+    }
+
+    @Test
+    fun `a seeded alias can move to an ingredient whose key sorts earlier`() = runTest {
+        merger(produce(1).ingredient("a", "Spring onion").ingredient("b", "Green onion", aliases = listOf("scallion")))
+            .mergeIfNeeded()
+
+        merger(produce(2).ingredient("a", "Spring onion", aliases = listOf("scallion")).ingredient("b", "Green onion"))
+            .mergeIfNeeded()
+
+        assertEquals(listOf("scallion"), aliases(bySeedKey("a").id))
+        assertEquals(emptyList<String>(), aliases(bySeedKey("b").id))
+        assertEquals(listOf(bySeedKey("a").id), search("scallion"))
+    }
+
     // ---- helpers -----------------------------------------------------------
 
     private suspend fun bySeedKey(key: String): IngredientEntity = db.ingredientDao().observeBySeedKey(key).first()!!

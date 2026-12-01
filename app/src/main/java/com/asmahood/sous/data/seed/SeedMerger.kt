@@ -30,7 +30,10 @@ import kotlinx.coroutines.sync.withLock
  *   that ingredient instead: it gets the `seed_key` but keeps the user's values
  *   (and counts as edited, so "Reset to default" can bring in the seed's).
  * - Names stay unique: an unedited ingredient keeps its current name if the
- *   seed renames it to one another ingredient holds.
+ *   seed renames it to one an ingredient outside the rename holds (custom or
+ *   edited). Renames among seeded ingredients, including swaps, all apply.
+ * - A new seeded ingredient whose name an edited seeded ingredient holds is
+ *   skipped.
  * - Cuisines are inserted by name.
  * - Seeded ingredients that a later seed drops are left in place.
  * - Search rows are rebuilt for every ingredient the merge wrote.
@@ -86,7 +89,12 @@ class SeedMerger @Inject constructor(
         }
     }
 
-    /** Returns the ids of the ingredients it inserted or updated. */
+    /**
+     * Returns the ids of the ingredients it inserted or updated. Works in
+     * phases so the result doesn't depend on `seed_key` order: renames first
+     * (so names they free are available), then inserts, then children (every
+     * seeded alias is removed before any is added, so aliases can move).
+     */
     private suspend fun mergeIngredients(
         dao: SeedMergeDao,
         ingredients: List<SeedIngredient>,
@@ -94,52 +102,94 @@ class SeedMerger @Inject constructor(
     ): List<Long> {
         val all = dao.ingredients()
         val bySeedKey = all.filter { it.seedKey != null }.associateBy { it.seedKey!! }
-        val byName = all.associateByTo(mutableMapOf()) { it.name }
-        val touched = mutableListOf<Long>()
-
+        val updates = mutableListOf<Pair<SeedIngredient, IngredientEntity>>()
+        val additions = mutableListOf<SeedIngredient>()
         for (item in ingredients) {
-            val categoryId = checkNotNull(categoryIds[item.categoryName]) {
-                "seed ingredient ${item.seedKey} has unknown category ${item.categoryName}"
-            }
-            val fromSeed = item.ingredient.copy(categoryId = categoryId)
             val existing = bySeedKey[item.seedKey]
             when {
-                existing == null -> {
-                    val holder = byName[fromSeed.name]
-                    if (holder != null && holder.seedKey == null) {
-                        val adopted = holder.copy(seedKey = item.seedKey, userModified = true)
-                        dao.updateIngredient(adopted)
-                        byName[holder.name] = adopted
-                    } else if (holder != null) {
-                        // Another seeded ingredient still holds the name; skip until it moves.
-                        continue
-                    } else {
-                        val id = dao.insertIngredient(fromSeed.copy(id = 0))
-                        byName[fromSeed.name] = fromSeed.copy(id = id)
-                        writeChildren(dao, id, item)
-                        touched += id
-                    }
-                }
-                existing.userModified -> Unit
-                else -> {
-                    // Keep the current name if another ingredient already holds the seed's.
-                    val holder = byName[fromSeed.name]
-                    val name = if (holder != null && holder.id != existing.id) existing.name else fromSeed.name
-                    val updated = fromSeed.copy(id = existing.id, name = name, keepStockedMin = existing.keepStockedMin)
-                    dao.updateIngredient(updated)
-                    byName.remove(existing.name)
-                    byName[name] = updated
-                    writeChildren(dao, existing.id, item)
-                    touched += existing.id
-                }
+                existing == null -> additions += item
+                !existing.userModified -> updates += item to existing
             }
         }
-        return touched
+
+        // 1. Update unedited ingredients, renaming through placeholders so swaps work.
+        val names = resolveNames(all, updates.map { (item, existing) -> existing to item.ingredient.name })
+        val renamed = updates.map { it.second }.filter { names.getValue(it.id) != it.name }
+        renamed.forEach { dao.updateIngredient(it.copy(name = "$RENAME_PLACEHOLDER${it.id}")) }
+        val byName = all.associateByTo(mutableMapOf()) { it.name }
+        renamed.forEach { byName.remove(it.name) }
+        val written = mutableListOf<Pair<Long, SeedIngredient>>()
+        for ((item, existing) in updates) {
+            val updated = item.ingredient.copy(
+                id = existing.id,
+                name = names.getValue(existing.id),
+                categoryId = categoryIdFor(item, categoryIds),
+                keepStockedMin = existing.keepStockedMin,
+            )
+            dao.updateIngredient(updated)
+            byName[updated.name] = updated
+            written += existing.id to item
+        }
+
+        // 2. Insert new ingredients, now that renames have freed their names.
+        for (item in additions) {
+            val holder = byName[item.ingredient.name]
+            when {
+                holder == null -> {
+                    val fromSeed = item.ingredient.copy(id = 0, categoryId = categoryIdFor(item, categoryIds))
+                    val id = dao.insertIngredient(fromSeed)
+                    byName[fromSeed.name] = fromSeed.copy(id = id)
+                    written += id to item
+                }
+                holder.seedKey == null -> {
+                    val adopted = holder.copy(seedKey = item.seedKey, userModified = true)
+                    dao.updateIngredient(adopted)
+                    byName[holder.name] = adopted
+                }
+                // Otherwise an edited seeded ingredient holds the name; leave it be.
+            }
+        }
+
+        // 3. Children. All seeded aliases go before any come back, so one can move.
+        written.forEach { (id, _) -> dao.deleteSeededAliases(id) }
+        written.forEach { (id, item) -> writeChildren(dao, id, item) }
+        return written.map { it.first }
     }
 
-    /** Replaces the ingredient's seeded aliases, units and nutrition with the seed's. */
+    /**
+     * The name each renamed ingredient ends up with: the seed's, unless an
+     * ingredient that isn't being renamed holds it, in which case it keeps its
+     * current name. Keeping a name can block another rename, so this repeats
+     * until nothing changes. Names stay unique because the seed's are unique
+     * and so are the current ones.
+     */
+    private fun resolveNames(
+        all: List<IngredientEntity>,
+        wanted: List<Pair<IngredientEntity, String>>,
+    ): Map<Long, String> {
+        val moving = wanted.filter { (existing, name) -> existing.name != name }.toMutableList()
+        val fixed = all.map { it.name }.toMutableSet()
+        moving.forEach { (existing, _) -> fixed.remove(existing.name) }
+        do {
+            val blocked = moving.filter { (_, name) -> name in fixed }
+            blocked.forEach { (existing, _) -> fixed += existing.name }
+            moving -= blocked.toSet()
+        } while (blocked.isNotEmpty())
+        val result = wanted.associate { (existing, _) -> existing.id to existing.name }.toMutableMap()
+        moving.forEach { (existing, name) -> result[existing.id] = name }
+        return result
+    }
+
+    private fun categoryIdFor(item: SeedIngredient, categoryIds: Map<String, Long>): Long =
+        checkNotNull(categoryIds[item.categoryName]) {
+            "seed ingredient ${item.seedKey} has unknown category ${item.categoryName}"
+        }
+
+    /**
+     * Adds the seed's aliases (the caller has already removed the old seeded
+     * ones) and replaces the seeded units and nutrition.
+     */
     private suspend fun writeChildren(dao: SeedMergeDao, ingredientId: Long, item: SeedIngredient) {
-        dao.deleteSeededAliases(ingredientId)
         dao.insertAliases(
             item.aliases.map { IngredientAliasEntity(ingredientId = ingredientId, alias = it, isSeeded = true) },
         )
@@ -155,5 +205,10 @@ class SeedMerger @Inject constructor(
             null -> if (current != null) dao.deleteNutrition(ingredientId)
             else -> dao.upsertNutrition(nutrition.copy(ingredientId = ingredientId))
         }
+    }
+
+    private companion object {
+        /** Temporary name while renames are applied; can't clash with a real name. */
+        const val RENAME_PLACEHOLDER = "\u0001seed-rename-"
     }
 }
