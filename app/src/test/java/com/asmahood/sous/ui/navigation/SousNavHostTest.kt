@@ -9,25 +9,55 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
+import androidx.activity.compose.setContent
+import com.asmahood.sous.MainActivity
 import com.asmahood.sous.R
+import com.asmahood.sous.data.catalog.CatalogRepository
+import com.asmahood.sous.data.db.category
+import com.asmahood.sous.data.db.dao.CategoryDao
+import com.asmahood.sous.data.db.ingredient
+import com.asmahood.sous.data.db.mapper.toModel
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
 import com.asmahood.sous.ui.theme.SousTheme
+import androidx.navigation.toRoute
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class)
 class SousNavHostTest {
 
-    @get:Rule
-    val composeRule = createComposeRule()
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    // MainActivity is the app's Hilt entry point, so the screens' Hilt ViewModels resolve.
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Inject
+    lateinit var categoryDao: CategoryDao
+
+    @Inject
+    lateinit var catalog: CatalogRepository
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
@@ -41,7 +71,8 @@ class SousNavHostTest {
 
     @Before
     fun setUp() {
-        composeRule.setContent {
+        hiltRule.inject()
+        composeRule.activity.setContent {
             navController = rememberNavController()
             SousTheme { SousNavHost(navController = navController) }
         }
@@ -104,5 +135,43 @@ class SousNavHostTest {
         }
 
         composeRule.onNode(title(R.string.tab_recipes)).assertIsDisplayed()
+    }
+
+    private fun openCatalog() {
+        composeRule.onNode(tab(TopLevelTab.RECIPES)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.action_open_catalog)).performClick()
+    }
+
+    @Test
+    fun `new ingredient button opens New ingredient and back returns to the catalog`() {
+        openCatalog()
+
+        // The extended FAB keeps its label out of the merged tree, so click the label itself.
+        composeRule.onNodeWithText(string(R.string.action_new_ingredient), useUnmergedTree = true).performClick()
+        composeRule.onNode(title(R.string.title_new_ingredient)).assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(title(R.string.title_catalog)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping an ingredient opens its detail`() {
+        runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            catalog.addIngredient(ingredient(produce, name = "Cilantro").toModel(), listOf("coriander"))
+        }
+        openCatalog()
+
+        val row = hasText("Cilantro") and hasClickAction()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(row, useUnmergedTree = false).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(row).performClick()
+
+        composeRule.onNode(title(R.string.title_ingredient_detail)).assertIsDisplayed()
+        assertEquals(
+            navController.currentBackStackEntry?.toRoute<IngredientDetail>()?.ingredientId,
+            runBlocking { catalog.observeCatalog().first().single().ingredients.single().id },
+        )
     }
 }

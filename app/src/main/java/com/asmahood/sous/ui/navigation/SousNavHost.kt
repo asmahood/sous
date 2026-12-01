@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -26,7 +27,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
+import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CatalogScreen
+import com.asmahood.sous.ui.components.PlaceholderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
 import com.asmahood.sous.ui.plan.PlanScreen
@@ -88,8 +91,30 @@ fun SousNavHost(
             // Full-screen routes. The rest of Routes.kt is wired in as each screen is built.
             // dropUnlessResumed ignores taps once the entry starts leaving, so a quick double tap
             // can't navigate twice (e.g. Back popping both Catalog and the Recipes home).
-            composable<Catalog> {
-                CatalogScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            composable<Catalog> { entry ->
+                CatalogScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onOpenIngredient = { id ->
+                        // dropUnlessResumed for a callback with an argument.
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(IngredientDetail(id))
+                        }
+                    },
+                    onNewIngredient = dropUnlessResumed { navController.navigate(NewIngredient) },
+                )
+            }
+            // Placeholders until the ingredient detail and New ingredient screens are built.
+            composable<IngredientDetail> {
+                PlaceholderScreen(
+                    title = stringResource(R.string.title_ingredient_detail),
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                )
+            }
+            composable<NewIngredient> {
+                PlaceholderScreen(
+                    title = stringResource(R.string.title_new_ingredient),
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                )
             }
         }
     }

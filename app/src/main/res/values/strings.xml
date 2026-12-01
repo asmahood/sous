@@ -8,9 +8,31 @@
     <string name="tab_grocery">Grocery</string>
 
     <string name="title_catalog">Ingredient catalog</string>
+    <string name="title_ingredient_detail">Ingredient</string>
+    <string name="title_new_ingredient">New ingredient</string>
 
     <string name="action_back">Back</string>
     <string name="action_open_catalog">Ingredient catalog</string>
+
+    <string name="action_new_ingredient">New ingredient</string>
+    <string name="action_clear_search">Clear search</string>
+
+    <string name="catalog_search_hint">Search ingredients or aliases</string>
+    <string name="catalog_filter_all">All</string>
+    <string name="catalog_no_results">No ingredients match “%1$s”</string>
+    <string name="catalog_empty_category">No ingredients in this category</string>
+    <string name="catalog_also_known_as">Also: %1$s</string>
+    <string name="catalog_tracking_exact">Exact</string>
+    <string name="catalog_tracking_level">Level</string>
+    <string name="catalog_unit_gram">g</string>
+    <string name="catalog_unit_millilitre">ml</string>
+    <string name="catalog_unit_each">each</string>
+    <string name="catalog_tracking_and_unit">%1$s · %2$s</string>
+    <string name="catalog_badge_foodkeeper">FoodKeeper</string>
+    <string name="catalog_badge_health_canada">Health Canada</string>
+    <string name="catalog_badge_estimate">Estimate</string>
+    <string name="catalog_badge_custom">Custom</string>
+    <string name="catalog_badge_added_by_you">Added by you</string>
 
     <string name="placeholder_coming_soon">Coming soon</string>
 </resources>
