@@ -8,6 +8,7 @@ import com.asmahood.sous.data.db.dao.CuisineDao
 import com.asmahood.sous.data.db.dao.IngredientAliasDao
 import com.asmahood.sous.data.db.dao.IngredientDao
 import com.asmahood.sous.data.db.dao.IngredientNutritionDao
+import com.asmahood.sous.data.db.dao.IngredientSearchDao
 import com.asmahood.sous.data.db.dao.IngredientUnitDao
 import dagger.Module
 import dagger.Provides
@@ -43,6 +44,9 @@ object DatabaseModule {
 
     @Provides
     fun provideIngredientNutritionDao(db: SousDatabase): IngredientNutritionDao = db.ingredientNutritionDao()
+
+    @Provides
+    fun provideIngredientSearchDao(db: SousDatabase): IngredientSearchDao = db.ingredientSearchDao()
 
     @Provides
     fun provideCuisineDao(db: SousDatabase): CuisineDao = db.cuisineDao()

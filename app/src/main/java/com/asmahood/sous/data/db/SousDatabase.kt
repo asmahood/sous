@@ -8,6 +8,7 @@ import com.asmahood.sous.data.db.dao.CuisineDao
 import com.asmahood.sous.data.db.dao.IngredientAliasDao
 import com.asmahood.sous.data.db.dao.IngredientDao
 import com.asmahood.sous.data.db.dao.IngredientNutritionDao
+import com.asmahood.sous.data.db.dao.IngredientSearchDao
 import com.asmahood.sous.data.db.dao.IngredientUnitDao
 import com.asmahood.sous.data.db.entity.CategoryEntity
 import com.asmahood.sous.data.db.entity.CookNoteEntity
@@ -85,6 +86,7 @@ abstract class SousDatabase : RoomDatabase() {
     abstract fun ingredientAliasDao(): IngredientAliasDao
     abstract fun ingredientUnitDao(): IngredientUnitDao
     abstract fun ingredientNutritionDao(): IngredientNutritionDao
+    abstract fun ingredientSearchDao(): IngredientSearchDao
     abstract fun cuisineDao(): CuisineDao
 
     companion object {

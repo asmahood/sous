@@ -4,8 +4,10 @@ import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.asmahood.sous.data.db.entity.IngredientEntity
+import com.asmahood.sous.data.db.relation.IngredientDetailRow
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -18,6 +20,10 @@ interface IngredientDao {
 
     @Query("SELECT * FROM ingredient WHERE id = :id")
     fun observeById(id: Long): Flow<IngredientEntity?>
+
+    @Transaction
+    @Query("SELECT * FROM ingredient WHERE id = :id")
+    fun observeDetailById(id: Long): Flow<IngredientDetailRow?>
 
     @Query("SELECT * FROM ingredient WHERE seed_key = :seedKey")
     fun observeBySeedKey(seedKey: String): Flow<IngredientEntity?>
@@ -33,4 +39,7 @@ interface IngredientDao {
 
     @Delete
     suspend fun delete(ingredient: IngredientEntity)
+
+    @Query("DELETE FROM ingredient WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }

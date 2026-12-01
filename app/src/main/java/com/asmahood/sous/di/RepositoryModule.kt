@@ -1,5 +1,7 @@
 package com.asmahood.sous.di
 
+import com.asmahood.sous.data.catalog.CatalogRepository
+import com.asmahood.sous.data.catalog.OfflineCatalogRepository
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import dagger.Binds
@@ -11,6 +13,9 @@ import dagger.hilt.components.SingletonComponent
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class RepositoryModule {
+
+    @Binds
+    abstract fun bindCatalogRepository(impl: OfflineCatalogRepository): CatalogRepository
 
     @Binds
     abstract fun bindSettingsRepository(impl: OfflineSettingsRepository): SettingsRepository
