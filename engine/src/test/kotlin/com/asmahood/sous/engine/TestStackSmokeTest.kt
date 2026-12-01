@@ -4,7 +4,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.int
 import io.kotest.property.checkAll
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 
 /**
@@ -19,7 +19,7 @@ class TestStackSmokeTest {
     }
 
     @Test
-    fun `kotest property checks run under junit 5`() = runBlocking<Unit> {
+    fun `kotest property checks run under junit 5`() = runTest {
         checkAll(Arb.int(), Arb.int()) { a, b ->
             (a + b) shouldBe (b + a)
         }

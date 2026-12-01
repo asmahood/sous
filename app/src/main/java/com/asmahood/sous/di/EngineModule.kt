@@ -9,7 +9,8 @@ import javax.inject.Singleton
 
 /**
  * Provides inputs for the pure `:engine` functions. The [Clock] is the app's only
- * source of "now"; tests replace this module to pin time.
+ * source of "now" and always reports the current device zone; tests replace this
+ * module to pin time.
  */
 @Module
 @InstallIn(SingletonComponent::class)
@@ -17,5 +18,5 @@ object EngineModule {
 
     @Provides
     @Singleton
-    fun provideClock(): Clock = Clock.systemDefaultZone()
+    fun provideClock(): Clock = DeviceClock
 }
