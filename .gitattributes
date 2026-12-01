@@ -1,0 +1,3 @@
+# Keep downloaded source data byte-for-byte as published.
+seed/external/** -text
+*.db binary

@@ -1,0 +1,341 @@
+"""Checks on the database built from the committed seed sources."""
+
+import csv
+import json
+import re
+import shutil
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+import build_seed as bs
+from build_seed import SeedError
+
+SEED_DIR = bs.DEFAULT_SEED_DIR
+
+
+@pytest.fixture(scope="session")
+def built_bytes():
+    return bs.build_bytes(SEED_DIR)
+
+
+@pytest.fixture(scope="session")
+def db(built_bytes, tmp_path_factory):
+    path = tmp_path_factory.mktemp("seed") / "sous-seed.db"
+    path.write_bytes(built_bytes)
+    # A scratch copy, opened read-write: older SQLite versions need write
+    # access to run integrity_check on an FTS4 table.
+    con = sqlite3.connect(path)
+    con.row_factory = sqlite3.Row
+    yield con
+    con.close()
+
+
+@pytest.fixture(scope="session")
+def ingredients(db):
+    return db.execute("SELECT * FROM ingredient ORDER BY id").fetchall()
+
+
+def read_source(name):
+    with (SEED_DIR / name).open(encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+# -- reproducibility -----------------------------------------------------------
+
+def test_committed_database_is_up_to_date(built_bytes):
+    committed = bs.DEFAULT_OUT
+    assert committed.is_file(), "run python3 tools/build_seed.py"
+    assert bs.is_up_to_date(committed, built_bytes), (
+        "app/src/main/assets/seed/sous-seed.db is stale: run python3 tools/build_seed.py and commit it"
+    )
+
+
+def test_contents_comparison_spots_changes(built_bytes, tmp_path):
+    path = tmp_path / "changed.db"
+    path.write_bytes(built_bytes)
+    con = sqlite3.connect(path)
+    con.execute("UPDATE ingredient SET fridge_days = fridge_days + 1 WHERE seed_key = 'milk'")
+    con.commit()
+    con.close()
+    assert bs.database_contents(path.read_bytes()) != bs.database_contents(built_bytes)
+    assert not bs.is_up_to_date(path, built_bytes)
+
+
+def test_rebuild_is_byte_identical(built_bytes):
+    assert bs.build_bytes(SEED_DIR) == built_bytes
+
+
+def test_source_row_order_does_not_matter(built_bytes, tmp_path):
+    shuffled = tmp_path / "seed"
+    shutil.copytree(SEED_DIR, shuffled)
+    for path in shuffled.glob("*.csv"):
+        header, *rows = path.read_text(encoding="utf-8").splitlines()
+        path.write_text("\n".join([header, *reversed(rows)]) + "\n", encoding="utf-8")
+    fk = shuffled / "external" / "foodkeeper.json"
+    doc = json.loads(fk.read_text(encoding="utf-8"))
+    for sheet in doc["sheets"]:
+        sheet["data"].reverse()
+    fk.write_text(json.dumps(doc), encoding="utf-8")
+    assert bs.build_bytes(shuffled) == built_bytes
+
+
+def test_database_settings(db):
+    assert db.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+    assert db.execute("PRAGMA encoding").fetchone()[0] == "UTF-8"
+    assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_seed_version(db):
+    rows = db.execute("SELECT version FROM seed_version").fetchall()
+    assert [r[0] for r in rows] == [int((SEED_DIR / "VERSION").read_text())]
+
+
+# -- ingredients ---------------------------------------------------------------
+
+def test_sample_has_ingredients(ingredients):
+    assert len(ingredients) >= 10
+
+
+def test_every_ingredient_has_required_fields(db, ingredients):
+    category_ids = {r[0] for r in db.execute("SELECT id FROM category")}
+    for row in ingredients:
+        assert row["category_id"] in category_ids, row["seed_key"]
+        assert row["tracking_mode"] in bs.TRACKING_MODES, row["seed_key"]
+        assert row["base_unit"] in bs.BASE_UNITS, row["seed_key"]
+        assert row["usual_location"] in bs.LOCATIONS, row["seed_key"]
+        assert row["shelf_life_source"] in (bs.SOURCE_HEALTH_CANADA, bs.SOURCE_FOODKEEPER), row["seed_key"]
+        assert row["protein"] in (None, *bs.PROTEINS), row["seed_key"]
+        assert row["user_modified"] == 0
+        assert row["keep_stocked_min"] is None
+        assert (row["each_unit_name"] is not None) == (row["base_unit"] == "EACH"), row["seed_key"]
+
+
+def test_shelf_lives_positive_or_empty(ingredients):
+    for row in ingredients:
+        for column in ("pantry_days", "fridge_days", "freezer_days", "opened_days"):
+            assert row[column] is None or row[column] > 0, (row["seed_key"], column)
+        assert (row["opened_days"] is None) == (row["opened_location"] is None), row["seed_key"]
+        assert row["opened_location"] in (None, *bs.LOCATIONS)
+
+
+def test_usual_location_has_a_shelf_life(ingredients):
+    for row in ingredients:
+        days = {"PANTRY": row["pantry_days"], "FRIDGE": row["fridge_days"], "FREEZER": row["freezer_days"]}
+        if row["never_expires"]:
+            assert set(days.values()) == {None}, row["seed_key"]
+        else:
+            assert days[row["usual_location"]] is not None, row["seed_key"]
+
+
+def test_health_canada_override_applied_with_lower_bound(db):
+    hc = read_source("health-canada.csv")
+    assert hc, "sample should exercise Health Canada overrides"
+    for source in hc:
+        row = db.execute("SELECT * FROM ingredient WHERE seed_key = ?", (source["seed_key"],)).fetchone()
+        assert row["shelf_life_source"] == "HEALTH_CANADA"
+        for column, cell in (("fridge_days", source["fridge"]), ("freezer_days", source["freezer"])):
+            if cell.lower() == "none":
+                assert row[column] is None, (source["seed_key"], column)
+            elif cell:
+                low = int(re.match(r"\d+", cell).group())
+                assert row[column] == low * bs.UNIT_DAYS[re.search(r"(day|week|month|year)", cell).group(1)]
+
+
+def test_ingredients_without_health_canada_use_foodkeeper(db):
+    hc_keys = {r["seed_key"] for r in read_source("health-canada.csv")}
+    for row in db.execute("SELECT seed_key, shelf_life_source FROM ingredient"):
+        expected = "HEALTH_CANADA" if row["seed_key"] in hc_keys else "FOODKEEPER"
+        assert row["shelf_life_source"] == expected, row["seed_key"]
+
+
+def test_seed_keys_unique_and_well_formed(ingredients):
+    keys = [r["seed_key"] for r in ingredients]
+    assert len(keys) == len(set(keys))
+    for key in keys:
+        assert bs.SEED_KEY_RE.match(key), key
+
+
+def test_seed_keys_match_sources_and_ids_follow_key_order(ingredients):
+    source_keys = sorted(r["seed_key"] for r in read_source("ingredients.csv"))
+    assert [r["seed_key"] for r in ingredients] == source_keys
+    assert [r["id"] for r in ingredients] == list(range(1, len(source_keys) + 1))
+
+
+def test_category_tracking_defaults(db):
+    level = {r[0] for r in db.execute(
+        "SELECT name FROM category WHERE default_tracking_mode = 'LEVEL'")}
+    assert level == {"Spices & Seasonings", "Oils & Condiments"}
+    assert db.execute("SELECT COUNT(*) FROM category").fetchone()[0] == 10
+
+
+# -- aliases, units, search ------------------------------------------------------
+
+def test_aliases_unique_normalised_and_not_names(db):
+    aliases = [r[0] for r in db.execute("SELECT alias FROM ingredient_alias")]
+    assert len(aliases) == len(set(aliases))
+    names = {r[0].lower() for r in db.execute("SELECT name FROM ingredient")}
+    for alias in aliases:
+        assert alias == " ".join(alias.split()).lower(), alias
+        assert alias not in names, alias
+    assert db.execute("SELECT COUNT(*) FROM ingredient_alias WHERE is_seeded != 1").fetchone()[0] == 0
+
+
+def test_unit_factors_positive(db):
+    rows = db.execute("SELECT unit, factor, is_seeded FROM ingredient_unit").fetchall()
+    assert rows
+    for unit, factor, seeded in rows:
+        assert factor > 0, unit
+        assert seeded == 1
+
+
+@pytest.mark.parametrize("query, name", [
+    ("scallion", "Green onion"),
+    ("coriander", "Cilantro"),
+    ("garlic", "Garlic"),
+    ("evoo", "Olive oil"),
+    ("flour", "All-purpose flour"),
+])
+def test_search_finds_names_and_aliases(db, query, name):
+    rows = db.execute(
+        "SELECT i.name FROM ingredient_fts f JOIN ingredient i ON i.id = f.rowid WHERE ingredient_fts MATCH ?",
+        (query,),
+    ).fetchall()
+    assert name in [r[0] for r in rows]
+
+
+def test_fts_has_one_row_per_ingredient(db):
+    ids = [r[0] for r in db.execute("SELECT id FROM ingredient ORDER BY id")]
+    assert [r[0] for r in db.execute("SELECT rowid FROM ingredient_fts ORDER BY rowid")] == ids
+
+
+# -- nutrition -------------------------------------------------------------------
+
+def test_every_ingredient_linked_or_intentionally_unlinked(db):
+    links = {r["seed_key"]: r for r in read_source("cnf-links.csv")}
+    nutrition = {r["seed_key"]: r for r in db.execute(
+        "SELECT i.seed_key, n.* FROM ingredient i LEFT JOIN ingredient_nutrition n ON n.ingredient_id = i.id")}
+    assert set(links) == set(nutrition)
+    for key, link in links.items():
+        if link["cnf_food_code"]:
+            assert nutrition[key]["cnf_food_code"] == int(link["cnf_food_code"]), key
+            assert nutrition[key]["source"] == "SEED"
+        else:
+            assert link["note"], key
+            assert nutrition[key]["ingredient_id"] is None, key
+    assert any(not link["cnf_food_code"] for link in links.values()), "sample should exercise an unlinked ingredient"
+
+
+def test_nutrients_non_negative(db):
+    columns = [c for c, _, _ in bs.CNF_NUTRIENTS]
+    for table in ("ingredient_nutrition", "cnf_food"):
+        for row in db.execute(f"SELECT {', '.join(columns)} FROM {table}"):
+            for column, value in zip(columns, row):
+                assert value is None or value >= 0, (table, column)
+
+
+def test_nutrition_matches_cnf_reference(db):
+    columns = [c for c, _, _ in bs.CNF_NUTRIENTS]
+    differs = " OR ".join(["n.cnf_food_name IS NOT c.name", *(f"n.{c} IS NOT c.{c}" for c in columns)])
+    mismatched = db.execute(
+        f"SELECT n.ingredient_id FROM ingredient_nutrition n JOIN cnf_food c ON c.food_code = n.cnf_food_code "
+        f"WHERE {differs}"
+    ).fetchall()
+    assert mismatched == []
+    assert db.execute("SELECT COUNT(*) FROM ingredient_nutrition WHERE serving_grams <= 0").fetchone()[0] == 0
+
+
+def test_nutrition_golden_values(db):
+    # All-purpose flour links CNF food code 6642, whose FoodID is 501865:
+    # catches joining nutrient amounts on the wrong id.
+    row = db.execute(
+        "SELECT n.* FROM ingredient_nutrition n JOIN ingredient i ON i.id = n.ingredient_id "
+        "WHERE i.seed_key = 'all-purpose-flour'").fetchone()
+    assert row["cnf_food_code"] == 6642
+    assert row["cnf_food_name"] == "Grains, wheat flour, white, all purpose, unbleached"
+    assert (row["calories_kcal"], row["protein_g"], row["carbohydrate_g"], row["iron_mg"]) == (366, 12.17, 72.35, 4.99)
+    assert row["serving_grams"] == 30
+
+
+def test_sat_trans_is_sum_of_saturated_and_trans(db):
+    # Butter, regular (CNF 118) reports both.
+    value = db.execute("SELECT sat_trans_fat_g FROM cnf_food WHERE food_code = 118").fetchone()[0]
+    assert value == pytest.approx(51.368 + 4.639)
+
+
+def test_cuisines(db):
+    names = [r[0] for r in db.execute("SELECT name FROM cuisine ORDER BY id")]
+    assert names == sorted(names, key=str.lower)
+    assert "Italian" in names
+
+
+# -- source validation -----------------------------------------------------------
+
+def copy_seed(tmp_path: Path) -> Path:
+    dest = tmp_path / "seed"
+    shutil.copytree(SEED_DIR, dest)
+    return dest
+
+
+def append_line(path: Path, line: str) -> None:
+    with path.open("a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+@pytest.mark.parametrize(
+    "file, line, message",
+    [
+        ("aliases.csv", "garlic,scallion", "already used by 'green-onion'"),
+        ("aliases.csv", "garlic,Cilantro", "is the name of 'cilantro'"),
+        ("aliases.csv", "nope,thing", "unknown seed_key"),
+        ("units.csv", "garlic,head,0", "greater than 0"),
+        ("units.csv", "salt,g,2", "already the base unit"),
+        ("units.csv", "garlic,bulb,1", "already the base unit"),
+        ("units.csv", "garlic,clove,1/12", "duplicate unit"),
+        ("ingredients.csv", "Bad Key,Bad,Produce,,,each,,,,1", "seed_key"),
+        ("ingredients.csv", "garlic,Garlic 2,Produce,,,bulb,PANTRY,,,1", "duplicate seed_key"),
+        ("ingredients.csv", "leek,Leek,Veg,,,,,,,2", "unknown category"),
+        ("ingredients.csv", "leek,Leek,Produce,,,stalk,,,PROTEINISH,2", "PROTEINISH"),
+        ("health-canada.csv", "milk,Milk again,1 day,", "duplicate seed_key"),
+        ("health-canada.csv", "garlic,Garlic,about a week,", "can't read duration"),
+        ("cnf-links.csv", "garlic,2394,3,", "duplicate seed_key"),
+        ("cuisines.csv", "italian", "duplicate cuisine"),
+    ],
+)
+def test_bad_sources_fail_the_build(tmp_path, file, line, message):
+    seed = copy_seed(tmp_path)
+    append_line(seed / file, line)
+    with pytest.raises(SeedError, match=re.escape(message)):
+        bs.load_seed(seed)
+
+
+def test_ingredient_missing_from_cnf_links_fails(tmp_path):
+    seed = copy_seed(tmp_path)
+    append_line(seed / "ingredients.csv", "leek,Leek,Produce,,,stalk,,,,2")
+    with pytest.raises(SeedError, match="no row for leek"):
+        bs.load_seed(seed)
+
+
+def test_unknown_cnf_code_fails(tmp_path):
+    seed = copy_seed(tmp_path)
+    path = seed / "cnf-links.csv"
+    path.write_text(path.read_text(encoding="utf-8").replace("garlic,2394,", "garlic,999999,"), encoding="utf-8")
+    with pytest.raises(SeedError, match="999999"):
+        bs.load_seed(seed)
+
+
+def test_links_report(capsys):
+    assert bs.main(["--links"]) == 0
+    out = capsys.readouterr().out
+    assert "garlic\tGarlic\t1: Garlic\t2394: Garlic, raw" in out
+    assert "garam-masala" in out and "(unlinked)" in out
+
+
+def test_check_mode(tmp_path, built_bytes, capsys):
+    out = tmp_path / "sous-seed.db"
+    assert bs.main(["--out", str(out), "--check"]) == 1
+    assert bs.main(["--out", str(out)]) == 0
+    assert out.read_bytes() == built_bytes
+    assert bs.main(["--out", str(out), "--check"]) == 0

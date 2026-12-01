@@ -1,0 +1,18 @@
+FoodID,FoodCode,FoodGroupID,FoodSourceID,FoodDescription,FoodDescriptionF,FoodDateOfEntry,FoodDateOfPublication,CountryCode,ScientificName
+61,61,1,0,"Milk, fluid, partly skimmed, 2% M.F.","Lait, partiellement écrémé, liquide, 2% M.G.",1981-01-01,,01079,
+118,118,1,3,"Butter, regular","Beurre, salé",1981-01-01,,01001,
+125,125,1,24,"Egg, chicken, whole, fresh or frozen, raw","Oeuf, poule, entier, frais ou congelé, cru",1989-01-01,1999-02-01,01123,
+182,182,2,0,"Spices, cumin seed","Épices, cumin, graines",1981-01-01,,02014,Cuminum cyminum
+214,214,2,0,"Salt, table","Sel, table",1995-01-01,,02047,
+422,422,4,0,"Vegetable oil, olive","Huile végétale, olive",1981-01-01,,04053,
+841,841,5,0,"Chicken, broiler, breast, skinless, boneless, meat, raw","Poulet à griller, poitrine, sans la peau, désossée, viande, crue",1996-01-01,,05062,Gallus gallus
+2067,2067,11,0,"Coriander (cilantro), raw","Coriandre (cilantro), crue",1985-01-01,,11165,Coriandrum sativum
+2144,2144,11,0,"Onion, spring (green) or scallion (includes tops and bulb), raw","Oignon, vert (inclus le bout et le bulbe), cru",1989-01-01,,11291,Allium cepa or Allium fistulosum
+2151,2151,11,0,"Peas, green, frozen, unprepared","Pois, petits (verts), congelés, non préparés",1985-01-01,,11312,
+2394,2394,11,3,"Garlic, raw","Ail, cru",1985-01-01,,11215,Allium sativum
+2412,2412,11,3,"Peas, green, frozen, boiled, drained","Pois, petits (verts), congelés, bouillis, égouttés",1985-01-01,,11313,
+2462,2462,11,3,"Tomato, red, ripe, canned, whole","Tomate, rouge, mûre, conserve, entière",1985-01-01,,11531,
+2786,2786,13,1,"Beef, ground, regular, raw","Boeuf, haché, régulier, cru",1988-01-01,1999-03-01,13309,
+3182,3182,15,3,"Fish, salmon, atlantic, farmed, raw","Poisson, saumon, atlantique, élevage, cru",1994-01-01,,15236,Salmo salar L.
+4445,4445,20,38,"Grains, wheat flour, white, bread flour","Grains céréaliers, farine de blé, blanche, farine à pain",1990-01-01,,,
+501865,6642,20,38,"Grains, wheat flour, white, all purpose, unbleached","Grains céréaliers, farine de blé, blanche, tout usage, non blanchie",2009-05-14,,,

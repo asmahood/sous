@@ -1,0 +1,16 @@
+seed_key,name,category,tracking_mode,base_unit,each_unit_name,usual_location,never_expires,protein,foodkeeper_id
+garlic,Garlic,Produce,,,bulb,PANTRY,,,1
+green-onion,Green onion,Produce,,,stalk,,,,2
+cilantro,Cilantro,Produce,,GRAM,,,,,3
+chicken-breast,Chicken breast,Meat & Poultry,,,,,,CHICKEN,4
+ground-beef,Ground beef,Meat & Poultry,,,,,,BEEF,5
+salmon,Salmon,Seafood,,,,,,FISH,6
+milk,Milk,Dairy & Eggs,,MILLILITRE,,,,,7
+egg,Egg,Dairy & Eggs,,EACH,egg,,,EGGS,8
+butter,Butter,Dairy & Eggs,,,,,,,15
+all-purpose-flour,All-purpose flour,Grains & Baking,LEVEL,,,,,,9
+salt,Salt,Spices & Seasonings,,,,,yes,,10
+garam-masala,Garam masala,Spices & Seasonings,,,,,,,14
+olive-oil,Olive oil,Oils & Condiments,,,,,,,11
+canned-tomatoes,Canned tomatoes,Canned & Jarred,,,can,,,,12
+frozen-peas,Frozen peas,Frozen,,,,,,VEGETABLES,13

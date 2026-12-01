@@ -1,0 +1,11 @@
+name,sort_order,default_tracking_mode,default_base_unit,default_location,default_pantry,default_fridge,default_freezer
+Produce,1,EXACT,EACH,FRIDGE,,5 days,8 months
+Meat & Poultry,2,EXACT,GRAM,FRIDGE,,2 days,4 months
+Seafood,3,EXACT,GRAM,FRIDGE,,1 day,2 months
+Dairy & Eggs,4,EXACT,GRAM,FRIDGE,,1 week,
+Grains & Baking,5,EXACT,GRAM,PANTRY,6 months,,
+Spices & Seasonings,6,LEVEL,GRAM,PANTRY,1 year,,
+Oils & Condiments,7,LEVEL,MILLILITRE,PANTRY,6 months,,
+Canned & Jarred,8,EXACT,EACH,PANTRY,1 year,,
+Frozen,9,EXACT,GRAM,FREEZER,,,8 months
+Other,10,EXACT,EACH,PANTRY,1 month,,
