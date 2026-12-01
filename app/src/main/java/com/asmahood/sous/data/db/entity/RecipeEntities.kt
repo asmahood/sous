@@ -11,6 +11,10 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import java.time.Instant
 
+/**
+ * [seasoning], [marinateMinHours] and [marinateMaxHours] are used from release
+ * 1.1; created now so 1.1 needs no migration.
+ */
 @Entity(tableName = "recipe")
 data class RecipeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -24,11 +28,8 @@ data class RecipeEntity(
     @ColumnInfo(name = "main_protein") val mainProtein: Protein?,
     @ColumnInfo(name = "leftovers_keep_days") val leftoversKeepDays: Int?,
     @ColumnInfo(name = "freezes_well") val freezesWell: Boolean,
-    /** 1.1. */
     val seasoning: Seasoning,
-    /** 1.1. */
     @ColumnInfo(name = "marinate_min_hours") val marinateMinHours: Double?,
-    /** 1.1. */
     @ColumnInfo(name = "marinate_max_hours") val marinateMaxHours: Double?,
     val source: RecipeSource,
     @ColumnInfo(name = "source_url") val sourceUrl: String?,
@@ -149,7 +150,7 @@ data class RecipeTagEntity(
     @ColumnInfo(name = "tag_id") val tagId: Long,
 )
 
-/** 1.1. */
+/** Used from release 1.1; created now so 1.1 needs no migration. */
 @Entity(
     tableName = "recipe_suits",
     primaryKeys = ["recipe_id", "protein"],
@@ -167,7 +168,7 @@ data class RecipeSuitsEntity(
     val protein: Protein,
 )
 
-/** 1.1. */
+/** Used from release 1.1; created now so 1.1 needs no migration. */
 @Entity(
     tableName = "cook_note",
     foreignKeys = [

@@ -157,7 +157,7 @@ data class IngredientFtsEntity(
     val aliases: String,
 )
 
-/** 1.1. */
+/** Used from release 1.1; created now so 1.1 needs no migration. */
 @Entity(
     tableName = "substitution",
     foreignKeys = [
@@ -183,8 +183,9 @@ data class SubstitutionEntity(
 )
 
 /**
- * 1.1. Deleting an ingredient used as a replacement part is blocked: dropping
- * the part would silently change what the substitution means.
+ * Used from release 1.1; created now so 1.1 needs no migration. Deleting an
+ * ingredient used as a replacement part is blocked: dropping the part would
+ * silently change what the substitution means.
  */
 @Entity(
     tableName = "substitution_part",

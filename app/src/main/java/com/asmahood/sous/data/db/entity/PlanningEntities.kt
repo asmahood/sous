@@ -77,7 +77,7 @@ data class PlanSlotEntity(
     @ColumnInfo(name = "consumed_at") val consumedAt: Instant?,
 )
 
-/** 1.1. */
+/** Used from release 1.1; created now so 1.1 needs no migration. */
 @Entity(
     tableName = "meal_substitution",
     primaryKeys = ["meal_id", "recipe_ingredient_id"],

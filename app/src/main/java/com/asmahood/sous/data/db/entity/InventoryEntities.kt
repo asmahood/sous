@@ -54,7 +54,7 @@ data class InventoryItemEntity(
     val kind: InventoryKind,
     @ColumnInfo(name = "ingredient_id") val ingredientId: Long?,
     @ColumnInfo(name = "meal_id") val mealId: Long?,
-    /** PREPARED items (1.1). */
+    /** Set for PREPARED items, which are used from release 1.1. */
     @ColumnInfo(name = "recipe_id") val recipeId: Long?,
     /** Label of a leftover or prepared item; null for ingredient batches. */
     val name: String?,
