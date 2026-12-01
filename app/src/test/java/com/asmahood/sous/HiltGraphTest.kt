@@ -1,5 +1,7 @@
 package com.asmahood.sous
 
+import com.asmahood.sous.data.settings.OfflineSettingsRepository
+import com.asmahood.sous.data.settings.SettingsRepository
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -7,6 +9,7 @@ import java.time.Clock
 import javax.inject.Inject
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -30,6 +33,12 @@ class HiltGraphTest {
     @Inject
     lateinit var sameClock: Clock
 
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
+
+    @Inject
+    lateinit var sameSettingsRepository: SettingsRepository
+
     @Before
     fun setUp() {
         hiltRule.inject()
@@ -38,6 +47,12 @@ class HiltGraphTest {
     @Test
     fun `clock is a singleton`() {
         assertSame(clock, sameClock)
+    }
+
+    @Test
+    fun `settings repository is a datastore-backed singleton`() {
+        assertTrue(settingsRepository is OfflineSettingsRepository)
+        assertSame(settingsRepository, sameSettingsRepository)
     }
 
     @Test
