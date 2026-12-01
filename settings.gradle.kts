@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Sous"
 include(":app")
+include(":engine")
