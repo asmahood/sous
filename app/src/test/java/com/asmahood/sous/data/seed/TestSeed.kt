@@ -1,0 +1,168 @@
+package com.asmahood.sous.data.seed
+
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import java.io.File
+
+/**
+ * Builds a small seed database file with the real seed schema
+ * (`tools/seed_schema.sql`). Like `tools/build_seed.py`, ingredient ids follow
+ * `seed_key` order, so adding an ingredient renumbers the ones after it.
+ */
+class TestSeed(private val version: Int) {
+
+    class Ingredient(
+        val seedKey: String,
+        val name: String,
+        val category: String,
+        val fridgeDays: Int?,
+        val shelfLifeSource: String,
+        val protein: String?,
+        val aliases: List<String>,
+        val units: Map<String, Double>,
+        val caloriesKcal: Double?,
+    )
+
+    private val categories = mutableListOf<String>()
+    private val ingredients = mutableListOf<Ingredient>()
+    private val cuisines = mutableListOf<String>()
+    private val cnfFoods = mutableMapOf<Int, String>()
+
+    fun category(name: String) = apply { categories += name }
+
+    fun ingredient(
+        seedKey: String,
+        name: String,
+        category: String = "Produce",
+        fridgeDays: Int? = 7,
+        shelfLifeSource: String = "FOODKEEPER",
+        protein: String? = null,
+        aliases: List<String> = emptyList(),
+        units: Map<String, Double> = emptyMap(),
+        caloriesKcal: Double? = null,
+    ) = apply {
+        ingredients += Ingredient(
+            seedKey, name, category, fridgeDays, shelfLifeSource, protein, aliases, units, caloriesKcal,
+        )
+    }
+
+    fun cuisine(name: String) = apply { cuisines += name }
+
+    fun cnfFood(code: Int, name: String) = apply { cnfFoods[code] = name }
+
+    fun writeTo(file: File): File {
+        file.delete()
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            schemaStatements().forEach(db::execSQL)
+            db.insert("seed_version", null, ContentValues().apply { put("version", version) })
+            val categoryIds = categories.mapIndexed { index, name ->
+                name to db.insertOrThrow(
+                    "category",
+                    null,
+                    ContentValues().apply {
+                        put("name", name)
+                        put("sort_order", index)
+                        put("default_tracking_mode", "EXACT")
+                        put("default_base_unit", "GRAM")
+                        put("default_location", "FRIDGE")
+                        put("default_fridge_days", 7)
+                    },
+                )
+            }.toMap()
+            ingredients.sortedBy { it.seedKey }.forEachIndexed { index, ing ->
+                val id = index + 1L
+                db.insertOrThrow(
+                    "ingredient",
+                    null,
+                    ContentValues().apply {
+                        put("id", id)
+                        put("name", ing.name)
+                        put("category_id", categoryIds.getValue(ing.category))
+                        put("tracking_mode", "EXACT")
+                        put("base_unit", "GRAM")
+                        put("usual_location", "FRIDGE")
+                        put("fridge_days", ing.fridgeDays)
+                        put("never_expires", 0)
+                        put("shelf_life_source", ing.shelfLifeSource)
+                        put("protein", ing.protein)
+                        put("seed_key", ing.seedKey)
+                        put("user_modified", 0)
+                    },
+                )
+                ing.aliases.forEach { alias ->
+                    db.insertOrThrow(
+                        "ingredient_alias",
+                        null,
+                        ContentValues().apply {
+                            put("ingredient_id", id)
+                            put("alias", alias)
+                            put("is_seeded", 1)
+                        },
+                    )
+                }
+                ing.units.forEach { (unit, factor) ->
+                    db.insertOrThrow(
+                        "ingredient_unit",
+                        null,
+                        ContentValues().apply {
+                            put("ingredient_id", id)
+                            put("unit", unit)
+                            put("factor", factor)
+                            put("is_seeded", 1)
+                        },
+                    )
+                }
+                ing.caloriesKcal?.let { kcal ->
+                    db.insertOrThrow(
+                        "ingredient_nutrition",
+                        null,
+                        ContentValues().apply {
+                            put("ingredient_id", id)
+                            put("cnf_food_code", 1000 + id)
+                            put("cnf_food_name", "${ing.name}, raw")
+                            put("calories_kcal", kcal)
+                            put("source", "SEED")
+                        },
+                    )
+                }
+            }
+            cuisines.forEach { name ->
+                db.insertOrThrow(
+                    "cuisine",
+                    null,
+                    ContentValues().apply {
+                        put("name", name)
+                        put("is_seeded", 1)
+                    },
+                )
+            }
+            cnfFoods.forEach { (code, name) ->
+                db.insertOrThrow(
+                    "cnf_food",
+                    null,
+                    ContentValues().apply {
+                        put("food_code", code)
+                        put("name", name)
+                        put("protein_g", 3.5)
+                    },
+                )
+            }
+        }
+        return file
+    }
+
+    private companion object {
+        /** The seed schema, shared with tools/build_seed.py. Tests run from the app module. */
+        fun schemaStatements(): List<String> {
+            val schema = generateSequence(File("").absoluteFile) { it.parentFile }
+                .map { File(it, "tools/seed_schema.sql") }
+                .first { it.isFile }
+            return schema.readLines()
+                .filterNot { it.trimStart().startsWith("--") }
+                .joinToString("\n")
+                .split(";")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+        }
+    }
+}

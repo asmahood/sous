@@ -10,6 +10,8 @@ import com.asmahood.sous.data.db.dao.IngredientDao
 import com.asmahood.sous.data.db.dao.IngredientNutritionDao
 import com.asmahood.sous.data.db.dao.IngredientSearchDao
 import com.asmahood.sous.data.db.dao.IngredientUnitDao
+import com.asmahood.sous.data.seed.AssetSeedFile
+import com.asmahood.sous.data.seed.SeedDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -17,7 +19,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
-/** Provides the Room database and its DAOs. */
+/** Provides the Room database, its DAOs, and the bundled seed. */
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -50,4 +52,9 @@ object DatabaseModule {
 
     @Provides
     fun provideCuisineDao(db: SousDatabase): CuisineDao = db.cuisineDao()
+
+    @Provides
+    @Singleton
+    fun provideSeedDatabase(@ApplicationContext context: Context): SeedDatabase =
+        SeedDatabase(AssetSeedFile(context))
 }

@@ -36,6 +36,7 @@ import com.asmahood.sous.data.db.entity.RecipeTagEntity
 import com.asmahood.sous.data.db.entity.SubstitutionEntity
 import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
 import com.asmahood.sous.data.db.entity.TagEntity
+import com.asmahood.sous.data.seed.SeedMergeDao
 
 /**
  * The app's database. Holds every table through 1.2 so later releases need no
@@ -88,6 +89,7 @@ abstract class SousDatabase : RoomDatabase() {
     abstract fun ingredientNutritionDao(): IngredientNutritionDao
     abstract fun ingredientSearchDao(): IngredientSearchDao
     abstract fun cuisineDao(): CuisineDao
+    abstract fun seedMergeDao(): SeedMergeDao
 
     companion object {
         const val NAME = "sous.db"
