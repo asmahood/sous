@@ -11,9 +11,11 @@ import java.time.LocalDate
  * - [InventoryKind.LEFTOVER]: [mealId], the meal that produced it.
  * - [InventoryKind.PREPARED]: [recipeId], the recipe it was made from (1.1).
  *
+ * Only the kind's own id is set.
+ *
  * Exactly one of [amount] and [level] is set: [amount] for exact-tracked
- * ingredients (in base units) and leftovers (in portions), [level] for
- * level-tracked items.
+ * ingredients (in base units) and leftovers (in portions, always), [level] for
+ * level-tracked ingredients and prepared items (always).
  *
  * Serializable so an [InventoryEvent] can keep a JSON snapshot of the item for undo.
  */
@@ -40,12 +42,20 @@ data class InventoryItem(
     val frozenAt: Instant? = null,
 ) {
     init {
-        when (kind) {
-            InventoryKind.INGREDIENT -> require(ingredientId != null) { "an ingredient batch needs ingredientId" }
-            InventoryKind.LEFTOVER -> require(mealId != null) { "a leftover needs mealId" }
-            InventoryKind.PREPARED -> require(recipeId != null) { "a prepared item needs recipeId" }
+        val ownId = when (kind) {
+            InventoryKind.INGREDIENT -> ingredientId
+            InventoryKind.LEFTOVER -> mealId
+            InventoryKind.PREPARED -> recipeId
+        }
+        require(ownId != null && listOfNotNull(ingredientId, mealId, recipeId).size == 1) {
+            "a $kind item needs only its own id: ingredientId=$ingredientId, mealId=$mealId, recipeId=$recipeId"
         }
         require((amount == null) != (level == null)) { "exactly one of amount and level must be set" }
+        when (kind) {
+            InventoryKind.LEFTOVER -> require(amount != null) { "a leftover is counted in portions" }
+            InventoryKind.PREPARED -> require(level != null) { "a prepared item is level-tracked" }
+            InventoryKind.INGREDIENT -> Unit
+        }
         require(amount == null || amount >= 0) { "amount must not be negative, was $amount" }
     }
 }

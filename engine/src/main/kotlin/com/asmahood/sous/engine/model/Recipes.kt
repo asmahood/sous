@@ -18,8 +18,8 @@ data class Recipe(
     /** How the main is seasoned ahead of cooking (1.1). */
     val seasoning: Seasoning = Seasoning.NONE,
     /** Marinating window in hours (1.1). */
-    val marinateMinHours: Int? = null,
-    val marinateMaxHours: Int? = null,
+    val marinateMinHours: Double? = null,
+    val marinateMaxHours: Double? = null,
     val source: RecipeSource,
     val sourceUrl: String? = null,
     val createdAt: Instant,
@@ -44,7 +44,11 @@ data class RecipeIngredient(
     val unit: String? = null,
     val prepNote: String? = null,
     val optional: Boolean = false,
-)
+) {
+    init {
+        require(amount != null || unit == null) { "a \"to taste\" line has no unit" }
+    }
+}
 
 /** One method step of a recipe. */
 data class RecipeStep(

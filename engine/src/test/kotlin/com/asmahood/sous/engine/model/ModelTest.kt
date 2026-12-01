@@ -63,9 +63,35 @@ class ModelTest {
     }
 
     @Test
-    fun `grocery overlays need something to point at`() {
+    fun `a to-taste recipe line has no unit`() {
+        val line = RecipeIngredient(recipeId = 1, position = 0, originalText = "Salt", ingredientId = 5)
+        shouldThrow<IllegalArgumentException> { line.copy(unit = "tsp") }
+        line.copy(amount = 1.0, unit = "tsp").unit shouldBe "tsp"
+    }
+
+    @Test
+    fun `marinating window allows fractional hours`() {
+        val recipe = Recipe(
+            name = "Lime marinade", type = RecipeType.MARINADE, servings = 4, source = RecipeSource.MANUAL,
+            marinateMinHours = 0.5, marinateMaxHours = 2.0, createdAt = now, updatedAt = now,
+        )
+        recipe.marinateMinHours shouldBe 0.5
+    }
+
+    @Test
+    fun `grocery overlays point at exactly one thing`() {
         shouldThrow<IllegalArgumentException> { GroceryManualItem(createdAt = now) }
-        shouldThrow<IllegalArgumentException> { GroceryCartEntry(tickedAt = now) }
+        shouldThrow<IllegalArgumentException> { GroceryManualItem(ingredientId = 1, text = "Eggs", createdAt = now) }
         GroceryManualItem(text = "Paper towels", createdAt = now).text shouldBe "Paper towels"
+
+        shouldThrow<IllegalArgumentException> { GroceryCartEntry(tickedAt = now) }
+        shouldThrow<IllegalArgumentException> { GroceryCartEntry(ingredientId = 1, manualItemId = 2, tickedAt = now) }
+        GroceryCartEntry(manualItemId = 2, tickedAt = now).manualItemId shouldBe 2
+
+        shouldThrow<IllegalArgumentException> { GroceryDismissal(ingredientId = 1, dismissedAt = now) }
+        shouldThrow<IllegalArgumentException> {
+            GroceryDismissal(ingredientId = 1, dismissedShortfall = 200.0, dismissedLevel = Level.LOW, dismissedAt = now)
+        }
+        GroceryDismissal(ingredientId = 1, dismissedLevel = Level.LOW, dismissedAt = now).dismissedLevel shouldBe Level.LOW
     }
 }

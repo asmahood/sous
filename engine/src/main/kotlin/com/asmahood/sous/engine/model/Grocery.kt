@@ -7,7 +7,7 @@ import java.time.Instant
  * are calculated; only what the user adds, ticks or dismisses is stored.
  */
 
-/** An item the user added: a catalog ingredient or free [text]. */
+/** An item the user added: either a catalog ingredient or free [text]. */
 data class GroceryManualItem(
     val id: Long = 0,
     val ingredientId: Long? = null,
@@ -20,11 +20,11 @@ data class GroceryManualItem(
     val createdAt: Instant,
 ) {
     init {
-        require(ingredientId != null || text != null) { "needs an ingredient or text" }
+        require((ingredientId == null) != (text == null)) { "needs exactly one of an ingredient or text" }
     }
 }
 
-/** Something ticked off as bought: an ingredient or a [GroceryManualItem]. */
+/** Something ticked off as bought: either an ingredient's auto item or a [GroceryManualItem]. */
 data class GroceryCartEntry(
     val id: Long = 0,
     val ingredientId: Long? = null,
@@ -34,12 +34,12 @@ data class GroceryCartEntry(
     val tickedAt: Instant,
 ) {
     init {
-        require(ingredientId != null || manualItemId != null) { "needs an ingredient or manual item" }
+        require((ingredientId == null) != (manualItemId == null)) { "needs exactly one of an ingredient or manual item" }
     }
 }
 
 /**
- * The user dismissed an ingredient's auto item, at a shortfall of
+ * The user dismissed an ingredient's auto item, either at a shortfall of
  * [dismissedShortfall] base units or at [dismissedLevel].
  */
 data class GroceryDismissal(
@@ -47,4 +47,10 @@ data class GroceryDismissal(
     val dismissedShortfall: Double? = null,
     val dismissedLevel: Level? = null,
     val dismissedAt: Instant,
-)
+) {
+    init {
+        require((dismissedShortfall == null) != (dismissedLevel == null)) {
+            "exactly one of dismissedShortfall and dismissedLevel must be set"
+        }
+    }
+}
