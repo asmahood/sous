@@ -25,9 +25,9 @@ The tests build the seed from `seed/` and check the result: required fields, she
 
 Source formats are described in [`seed/README.md`](../seed/README.md). The tables are defined in [`seed_schema.sql`](seed_schema.sql).
 
-- **Shelf life.** FoodKeeper gives pantry, fridge, freezer and after-opening times. A Health Canada row overrides fridge and freezer: a blank cell keeps FoodKeeper's value, and `none` clears it. `shelf_life_source` is `HEALTH_CANADA` if a Health Canada row applies, otherwise `FOODKEEPER`.
+- **Shelf life.** FoodKeeper gives pantry, fridge, freezer and after-opening times. A Health Canada row overrides fridge and freezer: a blank cell keeps FoodKeeper's value, and `none` clears it. Then `shelf-life-estimates.csv` fills locations both sources leave empty; filling a cell a source already set (or Health Canada cleared) is an error. `shelf_life_source` is `SOUS_ESTIMATE` if any estimate applies, else `HEALTH_CANADA` if a Health Canada row applies, otherwise `FOODKEEPER`.
 - **Durations.** Values must be between 1 day and 100 years. Ranges use the lower bound ("3-5 days" → 3). A month is 30 days and a year is 365. FoodKeeper periods shorter than a day ("2 hours") count as "not stored there". FoodKeeper's date-of-purchase (`DOP_`) periods are used only when the plain period is missing. NULL days means the ingredient isn't normally stored in that location.
-- **Never expires.** All shelf lives are left NULL. The ingredient still needs a `foodkeeper_id` (FoodKeeper covers salt, sugar, honey and so on).
+- **Never expires.** All shelf lives are left NULL, and estimates aren't allowed. The ingredient still needs a `foodkeeper_id` (FoodKeeper covers salt, sugar, honey and so on).
 - **Nutrition.** `ingredient_nutrition` holds the 12 Nutrition Facts nutrients per 100 g from the linked CNF food. `sat_trans_fat_g` is saturated + trans: NULL if saturated fat isn't reported, and unreported trans fat counts as 0. NULL means CNF doesn't report that nutrient. Intentionally unlinked ingredients get no row. `cnf_food` holds the whole CNF list for linking custom ingredients later.
 - **Ids.** Ingredient ids follow `seed_key` order, so adding an ingredient renumbers the ones after it. They are local to the seed file. The app must match seeded rows by `seed_key`, never by id, and must rebuild its own search rows instead of copying `ingredient_fts`.
 - **Search.** `ingredient_fts` (FTS4, unicode61) has one row per ingredient with `rowid` = ingredient id, the name, and its aliases joined with ", ".
@@ -41,7 +41,7 @@ Enum columns store these Kotlin enum constant names:
 | `tracking_mode`, `default_tracking_mode` | `EXACT`, `LEVEL` |
 | `base_unit`, `default_base_unit` | `GRAM`, `MILLILITRE`, `EACH` |
 | `usual_location`, `default_location`, `opened_location` | `PANTRY`, `FRIDGE`, `FREEZER` |
-| `shelf_life_source` | `HEALTH_CANADA`, `FOODKEEPER` (the app adds `CUSTOM` for user edits) |
+| `shelf_life_source` | `HEALTH_CANADA`, `FOODKEEPER`, `SOUS_ESTIMATE` (our own estimate, see `seed/shelf-life-estimates.csv`; the app adds `CUSTOM` for user edits) |
 | `protein` | `CHICKEN`, `BEEF`, `PORK`, `LAMB`, `FISH`, `SEAFOOD`, `TOFU`, `LEGUMES`, `EGGS`, `VEGETABLES` |
 | `ingredient_nutrition.source` | `SEED` (the app adds `USER`) |
 
@@ -50,4 +50,4 @@ Enum columns store these Kotlin enum constant names:
 Downloads go in `seed/external/` and are treated as untrusted data: they are only parsed and validated, never executed. Unpack downloads in a fresh empty directory, and run the scripts with `python3 -I` so nothing from that directory gets imported.
 
 - **Canadian Nutrient File:** download `cnf-fcen-csv.zip` from Health Canada, unzip it into an empty directory, then run `python3 -I tools/trim_cnf.py <that dir> seed/external/cnf`. This keeps only the 13 nutrient IDs the build uses (about 3 MB instead of 30 MB) in the original CSV format. Pass `--food-codes 2394,841,...` to keep only some foods.
-- **FoodKeeper:** save the FSIS FoodKeeper JSON export as `seed/external/foodkeeper.json`. Only products referenced from `ingredients.csv` are read.
+- **FoodKeeper:** save the FSIS FoodKeeper JSON export as `seed/external/foodkeeper.json`. Only products referenced from `ingredients.csv` are read. FSIS refuses automated downloads of `https://www.fsis.usda.gov/shared/data/EN/foodkeeper.json`, so the committed copy comes from the Internet Archive (`https://web.archive.org/web/<timestamp>id_/<that URL>`; the `id_` suffix returns the original bytes). The archive may serve it gzip-compressed: decompress it before saving. Record the capture date in `seed/README.md`. The export writes IDs as floats (`1.0`); the build accepts whole-number floats.

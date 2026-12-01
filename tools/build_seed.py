@@ -53,6 +53,7 @@ PROTEINS = (
 )
 SOURCE_HEALTH_CANADA = "HEALTH_CANADA"
 SOURCE_FOODKEEPER = "FOODKEEPER"
+SOURCE_ESTIMATE = "SOUS_ESTIMATE"
 NUTRITION_SOURCE_SEED = "SEED"
 
 SEED_KEY_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -220,6 +221,7 @@ HEALTH_CANADA_COLUMNS = ("seed_key", "health_canada_item", "fridge", "freezer")
 ALIAS_COLUMNS = ("seed_key", "alias")
 UNIT_COLUMNS = ("seed_key", "unit", "factor")
 CNF_LINK_COLUMNS = ("seed_key", "cnf_food_code", "serving_grams", "note")
+ESTIMATE_COLUMNS = ("seed_key", "location", "duration", "reason")
 CUISINE_COLUMNS = ("name",)
 
 
@@ -340,6 +342,30 @@ def load_health_canada(path: Path, ingredients: dict[str, IngredientSource]) -> 
             raise SeedError(f"{where}: no fridge or freezer value")
         overrides[key] = cells
     return overrides
+
+
+def load_estimates(path: Path, ingredients: dict[str, IngredientSource]) -> dict[str, dict[str, int]]:
+    """seed_key -> {location: days} for shelf lives neither source gives a number for.
+
+    Each row needs a reason. resolve_shelf_life() refuses an estimate for a
+    cell FoodKeeper or Health Canada already fills (or Health Canada clears).
+    """
+    estimates: dict[str, dict[str, int]] = {}
+    for where, row in read_csv(path, ESTIMATE_COLUMNS):
+        key = row["seed_key"]
+        if key not in ingredients:
+            raise SeedError(f"{where}: unknown seed_key {key!r}")
+        location = parse_enum(row["location"], LOCATIONS, where)
+        cells = estimates.setdefault(key, {})
+        if location in cells:
+            raise SeedError(f"{where}: duplicate estimate for {key!r} in {location}")
+        if not row["reason"]:
+            raise SeedError(f"{where}: reason is empty (say why the sources have no number)")
+        days = parse_duration(row["duration"], f"{where} duration")
+        if days is None:
+            raise SeedError(f"{where}: duration is empty")
+        cells[location] = days
+    return estimates
 
 
 def load_aliases(path: Path, ingredients: dict[str, IngredientSource]) -> dict[str, str]:
@@ -474,13 +500,24 @@ def load_foodkeeper(path: Path) -> dict[int, dict[str, object]]:
         record: dict[str, object] = {}
         for cell in raw:
             record.update(cell)
-        pid = record.get("ID")
-        if not isinstance(pid, int) or isinstance(pid, bool):
+        pid = _fk_id(record.get("ID"))
+        if pid is None:
             raise SeedError(f"{where}: missing integer ID")
         if pid in products:
             raise SeedError(f"{where}: duplicate ID {pid}")
         products[pid] = record
     return products
+
+
+def _fk_id(value: object) -> int | None:
+    """A product ID; the export writes whole numbers as floats (1.0)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return int(value)
+    return None
 
 
 def _fk_number(value: object, where: str) -> float | None:
@@ -531,8 +568,11 @@ def resolve_shelf_life(
     ingredient: IngredientSource,
     foodkeeper: dict[int, dict[str, object]],
     health_canada: dict[str, dict[str, int | None]],
+    estimates: dict[str, dict[str, int]] | None = None,
 ) -> ShelfLife:
-    """FoodKeeper gives the base values; Health Canada overrides fridge/freezer."""
+    """FoodKeeper gives the base values; Health Canada overrides fridge/freezer;
+    estimates fill locations neither source has a number for."""
+    estimate = (estimates or {}).get(ingredient.seed_key, {})
     days: dict[str, int | None] = {loc: None for loc in LOCATIONS}
     opened_days = opened_location = None
     if ingredient.foodkeeper_id is not None:
@@ -553,15 +593,31 @@ def resolve_shelf_life(
             if value is not None:
                 opened_days, opened_location = value, location
                 break
-    elif ingredient.seed_key not in health_canada:
-        raise SeedError(f"{ingredient.where}: {ingredient.seed_key!r} needs a foodkeeper_id or a Health Canada row")
+    elif ingredient.seed_key not in health_canada and not estimate:
+        raise SeedError(
+            f"{ingredient.where}: {ingredient.seed_key!r} needs a foodkeeper_id, a Health Canada row or an estimate"
+        )
 
     source = SOURCE_FOODKEEPER
     if ingredient.seed_key in health_canada:
         days.update(health_canada[ingredient.seed_key])
         source = SOURCE_HEALTH_CANADA
+    for location, value in estimate.items():
+        if days[location] is not None:
+            raise SeedError(
+                f"shelf-life-estimates.csv: {ingredient.seed_key!r} already has a {location} shelf life "
+                f"({days[location]} days) from its sources; estimates only fill gaps"
+            )
+        if location in health_canada.get(ingredient.seed_key, {}):
+            raise SeedError(
+                f"shelf-life-estimates.csv: Health Canada says not to keep {ingredient.seed_key!r} in {location}"
+            )
+        days[location] = value
+        source = SOURCE_ESTIMATE
 
     if ingredient.never_expires:
+        if estimate:
+            raise SeedError(f"shelf-life-estimates.csv: {ingredient.seed_key!r} never expires; drop its estimates")
         days = {loc: None for loc in LOCATIONS}
         opened_days = opened_location = None
     elif days[ingredient.usual_location] is None:
@@ -685,9 +741,10 @@ def load_seed(seed_dir: Path) -> Seed:
     categories = load_categories(seed_dir / "categories.csv")
     ingredients = load_ingredients(seed_dir / "ingredients.csv", categories)
     health_canada = load_health_canada(seed_dir / "health-canada.csv", ingredients)
+    estimates = load_estimates(seed_dir / "shelf-life-estimates.csv", ingredients)
     foodkeeper = load_foodkeeper(seed_dir / "external" / "foodkeeper.json")
     shelf_lives = {
-        key: resolve_shelf_life(ingredient, foodkeeper, health_canada)
+        key: resolve_shelf_life(ingredient, foodkeeper, health_canada, estimates)
         for key, ingredient in ingredients.items()
     }
     cnf_links = load_cnf_links(seed_dir / "cnf-links.csv", ingredients)

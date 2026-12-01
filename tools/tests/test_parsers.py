@@ -94,10 +94,20 @@ def test_load_foodkeeper_reads_product_sheet(tmp_path):
     assert products == {7: {"ID": 7, "Name": "Milk", "Refrigerate_Min": 7}}
 
 
+def test_load_foodkeeper_accepts_whole_float_ids(tmp_path):
+    # The real export writes IDs as floats (1.0).
+    path = tmp_path / "fk.json"
+    path.write_text(json.dumps({"sheets": [{"name": "Product", "data": [[{"ID": 7.0}, {"Name": "Milk"}]]}]}))
+    assert list(bs.load_foodkeeper(path)) == [7]
+
+
 @pytest.mark.parametrize(
     "doc",
     [
         [],
+        {"sheets": [{"name": "Product", "data": [[{"ID": 1.5}]]}]},
+        {"sheets": [{"name": "Product", "data": [[{"ID": True}]]}]},
+        {"sheets": [{"name": "Product", "data": [[{"ID": 1.0}], [{"ID": 1}]]}]},
         {"sheets": []},
         {"sheets": [{"name": "Product", "data": [{"ID": 1}]}]},
         {"sheets": [{"name": "Product", "data": [[{"Name": "no id"}]]}]},
@@ -185,6 +195,36 @@ def test_unknown_foodkeeper_id_is_an_error():
 def test_ingredient_needs_foodkeeper_or_health_canada():
     with pytest.raises(SeedError, match="needs a foodkeeper_id"):
         bs.resolve_shelf_life(ingredient(foodkeeper_id=None), FOODKEEPER, {})
+
+
+def test_estimate_fills_a_gap_and_marks_the_source():
+    life = bs.resolve_shelf_life(ingredient(usual_location="PANTRY"), FOODKEEPER, {},
+                                 {"chicken-breast": {"PANTRY": 3}})
+    assert life.days == {"PANTRY": 3, "FRIDGE": 1, "FREEZER": 270}
+    assert life.source == "SOUS_ESTIMATE"
+
+
+def test_estimate_alone_is_enough():
+    life = bs.resolve_shelf_life(ingredient(foodkeeper_id=None), FOODKEEPER, {}, {"chicken-breast": {"FRIDGE": 4}})
+    assert life.days == {"PANTRY": None, "FRIDGE": 4, "FREEZER": None}
+    assert life.source == "SOUS_ESTIMATE"
+
+
+def test_estimate_cannot_replace_a_source_value():
+    with pytest.raises(SeedError, match="already has a FRIDGE shelf life"):
+        bs.resolve_shelf_life(ingredient(), FOODKEEPER, {}, {"chicken-breast": {"FRIDGE": 4}})
+
+
+def test_estimate_cannot_override_health_canada_none():
+    with pytest.raises(SeedError, match="Health Canada says not to keep"):
+        bs.resolve_shelf_life(ingredient(), FOODKEEPER, {"chicken-breast": {"FREEZER": None}},
+                              {"chicken-breast": {"FREEZER": 30}})
+
+
+def test_estimate_on_never_expires_is_an_error():
+    with pytest.raises(SeedError, match="never expires"):
+        bs.resolve_shelf_life(ingredient(never_expires=True, usual_location="PANTRY"), FOODKEEPER, {},
+                              {"chicken-breast": {"PANTRY": 30}})
 
 
 # -- hostile or malformed input ------------------------------------------------
