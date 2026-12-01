@@ -24,6 +24,11 @@ class UnitFormatterTest {
         "24, oz, 1.5 lb",
         "0.25, lb, 4 oz",
         "8, ounces, 8 oz",
+        "999.7, g, 1 kg",
+        "999.4, ml, 999 ml",
+        "15.99, oz, 1 lb",
+        "4, mg, 0.004 g",
+        "0.123, g, 0.12 g",
     )
     fun `metric and weight units promote and demote`(amount: Double, unit: String, expected: String) {
         UnitFormatter.format(amount, unit) shouldBe expected
@@ -48,6 +53,7 @@ class UnitFormatterTest {
         "0.01, tsp, ⅛ tsp",
         "2.9, tsp, 3 tsp",
         "1.97, cup, 2 cups",
+        "1.03, cup, 1 cup",
     )
     fun `kitchen measures use fractions and the most readable spoon or cup`(amount: Double, unit: String, expected: String) {
         UnitFormatter.format(amount, unit) shouldBe expected
@@ -65,6 +71,8 @@ class UnitFormatterTest {
         UnitFormatter.format(0.5, "egg") shouldBe "½ egg"
         UnitFormatter.format(0.334, "bulb") shouldBe "⅓ bulb"
         UnitFormatter.format(0.1, "bulb") shouldBe "0.1 bulb"
+        UnitFormatter.format(0.01, "bulb") shouldBe "0.01 bulb"
+        UnitFormatter.format(0.0, "bulb") shouldBe "0 bulb"
         UnitFormatter.format(2.0, " Breasts ") shouldBe "2 Breasts"
     }
 

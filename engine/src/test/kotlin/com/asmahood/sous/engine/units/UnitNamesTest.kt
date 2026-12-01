@@ -31,6 +31,8 @@ class UnitNamesTest {
         "bunches, bunch", "dashes, dash", "boxes, box", "glasses, glass",
         "berries, berry", "leaves, leaf", "loaves, loaf", "halves, half",
         "slices, slice", "packages, package", "glass, glass", "bulb, bulb",
+        "sizes, size", "size, size", "cookies, cookie", "cookie, cookie",
+        "brownies, brownie", "smoothies, smoothie", "pies, pie",
     )
     fun `named units normalise to a lowercase singular`(written: String, expected: String) {
         UnitNames.normalise(written) shouldBe expected

@@ -1,6 +1,7 @@
 package com.asmahood.sous.engine.units
 
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import kotlin.math.abs
 import kotlin.math.floor
@@ -44,7 +45,7 @@ object UnitFormatter {
                 metric(amount * global.baseFactor, "ml", "L")
             GlobalUnit.OUNCE, GlobalUnit.POUND -> {
                 val ounces = amount * global.baseFactor / GlobalUnit.OUNCE.baseFactor
-                if (ounces >= 16) "${decimal(ounces / 16)} lb" else "${decimal(ounces)} oz"
+                if (round(ounces).toDouble() >= 16) "${decimal(ounces / 16)} lb" else "${decimal(ounces)} oz"
             }
             GlobalUnit.TEASPOON, GlobalUnit.TABLESPOON, GlobalUnit.CUP -> kitchen(amount * global.baseFactor)
             null -> {
@@ -56,7 +57,7 @@ object UnitFormatter {
     }
 
     private fun metric(base: Double, small: String, large: String): String =
-        if (base >= 1000) "${decimal(base / 1000)} $large" else "${decimal(base)} $small"
+        if (round(base).toDouble() >= 1000) "${decimal(base / 1000)} $large" else "${decimal(base)} $small"
 
     /** 4 tbsp (60 ml) reads as ¼ cup, given the 250 ml cup. */
     private const val CUP_FROM_ML = 60.0
@@ -77,7 +78,7 @@ object UnitFormatter {
         }
         if (whole == 0L && fraction == null && ml > 0) fraction = fractions.first()
         val number = join(whole, fraction)
-        val label = if (symbol == "cup" && value > 1) "cups" else symbol
+        val label = if (symbol == "cup" && (whole > 1 || (whole == 1L && fraction != null))) "cups" else symbol
         return "$number $label"
     }
 
@@ -85,7 +86,7 @@ object UnitFormatter {
         val whole = floor(amount).toLong()
         val rest = amount - whole
         return when {
-            rest <= COUNT_FRACTION_TOLERANCE -> whole.toString()
+            rest <= COUNT_FRACTION_TOLERANCE && (whole > 0 || amount == 0.0) -> whole.toString()
             rest >= 1 - COUNT_FRACTION_TOLERANCE -> (whole + 1).toString()
             else -> countFractions.firstOrNull { abs(it.value - rest) <= COUNT_FRACTION_TOLERANCE }
                 ?.let { join(whole, it) }
@@ -99,13 +100,16 @@ object UnitFormatter {
         else -> "$whole${fraction.glyph}"
     }
 
-    /** Up to 2 decimals below 10, 1 below 100, none above. */
-    private fun decimal(value: Double): String {
-        val places = when {
-            value >= 100 -> 0
-            value >= 10 -> 1
-            else -> 2
+    /** [value] as shown: 2 significant digits below 1, 2 decimals below 10, 1 below 100, none above. */
+    private fun round(value: Double): BigDecimal {
+        val exact = BigDecimal.valueOf(value)
+        return when {
+            value >= 100 -> exact.setScale(0, RoundingMode.HALF_UP)
+            value >= 10 -> exact.setScale(1, RoundingMode.HALF_UP)
+            value >= 1 || value == 0.0 -> exact.setScale(2, RoundingMode.HALF_UP)
+            else -> exact.round(MathContext(2, RoundingMode.HALF_UP))
         }
-        return BigDecimal.valueOf(value).setScale(places, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
     }
+
+    private fun decimal(value: Double): String = round(value).stripTrailingZeros().toPlainString()
 }
