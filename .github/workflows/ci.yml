@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Build, lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      # The code targets Java 17 (Gradle toolchain); Robolectric's SDK 36 runtime needs
+      # Java 21 for the unit tests. The last version listed becomes the default JDK.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build, lint and unit tests
+        run: ./gradlew assembleDebug lintDebug testDebugUnitTest
+
+      - name: Engine tests and coverage gate (90% lines)
+        run: ./gradlew :engine:test :engine:koverVerify :engine:koverHtmlReport
+
+      - name: Upload test and lint reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+            engine/build/reports/
+            engine/build/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  tools:
+    name: Seed tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: tools/requirements-dev.txt
+
+      - run: pip install -r tools/requirements-dev.txt
+
+      - name: pytest
+        run: pytest tools/ --junitxml=tools-test-results.xml
+
+      # Fails if the committed sous-seed.db doesn't match a fresh build. It compares bytes,
+      # then schema and every row, because the layout on disk depends on the SQLite version.
+      - name: Seed database is up to date
+        run: python3 -I tools/build_seed.py --check
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tools-test-results
+          path: tools-test-results.xml
+          retention-days: 7
+          if-no-files-found: ignore

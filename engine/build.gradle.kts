@@ -23,3 +23,20 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
+
+// The engine is the riskiest logic, so CI fails under 90% line coverage. The model package
+// is left out: it's mostly data classes and init checks, which have their own tests.
+kover {
+    reports {
+        filters {
+            excludes {
+                packages("com.asmahood.sous.engine.model")
+            }
+        }
+        verify {
+            rule {
+                minBound(90)
+            }
+        }
+    }
+}
