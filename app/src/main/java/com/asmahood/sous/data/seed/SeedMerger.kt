@@ -64,7 +64,7 @@ class SeedMerger @Inject constructor(
             val categoryIds = mergeCategories(dao, categories)
             val touched = mergeIngredients(dao, ingredients, categoryIds)
             dao.insertCuisines(cuisines.map { CuisineEntity(name = it, isSeeded = true) })
-            dao.rebuildSearchRows(touched)
+            database.ingredientSearchDao().rebuild(touched)
         }
         // Not in the transaction, but re-running the merge is harmless.
         settings.setAppliedSeedVersion(seedVersion)

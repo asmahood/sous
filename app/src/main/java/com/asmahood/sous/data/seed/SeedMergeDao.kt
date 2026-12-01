@@ -4,7 +4,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import com.asmahood.sous.data.db.entity.CategoryEntity
@@ -65,31 +64,4 @@ interface SeedMergeDao {
     /** Skips cuisines that already exist by name. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCuisines(cuisines: List<CuisineEntity>)
-
-    /**
-     * Rewrites the search rows for [ingredientIds] from current data, and drops
-     * rows for ids that no longer exist. Same contract as the catalog's
-     * `IngredientSearchDao.rebuild`, which replaces this once it lands.
-     */
-    @Transaction
-    suspend fun rebuildSearchRows(ingredientIds: List<Long>) {
-        ingredientIds.chunked(SQL_BATCH).forEach { batch ->
-            deleteSearchRows(batch)
-            insertSearchRows(batch)
-        }
-    }
-
-    @Query("DELETE FROM ingredient_fts WHERE rowid IN (:ingredientIds)")
-    suspend fun deleteSearchRows(ingredientIds: List<Long>)
-
-    /** One search row per ingredient: its name and its aliases joined with ", ". */
-    @Query(
-        "INSERT INTO ingredient_fts (rowid, name, aliases) " +
-            "SELECT i.id, i.name, IFNULL((SELECT group_concat(a.alias, ', ') FROM ingredient_alias a " +
-            "WHERE a.ingredient_id = i.id), '') FROM ingredient i WHERE i.id IN (:ingredientIds)",
-    )
-    suspend fun insertSearchRows(ingredientIds: List<Long>)
 }
-
-/** Stays well under SQLite's bound-variable limit. */
-private const val SQL_BATCH = 500

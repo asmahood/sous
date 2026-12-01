@@ -1,6 +1,7 @@
 package com.asmahood.sous.data.seed
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.asmahood.sous.data.catalog.OfflineCatalogRepository
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.IngredientAliasEntity
 import com.asmahood.sous.data.db.entity.IngredientEntity
@@ -147,6 +148,16 @@ class SeedMergerTest {
         assertEquals(listOf(bySeedKey("cilantro").id), search("coriander"))
         assertEquals(listOf(bySeedKey("lemongrass").id), search("lemongrass"))
         assertEquals(4, count("SELECT COUNT(*) FROM ingredient_fts"))
+    }
+
+    @Test
+    fun `seeded ingredients are searchable through the catalog repository`() = runTest {
+        merger(version1).mergeIfNeeded()
+        val catalog = OfflineCatalogRepository(db)
+
+        assertEquals(listOf("Green onion"), catalog.search("scallion").first().map { it.name })
+        assertEquals(listOf("Cilantro"), catalog.search("coriander").first().map { it.name })
+        assertEquals(listOf("Chicken breast"), catalog.search("chicken").first().map { it.name })
     }
 
     @Test

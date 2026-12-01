@@ -26,12 +26,17 @@ class AssetSeedFile(private val context: Context) : () -> File {
         if (target.isFile) return target
 
         dir.mkdirs()
-        dir.listFiles()?.forEach { it.delete() }
-        val partial = File(dir, "${target.name}.partial")
-        context.assets.open(ASSET_PATH).use { input ->
-            partial.outputStream().use { output -> input.copyTo(output) }
+        val partial = File.createTempFile("sous-seed-", ".partial", dir)
+        try {
+            context.assets.open(ASSET_PATH).use { input ->
+                partial.outputStream().use { output -> input.copyTo(output) }
+            }
+            // Another copier may have finished first; its copy is identical.
+            check(partial.renameTo(target) || target.isFile) { "could not move the seed into place at $target" }
+        } finally {
+            partial.delete()
         }
-        check(partial.renameTo(target)) { "could not move the seed into place at $target" }
+        dir.listFiles { file -> file.name.endsWith(".db") && file != target }?.forEach { it.delete() }
         return target
     }
 
