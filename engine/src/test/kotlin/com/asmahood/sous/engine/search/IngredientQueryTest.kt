@@ -29,7 +29,15 @@ class IngredientQueryTest {
     @Test
     fun `a singular word whose plural is not an extension also matches the plural`() {
         expressions("berry") shouldBe listOf("berry* OR berries*")
-        expressions("Berries") shouldBe listOf("berries* OR berry*")
+        expressions("Berries") shouldBe listOf("berry* OR berri*")
+    }
+
+    @Test
+    fun `an -ies word also matches -ie and -i singulars`() {
+        expressions("cookies") shouldBe listOf("cooky* OR cooki*")
+        expressions("chilies") shouldBe listOf("chily* OR chili*")
+        expressions("brownies") shouldBe listOf("browny* OR browni*")
+        expressions("pies") shouldBe listOf("pie*")
     }
 
     @Test
@@ -62,6 +70,9 @@ class IngredientQueryTest {
             "couscous" to "couscous",
             "molasses" to "molasses",
             "swiss" to "swiss",
+            "kiwis" to "kiwi",
+            "chilis" to "chili",
+            "salamis" to "salami",
             "tomato" to "tomato",
         ).forEach { (word, singular) -> IngredientQuery.singular(word) shouldBe singular }
     }

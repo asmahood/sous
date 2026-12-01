@@ -52,7 +52,11 @@ interface CatalogRepository {
     /** @throws android.database.sqlite.SQLiteConstraintException if the new name is already taken */
     suspend fun updateIngredient(ingredient: Ingredient)
 
-    /** Deletes the ingredient with [id] with its aliases, units and nutrition. Does nothing if there is none. */
+    /**
+     * Deletes the ingredient with [id] with its aliases, units and nutrition. Does nothing if there is none.
+     *
+     * @throws android.database.sqlite.SQLiteConstraintException if the ingredient is in stock or used by a recipe
+     */
     suspend fun deleteIngredient(id: Long)
 
     /**

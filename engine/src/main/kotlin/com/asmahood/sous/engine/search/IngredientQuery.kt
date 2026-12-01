@@ -61,11 +61,14 @@ class IngredientQuery private constructor(
 
         /**
          * The word, its singular and its plural, dropping any that another one
-         * is a prefix of (it would match nothing extra).
+         * is a prefix of (it would match nothing extra). An "-ies" word also
+         * tries its "-ie"/"-i" stem, since [singular] can only guess "-y":
+         * "cookies" finds "Cookie" and "chilies" finds "Chili".
          */
         internal fun prefixesFor(word: String): Set<String> {
             val singular = singular(word)
-            val candidates = listOf(word, singular, plural(singular)).distinct()
+            val iesStem = word.dropLast(2).takeIf { word.endsWith("ies") && word.length > 4 }
+            val candidates = listOfNotNull(word, singular, plural(singular), iesStem).distinct()
             return candidates
                 .filter { c -> candidates.none { other -> other != c && c.startsWith(other) } }
                 .toCollection(LinkedHashSet())
@@ -100,7 +103,7 @@ class IngredientQuery private constructor(
         private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
         private const val VOWELS = "aeiou"
         private val ES_ENDINGS = listOf("ches", "shes", "sses", "xes", "zes")
-        private val KEEP_S_ENDINGS = listOf("ss", "us", "is")
+        private val KEEP_S_ENDINGS = listOf("ss", "us")
         private val INVARIANT = setOf("molasses", "series", "species", "swiss")
         private val IRREGULAR_PLURAL = mapOf(
             "leaf" to "leaves",

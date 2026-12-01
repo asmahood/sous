@@ -85,6 +85,18 @@ class OfflineCatalogRepositoryTest {
     }
 
     @Test
+    fun `plurals of -ie and -i singulars match`() = runTest {
+        add("Cookie")
+        add("Chili")
+        add("Kiwi")
+
+        assertEquals(listOf("Cookie"), search("cookies"))
+        assertEquals(listOf("Chili"), search("chilies"))
+        assertEquals(listOf("Chili"), search("chilis"))
+        assertEquals(listOf("Kiwi"), search("kiwis"))
+    }
+
+    @Test
     fun `search ignores case and accents`() = runTest {
         addStandardCatalog()
 
