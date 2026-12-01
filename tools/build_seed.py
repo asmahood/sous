@@ -491,6 +491,10 @@ def _fk_number(value: object, where: str) -> float | None:
     return float(value)
 
 
+def _fk_has_period(record: dict[str, object], prefix: str) -> bool:
+    return any(record.get(f"{prefix}_{end}") not in (None, "") for end in ("Min", "Max"))
+
+
 def foodkeeper_days(record: dict[str, object], prefix: str, where: str) -> int | None:
     """Days for one FoodKeeper period (e.g. prefix "Refrigerate"), lower bound.
 
@@ -538,11 +542,12 @@ def resolve_shelf_life(
         where = f"FoodKeeper product {ingredient.foodkeeper_id}"
         for location, prefix in FK_STORAGE:
             # Plain periods are from purchase; DOP_ ("date of purchase") variants
-            # are used when only those are given.
-            value = foodkeeper_days(record, prefix, where)
-            if value is None:
-                value = foodkeeper_days(record, f"DOP_{prefix}", where)
-            days[location] = value
+            # are used only when the plain period is absent. A plain period
+            # under a day still means "not stored there".
+            if _fk_has_period(record, prefix):
+                days[location] = foodkeeper_days(record, prefix, where)
+            else:
+                days[location] = foodkeeper_days(record, f"DOP_{prefix}", where)
         for location, prefix in FK_OPENED:
             value = foodkeeper_days(record, prefix, where)
             if value is not None:

@@ -158,6 +158,14 @@ def test_dop_period_used_when_plain_period_missing():
     assert life.days["FRIDGE"] == 21
 
 
+def test_plain_period_in_hours_does_not_fall_back_to_dop():
+    foodkeeper = {9: fk_record(Refrigerate=(2, None, "Hours"), DOP_Refrigerate=(5, None, "Days"),
+                               Freeze=(1, None, "Months"))}
+    life = bs.resolve_shelf_life(
+        ingredient(seed_key="leftovers", foodkeeper_id=9, usual_location="FREEZER"), foodkeeper, {})
+    assert life.days["FRIDGE"] is None
+
+
 def test_never_expires_clears_shelf_lives():
     life = bs.resolve_shelf_life(ingredient(never_expires=True), FOODKEEPER, {})
     assert life.days == {"PANTRY": None, "FRIDGE": None, "FREEZER": None}
