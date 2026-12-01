@@ -55,8 +55,8 @@ breakfast-sausage,Raw sausage,1-2 days,1-2 months
 chorizo,Raw sausage,1-2 days,1-2 months
 kielbasa,Pre-cooked sausage links or patties,1 week,1-2 months
 hot-dogs,Un-opened hotdogs,2 weeks,1-2 months
-deli-ham,Un-opened lunch meat,2 weeks,1-2 months
-deli-turkey,Un-opened lunch meat,2 weeks,1-2 months
+deli-ham,Deli packaged lunch meat,3-4 days,2-3 months
+deli-turkey,Deli packaged lunch meat,3-4 days,2-3 months
 egg,Eggs - Fresh in shell,3-4 weeks,none
 milk,Un-opened milk,,6 weeks
 cottage-cheese,Un-opened cottage cheese,,none
@@ -84,7 +84,7 @@ baby-carrots,Carrots,2 weeks,10-12 months
 celery,Celery,2 weeks,10-12 months
 leaf-lettuce,Leaf lettuce,3-7 days,none
 iceberg-lettuce,Iceberg lettuce,1-2 weeks,none
-spinach,Spinach,2-4 weeks,10-12 months
+spinach,Spinach,,10-12 months
 zucchini,Summer squash,1 week,10-12 months
 butternut-squash,Winter squash,2 weeks,10-12 months
 acorn-squash,Winter squash,2 weeks,10-12 months

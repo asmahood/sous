@@ -8,12 +8,12 @@ chicken-broth,PANTRY,6 months,FoodKeeper says to go by the package date for unop
 beef-broth,PANTRY,6 months,FoodKeeper says to go by the package date for unopened cartons; 6 months is a cautious time to a typical best-before
 vegetable-broth,PANTRY,6 months,FoodKeeper says to go by the package date for unopened cartons; 6 months is a cautious time to a typical best-before
 capers,PANTRY,1 year,FoodKeeper says to go by the package date; uses its time for unopened pickles (1 year)
-banana,PANTRY,3 days,FoodKeeper says to keep at room temperature until ripe without a number; uses its time for ripe bananas (3 days)
-avocado,PANTRY,3 days,FoodKeeper says to keep at room temperature until ripe without a number; uses the low end of its time for ripe avocados (3-4 days)
-pear,PANTRY,3 days,"FoodKeeper says ""until ripe, then 1-2 days"" at room temperature; uses the low end of its time for ripe fruit (3-5 days)"
-peach,PANTRY,3 days,"FoodKeeper says ""until ripe, then 1-2 days"" at room temperature; uses the low end of its time for ripe fruit (3-5 days)"
-nectarine,PANTRY,3 days,"FoodKeeper says ""until ripe, then 1-2 days"" at room temperature; uses the low end of its time for ripe fruit (3-5 days)"
-plum,PANTRY,3 days,"FoodKeeper says ""until ripe, then 1-2 days"" at room temperature; uses the low end of its time for ripe fruit (3-5 days)"
-plantain,PANTRY,3 days,"FoodKeeper says ""until ripe, then 1-2 days"" at room temperature; uses the low end of its time for ripe plantains (3-5 days)"
+banana,PANTRY,3 days,FoodKeeper says to keep at room temperature until ripe and gives no number. Our estimate: about 2 days to ripen plus 1 day once ripe. Not a FoodKeeper figure.
+avocado,PANTRY,3 days,FoodKeeper says to keep at room temperature until ripe and gives no number. Our estimate: about 2 days to ripen plus 1 day once ripe. Not a FoodKeeper figure.
+pear,PANTRY,3 days,"FoodKeeper says ""until ripe, then 1-2 days"" at room temperature, with no time for ripening. Our estimate: about 2 days to ripen plus the 1-day lower bound once ripe. Not a FoodKeeper figure."
+peach,PANTRY,3 days,"FoodKeeper says ""until ripe, then 1-2 days"" at room temperature, with no time for ripening. Our estimate: about 2 days to ripen plus the 1-day lower bound once ripe. Not a FoodKeeper figure."
+nectarine,PANTRY,3 days,"FoodKeeper says ""until ripe, then 1-2 days"" at room temperature, with no time for ripening. Our estimate: about 2 days to ripen plus the 1-day lower bound once ripe. Not a FoodKeeper figure."
+plum,PANTRY,3 days,"FoodKeeper says ""until ripe, then 1-2 days"" at room temperature, with no time for ripening. Our estimate: about 2 days to ripen plus the 1-day lower bound once ripe. Not a FoodKeeper figure."
+plantain,PANTRY,3 days,"FoodKeeper says ""until ripe, then 1-2 days"" at room temperature, with no time for ripening. Our estimate: about 2 days to ripen plus the 1-day lower bound once ripe. Not a FoodKeeper figure."
 tomato,PANTRY,1 week,"FoodKeeper says ""until ripe, then 7 days"" at room temperature and Health Canada says not to refrigerate"
 roma-tomato,PANTRY,1 week,"FoodKeeper says ""until ripe, then 7 days"" at room temperature and Health Canada says not to refrigerate"
