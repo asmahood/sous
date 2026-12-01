@@ -6,12 +6,13 @@ import java.time.LocalDate
 
 /**
  * Something in the pantry, fridge or freezer. One model covers all three
- * [InventoryKind]s; which id is set depends on [kind]:
- * - [InventoryKind.INGREDIENT]: [ingredientId], a batch of that ingredient.
+ * [InventoryKind]s; which id may be set depends on [kind]:
+ * - [InventoryKind.INGREDIENT]: [ingredientId], a batch of that ingredient. Required.
  * - [InventoryKind.LEFTOVER]: [mealId], the meal that produced it.
  * - [InventoryKind.PREPARED]: [recipeId], the recipe it was made from (1.1).
  *
- * Only the kind's own id is set.
+ * The other ids are always null. A leftover or prepared item outlives its meal
+ * or recipe: the id becomes null and [name] keeps its label.
  *
  * Exactly one of [amount] and [level] is set: [amount] for exact-tracked
  * ingredients (in base units) and leftovers (in portions, always), [level] for
@@ -26,6 +27,12 @@ data class InventoryItem(
     val ingredientId: Long? = null,
     val mealId: Long? = null,
     val recipeId: Long? = null,
+    /**
+     * Label of a leftover or prepared item, copied from the meal's main dish or
+     * the recipe when it's created ("Smoky BBQ rub"). Null for ingredient
+     * batches, which take their name from the catalog.
+     */
+    val name: String? = null,
     val location: Location,
     val amount: Double? = null,
     val level: Level? = null,
@@ -42,13 +49,19 @@ data class InventoryItem(
     val frozenAt: Instant? = null,
 ) {
     init {
-        val ownId = when (kind) {
-            InventoryKind.INGREDIENT -> ingredientId
-            InventoryKind.LEFTOVER -> mealId
-            InventoryKind.PREPARED -> recipeId
+        val otherIds = when (kind) {
+            InventoryKind.INGREDIENT -> listOfNotNull(mealId, recipeId)
+            InventoryKind.LEFTOVER -> listOfNotNull(ingredientId, recipeId)
+            InventoryKind.PREPARED -> listOfNotNull(ingredientId, mealId)
         }
-        require(ownId != null && listOfNotNull(ingredientId, mealId, recipeId).size == 1) {
-            "a $kind item needs only its own id: ingredientId=$ingredientId, mealId=$mealId, recipeId=$recipeId"
+        require(otherIds.isEmpty()) {
+            "a $kind item has only its own id: ingredientId=$ingredientId, mealId=$mealId, recipeId=$recipeId"
+        }
+        if (kind == InventoryKind.INGREDIENT) {
+            require(ingredientId != null) { "an ingredient batch needs its ingredientId" }
+            require(name == null) { "an ingredient batch takes its name from the catalog" }
+        } else {
+            require(!name.isNullOrBlank()) { "a $kind item needs a name" }
         }
         require((amount == null) != (level == null)) { "exactly one of amount and level must be set" }
         when (kind) {

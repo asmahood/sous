@@ -59,33 +59,73 @@ class InventoryItemTest {
             """"useBy":"2026-12-02","useByUserSet":true,"addedAt":"2026-11-30T17:05:00Z",""" +
             """"openedAt":"2026-11-30T17:06:00Z","frozenAt":"2026-11-30T17:07:00Z"}"""
         Json { encodeDefaults = true }.encodeToString(item.copy(amount = null, level = Level.LOW)) shouldBe
-            """{"id":7,"kind":"INGREDIENT","ingredientId":42,"mealId":null,"recipeId":null,"location":"FREEZER",""" +
+            """{"id":7,"kind":"INGREDIENT","ingredientId":42,"mealId":null,"recipeId":null,"name":null,"location":"FREEZER",""" +
             """"amount":null,"level":"LOW","useBy":"2026-12-02","useByUserSet":true,"addedAt":"2026-11-30T17:05:00Z",""" +
             """"openedAt":"2026-11-30T17:06:00Z","frozenAt":"2026-11-30T17:07:00Z"}"""
     }
 
-    @Test
-    fun `each kind needs its own id and only that id`() {
-        shouldThrow<IllegalArgumentException> { chicken.copy(ingredientId = null) }
-        shouldThrow<IllegalArgumentException> { chicken.copy(kind = InventoryKind.LEFTOVER) }
-        shouldThrow<IllegalArgumentException> { chicken.copy(kind = InventoryKind.PREPARED) }
-        shouldThrow<IllegalArgumentException> { chicken.copy(mealId = 1) }
-        shouldThrow<IllegalArgumentException> { chicken.copy(kind = InventoryKind.LEFTOVER, mealId = 1, amount = 2.0) }
+    private val leftover = InventoryItem(
+        kind = InventoryKind.LEFTOVER,
+        mealId = 1,
+        name = "Chicken curry",
+        location = Location.FRIDGE,
+        amount = 2.0,
+        useBy = LocalDate.of(2026, 12, 3),
+        addedAt = addedAt,
+    )
 
-        val leftover = chicken.copy(kind = InventoryKind.LEFTOVER, ingredientId = null, mealId = 1, amount = 2.0)
-        leftover.mealId shouldBe 1
-        val rub = chicken.copy(kind = InventoryKind.PREPARED, ingredientId = null, recipeId = 9, amount = null, level = Level.FULL)
-        rub.recipeId shouldBe 9
+    private val rub = InventoryItem(
+        kind = InventoryKind.PREPARED,
+        recipeId = 9,
+        name = "Smoky BBQ rub",
+        location = Location.PANTRY,
+        level = Level.FULL,
+        useBy = LocalDate.of(2027, 5, 30),
+        addedAt = addedAt,
+    )
+
+    @Test
+    fun `json snapshot keeps a leftover's name`() {
+        Json.encodeToString(leftover.copy(mealId = null)) shouldBe
+            """{"kind":"LEFTOVER","name":"Chicken curry","location":"FRIDGE","amount":2.0,""" +
+            """"useBy":"2026-12-03","addedAt":"2026-11-30T17:05:00Z"}"""
+        for (item in listOf(leftover, rub, rub.copy(recipeId = null))) {
+            Json.decodeFromString<InventoryItem>(Json.encodeToString(item)) shouldBe item
+        }
+    }
+
+    @Test
+    fun `an ingredient batch needs its ingredient id and no other`() {
+        shouldThrow<IllegalArgumentException> { chicken.copy(ingredientId = null) }
+        shouldThrow<IllegalArgumentException> { chicken.copy(mealId = 1) }
+        shouldThrow<IllegalArgumentException> { chicken.copy(recipeId = 1) }
+    }
+
+    @Test
+    fun `leftovers and prepared items carry only their own id`() {
+        shouldThrow<IllegalArgumentException> { leftover.copy(ingredientId = 42) }
+        shouldThrow<IllegalArgumentException> { leftover.copy(recipeId = 9) }
+        shouldThrow<IllegalArgumentException> { rub.copy(ingredientId = 42) }
+        shouldThrow<IllegalArgumentException> { rub.copy(mealId = 1) }
+    }
+
+    @Test
+    fun `leftovers and prepared items outlive their meal or recipe`() {
+        leftover.copy(mealId = null).name shouldBe "Chicken curry"
+        rub.copy(recipeId = null).name shouldBe "Smoky BBQ rub"
+    }
+
+    @Test
+    fun `leftovers and prepared items need a name, ingredient batches have none`() {
+        shouldThrow<IllegalArgumentException> { leftover.copy(name = null) }
+        shouldThrow<IllegalArgumentException> { rub.copy(name = " ") }
+        shouldThrow<IllegalArgumentException> { chicken.copy(name = "Chicken") }
     }
 
     @Test
     fun `leftovers are counted in portions and prepared items by level`() {
-        shouldThrow<IllegalArgumentException> {
-            chicken.copy(kind = InventoryKind.LEFTOVER, ingredientId = null, mealId = 1, amount = null, level = Level.LOW)
-        }
-        shouldThrow<IllegalArgumentException> {
-            chicken.copy(kind = InventoryKind.PREPARED, ingredientId = null, recipeId = 9)
-        }
+        shouldThrow<IllegalArgumentException> { leftover.copy(amount = null, level = Level.LOW) }
+        shouldThrow<IllegalArgumentException> { rub.copy(amount = 1.0, level = null) }
     }
 
     @Test
