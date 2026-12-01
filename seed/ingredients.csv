@@ -114,9 +114,9 @@ chicken-drumstick,Chicken drumstick,Meat & Poultry,,,,,,CHICKEN,118
 chicken-wings,Chicken wings,Meat & Poultry,,,,,,CHICKEN,118
 whole-chicken,Whole chicken,Meat & Poultry,,,,,,CHICKEN,113
 ground-chicken,Ground chicken,Meat & Poultry,,,,,,CHICKEN,115
-ground-turkey,Ground turkey,Meat & Poultry,,,,,,,115
-turkey-breast,Turkey breast,Meat & Poultry,,,,,,,120
-whole-turkey,Whole turkey,Meat & Poultry,,,,,,,114
+ground-turkey,Ground turkey,Meat & Poultry,,,,,,TURKEY,115
+turkey-breast,Turkey breast,Meat & Poultry,,,,,,TURKEY,120
+whole-turkey,Whole turkey,Meat & Poultry,,,,,,TURKEY,114
 ground-beef,Ground beef,Meat & Poultry,,,,,,BEEF,43
 stewing-beef,Stewing beef,Meat & Poultry,,,,,,BEEF,41
 sirloin-steak,Sirloin steak,Meat & Poultry,,,,,,BEEF,40
@@ -142,7 +142,7 @@ peameal-bacon,Peameal bacon,Meat & Poultry,,,,,,PORK,518
 pancetta,Pancetta,Meat & Poultry,,,,,,PORK,79
 ham,Ham,Meat & Poultry,,,,,,PORK,85
 deli-ham,Sliced ham,Meat & Poultry,,,,,,PORK,515
-deli-turkey,Sliced turkey,Meat & Poultry,,,,,,,514
+deli-turkey,Sliced turkey,Meat & Poultry,,,,,,TURKEY,514
 salami,Salami,Meat & Poultry,,,,,,PORK,516
 pepperoni,Pepperoni,Meat & Poultry,,,,,,PORK,104
 prosciutto,Prosciutto,Meat & Poultry,,,,,,PORK,675

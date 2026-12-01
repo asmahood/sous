@@ -7,6 +7,7 @@ package com.asmahood.sous.engine.model
  */
 enum class Protein {
     CHICKEN,
+    TURKEY,
     BEEF,
     PORK,
     LAMB,

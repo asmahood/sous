@@ -42,7 +42,7 @@ Enum columns store these Kotlin enum constant names:
 | `base_unit`, `default_base_unit` | `GRAM`, `MILLILITRE`, `EACH` |
 | `usual_location`, `default_location`, `opened_location` | `PANTRY`, `FRIDGE`, `FREEZER` |
 | `shelf_life_source` | `HEALTH_CANADA`, `FOODKEEPER`, `SOUS_ESTIMATE` (our own estimate, see `seed/shelf-life-estimates.csv`; the app adds `CUSTOM` for user edits) |
-| `protein` | `CHICKEN`, `BEEF`, `PORK`, `LAMB`, `FISH`, `SEAFOOD`, `TOFU`, `LEGUMES`, `EGGS`, `VEGETABLES` |
+| `protein` | `CHICKEN`, `TURKEY`, `BEEF`, `PORK`, `LAMB`, `FISH`, `SEAFOOD`, `TOFU`, `LEGUMES`, `EGGS`, `VEGETABLES` |
 | `ingredient_nutrition.source` | `SEED` (the app adds `USER`) |
 
 ## Updating the downloaded sources

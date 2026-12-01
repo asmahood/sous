@@ -19,7 +19,7 @@ class EnumNamesTest {
         Location.entries.names() shouldContainExactly listOf("PANTRY", "FRIDGE", "FREEZER")
         ShelfLifeSource.entries.names() shouldContainExactly listOf("HEALTH_CANADA", "FOODKEEPER", "SOUS_ESTIMATE", "CUSTOM")
         Protein.entries.names() shouldContainExactly listOf(
-            "CHICKEN", "BEEF", "PORK", "LAMB", "FISH", "SEAFOOD", "TOFU", "LEGUMES", "EGGS", "VEGETABLES", "NONE",
+            "CHICKEN", "TURKEY", "BEEF", "PORK", "LAMB", "FISH", "SEAFOOD", "TOFU", "LEGUMES", "EGGS", "VEGETABLES", "NONE",
         )
         NutritionSource.entries.names() shouldContainExactly listOf("SEED", "USER")
     }
