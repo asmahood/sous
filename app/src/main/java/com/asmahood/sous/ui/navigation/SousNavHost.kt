@@ -1,0 +1,133 @@
+package com.asmahood.sous.ui.navigation
+
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.navigation
+import androidx.navigation.compose.rememberNavController
+import com.asmahood.sous.ui.catalog.CatalogScreen
+import com.asmahood.sous.ui.grocery.GroceryScreen
+import com.asmahood.sous.ui.kitchen.KitchenScreen
+import com.asmahood.sous.ui.plan.PlanScreen
+import com.asmahood.sous.ui.recipes.RecipesScreen
+import com.asmahood.sous.ui.theme.SousTheme
+import com.asmahood.sous.ui.today.TodayScreen
+
+/**
+ * The app's navigation shell: a root Scaffold whose bottom bar switches between the five tab
+ * graphs, and a NavHost holding the tab graphs plus the full-screen routes.
+ *
+ * The bottom bar is shown only on tab home destinations; full-screen routes draw their own
+ * top bar with back/close. Each tab keeps its own back stack (saved and restored on switch).
+ */
+@Composable
+fun SousNavHost(
+    modifier: Modifier = Modifier,
+    navController: NavHostController = rememberNavController(),
+) {
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+
+    Scaffold(
+        modifier = modifier,
+        // Screens own their top bars and insets; the shell only reserves room for the bottom bar.
+        contentWindowInsets = WindowInsets(0),
+        bottomBar = {
+            if (currentDestination.isTabHome()) {
+                SousBottomBar(
+                    currentDestination = currentDestination,
+                    onSelect = { tab -> navController.navigateToTab(tab) },
+                )
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = TodayGraph,
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
+        ) {
+            navigation<TodayGraph>(startDestination = TodayHome) {
+                composable<TodayHome> { TodayScreen() }
+            }
+            navigation<PlanGraph>(startDestination = PlanHome) {
+                composable<PlanHome> { PlanScreen() }
+            }
+            navigation<RecipesGraph>(startDestination = RecipesHome) {
+                composable<RecipesHome> {
+                    RecipesScreen(onOpenCatalog = { navController.navigate(Catalog) })
+                }
+            }
+            navigation<KitchenGraph>(startDestination = KitchenHome) {
+                composable<KitchenHome> { KitchenScreen() }
+            }
+            navigation<GroceryGraph>(startDestination = GroceryHome) {
+                composable<GroceryHome> { GroceryScreen() }
+            }
+
+            // Full-screen routes. The rest of Routes.kt is wired in as each screen is built.
+            composable<Catalog> { CatalogScreen(onBack = { navController.popBackStack() }) }
+        }
+    }
+}
+
+@Composable
+private fun SousBottomBar(currentDestination: NavDestination?, onSelect: (TopLevelTab) -> Unit) {
+    NavigationBar {
+        TopLevelTab.entries.forEach { tab ->
+            val label = stringResource(tab.label)
+            NavigationBarItem(
+                selected = currentDestination.isIn(tab),
+                onClick = { onSelect(tab) },
+                icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                label = { Text(label) },
+            )
+        }
+    }
+}
+
+private fun NavDestination?.isIn(tab: TopLevelTab): Boolean =
+    this?.hierarchy?.any { it.hasRoute(tab.graph::class) } == true
+
+private fun NavDestination?.isTabHome(): Boolean =
+    this != null && TopLevelTab.entries.any { hasRoute(it.home::class) }
+
+/**
+ * Switches to [tab]'s graph, saving the current tab's back stack and restoring the target's,
+ * so each tab resumes where it was left.
+ */
+internal fun NavHostController.navigateToTab(tab: TopLevelTab) {
+    navigate(tab.graph) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+@Preview(name = "Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Light", uiMode = Configuration.UI_MODE_NIGHT_NO)
+@Composable
+private fun SousNavHostPreview() {
+    SousTheme {
+        SousNavHost()
+    }
+}

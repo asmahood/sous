@@ -1,3 +1,16 @@
 <resources>
     <string name="app_name">Sous</string>
+
+    <string name="tab_today">Today</string>
+    <string name="tab_plan">Plan</string>
+    <string name="tab_recipes">Recipes</string>
+    <string name="tab_kitchen">Kitchen</string>
+    <string name="tab_grocery">Grocery</string>
+
+    <string name="title_catalog">Ingredient catalog</string>
+
+    <string name="action_back">Back</string>
+    <string name="action_open_catalog">Ingredient catalog</string>
+
+    <string name="placeholder_coming_soon">Coming soon</string>
 </resources>

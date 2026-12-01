@@ -1,0 +1,78 @@
+package com.asmahood.sous.ui.navigation
+
+import kotlinx.serialization.Serializable
+
+// Type-safe routes for Navigation Compose. Every destination is a @Serializable object or
+// class; arguments are constructor properties, so there are no string routes anywhere.
+
+// ---- Tab graphs ----------------------------------------------------------------------
+// Each bottom-nav tab is a nested graph with its own back stack. The graph object is what the
+// bottom bar navigates to; the home object is the graph's start destination.
+
+@Serializable data object TodayGraph
+
+@Serializable data object PlanGraph
+
+@Serializable data object RecipesGraph
+
+@Serializable data object KitchenGraph
+
+@Serializable data object GroceryGraph
+
+@Serializable data object TodayHome
+
+@Serializable data object PlanHome
+
+@Serializable data object RecipesHome
+
+@Serializable data object KitchenHome
+
+@Serializable data object GroceryHome
+
+// ---- Full-screen routes --------------------------------------------------------------
+// Shown without the bottom bar, with close/back in the top bar. Declared up front; each is
+// wired into SousNavHost by the task that builds its screen.
+
+@Serializable data class RecipeDetail(val recipeId: Long)
+
+/** Edits [recipeId], or creates a new recipe when it is null. */
+@Serializable data class RecipeForm(val recipeId: Long? = null)
+
+/** Logs a cook, either of a planned meal ([mealId]) or of a recipe off-plan ([recipeId]). */
+@Serializable data class MarkCooked(val mealId: Long? = null, val recipeId: Long? = null)
+
+@Serializable data object AddItem
+
+@Serializable data object BulkAdd
+
+@Serializable data object UseSoon
+
+@Serializable data object PutAway
+
+@Serializable data class ItemDetail(val itemId: Long)
+
+/** The ingredient catalog. */
+@Serializable data object Catalog
+
+@Serializable data class IngredientDetail(val ingredientId: Long)
+
+@Serializable data object NewIngredient
+
+@Serializable data object History
+
+@Serializable data object Settings
+
+@Serializable data object Digest
+
+@Serializable data object PlanMyWeek
+
+/**
+ * Adds a meal to the plan.
+ *
+ * @param date ISO-8601 local date (`2026-11-30`).
+ * @param mealType meal slot name; becomes the engine's meal type once it exists.
+ */
+@Serializable data class AddMeal(val date: String, val mealType: String)
+
+/** First-launch setup; the start destination until setup completes. */
+@Serializable data object Setup
