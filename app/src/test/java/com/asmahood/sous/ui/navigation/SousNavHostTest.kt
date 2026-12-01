@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.navigation
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -87,5 +88,21 @@ class SousNavHostTest {
 
         composeRule.onNode(tab(TopLevelTab.RECIPES)).performClick()
         composeRule.onNode(title(R.string.title_catalog)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `double tapping back on catalog returns to recipes, not today`() {
+        composeRule.onNode(tab(TopLevelTab.RECIPES)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.action_open_catalog)).performClick()
+
+        // Two taps before Catalog leaves the screen, i.e. during its exit transition.
+        val onBack = composeRule.onNodeWithContentDescription(string(R.string.action_back))
+            .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        composeRule.runOnUiThread {
+            onBack()
+            onBack()
+        }
+
+        composeRule.onNode(title(R.string.tab_recipes)).assertIsDisplayed()
     }
 }

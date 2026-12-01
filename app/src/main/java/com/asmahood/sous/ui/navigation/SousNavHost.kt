@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -74,7 +75,7 @@ fun SousNavHost(
             }
             navigation<RecipesGraph>(startDestination = RecipesHome) {
                 composable<RecipesHome> {
-                    RecipesScreen(onOpenCatalog = { navController.navigate(Catalog) })
+                    RecipesScreen(onOpenCatalog = dropUnlessResumed { navController.navigate(Catalog) })
                 }
             }
             navigation<KitchenGraph>(startDestination = KitchenHome) {
@@ -85,7 +86,11 @@ fun SousNavHost(
             }
 
             // Full-screen routes. The rest of Routes.kt is wired in as each screen is built.
-            composable<Catalog> { CatalogScreen(onBack = { navController.popBackStack() }) }
+            // dropUnlessResumed ignores taps once the entry starts leaving, so a quick double tap
+            // can't navigate twice (e.g. Back popping both Catalog and the Recipes home).
+            composable<Catalog> {
+                CatalogScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            }
         }
     }
 }
