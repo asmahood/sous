@@ -13,6 +13,9 @@ interface IngredientUnitDao {
     @Query("SELECT * FROM ingredient_unit WHERE ingredient_id = :ingredientId ORDER BY unit")
     fun observeForIngredient(ingredientId: Long): Flow<List<IngredientUnitEntity>>
 
+    @Query("SELECT * FROM ingredient_unit WHERE ingredient_id = :ingredientId ORDER BY unit")
+    suspend fun getForIngredient(ingredientId: Long): List<IngredientUnitEntity>
+
     @Insert
     suspend fun insert(unit: IngredientUnitEntity): Long
 
