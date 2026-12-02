@@ -25,6 +25,12 @@ interface IngredientDao {
     @Query("SELECT * FROM ingredient WHERE id = :id")
     fun observeDetailById(id: Long): Flow<IngredientDetailRow?>
 
+    @Query("SELECT * FROM ingredient WHERE id = :id")
+    suspend fun getById(id: Long): IngredientEntity?
+
+    @Query("SELECT * FROM ingredient")
+    suspend fun getAll(): List<IngredientEntity>
+
     @Query("SELECT * FROM ingredient WHERE seed_key = :seedKey")
     fun observeBySeedKey(seedKey: String): Flow<IngredientEntity?>
 

@@ -42,7 +42,7 @@ class OfflineCatalogRepositoryTest {
         ingredient(categoryId, name = name).toModel()
 
     private suspend fun add(name: String, vararg aliases: String, categoryId: Long = produceId): Long =
-        repository.addIngredient(newIngredient(name, categoryId), aliases.toList())
+        (repository.addIngredient(newIngredient(name, categoryId), aliases.toList()) as AddIngredientResult.Added).id
 
     private suspend fun search(query: String): List<String> = repository.search(query).first().map { it.name }
 
@@ -268,7 +268,8 @@ class OfflineCatalogRepositoryTest {
 
     @Test
     fun `adding an ingredient ignores its id and skips blank aliases`() = runTest {
-        val id = repository.addIngredient(newIngredient("Basil").copy(id = 99), listOf(" ", "Sweet Basil", "sweet basil"))
+        val result = repository.addIngredient(newIngredient("Basil").copy(id = 99), listOf(" ", "Sweet Basil", "sweet basil"))
+        val id = (result as AddIngredientResult.Added).id
 
         val detail = repository.observeIngredient(id).first()!!
 

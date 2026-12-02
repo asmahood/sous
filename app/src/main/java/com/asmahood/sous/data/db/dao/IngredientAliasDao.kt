@@ -18,6 +18,9 @@ interface IngredientAliasDao {
     @Insert
     suspend fun insertAll(aliases: List<IngredientAliasEntity>): List<Long>
 
+    @Query("SELECT * FROM ingredient_alias")
+    suspend fun getAll(): List<IngredientAliasEntity>
+
     @Query("SELECT * FROM ingredient_alias WHERE id = :id")
     suspend fun getById(id: Long): IngredientAliasEntity?
 
