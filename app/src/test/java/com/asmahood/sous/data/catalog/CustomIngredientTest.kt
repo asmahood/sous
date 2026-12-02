@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
+import java.time.Clock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -39,7 +40,7 @@ class CustomIngredientTest {
     fun setUp() = runTest {
         db = inMemoryDatabase()
         sql = db.openHelper.writableDatabase
-        repository = OfflineCatalogRepository(db)
+        repository = OfflineCatalogRepository(db, Clock.systemUTC())
         val entity = category("Produce").copy(
             defaultTrackingMode = TrackingMode.EXACT,
             defaultBaseUnit = BaseUnit.EACH,

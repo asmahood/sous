@@ -5,6 +5,8 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.IngredientAlias
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.model.Level
 import kotlinx.coroutines.flow.Flow
 
 /** A category and its ingredients, sorted by name. */
@@ -20,6 +22,21 @@ data class IngredientDetail(
     val aliases: List<IngredientAlias>,
     val units: List<IngredientUnit>,
 )
+
+/** One ingredient-specific unit as the edit form holds it: one [unit] is [factor] base units ("clove" = 5 g). */
+data class UnitEdit(val unit: String, val factor: Double)
+
+/** What the user says they have of one in-stock batch when the ingredient's tracking changes. */
+sealed interface StockCount {
+    /** An exact amount in the ingredient's (new) base unit. */
+    data class Amount(val amount: Double) : StockCount {
+        init {
+            require(amount >= 0) { "amount must not be negative, was $amount" }
+        }
+    }
+
+    data class AtLevel(val level: Level) : StockCount
+}
 
 /**
  * An existing ingredient that a new name or alias would duplicate.
@@ -115,8 +132,36 @@ interface CatalogRepository {
      */
     suspend fun addIngredient(ingredient: Ingredient, aliases: List<String> = emptyList()): AddIngredientResult
 
-    /** @throws android.database.sqlite.SQLiteConstraintException if the new name is already taken */
-    suspend fun updateIngredient(ingredient: Ingredient)
+    /** The in-stock batches of the ingredient with [ingredientId], oldest first. */
+    fun observeStock(ingredientId: Long): Flow<List<InventoryItem>>
+
+    /**
+     * Saves an edit of the existing ingredient with [Ingredient.id]; does nothing if there is none.
+     *
+     * - [Ingredient.seedKey], [Ingredient.userModified] and [Ingredient.shelfLifeSource] are not
+     *   taken from [ingredient]. A seeded ingredient is marked user-modified when the save changes
+     *   anything other than its keep-stocked minimum; changing any shelf-life value makes the
+     *   source [com.asmahood.sous.engine.model.ShelfLifeSource.CUSTOM].
+     * - Shelf-life changes apply to new stock only: existing batches keep their use-by dates.
+     * - [aliases] and [units] are the full lists after the edit; null leaves them as they are.
+     *   Kept entries keep whether they were seeded; new ones are the user's. Aliases are stored
+     *   lowercase with single spaces, unit names trimmed and lowercase.
+     * - When the tracking mode changes, or the base unit of an exact-tracked ingredient changes,
+     *   [stock] must give every in-stock batch (by item id) its new [StockCount.Amount] or
+     *   [StockCount.AtLevel]. Each batch is converted and an adjust event recorded.
+     *
+     * @throws IllegalArgumentException if the edit is inconsistent: keep stocked on a level-tracked
+     *   ingredient or not positive, a unit name for each-units missing or set for another base unit,
+     *   a base-unit change without [units], or a missing or wrong-kind [stock] entry
+     * @throws android.database.sqlite.SQLiteConstraintException if the new name or an alias is
+     *   already taken; nothing is saved
+     */
+    suspend fun updateIngredient(
+        ingredient: Ingredient,
+        aliases: List<String>? = null,
+        units: List<UnitEdit>? = null,
+        stock: Map<Long, StockCount> = emptyMap(),
+    )
 
     /** Everything that uses the ingredient with [id]; [IngredientUsage.isUnused] if nothing does. */
     suspend fun getUsage(id: Long): IngredientUsage
@@ -142,6 +187,9 @@ interface CatalogRepository {
      */
     suspend fun addAlias(ingredientId: Long, alias: String): Long
 
-    /** Removes the alias with [aliasId]. Does nothing if there is none. */
+    /**
+     * Removes the alias with [aliasId]. Does nothing if there is none. Removing a seeded alias
+     * marks its ingredient user-modified, so seed updates don't bring it back.
+     */
     suspend fun removeAlias(aliasId: Long)
 }

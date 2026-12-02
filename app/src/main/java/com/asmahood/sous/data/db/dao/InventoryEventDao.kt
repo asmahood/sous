@@ -1,0 +1,15 @@
+package com.asmahood.sous.data.db.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import com.asmahood.sous.data.db.entity.InventoryEventEntity
+
+@Dao
+interface InventoryEventDao {
+    @Insert
+    suspend fun insertAll(events: List<InventoryEventEntity>): List<Long>
+
+    @Query("SELECT * FROM inventory_event WHERE inventory_item_id = :itemId ORDER BY occurred_at, id")
+    suspend fun getForItem(itemId: Long): List<InventoryEventEntity>
+}

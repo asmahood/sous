@@ -8,11 +8,13 @@ import com.asmahood.sous.data.db.entity.IngredientEntity
 import com.asmahood.sous.data.db.entity.IngredientUnitEntity
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
+import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import java.io.File
+import java.time.Clock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -153,7 +155,7 @@ class SeedMergerTest {
     @Test
     fun `seeded ingredients are searchable through the catalog repository`() = runTest {
         merger(version1).mergeIfNeeded()
-        val catalog = OfflineCatalogRepository(db)
+        val catalog = OfflineCatalogRepository(db, Clock.systemUTC())
 
         assertEquals(listOf("Green onion"), catalog.search("scallion").first().map { it.name })
         assertEquals(listOf("Cilantro"), catalog.search("coriander").first().map { it.name })
@@ -236,6 +238,48 @@ class SeedMergerTest {
         assertEquals(edited, bySeedKey("cilantro"))
         assertEquals(listOf("coriander"), aliases(cilantro.id))
         assertEquals(emptyList<Long>(), search("leaf"))
+    }
+
+    @Test
+    fun `an edit saved through the catalog repository survives the next seed version`() = runTest {
+        merger(version1).mergeIfNeeded()
+        val catalog = OfflineCatalogRepository(db, Clock.systemUTC())
+        val cilantro = bySeedKey("cilantro")
+        catalog.updateIngredient(cilantro.toModel().copy(fridgeDays = 4), aliases = listOf("coriander", "dhania"))
+
+        merger(version2).mergeIfNeeded()
+
+        val after = bySeedKey("cilantro")
+        assertTrue(after.userModified)
+        assertEquals(4, after.fridgeDays)
+        assertEquals(listOf("coriander", "dhania"), aliases(cilantro.id))
+    }
+
+    @Test
+    fun `a removed seeded alias stays removed after the next seed version`() = runTest {
+        merger(version1).mergeIfNeeded()
+        val catalog = OfflineCatalogRepository(db, Clock.systemUTC())
+        val greenOnion = bySeedKey("green-onion")
+        val scallion = db.ingredientAliasDao().getForIngredient(greenOnion.id).single { it.alias == "scallion" }
+        catalog.removeAlias(scallion.id)
+
+        merger(version2).mergeIfNeeded()
+
+        assertEquals(listOf("spring onion"), aliases(greenOnion.id))
+    }
+
+    @Test
+    fun `a keep-stocked edit alone still takes seed updates and keeps the minimum`() = runTest {
+        merger(version1).mergeIfNeeded()
+        val catalog = OfflineCatalogRepository(db, Clock.systemUTC())
+        catalog.updateIngredient(bySeedKey("green-onion").toModel().copy(keepStockedMin = 2.0))
+
+        merger(version2).mergeIfNeeded()
+
+        val after = bySeedKey("green-onion")
+        assertFalse(after.userModified)
+        assertEquals(5, after.fridgeDays)
+        assertEquals(2.0, after.keepStockedMin!!, 0.0)
     }
 
     @Test
