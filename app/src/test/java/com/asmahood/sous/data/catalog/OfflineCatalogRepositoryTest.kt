@@ -9,6 +9,7 @@ import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.engine.model.Ingredient
+import java.time.Clock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -30,7 +31,7 @@ class OfflineCatalogRepositoryTest {
     @Before
     fun setUp() = runTest {
         db = inMemoryDatabase()
-        repository = OfflineCatalogRepository(db)
+        repository = OfflineCatalogRepository(db, Clock.systemUTC())
         produceId = db.categoryDao().insertAll(listOf(category("Produce", sortOrder = 1))).single()
         dairyId = db.categoryDao().insertAll(listOf(category("Dairy & Eggs", sortOrder = 0))).single()
     }

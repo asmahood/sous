@@ -3,11 +3,24 @@ package com.asmahood.sous.data.catalog
 import androidx.room.withTransaction
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.IngredientAliasEntity
+import com.asmahood.sous.data.db.entity.IngredientEntity
+import com.asmahood.sous.data.db.entity.IngredientUnitEntity
+import com.asmahood.sous.data.db.entity.InventoryEventEntity
+import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.mapper.toEntity
 import com.asmahood.sous.data.db.mapper.toModel
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.search.IngredientName
+import com.asmahood.sous.engine.model.IngredientUnit
+import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.model.ShelfLifeSource
+import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.search.IngredientQuery
+import com.asmahood.sous.engine.units.UnitNames
+import java.time.Clock
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -18,11 +31,15 @@ import kotlinx.coroutines.flow.map
 @Singleton
 class OfflineCatalogRepository @Inject constructor(
     private val db: SousDatabase,
+    private val clock: Clock,
 ) : CatalogRepository {
 
     private val categoryDao = db.categoryDao()
     private val ingredientDao = db.ingredientDao()
     private val aliasDao = db.ingredientAliasDao()
+    private val unitDao = db.ingredientUnitDao()
+    private val inventoryItemDao = db.inventoryItemDao()
+    private val inventoryEventDao = db.inventoryEventDao()
     private val searchDao = db.ingredientSearchDao()
     private val usageDao = db.ingredientUsageDao()
 
@@ -97,9 +114,128 @@ class OfflineCatalogRepository @Inject constructor(
         return null
     }
 
-    override suspend fun updateIngredient(ingredient: Ingredient) = db.withTransaction {
-        ingredientDao.update(ingredient.toEntity())
-        searchDao.rebuild(listOf(ingredient.id))
+    override fun observeStock(ingredientId: Long): Flow<List<InventoryItem>> =
+        inventoryItemDao.observeForIngredient(ingredientId).map { rows -> rows.map { it.toModel() } }
+
+    override suspend fun updateIngredient(
+        ingredient: Ingredient,
+        aliases: List<String>?,
+        units: List<UnitEdit>?,
+        stock: Map<Long, StockCount>,
+    ) = db.withTransaction {
+        val stored = ingredientDao.getById(ingredient.id) ?: return@withTransaction
+        validate(ingredient)
+        val baseUnitChanged = ingredient.baseUnit != stored.baseUnit
+        require(!baseUnitChanged || units != null) { "a base-unit change needs the units in the new base unit" }
+
+        val edited = ingredient.toEntity().let {
+            it.copy(
+                seedKey = stored.seedKey,
+                userModified = stored.userModified,
+                shelfLifeSource = if (it.shelfLife() == stored.shelfLife()) stored.shelfLifeSource else ShelfLifeSource.CUSTOM,
+            )
+        }
+        convertStock(stored, edited, stock)
+        val aliasesChanged = aliases != null && replaceAliases(stored.id, aliases)
+        val unitsChanged = units != null && replaceUnits(stored.id, units)
+        val fieldsChanged = edited.copy(keepStockedMin = stored.keepStockedMin) != stored
+        val modified = stored.userModified ||
+            (stored.seedKey != null && (fieldsChanged || aliasesChanged || unitsChanged))
+        ingredientDao.update(edited.copy(userModified = modified))
+        searchDao.rebuild(listOf(stored.id))
+    }
+
+    /**
+     * Converts the in-stock batches when the tracking mode, or an exact-tracked base unit,
+     * changes. Each converted batch gets an adjust event with its old state, under one action id.
+     */
+    private suspend fun convertStock(stored: IngredientEntity, edited: IngredientEntity, stock: Map<Long, StockCount>) {
+        val toExact = edited.trackingMode == TrackingMode.EXACT &&
+            (stored.trackingMode != TrackingMode.EXACT || stored.baseUnit != edited.baseUnit)
+        val toLevel = edited.trackingMode == TrackingMode.LEVEL && stored.trackingMode != TrackingMode.LEVEL
+        if (!toExact && !toLevel) return
+        val items = inventoryItemDao.getForIngredient(stored.id)
+        if (items.isEmpty()) return
+
+        val converted = items.map { item ->
+            when (val count = stock[item.id]) {
+                is StockCount.Amount -> {
+                    require(toExact) { "batch ${item.id} needs a level, not an amount" }
+                    item.copy(amount = count.amount, level = null)
+                }
+                is StockCount.AtLevel -> {
+                    require(toLevel) { "batch ${item.id} needs an amount, not a level" }
+                    item.copy(amount = null, level = count.level)
+                }
+                null -> throw IllegalArgumentException("batch ${item.id} needs its current ${if (toExact) "amount" else "level"}")
+            }
+        }
+        val now = clock.instant()
+        val actionId = UUID.randomUUID().toString()
+        converted.forEach { inventoryItemDao.update(it) }
+        inventoryEventDao.insertAll(
+            items.zip(converted) { before, after ->
+                // The old state was a level or an amount in another base unit, which isn't
+                // comparable: the change is the whole new amount.
+                InventoryEventEntity(
+                    occurredAt = now,
+                    type = EventType.ADJUST,
+                    inventoryItemId = before.id,
+                    ingredientId = stored.id,
+                    mealId = null,
+                    amountDelta = after.amount,
+                    levelAfter = after.level,
+                    locationFrom = null,
+                    locationTo = null,
+                    discardReason = null,
+                    wasUseSoon = false,
+                    itemSnapshot = before.toModel(),
+                    actionId = actionId,
+                )
+            },
+        )
+    }
+
+    /** Makes the ingredient's aliases exactly [wanted]. Returns true if anything changed. */
+    private suspend fun replaceAliases(ingredientId: Long, wanted: List<String>): Boolean {
+        val target = wanted.map(::normaliseAlias).filter { it.isNotEmpty() }.toSet()
+        val current = aliasDao.getForIngredient(ingredientId)
+        val removed = current.filter { it.alias !in target }
+        val added = target - current.map { it.alias }.toSet()
+        removed.forEach { aliasDao.delete(it) }
+        aliasDao.insertAll(added.map { IngredientAliasEntity(ingredientId = ingredientId, alias = it, isSeeded = false) })
+        return removed.isNotEmpty() || added.isNotEmpty()
+    }
+
+    /** Makes the ingredient's units exactly [wanted]. Returns true if anything changed. */
+    private suspend fun replaceUnits(ingredientId: Long, wanted: List<UnitEdit>): Boolean {
+        val target = wanted.associate { edit ->
+            val name = normaliseUnit(edit.unit)
+            require(name.isNotEmpty()) { "unit name is blank" }
+            // Validates the factor.
+            IngredientUnit(ingredientId = ingredientId, unit = name, factor = edit.factor)
+            name to edit.factor
+        }
+        // Distinct as the unit converter reads them: "cloves" is "clove", "tablespoon" is "tbsp".
+        require(wanted.map { UnitNames.normalise(it.unit) }.toSet().size == wanted.size) {
+            "unit names must be distinct: ${wanted.map { it.unit }}"
+        }
+        val current = unitDao.getForIngredient(ingredientId).associateBy { it.unit }
+        var changed = false
+        current.values.filter { it.unit !in target }.forEach {
+            unitDao.delete(it)
+            changed = true
+        }
+        target.forEach { (name, factor) ->
+            val existing = current[name]
+            when {
+                existing == null -> unitDao.insert(IngredientUnitEntity(ingredientId = ingredientId, unit = name, factor = factor, isSeeded = false))
+                existing.factor != factor -> unitDao.update(existing.copy(factor = factor))
+                else -> return@forEach
+            }
+            changed = true
+        }
+        return changed
     }
 
     override suspend fun getUsage(id: Long): IngredientUsage = db.withTransaction { usage(id) }
@@ -134,11 +270,35 @@ class OfflineCatalogRepository @Inject constructor(
     override suspend fun removeAlias(aliasId: Long) = db.withTransaction {
         val alias = aliasDao.getById(aliasId) ?: return@withTransaction
         aliasDao.delete(alias)
+        if (alias.isSeeded) {
+            val owner = ingredientDao.getById(alias.ingredientId)
+            if (owner != null && owner.seedKey != null && !owner.userModified) {
+                ingredientDao.update(owner.copy(userModified = true))
+            }
+        }
         searchDao.rebuild(listOf(alias.ingredientId))
     }
 
     private companion object {
         val BY_NAME: Comparator<Ingredient> = compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+
+        fun normaliseUnit(unit: String): String = normaliseAlias(unit)
+
+        fun validate(ingredient: Ingredient) {
+            ingredient.keepStockedMin?.let { min ->
+                require(ingredient.trackingMode == TrackingMode.EXACT) { "only exact-tracked ingredients can be kept stocked" }
+                require(min > 0) { "keep-stocked minimum must be positive, was $min" }
+            }
+            if (ingredient.baseUnit == BaseUnit.EACH) {
+                require(!ingredient.eachUnitName.isNullOrBlank()) { "an each-unit ingredient needs its unit name" }
+            } else {
+                require(ingredient.eachUnitName == null) { "only each-unit ingredients have a unit name" }
+            }
+        }
+
+        /** The values a shelf-life edit changes. */
+        fun IngredientEntity.shelfLife() =
+            listOf(pantryDays, fridgeDays, freezerDays, openedDays, openedLocation, neverExpires)
 
         /** Same rule as the seed build: lowercase, single spaces. */
         fun normaliseAlias(alias: String): String = alias.trim().split(Regex("\\s+")).joinToString(" ").lowercase()
