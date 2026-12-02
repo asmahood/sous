@@ -7,7 +7,10 @@ import com.asmahood.sous.data.catalog.DeleteIngredientResult
 import com.asmahood.sous.data.catalog.DuplicateIngredient
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.catalog.IngredientUsage
+import com.asmahood.sous.data.catalog.StockCount
+import com.asmahood.sous.data.catalog.UnitEdit
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.InventoryItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -48,7 +51,14 @@ class FakeCatalogRepository : CatalogRepository {
     override suspend fun addIngredient(ingredient: Ingredient, aliases: List<String>): AddIngredientResult =
         throw UnsupportedOperationException()
 
-    override suspend fun updateIngredient(ingredient: Ingredient) = throw UnsupportedOperationException()
+    override fun observeStock(ingredientId: Long): Flow<List<InventoryItem>> = flowOf(emptyList())
+
+    override suspend fun updateIngredient(
+        ingredient: Ingredient,
+        aliases: List<String>?,
+        units: List<UnitEdit>?,
+        stock: Map<Long, StockCount>,
+    ) = throw UnsupportedOperationException()
 
     override suspend fun getUsage(id: Long): IngredientUsage = throw UnsupportedOperationException()
 
