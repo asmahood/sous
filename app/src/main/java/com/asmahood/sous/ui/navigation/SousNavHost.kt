@@ -1,6 +1,9 @@
 package com.asmahood.sous.ui.navigation
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -57,7 +60,12 @@ fun SousNavHost(
         // Screens own their top bars and insets; the shell only reserves room for the bottom bar.
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (currentDestination.isTabHome()) {
+            // Slides with the screens rather than popping in once a back transition ends.
+            AnimatedVisibility(
+                visible = currentDestination.isTabHome(),
+                enter = slideInVertically { it },
+                exit = slideOutVertically { it },
+            ) {
                 SousBottomBar(
                     currentDestination = currentDestination,
                     onSelect = { tab -> navController.navigateToTab(tab) },
@@ -69,6 +77,12 @@ fun SousNavHost(
             navController = navController,
             startDestination = TodayGraph,
             modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
+            enterTransition = sousEnterTransition,
+            exitTransition = sousExitTransition,
+            popEnterTransition = sousPopEnterTransition,
+            popExitTransition = sousPopExitTransition,
+            predictivePopEnterTransition = sousPredictivePopEnterTransition,
+            predictivePopExitTransition = sousPredictivePopExitTransition,
         ) {
             navigation<TodayGraph>(startDestination = TodayHome) {
                 composable<TodayHome> { TodayScreen() }
@@ -138,7 +152,7 @@ private fun SousBottomBar(currentDestination: NavDestination?, onSelect: (TopLev
 private fun NavDestination?.isIn(tab: TopLevelTab): Boolean =
     this?.hierarchy?.any { it.hasRoute(tab.graph::class) } == true
 
-private fun NavDestination?.isTabHome(): Boolean =
+internal fun NavDestination?.isTabHome(): Boolean =
     this != null && TopLevelTab.entries.any { hasRoute(it.home::class) }
 
 /**
