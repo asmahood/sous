@@ -12,7 +12,6 @@ import java.time.Clock
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 
 /** [RecipeRepository] backed by the Room database. */
 @Singleton
@@ -23,8 +22,7 @@ class OfflineRecipeRepository @Inject constructor(
 
     private val recipeDao = db.recipeDao()
 
-    override fun observeRecipeSummaries(): Flow<List<RecipeSummary>> =
-        recipeDao.observeSummaries().map { rows -> rows.map { RecipeSummary(it.id, it.name, it.type) } }
+    override fun observeRecipeSummaries(): Flow<List<RecipeSummary>> = recipeDao.observeSummaries()
 
     override suspend fun createRecipe(draft: RecipeDraft): SaveRecipeResult {
         checkValues(draft)

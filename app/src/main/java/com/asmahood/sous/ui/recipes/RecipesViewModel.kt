@@ -17,7 +17,7 @@ class RecipesViewModel @Inject constructor(
 ) : ViewModel() {
 
     val uiState: StateFlow<RecipesUiState> = repository.observeRecipeSummaries()
-        .map { summaries -> RecipesUiState(isLoaded = true, recipes = summaries.map { it.toRow() }) }
+        .map { summaries -> RecipesUiState(isLoaded = true, recipes = summaries) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipesUiState())
 
     private companion object {

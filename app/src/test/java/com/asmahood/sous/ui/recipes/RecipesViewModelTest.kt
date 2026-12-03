@@ -38,7 +38,7 @@ class RecipesViewModelTest {
     @Test
     fun `not loaded until the repository emits`() = runWithState {
         assertFalse(state.isLoaded)
-        assertEquals(emptyList<RecipeListRow>(), state.recipes)
+        assertEquals(emptyList<RecipeSummary>(), state.recipes)
     }
 
     @Test
@@ -46,7 +46,7 @@ class RecipesViewModelTest {
         repository.summaries.emit(emptyList())
 
         assertTrue(state.isLoaded)
-        assertEquals(emptyList<RecipeListRow>(), state.recipes)
+        assertEquals(emptyList<RecipeSummary>(), state.recipes)
     }
 
     @Test
@@ -61,8 +61,8 @@ class RecipesViewModelTest {
         assertTrue(state.isLoaded)
         assertEquals(
             listOf(
-                RecipeListRow(2, "Baked beans", RecipeType.SIDE),
-                RecipeListRow(1, "Garlic chicken", RecipeType.MAIN),
+                RecipeSummary(2, "Baked beans", RecipeType.SIDE),
+                RecipeSummary(1, "Garlic chicken", RecipeType.MAIN),
             ),
             state.recipes,
         )

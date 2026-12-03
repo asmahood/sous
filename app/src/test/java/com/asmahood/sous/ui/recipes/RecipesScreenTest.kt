@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
@@ -42,10 +43,10 @@ class RecipesScreenTest {
     }
 
     private val rows = listOf(
-        RecipeListRow(2, "Baked beans", RecipeType.SIDE),
-        RecipeListRow(1, "Garlic chicken", RecipeType.MAIN),
-        RecipeListRow(3, "Smoky rub", RecipeType.SPICE_RUB),
-        RecipeListRow(4, "Teriyaki marinade", RecipeType.MARINADE),
+        RecipeSummary(2, "Baked beans", RecipeType.SIDE),
+        RecipeSummary(1, "Garlic chicken", RecipeType.MAIN),
+        RecipeSummary(3, "Smoky rub", RecipeType.SPICE_RUB),
+        RecipeSummary(4, "Teriyaki marinade", RecipeType.MARINADE),
     )
 
     @Test

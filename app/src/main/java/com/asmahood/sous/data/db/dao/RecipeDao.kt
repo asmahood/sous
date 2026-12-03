@@ -6,14 +6,11 @@ import androidx.room.Query
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
-import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.data.recipe.RecipeSummary
 import kotlinx.coroutines.flow.Flow
 
 /** A catalog ingredient's id and name, as a recipe line links it. */
 data class LinkedIngredient(val id: Long, val name: String)
-
-/** A recipe's id, name and type, as the recipe list shows it. */
-data class RecipeSummaryRow(val id: Long, val name: String, val type: RecipeType)
 
 @Dao
 interface RecipeDao {
@@ -23,7 +20,7 @@ interface RecipeDao {
 
     /** Every recipe, by name ignoring case; equal names in the order they were created. */
     @Query("SELECT id, name, type FROM recipe ORDER BY name COLLATE NOCASE, id")
-    fun observeSummaries(): Flow<List<RecipeSummaryRow>>
+    fun observeSummaries(): Flow<List<RecipeSummary>>
 
     @Query("SELECT * FROM recipe WHERE id = :id")
     suspend fun getById(id: Long): RecipeEntity?

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.theme.SousTheme
 
@@ -142,7 +143,7 @@ private fun EmptyRecipes(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RecipeRow(row: RecipeListRow, onClick: () -> Unit) {
+private fun RecipeRow(row: RecipeSummary, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -151,10 +152,10 @@ private fun RecipeRow(row: RecipeListRow, onClick: () -> Unit) {
 }
 
 private val previewRows = listOf(
-    RecipeListRow(1, "Baked beans", RecipeType.SIDE),
-    RecipeListRow(2, "Garlic chicken thighs with lemon and a very long name that wraps", RecipeType.MAIN),
-    RecipeListRow(3, "Smoky rub", RecipeType.SPICE_RUB),
-    RecipeListRow(4, "Teriyaki marinade", RecipeType.MARINADE),
+    RecipeSummary(1, "Baked beans", RecipeType.SIDE),
+    RecipeSummary(2, "Garlic chicken thighs with lemon and a very long name that wraps", RecipeType.MAIN),
+    RecipeSummary(3, "Smoky rub", RecipeType.SPICE_RUB),
+    RecipeSummary(4, "Teriyaki marinade", RecipeType.MARINADE),
 )
 
 @PreviewLightDark

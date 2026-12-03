@@ -10,13 +10,8 @@ data class RecipesUiState(
     /** False until the recipe list has loaded. */
     val isLoaded: Boolean = false,
     /** Every saved recipe, by name. */
-    val recipes: List<RecipeListRow> = emptyList(),
+    val recipes: List<RecipeSummary> = emptyList(),
 )
-
-/** One recipe in the list. */
-data class RecipeListRow(val id: Long, val name: String, val type: RecipeType)
-
-internal fun RecipeSummary.toRow(): RecipeListRow = RecipeListRow(id, name, type)
 
 /** The type's display name ("Spice rub"). */
 @get:StringRes
