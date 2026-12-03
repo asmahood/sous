@@ -42,7 +42,7 @@ data class NewIngredientUiState(
     /** True once anything differs from how the form opened; closing then asks to discard. */
     val isDirty: Boolean = false,
     val isSaving: Boolean = false,
-    /** Set once the screen is done; the caller navigates and calls back to clear it. */
+    /** Set once the screen is done; delivered to the caller once, which then leaves the screen. */
     val result: NewIngredientResult? = null,
 ) {
     val category: Category? get() = categories.find { it.id == form.categoryId }

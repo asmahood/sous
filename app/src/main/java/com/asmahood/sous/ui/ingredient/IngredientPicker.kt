@@ -21,7 +21,7 @@ import com.asmahood.sous.ui.theme.SousTheme
 // The ingredient picker used wherever ingredients are searched (catalog, recipe form, inventory,
 // grocery list): search matches plus "Add '[text]' as a new ingredient" when the text names
 // nothing that's already there. The add option opens NewIngredient(name = text); the new
-// ingredient comes back to the caller through NewIngredientResult.kt.
+// ingredient comes back to the caller through NewIngredientResultEffect (NewIngredientNavigation.kt).
 
 /** One search match in the picker. */
 data class IngredientPickerRow(
