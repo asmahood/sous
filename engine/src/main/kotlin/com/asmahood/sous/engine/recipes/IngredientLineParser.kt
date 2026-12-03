@@ -50,8 +50,11 @@ object IngredientLineParser {
         """\d+-\d+/\d+""", // 1-1/2
         """\d+/\d+""",
         glyph,
-        """\d+(?:\.\d+)?|\.\d+""",
+        """\d{1,3}(?:,\d{3})+(?:\.\d+)?""", // 1,000
+        """\d+[.,]\d+|\d+|\.\d+""", // 1.5, 1,5
     ).joinToString("|")
+
+    private val thousands = Regex("""\d{1,3}(?:,\d{3})+(?:\.\d+)?""")
 
     /** A quantity or range, then the end of the line, whitespace or a glued unit ("500g"). */
     private val amountPattern = Regex(
@@ -60,7 +63,14 @@ object IngredientLineParser {
         RegexOption.IGNORE_CASE,
     )
 
-    private val parenthetical = Regex("""\(([^()]*)\)""")
+    /** A comma between parts of the line, not one inside a number ("1,5", "1,000"). */
+    private val separator = Regex(""",(?!\d)|(?<!\d),""")
+
+    /** Words after "a"/"an" that make it a vague amount rather than one ("a few", "a dozen"). */
+    private val vagueAmounts = setOf("few", "couple", "little", "dozen", "bit", "lot", "lots")
+
+    /** Stands in for each parenthetical group while the rest of the line is split. */
+    private const val MARK = '\u0000'
     private val toTaste = Regex("""^(?:or\s+)?(?:more\s+)?to\s+taste$""", RegexOption.IGNORE_CASE)
     private val trailingToTaste = Regex("""\s*\b(?:or\s+)?(?:more\s+)?to\s+taste$""", RegexOption.IGNORE_CASE)
     private val optionalWord = Regex("""^optional$""", RegexOption.IGNORE_CASE)
@@ -78,15 +88,31 @@ object IngredientLineParser {
             else -> true
         }
 
-        val withoutParens = parenthetical.replace(line) { match ->
-            match.groupValues[1].collapse().takeIf(::isNote)?.let { notes += it }
-            " "
-        }.collapse()
+        fun addNote(text: String) {
+            val kept = text.split(separator).map { it.collapse() }.filter(::isNote)
+            if (kept.isNotEmpty()) notes += kept.joinToString(", ")
+        }
 
-        val head = withoutParens.substringBefore(',').trim().replace(trailingToTaste, "")
-        val afterComma = withoutParens.substringAfter(',', "").split(',').map { it.collapse() }.filter(::isNote)
-        if (afterComma.isNotEmpty()) notes += afterComma.joinToString(", ")
+        // Notes keep their order in the line: each parenthetical is one note, and so is
+        // each run of comma-separated text after the ingredient.
+        val (outside, groups) = splitParentheses(line.replace(MARK, ' '))
+        val parts = outside.split(separator)
+        val nextGroup = groups.iterator()
+        repeat(parts.first().count { it == MARK }) { addNote(nextGroup.next()) }
+        val commaRun = mutableListOf<String>()
+        for (part in parts.drop(1)) {
+            part.split(MARK).forEachIndexed { i, text ->
+                if (i > 0) {
+                    addNote(commaRun.joinToString(","))
+                    commaRun.clear()
+                    addNote(nextGroup.next())
+                }
+                commaRun += text
+            }
+        }
+        addNote(commaRun.joinToString(","))
 
+        val head = parts.first().replace(MARK, ' ').collapse().replace(trailingToTaste, "")
         val amount = readAmount(head) ?: return plain(head, notes, optional)
         val unit = amount.unitWord?.let(::asUnit)
         val ingredient = when {
@@ -125,9 +151,34 @@ object IngredientLineParser {
     private fun readAmount(head: String): Amount? {
         val match = amountPattern.find(head) ?: return null
         val groups = match.groups
+        val rest = head.substring(match.range.last + 1).trim()
+        if (groups["article"] != null && rest.substringBefore(' ').lowercase() in vagueAmounts) return null
         val low = if (groups["article"] != null) 1.0 else value(groups["low"]!!.value) ?: return null
         val high = groups["high"]?.let { value(it.value) ?: return null }
-        return Amount(low, high, groups["glued"]?.value, head.substring(match.range.last + 1).trim())
+        return Amount(low, high, groups["glued"]?.value, rest)
+    }
+
+    /**
+     * [line] with each outermost parenthetical group replaced by [MARK], and the
+     * groups' contents in order. An unclosed "(" is left as text.
+     */
+    private fun splitParentheses(line: String): Pair<String, List<String>> {
+        val outside = StringBuilder()
+        val groups = mutableListOf<String>()
+        var depth = 0
+        var start = 0
+        line.forEachIndexed { i, c ->
+            when {
+                c == '(' -> if (depth++ == 0) start = i
+                c == ')' && depth > 0 -> if (--depth == 0) {
+                    groups += line.substring(start + 1, i)
+                    outside.append(' ').append(MARK).append(' ')
+                }
+                depth == 0 -> outside.append(c)
+            }
+        }
+        if (depth > 0) outside.append(line, start, line.length)
+        return outside.toString() to groups
     }
 
     /** The value of one quantity, or null for a zero denominator. */
@@ -140,12 +191,14 @@ object IngredientLineParser {
         }
         val whole = q.substringBefore(' ').substringBefore('-').takeIf { ' ' in q || ('-' in q && '/' in q) }
         val rest = if (whole != null) q.substring(whole.length + 1).trim() else q
-        val part = if ('/' in rest) {
-            val (numerator, denominator) = rest.split('/').map { it.toDouble() }
-            if (denominator == 0.0) return null
-            numerator / denominator
-        } else {
-            rest.toDouble()
+        val part = when {
+            '/' in rest -> {
+                val (numerator, denominator) = rest.split('/').map { it.toDouble() }
+                if (denominator == 0.0) return null
+                numerator / denominator
+            }
+            thousands.matches(rest) -> rest.replace(",", "").toDouble()
+            else -> rest.replace(',', '.').toDouble() // "1,5" is a decimal comma
         }
         return (whole?.toDouble() ?: 0.0) + part
     }
