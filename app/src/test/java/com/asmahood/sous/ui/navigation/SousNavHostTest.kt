@@ -168,7 +168,12 @@ class SousNavHostTest {
         }
         composeRule.onNode(row).performClick()
 
-        composeRule.onNode(title(R.string.title_ingredient_detail)).assertIsDisplayed()
+        // The detail screen's title is the ingredient's name once it has loaded.
+        val detailTitle = hasText("Cilantro") and isHeading()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(detailTitle).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(detailTitle).assertIsDisplayed()
         assertEquals(
             runBlocking { catalog.observeCatalog().first().single().ingredients.single().id },
             navController.currentBackStackEntry?.toRoute<IngredientDetail>()?.ingredientId,

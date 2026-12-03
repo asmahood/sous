@@ -1,0 +1,515 @@
+package com.asmahood.sous.ui.ingredient
+
+import android.database.sqlite.SQLiteConstraintException
+import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.catalog.CategoryWithIngredients
+import com.asmahood.sous.data.catalog.DuplicateIngredient
+import com.asmahood.sous.data.catalog.IngredientDetail
+import com.asmahood.sous.data.catalog.ResetIngredientResult
+import com.asmahood.sous.data.catalog.StockCount
+import com.asmahood.sous.data.catalog.UnitEdit
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Category
+import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.IngredientAlias
+import com.asmahood.sous.engine.model.IngredientUnit
+import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.model.InventoryKind
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.ShelfLifeSource
+import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.catalog.FakeCatalogRepository
+import com.asmahood.sous.ui.catalog.SourceBadge
+import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+// Robolectric for SavedStateHandle.toRoute and SQLiteConstraintException.
+@RunWith(RobolectricTestRunner::class)
+class IngredientDetailViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val repository = FakeCatalogRepository()
+    private lateinit var viewModel: IngredientDetailViewModel
+    private val events = mutableListOf<DetailEvent>()
+
+    private val produce = category(1, "Produce", 0)
+    private val meat = category(2, "Meat & Poultry", 1)
+
+    private val thigh = Ingredient(
+        id = 5,
+        name = "Chicken thigh",
+        categoryId = meat.id,
+        trackingMode = TrackingMode.EXACT,
+        baseUnit = BaseUnit.GRAM,
+        usualLocation = Location.FRIDGE,
+        fridgeDays = 2,
+        freezerDays = 180,
+        shelfLifeSource = ShelfLifeSource.HEALTH_CANADA,
+        protein = Protein.CHICKEN,
+        seedKey = "chicken-thigh",
+    )
+    private val thighDetail = IngredientDetail(
+        ingredient = thigh,
+        category = meat,
+        aliases = listOf(
+            IngredientAlias(1, thigh.id, "boneless thigh", isSeeded = true),
+            IngredientAlias(2, thigh.id, "thigh fillet", isSeeded = false),
+        ),
+        units = listOf(
+            IngredientUnit(1, thigh.id, "package", 900.0, isSeeded = false),
+            IngredientUnit(2, thigh.id, "thigh", 150.0, isSeeded = true),
+        ),
+    )
+
+    private val chiliCrisp = Ingredient(
+        id = 9,
+        name = "Chili crisp",
+        categoryId = produce.id,
+        trackingMode = TrackingMode.LEVEL,
+        baseUnit = BaseUnit.MILLILITRE,
+        usualLocation = Location.PANTRY,
+        pantryDays = 90,
+        shelfLifeSource = ShelfLifeSource.SOUS_ESTIMATE,
+    )
+    private val chiliDetail = IngredientDetail(
+        ingredient = chiliCrisp,
+        category = produce,
+        aliases = listOf(IngredientAlias(3, chiliCrisp.id, "chilli crisp", isSeeded = false)),
+        units = emptyList(),
+    )
+
+    private val fridgeBatch = batch(100, Location.FRIDGE, amount = 450.0)
+    private val freezerBatch = batch(101, Location.FREEZER, amount = 900.0)
+
+    init {
+        repository.catalog.value = listOf(
+            CategoryWithIngredients(produce, listOf(chiliCrisp)),
+            CategoryWithIngredients(meat, listOf(thigh)),
+        )
+        repository.details.value = mapOf(thigh.id to thighDetail, chiliCrisp.id to chiliDetail)
+    }
+
+    private fun open(id: Long) {
+        viewModel = IngredientDetailViewModel(SavedStateHandle(mapOf("ingredientId" to id)), repository)
+    }
+
+    /** Opens ingredient [id] and runs [block] with the state and events collected. */
+    private fun test(id: Long = thigh.id, block: suspend CoroutineScope.() -> Unit) = runTest {
+        open(id)
+        val collectors = listOf(
+            launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} },
+            launch(mainDispatcherRule.dispatcher) { viewModel.events.collect { events += it } },
+        )
+        block()
+        collectors.forEach { it.cancel() }
+    }
+
+    private val state get() = viewModel.uiState.value as IngredientDetailUiState.Loaded
+    private val form get() = state.form
+
+    // ---- Loading ------------------------------------------------------------------------
+
+    @Test
+    fun `loads the ingredient into the form`() = test {
+        assertEquals("Chicken thigh", state.name)
+        assertEquals(meat.id, form.categoryId)
+        assertEquals(Protein.CHICKEN, form.protein)
+        assertEquals(Location.FRIDGE, form.usualLocation)
+        assertEquals(TrackingMode.EXACT, form.trackingMode)
+        assertEquals(listOf(null, 2, 180), Location.entries.map { form.shelfLifeDays(it) })
+        assertEquals(listOf("Produce", "Meat & Poultry"), state.categories.map { it.name })
+        assertEquals(SourceBadge.HEALTH_CANADA, state.shelfLifeBadge)
+        assertFalse(state.isDirty)
+        assertFalse(state.canSave)
+    }
+
+    @Test
+    fun `an id with no ingredient is not found`() = test(id = 404) {
+        assertEquals(IngredientDetailUiState.NotFound, viewModel.uiState.value)
+    }
+
+    @Test
+    fun `on a seeded ingredient, aliases and units not from the seed are learned`() = test {
+        assertEquals(
+            listOf(AliasChip("boneless thigh", learned = false), AliasChip("thigh fillet", learned = true)),
+            form.aliases,
+        )
+        assertEquals(
+            listOf(UnitRow("package", 900.0, learned = true), UnitRow("thigh", 150.0, learned = false)),
+            form.units,
+        )
+    }
+
+    @Test
+    fun `on a custom ingredient nothing is marked learned`() = test(id = chiliCrisp.id) {
+        assertEquals(listOf(AliasChip("chilli crisp", learned = false)), form.aliases)
+    }
+
+    @Test
+    fun `the Edited badge and Reset show only for an edited seeded ingredient`() {
+        test {
+            assertFalse(state.isEdited)
+            assertFalse(state.canReset)
+        }
+        repository.details.value += thigh.id to thighDetail.copy(ingredient = thigh.copy(userModified = true))
+        test {
+            assertTrue(state.isEdited)
+            assertTrue(state.canReset)
+        }
+        test(id = chiliCrisp.id) {
+            assertFalse(state.isEdited)
+            assertFalse(state.canReset)
+        }
+    }
+
+    @Test
+    fun `later changes to the stored ingredient don't overwrite edits`() = test {
+        viewModel.onUsualLocationChange(Location.FREEZER)
+        repository.details.value = mapOf(thigh.id to thighDetail.copy(ingredient = thigh.copy(name = "Thigh", userModified = true)))
+
+        assertEquals(Location.FREEZER, form.usualLocation)
+        assertEquals("Thigh", state.name)
+        assertTrue(state.isEdited)
+    }
+
+    // ---- Editing ------------------------------------------------------------------------
+
+    @Test
+    fun `an edit makes the form dirty and undoing it makes it clean again`() = test {
+        viewModel.onCategoryChange(produce.id)
+        assertTrue(state.isDirty)
+        assertTrue(state.canSave)
+
+        viewModel.onCategoryChange(meat.id)
+        assertFalse(state.isDirty)
+        assertFalse(state.canSave)
+    }
+
+    @Test
+    fun `editing a shelf life shows the Custom badge`() = test {
+        viewModel.onShelfLifeChange(Location.PANTRY, 3)
+        assertEquals(SourceBadge.CUSTOM, state.shelfLifeBadge)
+
+        viewModel.onShelfLifeChange(Location.PANTRY, null)
+        assertEquals(SourceBadge.HEALTH_CANADA, state.shelfLifeBadge)
+    }
+
+    @Test
+    fun `keep stocked needs a minimum above zero`() = test {
+        viewModel.onKeepStockedChange(true)
+        assertTrue(form.keepStockedMinInvalid)
+        assertFalse(state.canSave)
+
+        viewModel.onKeepStockedMinChange("0")
+        assertFalse(state.canSave)
+
+        viewModel.onKeepStockedMinChange("2,5")
+        assertTrue(state.canSave)
+    }
+
+    @Test
+    fun `a minimum typed differently but equal is not a change`() {
+        repository.details.value = mapOf(thigh.id to thighDetail.copy(ingredient = thigh.copy(keepStockedMin = 500.0)))
+        test {
+            assertEquals("500", form.keepStockedMinText)
+            viewModel.onKeepStockedMinChange("500.0")
+            assertFalse(state.isDirty)
+        }
+    }
+
+    @Test
+    fun `units can be added and removed, but not twice under another spelling`() = test {
+        viewModel.onAddUnit("Thighs", 140.0)
+        assertEquals(2, form.units.size)
+
+        viewModel.onAddUnit("Cup", 0.0)
+        assertEquals(2, form.units.size)
+
+        viewModel.onAddUnit(" Cup ", 140.0)
+        assertEquals(UnitRow("cup", 140.0, learned = true), form.units.last())
+
+        viewModel.onRemoveUnit("package")
+        assertEquals(listOf("thigh", "cup"), form.units.map { it.unit })
+    }
+
+    @Test
+    fun `adding an alias normalises it`() = test {
+        viewModel.onAddAliasClick()
+        viewModel.onAddAlias("  Thigh   Meat ")
+
+        assertEquals(AliasChip("thigh meat", learned = true), form.aliases.last())
+        assertNull(state.dialog)
+    }
+
+    @Test
+    fun `an alias another ingredient has is refused with its name`() = test {
+        val greenOnion = thigh.copy(id = 11, name = "Green onion", seedKey = "green-onion")
+        repository.duplicates["scallion"] = DuplicateIngredient(greenOnion, "scallion", matchedAlias = "scallion")
+        viewModel.onAddAliasClick()
+        viewModel.onAddAlias("Scallion")
+
+        assertEquals(DetailDialog.AddAlias(takenBy = "Green onion"), state.dialog)
+        assertEquals(2, form.aliases.size)
+    }
+
+    @Test
+    fun `an alias that matches this ingredient itself is added`() = test {
+        repository.duplicates["chicken thighs"] = DuplicateIngredient(thigh, "chicken thighs", matchedAlias = null)
+        viewModel.onAddAlias("chicken thighs")
+
+        assertEquals("chicken thighs", form.aliases.last().alias)
+    }
+
+    // ---- Tracking switch ----------------------------------------------------------------
+
+    @Test
+    fun `switching tracking without stock needs no counts and turns keep stocked off`() = test {
+        viewModel.onKeepStockedChange(true)
+        viewModel.onKeepStockedMinChange("6")
+        viewModel.onTrackingModeChange(TrackingMode.LEVEL)
+
+        assertNull(state.dialog)
+        assertEquals(TrackingMode.LEVEL, form.trackingMode)
+        assertFalse(form.keepStocked)
+    }
+
+    @Test
+    fun `switching tracking while in stock asks for each batch's count`() {
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch, freezerBatch))
+        test {
+            viewModel.onTrackingModeChange(TrackingMode.LEVEL)
+
+            val prompt = state.dialog as DetailDialog.StockPrompt
+            assertEquals(TrackingMode.LEVEL, prompt.target)
+            assertEquals(listOf(100L, 101L), prompt.batches.map { it.id })
+            assertEquals(450.0, prompt.batches[0].amount)
+            assertEquals(TrackingMode.EXACT, form.trackingMode)
+
+            val counts = mapOf(100L to StockCount.AtLevel(Level.LOW), 101L to StockCount.AtLevel(Level.FULL))
+            viewModel.onStockConfirmed(counts)
+            assertNull(state.dialog)
+            assertEquals(TrackingMode.LEVEL, form.trackingMode)
+
+            viewModel.onSave()
+            assertEquals(counts, repository.updates.single().stock)
+        }
+    }
+
+    @Test
+    fun `cancelling the stock prompt keeps the tracking mode`() {
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch))
+        test {
+            viewModel.onTrackingModeChange(TrackingMode.LEVEL)
+            viewModel.onDialogDismissed()
+
+            assertNull(state.dialog)
+            assertEquals(TrackingMode.EXACT, form.trackingMode)
+            assertFalse(state.isDirty)
+        }
+    }
+
+    @Test
+    fun `switching back to the saved mode drops the counts and restores keep stocked`() {
+        repository.details.value = mapOf(thigh.id to thighDetail.copy(ingredient = thigh.copy(keepStockedMin = 500.0)))
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch))
+        test {
+            viewModel.onTrackingModeChange(TrackingMode.LEVEL)
+            viewModel.onStockConfirmed(mapOf(100L to StockCount.AtLevel(Level.LOW)))
+            viewModel.onTrackingModeChange(TrackingMode.EXACT)
+
+            assertNull(state.dialog)
+            assertEquals(emptyMap<Long, StockCount>(), form.stock)
+            assertTrue(form.keepStocked)
+            assertFalse(state.isDirty)
+        }
+    }
+
+    @Test
+    fun `a batch added after the switch is asked for again on save`() {
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch))
+        test {
+            viewModel.onTrackingModeChange(TrackingMode.LEVEL)
+            viewModel.onStockConfirmed(mapOf(100L to StockCount.AtLevel(Level.LOW)))
+            repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch, freezerBatch))
+
+            viewModel.onSave()
+
+            assertTrue(repository.updates.isEmpty())
+            assertEquals(listOf(100L, 101L), (state.dialog as DetailDialog.StockPrompt).batches.map { it.id })
+        }
+    }
+
+    // ---- Saving -------------------------------------------------------------------------
+
+    @Test
+    fun `save sends the edited ingredient and leaves`() = test {
+        viewModel.onCategoryChange(produce.id)
+        viewModel.onProteinChange(null)
+        viewModel.onShelfLifeChange(Location.FRIDGE, 3)
+        viewModel.onKeepStockedChange(true)
+        viewModel.onKeepStockedMinChange("600")
+        viewModel.onSave()
+
+        val update = repository.updates.single()
+        assertEquals(
+            thigh.copy(categoryId = produce.id, protein = null, fridgeDays = 3, keepStockedMin = 600.0),
+            update.ingredient,
+        )
+        assertNull(update.aliases)
+        assertNull(update.units)
+        assertEquals(emptyMap<Long, StockCount>(), update.stock)
+        assertEquals(listOf<DetailEvent>(DetailEvent.Saved), events)
+    }
+
+    @Test
+    fun `save sends aliases and units only when they changed`() = test {
+        viewModel.onRemoveAlias("thigh fillet")
+        viewModel.onAddUnit("cup", 140.0)
+        viewModel.onSave()
+
+        val update = repository.updates.single()
+        assertEquals(listOf("boneless thigh"), update.aliases)
+        assertEquals(
+            listOf(UnitEdit("package", 900.0), UnitEdit("thigh", 150.0), UnitEdit("cup", 140.0)),
+            update.units,
+        )
+    }
+
+    @Test
+    fun `save does nothing without changes`() = test {
+        viewModel.onSave()
+        assertTrue(repository.updates.isEmpty())
+    }
+
+    @Test
+    fun `a taken alias on save shows a message and keeps the form`() = test {
+        repository.onUpdate = { throw SQLiteConstraintException("UNIQUE constraint failed") }
+        viewModel.onAddAlias("thigh meat")
+        viewModel.onSave()
+
+        assertEquals(listOf<DetailEvent>(DetailEvent.Message(DetailMessage.AliasTaken)), events)
+        assertTrue(state.isDirty)
+        assertFalse(state.isBusy)
+    }
+
+    // ---- Reset --------------------------------------------------------------------------
+
+    private val editedThigh = thigh.copy(userModified = true, fridgeDays = 5, shelfLifeSource = ShelfLifeSource.CUSTOM)
+
+    private fun withEditedThigh(block: suspend CoroutineScope.() -> Unit) {
+        repository.details.value = mapOf(thigh.id to thighDetail.copy(ingredient = editedThigh))
+        test(block = block)
+    }
+
+    @Test
+    fun `reset asks first and says when unsaved edits will be lost`() = withEditedThigh {
+        viewModel.onResetClick()
+        assertEquals(DetailDialog.ConfirmReset(discardsEdits = false), state.dialog)
+
+        viewModel.onDialogDismissed()
+        viewModel.onUsualLocationChange(Location.FREEZER)
+        viewModel.onResetClick()
+        assertEquals(DetailDialog.ConfirmReset(discardsEdits = true), state.dialog)
+        assertTrue(repository.resets.isEmpty())
+    }
+
+    @Test
+    fun `a reset reloads the form from the seeded values`() = withEditedThigh {
+        repository.onReset = { id, _ ->
+            repository.details.value = mapOf(id to thighDetail)
+            ResetIngredientResult.Reset
+        }
+        viewModel.onUsualLocationChange(Location.FREEZER)
+        viewModel.onResetClick()
+        viewModel.onResetConfirmed()
+
+        assertEquals(listOf(thigh.id to emptyMap<Long, StockCount>()), repository.resets)
+        assertEquals(2, form.fridgeDays)
+        assertEquals(Location.FRIDGE, form.usualLocation)
+        assertFalse(state.isDirty)
+        assertFalse(state.canReset)
+        assertEquals(SourceBadge.HEALTH_CANADA, state.shelfLifeBadge)
+        assertEquals(listOf<DetailEvent>(DetailEvent.Message(DetailMessage.ResetDone)), events)
+    }
+
+    @Test
+    fun `a reset that changes tracking while in stock asks for counts and tries again`() = withEditedThigh {
+        repository.onReset = { _, stock ->
+            if (stock.isEmpty()) {
+                ResetIngredientResult.NeedsStock(TrackingMode.LEVEL, BaseUnit.GRAM, listOf(fridgeBatch))
+            } else {
+                ResetIngredientResult.Reset
+            }
+        }
+        viewModel.onResetConfirmed()
+
+        val prompt = state.dialog as DetailDialog.StockPrompt
+        assertTrue(prompt.forReset)
+        assertEquals(TrackingMode.LEVEL, prompt.target)
+
+        viewModel.onStockConfirmed(mapOf(100L to StockCount.AtLevel(Level.FULL)))
+        assertEquals(mapOf(100L to StockCount.AtLevel(Level.FULL)), repository.resets.last().second)
+        assertEquals(2, repository.resets.size)
+        // A reset doesn't change the form's tracking mode by itself; the reload does.
+        assertEquals(TrackingMode.EXACT, form.trackingMode)
+    }
+
+    @Test
+    fun `a reset conflict names the ingredients in the way`() = withEditedThigh {
+        val other = thigh.copy(id = 12, name = "Thigh (mine)")
+        repository.onReset = { _, _ ->
+            ResetIngredientResult.Conflict(
+                name = DuplicateIngredient(other, "Chicken thigh", null),
+                aliases = listOf(DuplicateIngredient(other, "boneless thigh", "boneless thigh")),
+            )
+        }
+        viewModel.onResetConfirmed()
+
+        assertEquals(listOf<DetailEvent>(DetailEvent.Message(DetailMessage.ResetConflict(listOf("Thigh (mine)")))), events)
+    }
+
+    @Test
+    fun `a reset with nothing in the seed says so`() = withEditedThigh {
+        repository.onReset = { _, _ -> ResetIngredientResult.NotInSeed }
+        viewModel.onResetConfirmed()
+
+        assertEquals(listOf<DetailEvent>(DetailEvent.Message(DetailMessage.ResetNotInSeed)), events)
+        assertFalse(state.isBusy)
+    }
+
+    private companion object {
+        fun category(id: Long, name: String, sortOrder: Int) = Category(
+            id = id,
+            name = name,
+            sortOrder = sortOrder,
+            defaultTrackingMode = TrackingMode.EXACT,
+            defaultBaseUnit = BaseUnit.GRAM,
+            defaultLocation = Location.FRIDGE,
+        )
+
+        fun batch(id: Long, location: Location, amount: Double) = InventoryItem(
+            id = id,
+            kind = InventoryKind.INGREDIENT,
+            ingredientId = 5,
+            location = location,
+            amount = amount,
+            useBy = null,
+            addedAt = Instant.EPOCH,
+        )
+    }
+}
