@@ -10,12 +10,17 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import app.cash.turbine.test
 import com.asmahood.sous.engine.model.Nutrient
 import java.io.File
+import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -125,6 +130,63 @@ class OfflineSettingsRepositoryTest {
     }
 
     @Test
+    fun `flow keeps collecting after a read error and delivers later changes`() = runTest {
+        val store = newDataStore()
+        store.edit { it[intPreferencesKey("dinner_portions")] = 4 }
+        val repository = OfflineSettingsRepository(FlakyDataStore(store, IOException("read failed")))
+
+        repository.settings.test {
+            // Defaults while the error lasts, since nothing has been read yet.
+            assertEquals(Settings(), awaitItem())
+            // The retry reads the store.
+            assertEquals(Settings(dinnerPortions = 4), awaitItem())
+            // A change made after the error reaches the same collector.
+            repository.setLunchPortions(3)
+            assertEquals(Settings(dinnerPortions = 4, lunchPortions = 3), awaitItem())
+        }
+    }
+
+    @Test
+    fun `read error after a good value keeps that value instead of defaults`() = runTest {
+        val store = newDataStore()
+        store.edit { it[intPreferencesKey("dinner_portions")] = 4 }
+        val repository = OfflineSettingsRepository(
+            FlakyDataStore(store, IOException("read failed"), emitBeforeFailing = true),
+        )
+
+        repository.settings.test {
+            assertEquals(Settings(dinnerPortions = 4), awaitItem())
+            // The error and the retry go by without a defaults emission.
+            testScheduler.advanceUntilIdle()
+            expectNoEvents()
+
+            repository.setLunchPortions(3)
+            assertEquals(Settings(dinnerPortions = 4, lunchPortions = 3), awaitItem())
+        }
+    }
+
+    @Test
+    fun `non-IO read errors still propagate`() = runTest {
+        val repository = OfflineSettingsRepository(
+            FlakyDataStore(newDataStore(), IllegalStateException("bug")),
+        )
+
+        repository.settings.test {
+            assertTrue(awaitError() is IllegalStateException)
+        }
+    }
+
+    @Test
+    fun `read retry delay doubles up to a cap without overflowing`() {
+        assertEquals(1.seconds, readRetryDelay(0))
+        assertEquals(2.seconds, readRetryDelay(1))
+        assertEquals(32.seconds, readRetryDelay(5))
+        assertEquals(60.seconds, readRetryDelay(6))
+        assertEquals(60.seconds, readRetryDelay(63))
+        assertEquals(60.seconds, readRetryDelay(Long.MAX_VALUE))
+    }
+
+    @Test
     fun `undecodable stored values fall back to defaults`() = runTest {
         val dataStore = newDataStore()
         dataStore.edit {
@@ -186,6 +248,33 @@ class OfflineSettingsRepositoryTest {
         setSetupCompleted(CHANGED.setupCompleted)
         setRememberedCookNights(CHANGED.rememberedCookNights)
         setAppliedSeedVersion(CHANGED.appliedSeedVersion)
+    }
+
+    /**
+     * Wraps [delegate] so the first subscription to [data] throws [error], after
+     * emitting the stored value first when [emitBeforeFailing]. Later
+     * subscriptions read [delegate] normally.
+     */
+    private class FlakyDataStore(
+        private val delegate: DataStore<Preferences>,
+        private val error: Throwable,
+        private val emitBeforeFailing: Boolean = false,
+    ) : DataStore<Preferences> {
+        private var failed = false
+
+        override val data: Flow<Preferences> = flow {
+            if (failed) {
+                emitAll(delegate.data)
+            } else {
+                failed = true
+                if (emitBeforeFailing) emit(delegate.data.first())
+                throw error
+            }
+        }
+
+        override suspend fun updateData(
+            transform: suspend (t: Preferences) -> Preferences,
+        ): Preferences = delegate.updateData(transform)
     }
 
     private companion object {
