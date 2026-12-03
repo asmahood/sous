@@ -23,6 +23,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,12 +58,24 @@ class CustomIngredientTest {
     @After
     fun tearDown() = db.close()
 
+    /** A new Produce ingredient; Produce counts each, so one unit is named. */
+    private fun newProduce(name: String): Ingredient = produce.newIngredient(name).copy(eachUnitName = "head")
+
     private suspend fun add(name: String, vararg aliases: String): AddIngredientResult =
-        repository.addIngredient(produce.newIngredient(name), aliases.toList())
+        repository.addIngredient(newProduce(name), aliases.toList())
 
     private suspend fun addOk(name: String, vararg aliases: String): Long = (add(name, *aliases) as AddIngredientResult.Added).id
 
     private suspend fun stored(id: Long): Ingredient = repository.observeIngredient(id).first()!!.ingredient
+
+    private suspend fun assertThrowsIllegalArgument(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (expected: IllegalArgumentException) {
+            return
+        }
+        fail("expected IllegalArgumentException")
+    }
 
     private suspend fun search(query: String): List<String> = repository.search(query).first().map { it.name }
 
@@ -98,7 +111,7 @@ class CustomIngredientTest {
 
     @Test
     fun `an added ingredient is always custom and its name is trimmed`() = runTest {
-        val disguised = produce.newIngredient("  Romanesco ").copy(seedKey = "romanesco", userModified = true)
+        val disguised = newProduce("  Romanesco ").copy(seedKey = "romanesco", userModified = true)
 
         val id = (repository.addIngredient(disguised) as AddIngredientResult.Added).id
 
@@ -111,6 +124,24 @@ class CustomIngredientTest {
     @Test(expected = IllegalArgumentException::class)
     fun `a blank name is rejected`() = runTest {
         add("   ")
+    }
+
+    @Test
+    fun `an each-unit ingredient without a unit name is rejected and nothing is saved`() = runTest {
+        for (unitName in listOf(null, "", "  ")) {
+            assertThrowsIllegalArgument {
+                repository.addIngredient(produce.newIngredient("Romanesco").copy(eachUnitName = unitName))
+            }
+        }
+        assertTrue(repository.observeCatalog().first().all { it.ingredients.isEmpty() })
+    }
+
+    @Test
+    fun `a unit name on an ingredient that isn't counted each is rejected`() = runTest {
+        assertThrowsIllegalArgument {
+            repository.addIngredient(newProduce("Romanesco").copy(baseUnit = BaseUnit.GRAM))
+        }
+        assertTrue(repository.observeCatalog().first().all { it.ingredients.isEmpty() })
     }
 
     // --- Duplicates ---

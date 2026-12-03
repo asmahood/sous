@@ -207,11 +207,7 @@ internal fun NewIngredientScreen(
                     SectionLabel(stringResource(R.string.ingredient_unit))
                     BaseUnitChoice(selected = state.form.baseUnit, onSelect = onBaseUnitChange)
                     if (state.form.baseUnit == BaseUnit.EACH) {
-                        EachUnitNameField(
-                            value = state.form.eachUnitName,
-                            onValueChange = onEachUnitNameChange,
-                            required = false,
-                        )
+                        EachUnitNameField(value = state.form.eachUnitName, onValueChange = onEachUnitNameChange)
                     }
                 }
                 ShelfLifeField(form = state.form, onShelfLifeChange = onShelfLifeChange)

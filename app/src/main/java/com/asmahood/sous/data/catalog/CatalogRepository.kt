@@ -166,13 +166,15 @@ interface CatalogRepository {
      * the aliases duplicates an existing ingredient (see [findDuplicate]), in
      * which case nothing is saved and the existing ingredient is returned.
      * Start from [com.asmahood.sous.engine.catalog.newIngredient] to get the
-     * category's defaults.
+     * category's defaults, then name one unit if the base unit is each.
      *
      * The name is trimmed. [Ingredient.id], [Ingredient.seedKey] and
      * [Ingredient.userModified] are ignored: the result is always custom.
      * Aliases are stored lowercase with single spaces; blank ones are skipped.
      *
-     * @throws IllegalArgumentException if the name is blank
+     * @throws IllegalArgumentException if the name is blank, or the ingredient is inconsistent
+     *   the same ways [updateIngredient] refuses: keep stocked on a level-tracked ingredient or
+     *   not positive, or a unit name for each-units missing or set for another base unit
      */
     suspend fun addIngredient(ingredient: Ingredient, aliases: List<String> = emptyList()): AddIngredientResult
 

@@ -9,6 +9,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -149,6 +151,9 @@ class NewIngredientRoundTripTest {
 
         composeRule.onNodeWithText(string(R.string.ingredient_category)).performClick()
         composeRule.onNodeWithText("Produce").performClick()
+        composeRule.onNode(hasSetTextAction() and hasText(string(R.string.ingredient_each_unit_name)))
+            .performScrollTo()
+            .performTextInput("fruit")
         composeRule.onNodeWithText(string(R.string.action_save)).performClick()
 
         waitFor { selected != null }
@@ -156,6 +161,7 @@ class NewIngredientRoundTripTest {
         val added = repository.added.single()
         assertEquals("dragon fruit", added.name)
         assertEquals(produce.id, added.categoryId)
+        assertEquals("fruit", added.eachUnitName)
         assertEquals(added.id, selected)
     }
 
