@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.recipe
 
+import app.cash.turbine.test
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.inMemoryDatabase
@@ -78,12 +79,13 @@ class RecipeSummariesTest {
     }
 
     @Test
-    fun `the list updates when a recipe is saved`() = runTest {
-        val summaries = repository.observeRecipeSummaries()
-        assertEquals(0, summaries.first().size)
+    fun `an open list re-emits when a recipe is saved`() = runTest {
+        repository.observeRecipeSummaries().test {
+            assertEquals(emptyList<RecipeSummary>(), awaitItem())
 
-        val id = create("Garlic chicken", RecipeType.MAIN)
+            val id = create("Garlic chicken", RecipeType.MAIN)
 
-        assertEquals(listOf(RecipeSummary(id, "Garlic chicken", RecipeType.MAIN)), summaries.first())
+            assertEquals(listOf(RecipeSummary(id, "Garlic chicken", RecipeType.MAIN)), awaitItem())
+        }
     }
 }
