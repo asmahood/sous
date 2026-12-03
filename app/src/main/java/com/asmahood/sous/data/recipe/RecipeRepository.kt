@@ -1,6 +1,7 @@
 package com.asmahood.sous.data.recipe
 
 import com.asmahood.sous.engine.model.RecipeType
+import kotlinx.coroutines.flow.Flow
 
 /**
  * A recipe as the New-recipe form holds it. Nothing is checked until it is saved;
@@ -41,6 +42,9 @@ data class IngredientLineDraft(
         get() = originalText.isBlank() && ingredientId == null
 }
 
+/** A saved recipe as the recipe list shows it. */
+data class RecipeSummary(val id: Long, val name: String, val type: RecipeType)
+
 /** A required field of a recipe. */
 enum class RecipeField { NAME, TYPE, SERVINGS, INGREDIENTS }
 
@@ -77,6 +81,9 @@ object RecipeDefaults {
 
 /** The single entry point for recipe reads and writes. */
 interface RecipeRepository {
+
+    /** Every saved recipe, by name ignoring case; re-emits whenever recipes change. */
+    fun observeRecipeSummaries(): Flow<List<RecipeSummary>>
 
     /**
      * Saves [draft] as a new, manually entered recipe, with its ingredient lines and steps, in
