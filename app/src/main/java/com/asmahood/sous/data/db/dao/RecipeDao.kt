@@ -7,8 +7,15 @@ import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
 
+/** A catalog ingredient's id and name, as a recipe line links it. */
+data class LinkedIngredient(val id: Long, val name: String)
+
 @Dao
 interface RecipeDao {
+    /** The ingredients among [ids] that exist. */
+    @Query("SELECT id, name FROM ingredient WHERE id IN (:ids)")
+    suspend fun getLinkedIngredients(ids: Collection<Long>): List<LinkedIngredient>
+
     @Query("SELECT * FROM recipe WHERE id = :id")
     suspend fun getById(id: Long): RecipeEntity?
 

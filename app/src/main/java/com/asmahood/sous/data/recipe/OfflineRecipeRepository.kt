@@ -6,6 +6,7 @@ import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
 import com.asmahood.sous.engine.model.RecipeSource
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import java.time.Clock
 import javax.inject.Inject
@@ -26,21 +27,49 @@ class OfflineRecipeRepository @Inject constructor(
         val type = draft.type
         val servings = draft.servings?.takeIf { it > 0 }
         val rows = draft.lines.withIndex().filterNot { it.value.isEmpty }
-        val unlinked = rows.filter { it.value.ingredientId == null }.map { it.index }
-
         val missing = buildSet {
             if (name.isEmpty()) add(RecipeField.NAME)
             if (type == null) add(RecipeField.TYPE)
             if (servings == null) add(RecipeField.SERVINGS)
             if (rows.isEmpty()) add(RecipeField.INGREDIENTS)
         }
-        if (missing.isNotEmpty() || unlinked.isNotEmpty()) return SaveRecipeResult.Invalid(missing, unlinked)
-        checkNotNull(type)
-        checkNotNull(servings)
+        val steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() }
 
+        return db.withTransaction {
+            // Looked up in the transaction: a linked ingredient may have been deleted since.
+            val linked = recipeDao.getLinkedIngredients(rows.mapNotNull { it.value.ingredientId }.distinct())
+                .associate { it.id to it.name }
+            val unlinked = rows.filter { it.value.ingredientId !in linked }.map { it.index }
+            if (missing.isNotEmpty() || unlinked.isNotEmpty()) {
+                return@withTransaction SaveRecipeResult.Invalid(missing, unlinked)
+            }
+            val id = recipeDao.insert(newRecipe(draft, name, checkNotNull(type), checkNotNull(servings)))
+            recipeDao.insertIngredients(
+                rows.mapIndexed { position, (_, line) ->
+                    val ingredientId = checkNotNull(line.ingredientId)
+                    RecipeIngredientEntity(
+                        recipeId = id,
+                        position = position,
+                        originalText = line.originalText.ifBlank { linked.getValue(ingredientId) },
+                        ingredientId = ingredientId,
+                        amount = line.amount,
+                        unit = line.unit.trimToNull(),
+                        prepNote = line.prepNote.trimToNull(),
+                        optional = line.optional,
+                    )
+                },
+            )
+            recipeDao.insertSteps(
+                steps.mapIndexed { position, text -> RecipeStepEntity(recipeId = id, position = position, text = text) },
+            )
+            SaveRecipeResult.Saved(id)
+        }
+    }
+
+    private fun newRecipe(draft: RecipeDraft, name: String, type: RecipeType, servings: Int): RecipeEntity {
         val hasLeftovers = RecipeDefaults.hasLeftovers(type)
         val now = clock.instant()
-        val recipe = RecipeEntity(
+        return RecipeEntity(
             name = name,
             type = type,
             servings = servings,
@@ -58,29 +87,6 @@ class OfflineRecipeRepository @Inject constructor(
             createdAt = now,
             updatedAt = now,
         )
-        val steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() }
-
-        return db.withTransaction {
-            val id = recipeDao.insert(recipe)
-            recipeDao.insertIngredients(
-                rows.mapIndexed { position, (_, line) ->
-                    RecipeIngredientEntity(
-                        recipeId = id,
-                        position = position,
-                        originalText = line.originalText,
-                        ingredientId = line.ingredientId!!,
-                        amount = line.amount,
-                        unit = line.unit.trimToNull(),
-                        prepNote = line.prepNote.trimToNull(),
-                        optional = line.optional,
-                    )
-                },
-            )
-            recipeDao.insertSteps(
-                steps.mapIndexed { position, text -> RecipeStepEntity(recipeId = id, position = position, text = text) },
-            )
-            SaveRecipeResult.Saved(id)
-        }
     }
 
     /** Values the form never sends; a bug, not a user mistake. */

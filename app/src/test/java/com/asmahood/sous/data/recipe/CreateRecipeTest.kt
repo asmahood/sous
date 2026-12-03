@@ -2,7 +2,6 @@ package com.asmahood.sous.data.recipe
 
 import com.asmahood.sous.data.catalog.assertThrowsIllegalArgument
 import com.asmahood.sous.data.db.SousDatabase
-import com.asmahood.sous.data.db.assertConstraintViolation
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
@@ -283,19 +282,26 @@ class CreateRecipeTest {
         assertNull(RecipeDefaults.leftoversKeepDays(RecipeType.MARINADE))
     }
 
-    // --- Transaction ---
+    // --- Stale links and blank text ---
 
     @Test
-    fun `a failing line write leaves no recipe or steps behind`() = runTest {
-        assertConstraintViolation {
-            repository.createRecipe(
-                draft().copy(
-                    lines = listOf(garlicLine(), IngredientLineDraft("1 unicorn", ingredientId = 9_999)),
-                    steps = listOf("Mix."),
-                ),
-            )
-        }
+    fun `lines linked to an ingredient that no longer exists are reported as unlinked`() = runTest {
+        val shallot = db.ingredientDao().insert(ingredient(db.categoryDao().insertAll(listOf(category("Alliums", 2))).single(), "Shallot"))
+        db.openHelper.writableDatabase.execSQL("DELETE FROM ingredient WHERE id = $shallot")
 
+        val result = invalid(
+            draft().copy(lines = listOf(garlicLine(), IngredientLineDraft("1 shallot", shallot, 1.0)), steps = listOf("Mix.")),
+        )
+
+        assertTrue(result.missing.isEmpty())
+        assertEquals(listOf(1), result.unlinkedLines)
         assertNothingSaved()
+    }
+
+    @Test
+    fun `a linked line with blank text is saved with the ingredient's name`() = runTest {
+        val id = saved(draft().copy(lines = listOf(IngredientLineDraft("  ", garlic, 2.0))))
+
+        assertEquals("Garlic", db.recipeDao().getIngredients(id).single().originalText)
     }
 }

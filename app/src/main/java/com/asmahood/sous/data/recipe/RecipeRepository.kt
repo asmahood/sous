@@ -26,7 +26,7 @@ data class RecipeDraft(
 
 /** One ingredient row of a [RecipeDraft]. */
 data class IngredientLineDraft(
-    /** The line as typed ("2 cloves garlic, minced"). */
+    /** The line as typed ("2 cloves garlic, minced"); blank saves the linked ingredient's name. */
     val originalText: String,
     /** The linked catalog ingredient; null until the line is linked. */
     val ingredientId: Long? = null,
@@ -51,7 +51,8 @@ sealed interface SaveRecipeResult {
      * Nothing was saved.
      *
      * @property missing the required fields that are empty
-     * @property unlinkedLines indexes into [RecipeDraft.lines] of rows with text but no linked ingredient
+     * @property unlinkedLines indexes into [RecipeDraft.lines] of rows with text but no linked
+     *   ingredient, or linked to one that no longer exists
      */
     data class Invalid(
         val missing: Set<RecipeField> = emptySet(),
@@ -83,11 +84,12 @@ interface RecipeRepository {
      *
      * Nothing is saved, and the result is [SaveRecipeResult.Invalid], when the name is blank,
      * the type is null, servings are missing or not positive, no ingredient row has anything in
-     * it, or a row has text but no linked ingredient.
+     * it, or a row has text but no linked ingredient or one that no longer exists.
      *
      * - The name is trimmed. Empty ingredient rows ([IngredientLineDraft.isEmpty]) and blank
      *   steps are skipped; the rest keep their order, numbered from 0.
-     * - Line text is kept as typed; unit and prep note are trimmed, blank ones stored as null.
+     * - Line text is kept as typed, or is the ingredient's name when blank; unit and prep note
+     *   are trimmed, blank ones stored as null.
      * - Mains and sides without [RecipeDraft.leftoversKeepDays] get
      *   [RecipeDefaults.LEFTOVERS_KEEP_DAYS]. Rubs and marinades store no leftovers days and
      *   don't freeze well.
