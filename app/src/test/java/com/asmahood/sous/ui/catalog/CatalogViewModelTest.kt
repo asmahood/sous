@@ -1,0 +1,234 @@
+package com.asmahood.sous.ui.catalog
+
+import com.asmahood.sous.data.catalog.CategoryWithIngredients
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Category
+import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.ShelfLifeSource
+import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.MainDispatcherRule
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+class CatalogViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val repository = FakeCatalogRepository()
+    private lateinit var viewModel: CatalogViewModel
+
+    private val produce = category(1, "Produce", sortOrder = 0)
+    private val meat = category(2, "Meat & Poultry", sortOrder = 1)
+    private val oils = category(7, "Oils & Condiments", sortOrder = 6)
+
+    private val cilantro = ingredient(10, "Cilantro", produce, seedKey = "cilantro", source = ShelfLifeSource.FOODKEEPER)
+    private val greenOnion = ingredient(11, "Green onion", produce, seedKey = "green-onion", source = ShelfLifeSource.HEALTH_CANADA)
+    private val corn = ingredient(12, "Corn", produce, seedKey = "corn", source = ShelfLifeSource.SOUS_ESTIMATE)
+    private val chicken = ingredient(20, "Chicken breast", meat, seedKey = "chicken-breast", source = ShelfLifeSource.HEALTH_CANADA)
+    private val chiliCrisp = ingredient(
+        70, "Chili crisp", oils, seedKey = null, source = ShelfLifeSource.CUSTOM,
+        trackingMode = TrackingMode.LEVEL, baseUnit = BaseUnit.MILLILITRE,
+    )
+
+    @Before
+    fun setUp() {
+        repository.catalog.value = listOf(
+            CategoryWithIngredients(produce, listOf(cilantro, corn, greenOnion)),
+            CategoryWithIngredients(meat, listOf(chicken)),
+            CategoryWithIngredients(category(3, "Seafood", sortOrder = 2), emptyList()),
+            CategoryWithIngredients(oils, listOf(chiliCrisp)),
+        )
+        repository.aliases.value = mapOf(
+            cilantro.id to listOf("chinese parsley", "coriander"),
+            greenOnion.id to listOf("scallion", "spring onion"),
+        )
+        viewModel = CatalogViewModel(repository)
+    }
+
+    /** The current state, with the state flow subscribed for the duration of [block]. */
+    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+        block()
+        collector.cancel()
+    }
+
+    private val state get() = viewModel.uiState.value
+
+    private fun browseSections() = (state.content as CatalogContent.Browse).sections
+
+    private fun results() = state.content as CatalogContent.Results
+
+    @Test
+    fun `starts unloaded until the catalog arrives`() {
+        assertFalse(viewModel.uiState.value.isLoaded)
+    }
+
+    @Test
+    fun `browse groups ingredients by category in store order and leaves out empty categories`() = runWithState {
+        assertTrue(state.isLoaded)
+        assertEquals(listOf("Produce", "Meat & Poultry", "Oils & Condiments"), browseSections().map { it.categoryName })
+        assertEquals(listOf("Cilantro", "Corn", "Green onion"), browseSections()[0].rows.map { it.name })
+    }
+
+    @Test
+    fun `filter chips list every category in store order`() = runWithState {
+        assertEquals(
+            listOf("Produce", "Meat & Poultry", "Seafood", "Oils & Condiments"),
+            state.categories.map { it.name },
+        )
+    }
+
+    @Test
+    fun `rows carry aliases, tracking mode and unit`() = runWithState {
+        val rows = browseSections().flatMap { it.rows }.associateBy { it.name }
+
+        assertEquals(listOf("chinese parsley", "coriander"), rows.getValue("Cilantro").aliases)
+        assertEquals(emptyList<String>(), rows.getValue("Corn").aliases)
+        assertEquals(TrackingMode.LEVEL, rows.getValue("Chili crisp").trackingMode)
+        assertEquals(BaseUnit.MILLILITRE, rows.getValue("Chili crisp").baseUnit)
+        assertEquals("bulb", rows.getValue("Cilantro").eachUnitName)
+    }
+
+    @Test
+    fun `badges show the shelf-life source, Estimate for sous estimates, and Added by you for custom ingredients`() =
+        runWithState {
+            val badges = browseSections().flatMap { it.rows }.associate { it.name to it.badge }
+
+            assertEquals(SourceBadge.FOODKEEPER, badges["Cilantro"])
+            assertEquals(SourceBadge.HEALTH_CANADA, badges["Green onion"])
+            assertEquals(SourceBadge.ESTIMATE, badges["Corn"])
+            assertEquals(SourceBadge.ADDED_BY_YOU, badges["Chili crisp"])
+        }
+
+    @Test
+    fun `a seeded ingredient with a custom shelf life gets the Custom badge`() {
+        assertEquals(SourceBadge.CUSTOM, cilantro.copy(shelfLifeSource = ShelfLifeSource.CUSTOM).sourceBadge())
+    }
+
+    @Test
+    fun `selecting a category shows only that category`() = runWithState {
+        viewModel.onCategorySelected(meat.id)
+
+        assertEquals(meat.id, state.selectedCategoryId)
+        assertEquals(listOf("Meat & Poultry"), browseSections().map { it.categoryName })
+    }
+
+    @Test
+    fun `selecting the selected category again, or All, clears the filter`() = runWithState {
+        viewModel.onCategorySelected(meat.id)
+        viewModel.onCategorySelected(meat.id)
+        assertNull(state.selectedCategoryId)
+
+        viewModel.onCategorySelected(meat.id)
+        viewModel.onCategorySelected(null)
+        assertNull(state.selectedCategoryId)
+        assertEquals(3, browseSections().size)
+    }
+
+    @Test
+    fun `selecting an empty category shows no sections`() = runWithState {
+        viewModel.onCategorySelected(3)
+
+        assertEquals(emptyList<CatalogSection>(), browseSections())
+    }
+
+    @Test
+    fun `searching matches aliases, so cor finds Cilantro via coriander`() = runWithState {
+        viewModel.onQueryChange("cor")
+
+        assertEquals("cor", viewModel.query)
+        assertEquals("cor", results().query)
+        // Corn by name first, then Cilantro through its alias, as the repository ranks them.
+        assertEquals(listOf("Corn", "Cilantro"), results().rows.map { it.name })
+        assertEquals(listOf("chinese parsley", "coriander"), results().rows[1].aliases)
+    }
+
+    @Test
+    fun `search results respect the category filter`() = runWithState {
+        viewModel.onCategorySelected(meat.id)
+        viewModel.onQueryChange("c")
+
+        assertEquals(listOf("Chicken breast"), results().rows.map { it.name })
+    }
+
+    @Test
+    fun `a search with no matches reports the query with no rows`() = runWithState {
+        viewModel.onQueryChange("xyz")
+
+        assertEquals(CatalogContent.Results("xyz", emptyList()), state.content)
+    }
+
+    @Test
+    fun `search uses the trimmed query and skips repeats that differ only in spaces`() = runWithState {
+        viewModel.onQueryChange("scal")
+        viewModel.onQueryChange("scal ")
+
+        assertEquals("scal ", viewModel.query)
+        assertEquals(listOf("scal"), repository.searches)
+        assertEquals(listOf("Green onion"), results().rows.map { it.name })
+    }
+
+    @Test
+    fun `clearing or blanking the query returns to browsing`() = runWithState {
+        viewModel.onQueryChange("cor")
+        viewModel.onQueryChange("   ")
+
+        assertTrue(state.content is CatalogContent.Browse)
+
+        viewModel.onQueryChange("")
+        assertTrue(state.content is CatalogContent.Browse)
+    }
+
+    @Test
+    fun `catalog changes show up live`() = runWithState {
+        val basil = ingredient(13, "Basil", produce, seedKey = null, source = ShelfLifeSource.CUSTOM)
+        repository.catalog.value = listOf(CategoryWithIngredients(produce, listOf(basil, cilantro)))
+        repository.aliases.value = mapOf(basil.id to listOf("sweet basil"))
+
+        val rows = browseSections().single().rows
+        assertEquals(listOf("Basil", "Cilantro"), rows.map { it.name })
+        assertEquals(listOf("sweet basil"), rows[0].aliases)
+        assertEquals(emptyList<String>(), rows[1].aliases)
+    }
+
+    private companion object {
+        fun category(id: Long, name: String, sortOrder: Int) = Category(
+            id = id,
+            name = name,
+            sortOrder = sortOrder,
+            defaultTrackingMode = TrackingMode.EXACT,
+            defaultBaseUnit = BaseUnit.GRAM,
+            defaultLocation = Location.FRIDGE,
+        )
+
+        fun ingredient(
+            id: Long,
+            name: String,
+            category: Category,
+            seedKey: String?,
+            source: ShelfLifeSource,
+            trackingMode: TrackingMode = TrackingMode.EXACT,
+            baseUnit: BaseUnit = BaseUnit.EACH,
+        ) = Ingredient(
+            id = id,
+            name = name,
+            categoryId = category.id,
+            trackingMode = trackingMode,
+            baseUnit = baseUnit,
+            eachUnitName = if (baseUnit == BaseUnit.EACH) "bulb" else null,
+            usualLocation = Location.FRIDGE,
+            shelfLifeSource = source,
+            seedKey = seedKey,
+        )
+    }
+}

@@ -62,6 +62,11 @@ class OfflineCatalogRepository @Inject constructor(
         }
     }
 
+    override fun observeAliases(): Flow<Map<Long, List<String>>> =
+        aliasDao.observeAll().map { rows ->
+            rows.groupBy(keySelector = { it.ingredientId }, valueTransform = { it.alias })
+        }
+
     override fun observeIngredient(id: Long): Flow<IngredientDetail?> =
         ingredientDao.observeDetailById(id).map { row ->
             row?.let {

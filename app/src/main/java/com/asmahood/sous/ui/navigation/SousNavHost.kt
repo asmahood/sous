@@ -1,6 +1,9 @@
 package com.asmahood.sous.ui.navigation
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
@@ -15,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -26,7 +30,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
+import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CatalogScreen
+import com.asmahood.sous.ui.components.PlaceholderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
 import com.asmahood.sous.ui.plan.PlanScreen
@@ -54,7 +60,12 @@ fun SousNavHost(
         // Screens own their top bars and insets; the shell only reserves room for the bottom bar.
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
-            if (currentDestination.isTabHome()) {
+            // Slides with the screens rather than popping in once a back transition ends.
+            AnimatedVisibility(
+                visible = currentDestination.isTabHome(),
+                enter = slideInVertically { it },
+                exit = slideOutVertically { it },
+            ) {
                 SousBottomBar(
                     currentDestination = currentDestination,
                     onSelect = { tab -> navController.navigateToTab(tab) },
@@ -66,6 +77,12 @@ fun SousNavHost(
             navController = navController,
             startDestination = TodayGraph,
             modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
+            enterTransition = sousEnterTransition,
+            exitTransition = sousExitTransition,
+            popEnterTransition = sousPopEnterTransition,
+            popExitTransition = sousPopExitTransition,
+            predictivePopEnterTransition = sousPredictivePopEnterTransition,
+            predictivePopExitTransition = sousPredictivePopExitTransition,
         ) {
             navigation<TodayGraph>(startDestination = TodayHome) {
                 composable<TodayHome> { TodayScreen() }
@@ -88,8 +105,30 @@ fun SousNavHost(
             // Full-screen routes. The rest of Routes.kt is wired in as each screen is built.
             // dropUnlessResumed ignores taps once the entry starts leaving, so a quick double tap
             // can't navigate twice (e.g. Back popping both Catalog and the Recipes home).
-            composable<Catalog> {
-                CatalogScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            composable<Catalog> { entry ->
+                CatalogScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onOpenIngredient = { id ->
+                        // dropUnlessResumed for a callback with an argument.
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(IngredientDetail(id))
+                        }
+                    },
+                    onNewIngredient = dropUnlessResumed { navController.navigate(NewIngredient) },
+                )
+            }
+            // Placeholders until the ingredient detail and New ingredient screens are built.
+            composable<IngredientDetail> {
+                PlaceholderScreen(
+                    title = stringResource(R.string.title_ingredient_detail),
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                )
+            }
+            composable<NewIngredient> {
+                PlaceholderScreen(
+                    title = stringResource(R.string.title_new_ingredient),
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                )
             }
         }
     }
@@ -113,7 +152,7 @@ private fun SousBottomBar(currentDestination: NavDestination?, onSelect: (TopLev
 private fun NavDestination?.isIn(tab: TopLevelTab): Boolean =
     this?.hierarchy?.any { it.hasRoute(tab.graph::class) } == true
 
-private fun NavDestination?.isTabHome(): Boolean =
+internal fun NavDestination?.isTabHome(): Boolean =
     this != null && TopLevelTab.entries.any { hasRoute(it.home::class) }
 
 /**
