@@ -398,6 +398,224 @@ class IngredientDetailViewModelTest {
         }
     }
 
+    // ---- Base unit ----------------------------------------------------------------------
+
+    private val thighWithMin = thighDetail.copy(ingredient = thigh.copy(keepStockedMin = 500.0))
+
+    private val egg = Ingredient(
+        id = 12,
+        name = "Egg",
+        categoryId = produce.id,
+        trackingMode = TrackingMode.EXACT,
+        baseUnit = BaseUnit.EACH,
+        eachUnitName = "egg",
+        usualLocation = Location.FRIDGE,
+        fridgeDays = 35,
+        shelfLifeSource = ShelfLifeSource.FOODKEEPER,
+        seedKey = "egg",
+    )
+    private val eggDetail = IngredientDetail(
+        ingredient = egg,
+        category = produce,
+        aliases = emptyList(),
+        units = listOf(IngredientUnit(4, egg.id, "dozen", 12.0, isSeeded = true)),
+    )
+
+    @Test
+    fun `a new base unit without stock drops units and the minimum, and saves the units restated`() {
+        repository.details.value = mapOf(thigh.id to thighWithMin)
+        test {
+            viewModel.onBaseUnitChange(BaseUnit.MILLILITRE)
+
+            assertNull(state.dialog)
+            assertEquals(BaseUnit.MILLILITRE, state.baseUnit)
+            assertEquals(emptyList<UnitRow>(), form.units)
+            assertTrue(form.keepStocked)
+            assertEquals("", form.keepStockedMinText)
+            assertEquals(SavedUnit(BaseUnit.GRAM, null), state.unitsClearedFrom)
+            assertTrue(state.isDirty)
+            assertFalse(state.canSave)
+
+            viewModel.onKeepStockedMinChange("250")
+            viewModel.onAddUnit("cup", 240.0)
+            viewModel.onSave()
+
+            val update = repository.updates.single()
+            assertEquals(thigh.copy(baseUnit = BaseUnit.MILLILITRE, keepStockedMin = 250.0), update.ingredient)
+            assertEquals(listOf(UnitEdit("cup", 240.0)), update.units)
+            assertEquals(emptyMap<Long, StockCount>(), update.stock)
+        }
+    }
+
+    @Test
+    fun `an exact ingredient in stock asks for amounts in the new unit before changing it`() {
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch, freezerBatch))
+        test {
+            viewModel.onBaseUnitChange(BaseUnit.EACH)
+
+            val prompt = state.dialog as DetailDialog.StockPrompt
+            assertEquals(TrackingMode.EXACT, prompt.target)
+            assertEquals(BaseUnit.EACH, prompt.baseUnit)
+            assertNull(prompt.eachUnitName)
+            assertEquals(BaseUnit.GRAM, prompt.currentBaseUnit)
+            assertEquals(listOf(450.0, 900.0), prompt.batches.map { it.amount })
+            assertEquals(BaseUnit.GRAM, form.baseUnit)
+
+            val counts = mapOf(100L to StockCount.Amount(3.0), 101L to StockCount.Amount(6.0))
+            viewModel.onStockConfirmed(counts)
+            assertNull(state.dialog)
+            assertEquals(BaseUnit.EACH, form.baseUnit)
+            // Each needs its unit named before it can be saved.
+            assertTrue(form.eachUnitNameMissing)
+            assertFalse(state.canSave)
+
+            viewModel.onEachUnitNameChange("  thigh ")
+            assertTrue(state.canSave)
+            viewModel.onSave()
+
+            val update = repository.updates.single()
+            assertEquals(thigh.copy(baseUnit = BaseUnit.EACH, eachUnitName = "thigh"), update.ingredient)
+            assertEquals(emptyList<UnitEdit>(), update.units)
+            assertEquals(counts, update.stock)
+        }
+    }
+
+    @Test
+    fun `cancelling the stock prompt keeps the old unit, units and minimum`() {
+        repository.details.value = mapOf(thigh.id to thighWithMin)
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch))
+        test {
+            viewModel.onBaseUnitChange(BaseUnit.MILLILITRE)
+            viewModel.onDialogDismissed()
+
+            assertNull(state.dialog)
+            assertEquals(BaseUnit.GRAM, form.baseUnit)
+            assertEquals(2, form.units.size)
+            assertEquals("500", form.keepStockedMinText)
+            assertFalse(state.isDirty)
+        }
+    }
+
+    @Test
+    fun `switching back to the saved unit restores units, minimum and unit name`() {
+        repository.details.value = mapOf(egg.id to eggDetail.copy(ingredient = egg.copy(keepStockedMin = 6.0)))
+        test(id = egg.id) {
+            viewModel.onBaseUnitChange(BaseUnit.GRAM)
+            assertEquals(SavedUnit(BaseUnit.EACH, "egg"), state.unitsClearedFrom)
+
+            viewModel.onBaseUnitChange(BaseUnit.EACH)
+
+            assertEquals("egg", form.eachUnitName)
+            assertEquals(listOf("dozen"), form.units.map { it.unit })
+            assertEquals("6", form.keepStockedMinText)
+            assertNull(state.unitsClearedFrom)
+            assertFalse(state.isDirty)
+        }
+    }
+
+    @Test
+    fun `keep stocked comes back when a unit change is the last step back to the saved state`() {
+        repository.details.value = mapOf(thigh.id to thighWithMin)
+        test {
+            viewModel.onTrackingModeChange(TrackingMode.LEVEL)
+            viewModel.onBaseUnitChange(BaseUnit.MILLILITRE)
+            viewModel.onTrackingModeChange(TrackingMode.EXACT)
+            assertFalse(form.keepStocked)
+
+            viewModel.onBaseUnitChange(BaseUnit.GRAM)
+
+            assertTrue(form.keepStocked)
+            assertEquals("500", form.keepStockedMinText)
+            assertFalse(state.isDirty)
+        }
+    }
+
+    @Test
+    fun `renaming the each unit alone needs no counts or units`() {
+        repository.details.value = mapOf(egg.id to eggDetail)
+        repository.stock.value = mapOf(egg.id to listOf(fridgeBatch))
+        test(id = egg.id) {
+            viewModel.onEachUnitNameChange("")
+            assertFalse(state.canSave)
+
+            viewModel.onEachUnitNameChange("large egg")
+            viewModel.onSave()
+
+            assertNull(state.dialog)
+            val update = repository.updates.single()
+            assertEquals(egg.copy(eachUnitName = "large egg"), update.ingredient)
+            assertNull(update.units)
+            assertEquals(emptyMap<Long, StockCount>(), update.stock)
+        }
+    }
+
+    @Test
+    fun `a level ingredient in stock changes unit without asking`() {
+        repository.stock.value = mapOf(chiliCrisp.id to listOf(fridgeBatch))
+        test(id = chiliCrisp.id) {
+            viewModel.onBaseUnitChange(BaseUnit.GRAM)
+
+            assertNull(state.dialog)
+            assertNull(state.unitsClearedFrom)
+            viewModel.onSave()
+
+            val update = repository.updates.single()
+            assertEquals(chiliCrisp.copy(baseUnit = BaseUnit.GRAM), update.ingredient)
+            assertEquals(emptyList<UnitEdit>(), update.units)
+            assertEquals(emptyMap<Long, StockCount>(), update.stock)
+        }
+    }
+
+    @Test
+    fun `after a unit change, going back to exact asks for amounts in the new unit`() {
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch))
+        test {
+            viewModel.onBaseUnitChange(BaseUnit.MILLILITRE)
+            viewModel.onStockConfirmed(mapOf(100L to StockCount.Amount(400.0)))
+            viewModel.onTrackingModeChange(TrackingMode.LEVEL)
+            viewModel.onStockConfirmed(mapOf(100L to StockCount.AtLevel(Level.LOW)))
+
+            viewModel.onTrackingModeChange(TrackingMode.EXACT)
+
+            val prompt = state.dialog as DetailDialog.StockPrompt
+            assertEquals(TrackingMode.EXACT, prompt.target)
+            assertEquals(BaseUnit.MILLILITRE, prompt.baseUnit)
+            assertEquals(TrackingMode.LEVEL, form.trackingMode)
+        }
+    }
+
+    @Test
+    fun `levels already given still hold when the unit changes`() {
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch))
+        test {
+            val levels = mapOf(100L to StockCount.AtLevel(Level.FULL))
+            viewModel.onTrackingModeChange(TrackingMode.LEVEL)
+            viewModel.onStockConfirmed(levels)
+
+            viewModel.onBaseUnitChange(BaseUnit.MILLILITRE)
+
+            assertNull(state.dialog)
+            assertEquals(levels, form.stock)
+        }
+    }
+
+    @Test
+    fun `a batch added after the unit change is asked for again on save`() {
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch))
+        test {
+            viewModel.onBaseUnitChange(BaseUnit.MILLILITRE)
+            viewModel.onStockConfirmed(mapOf(100L to StockCount.Amount(400.0)))
+            repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch, freezerBatch))
+
+            viewModel.onSave()
+
+            assertTrue(repository.updates.isEmpty())
+            val prompt = state.dialog as DetailDialog.StockPrompt
+            assertEquals(BaseUnit.MILLILITRE, prompt.baseUnit)
+            assertEquals(listOf(100L, 101L), prompt.batches.map { it.id })
+        }
+    }
+
     // ---- Saving -------------------------------------------------------------------------
 
     @Test

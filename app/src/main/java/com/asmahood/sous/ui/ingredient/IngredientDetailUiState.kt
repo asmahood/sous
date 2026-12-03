@@ -17,9 +17,6 @@ sealed interface IngredientDetailUiState {
         val name: String,
         /** A seeded ingredient the user has edited (as saved): shows the "Edited by you" badge. */
         val isEdited: Boolean,
-        val baseUnit: BaseUnit,
-        /** Name of one [BaseUnit.EACH] unit ("egg"); null for other base units. */
-        val eachUnitName: String?,
         /** Salt, sugar and the like: no shelf life to show. */
         val neverExpires: Boolean,
         /** Every category in store order, for the category picker. */
@@ -36,8 +33,22 @@ sealed interface IngredientDetailUiState {
         /** True while a save or reset runs. */
         val isBusy: Boolean = false,
         val dialog: DetailDialog? = null,
-    ) : IngredientDetailUiState
+        /**
+         * The saved base unit when the form changes it and the saved units were dropped for it
+         * (their factors were in the saved unit); null otherwise.
+         */
+        val unitsClearedFrom: SavedUnit? = null,
+    ) : IngredientDetailUiState {
+        /** The base unit as the form has it. */
+        val baseUnit: BaseUnit get() = form.baseUnit
+
+        /** Name of one [BaseUnit.EACH] unit as the form has it ("egg"); null for other base units or none yet. */
+        val eachUnitName: String? get() = form.eachUnitNameToSave
+    }
 }
+
+/** A base unit as saved, with its unit name for [BaseUnit.EACH]. */
+data class SavedUnit(val baseUnit: BaseUnit, val eachUnitName: String?)
 
 data class CategoryOption(val id: Long, val name: String)
 
@@ -45,13 +56,14 @@ data class CategoryOption(val id: Long, val name: String)
 sealed interface DetailDialog {
     /**
      * Asks for the new amount or level of each in-stock batch, because the tracking mode is
-     * changing to [target] while the ingredient is in stock.
+     * changing to [target], or an exact-tracked ingredient's base unit to [baseUnit], while the
+     * ingredient is in stock.
      *
      * @property forReset true when a reset needs the counts, false for a tracking switch in the form
      */
     data class StockPrompt(
         val target: TrackingMode,
-        /** The unit new amounts are in. */
+        /** The unit new amounts are in; a change from the form's unit is applied once confirmed. */
         val baseUnit: BaseUnit,
         val eachUnitName: String?,
         /** The unit the batches' current amounts are in. */

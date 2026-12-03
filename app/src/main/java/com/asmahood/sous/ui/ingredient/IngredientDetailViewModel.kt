@@ -100,23 +100,24 @@ class IngredientDetailViewModel @Inject constructor(
     private fun loaded(detail: IngredientDetail, editor: Editor, categories: List<CategoryOption>): IngredientDetailUiState.Loaded {
         val ingredient = detail.ingredient
         val form = editor.form
-        val isDirty = form.differsFrom(editor.initial)
+        val initial = editor.initial
+        val isDirty = form.differsFrom(initial)
         // Saving a shelf-life change makes the source Custom.
         val shelfLifeBadge = if (form.shelfLifeDiffers(editor.initial)) SourceBadge.CUSTOM else ingredient.shelfLifeBadge()
         return IngredientDetailUiState.Loaded(
             name = ingredient.name,
             isEdited = ingredient.canResetToDefault,
-            baseUnit = ingredient.baseUnit,
-            eachUnitName = ingredient.eachUnitName,
             neverExpires = ingredient.neverExpires,
             categories = categories,
             form = form,
             shelfLifeBadge = shelfLifeBadge,
             isDirty = isDirty,
-            canSave = isDirty && !form.keepStockedMinInvalid && !editor.busy,
+            canSave = isDirty && !form.keepStockedMinInvalid && !form.eachUnitNameMissing && !editor.busy,
             canReset = ingredient.canResetToDefault,
             isBusy = editor.busy,
             dialog = editor.dialog,
+            unitsClearedFrom = SavedUnit(initial.baseUnit, initial.eachUnitNameToSave)
+                .takeIf { form.baseUnit != initial.baseUnit && initial.units.isNotEmpty() },
         )
     }
 
@@ -153,47 +154,82 @@ class IngredientDetailViewModel @Inject constructor(
     fun onTrackingModeChange(mode: TrackingMode) {
         val current = editor.value ?: return
         if (mode == current.form.trackingMode) return
-        val initial = current.initial
-        if (mode == initial.trackingMode) {
-            editForm {
-                it.copy(
-                    trackingMode = mode,
-                    stock = emptyMap(),
-                    keepStocked = initial.keepStocked,
-                    keepStockedMinText = initial.keepStockedMinText,
-                )
-            }
-            return
-        }
+        changeStock(mode, current.form.baseUnit)
+    }
+
+    /**
+     * Changes the base unit. Units and the keep-stocked minimum are in the saved unit, so a new
+     * unit drops them and going back to the saved unit restores them. An exact-tracked ingredient
+     * in stock first asks for each batch's amount in the new unit.
+     */
+    fun onBaseUnitChange(unit: BaseUnit) {
+        val current = editor.value ?: return
+        if (unit == current.form.baseUnit) return
+        changeStock(current.form.trackingMode, unit)
+    }
+
+    fun onEachUnitNameChange(name: String) = editForm { it.copy(eachUnitName = name) }
+
+    /**
+     * Moves the form to [mode] and [unit], asking for each batch's new count first when that
+     * needs them and the ingredient is in stock.
+     */
+    private fun changeStock(mode: TrackingMode, unit: BaseUnit) {
+        val saved = storedIngredient() ?: return
         val batches = stock.value ?: return
-        if (batches.isEmpty()) {
-            switchTracking(mode, emptyMap())
-        } else {
-            setDialog(stockPrompt(mode, batches))
+        val form = editor.value?.form ?: return
+        when {
+            !needsCounts(saved, mode, unit) || batches.isEmpty() -> applyChange(mode, unit, emptyMap())
+            // Levels don't depend on the unit: ones already given still hold.
+            mode == TrackingMode.LEVEL && form.trackingMode == TrackingMode.LEVEL && batches.all { it.id in form.stock } ->
+                applyChange(mode, unit, form.stock)
+            else -> setDialog(stockPrompt(mode, unit, batches))
         }
     }
 
-    private fun switchTracking(mode: TrackingMode, counts: Map<Long, StockCount>) {
+    private fun applyChange(mode: TrackingMode, unit: BaseUnit, counts: Map<Long, StockCount>) {
+        val initial = editor.value?.initial ?: return
         editForm {
-            it.copy(
-                trackingMode = mode,
-                stock = counts,
+            var form = it
+            if (unit != form.baseUnit) {
+                form = if (unit == initial.baseUnit) {
+                    form.copy(
+                        baseUnit = unit,
+                        eachUnitName = initial.eachUnitName,
+                        units = initial.units,
+                        keepStockedMinText = initial.keepStockedMinText,
+                    )
+                } else {
+                    // Factors and the minimum were in the saved unit: they'd be wrong in this one.
+                    form.copy(baseUnit = unit, eachUnitName = "", units = emptyList(), keepStockedMinText = "")
+                }
+            }
+            if (mode != form.trackingMode) {
                 // Only exact-tracked ingredients can be kept stocked.
-                keepStocked = it.keepStocked && mode == TrackingMode.EXACT,
-            )
+                form = form.copy(trackingMode = mode, keepStocked = form.keepStocked && mode == TrackingMode.EXACT)
+            }
+            if (mode == initial.trackingMode && unit == initial.baseUnit) {
+                // Back to the saved mode and unit, whichever change got here: keep stocked as saved.
+                form = form.copy(keepStocked = initial.keepStocked, keepStockedMinText = initial.keepStockedMinText)
+            }
+            form.copy(stock = counts)
         }
     }
 
     private fun storedIngredient(): Ingredient? = (stored.value as? Stored.Found)?.detail?.ingredient
 
-    /** Asks for each batch's count for a tracking switch to [target] in the form (same base unit). */
-    private fun stockPrompt(target: TrackingMode, batches: List<InventoryItem>): DetailDialog.StockPrompt {
+    /** Asks for each batch's count for the form's change to [target] and [unit]. */
+    private fun stockPrompt(target: TrackingMode, unit: BaseUnit, batches: List<InventoryItem>): DetailDialog.StockPrompt {
         val ingredient = storedIngredient()
+        val form = editor.value?.form
+        // A unit name already typed for this unit labels the new amounts; otherwise "each".
+        val eachUnitName = form?.takeIf { it.baseUnit == unit }?.eachUnitNameToSave
+            ?: ingredient?.eachUnitName?.takeIf { ingredient.baseUnit == unit }
         return DetailDialog.StockPrompt(
             target = target,
-            baseUnit = ingredient?.baseUnit ?: BaseUnit.GRAM,
-            eachUnitName = ingredient?.eachUnitName,
-            currentBaseUnit = ingredient?.baseUnit ?: BaseUnit.GRAM,
+            baseUnit = unit,
+            eachUnitName = eachUnitName,
+            currentBaseUnit = ingredient?.baseUnit ?: unit,
             currentEachUnitName = ingredient?.eachUnitName,
             batches = batches.toStockBatches(),
         )
@@ -223,7 +259,7 @@ class IngredientDetailViewModel @Inject constructor(
         if (dialog.forReset) {
             reset(counts)
         } else {
-            switchTracking(dialog.target, counts)
+            applyChange(dialog.target, dialog.baseUnit, counts)
         }
     }
 
@@ -278,10 +314,12 @@ class IngredientDetailViewModel @Inject constructor(
         val base = storedIngredient() ?: return
         val form = current.form
         if (current.busy || !form.differsFrom(current.initial) || form.keepStockedMinInvalid) return
-        // Stock added since the switch would have no count: ask again for every batch.
+        if (form.eachUnitNameMissing) return
+        // Stock added since the change would have no count: ask again for every batch.
         val batches = stock.value ?: return
-        if (form.trackingMode != base.trackingMode && batches.any { it.id !in form.stock }) {
-            setDialog(stockPrompt(form.trackingMode, batches))
+        val needsCounts = needsCounts(base, form.trackingMode, form.baseUnit)
+        if (needsCounts && batches.any { it.id !in form.stock }) {
+            setDialog(stockPrompt(form.trackingMode, form.baseUnit, batches))
             return
         }
         editor.update { it?.copy(busy = true) }
@@ -291,7 +329,7 @@ class IngredientDetailViewModel @Inject constructor(
                     ingredient = form.toIngredient(base),
                     aliases = form.aliasesToSave(current.initial),
                     units = form.unitsToSave(current.initial),
-                    stock = if (form.trackingMode != base.trackingMode) form.stock else emptyMap(),
+                    stock = if (needsCounts) form.stock else emptyMap(),
                 )
                 _events.send(DetailEvent.Saved)
             } catch (e: SQLiteConstraintException) {
@@ -354,6 +392,15 @@ class IngredientDetailViewModel @Inject constructor(
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
     }
+}
+
+/**
+ * Whether in-stock batches need new counts when [saved] becomes [mode] in [unit], by the
+ * repository's rule: a tracking change, or a base-unit change while exact-tracked.
+ */
+internal fun needsCounts(saved: Ingredient, mode: TrackingMode, unit: BaseUnit): Boolean = when (mode) {
+    TrackingMode.EXACT -> saved.trackingMode != TrackingMode.EXACT || saved.baseUnit != unit
+    TrackingMode.LEVEL -> saved.trackingMode != TrackingMode.LEVEL
 }
 
 /** The shelf-life source as a badge: where the values come from, for seeded and custom ingredients alike. */

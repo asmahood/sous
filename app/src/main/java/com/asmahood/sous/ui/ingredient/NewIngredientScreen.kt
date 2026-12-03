@@ -207,14 +207,10 @@ internal fun NewIngredientScreen(
                     SectionLabel(stringResource(R.string.ingredient_unit))
                     BaseUnitChoice(selected = state.form.baseUnit, onSelect = onBaseUnitChange)
                     if (state.form.baseUnit == BaseUnit.EACH) {
-                        OutlinedTextField(
+                        EachUnitNameField(
                             value = state.form.eachUnitName,
                             onValueChange = onEachUnitNameChange,
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.ingredient_each_unit_name)) },
-                            placeholder = { Text(stringResource(R.string.ingredient_each_unit_name_hint)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            required = false,
                         )
                     }
                 }

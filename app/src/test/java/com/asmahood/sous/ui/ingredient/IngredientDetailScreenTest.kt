@@ -36,6 +36,8 @@ class IngredientDetailScreenTest {
         protein = Protein.CHICKEN,
         usualLocation = Location.FRIDGE,
         trackingMode = TrackingMode.EXACT,
+        baseUnit = BaseUnit.GRAM,
+        eachUnitName = "",
         pantryDays = null,
         fridgeDays = 2,
         freezerDays = 180,
@@ -48,8 +50,6 @@ class IngredientDetailScreenTest {
     private val state = IngredientDetailUiState.Loaded(
         name = "Chicken thigh",
         isEdited = true,
-        baseUnit = BaseUnit.GRAM,
-        eachUnitName = null,
         neverExpires = false,
         categories = listOf(CategoryOption(2, "Meat & Poultry")),
         form = form,
@@ -111,5 +111,25 @@ class IngredientDetailScreenTest {
 
         composeRule.onNodeWithText(text(R.string.ingredient_discard)).performClick()
         assertTrue(left)
+    }
+
+    @Test
+    fun `the unit picker shows the saved unit and Each asks for the unit's name`() {
+        show(state.copy(form = form.copy(baseUnit = BaseUnit.EACH, eachUnitName = "")))
+        composeRule.onNodeWithText(text(R.string.ingredient_unit_each)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.ingredient_each_unit_name_missing)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `after a unit change the units section says why the units went`() {
+        show(
+            state.copy(
+                form = form.copy(baseUnit = BaseUnit.MILLILITRE, units = emptyList()),
+                unitsClearedFrom = SavedUnit(BaseUnit.GRAM, null),
+            ),
+        )
+        composeRule.onNodeWithText(text(R.string.ingredient_units_cleared_grams))
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }
