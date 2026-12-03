@@ -32,7 +32,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,15 +96,6 @@ class IngredientEditTest {
     )
 
     private suspend fun batches(id: Long) = db.inventoryItemDao().getForIngredient(id).map { it.toModel() }
-
-    private suspend fun assertThrowsIllegalArgument(block: suspend () -> Unit) {
-        try {
-            block()
-        } catch (expected: IllegalArgumentException) {
-            return
-        }
-        fail("expected IllegalArgumentException")
-    }
 
     // --- fields and user_modified ---
 

@@ -23,7 +23,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,15 +66,6 @@ class CustomIngredientTest {
     private suspend fun addOk(name: String, vararg aliases: String): Long = (add(name, *aliases) as AddIngredientResult.Added).id
 
     private suspend fun stored(id: Long): Ingredient = repository.observeIngredient(id).first()!!.ingredient
-
-    private suspend fun assertThrowsIllegalArgument(block: suspend () -> Unit) {
-        try {
-            block()
-        } catch (expected: IllegalArgumentException) {
-            return
-        }
-        fail("expected IllegalArgumentException")
-    }
 
     private suspend fun search(query: String): List<String> = repository.search(query).first().map { it.name }
 

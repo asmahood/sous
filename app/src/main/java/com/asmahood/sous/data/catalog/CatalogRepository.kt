@@ -172,9 +172,9 @@ interface CatalogRepository {
      * [Ingredient.userModified] are ignored: the result is always custom.
      * Aliases are stored lowercase with single spaces; blank ones are skipped.
      *
-     * @throws IllegalArgumentException if the name is blank, or the ingredient is inconsistent
-     *   the same ways [updateIngredient] refuses: keep stocked on a level-tracked ingredient or
-     *   not positive, or a unit name for each-units missing or set for another base unit
+     * @throws IllegalArgumentException if the name is blank, or for the same inconsistencies
+     *   [updateIngredient] refuses: a keep-stocked minimum on a level-tracked ingredient or one
+     *   that isn't positive; no unit name when the base unit is each; a unit name on any other base unit
      */
     suspend fun addIngredient(ingredient: Ingredient, aliases: List<String> = emptyList()): AddIngredientResult
 
