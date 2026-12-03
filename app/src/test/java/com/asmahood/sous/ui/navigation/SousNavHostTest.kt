@@ -174,6 +174,9 @@ class SousNavHostTest {
             composeRule.onAllNodes(detailTitle).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNode(detailTitle).assertIsDisplayed()
+        // The real detail screen, not the placeholder that stood in for it.
+        composeRule.onNodeWithText(string(R.string.placeholder_coming_soon)).assertDoesNotExist()
+        composeRule.onNode(hasText(string(R.string.ingredient_tracking).uppercase()) and isHeading()).assertExists()
         assertEquals(
             runBlocking { catalog.observeCatalog().first().single().ingredients.single().id },
             navController.currentBackStackEntry?.toRoute<IngredientDetail>()?.ingredientId,
