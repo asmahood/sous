@@ -11,6 +11,7 @@ import com.asmahood.sous.data.catalog.StockCount
 import com.asmahood.sous.data.catalog.UnitEdit
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.search.IngredientName
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -18,7 +19,8 @@ import kotlinx.coroutines.flow.flowOf
 
 /**
  * In-memory [CatalogRepository] for ViewModel tests. [search] matches names or aliases by
- * case-insensitive prefix of any word, names before aliases; writes are not supported.
+ * case-insensitive prefix of any word, names before aliases. [findDuplicate] and [addIngredient]
+ * work against [catalog] and [aliases]; other writes are not supported.
  */
 class FakeCatalogRepository : CatalogRepository {
 
@@ -46,10 +48,38 @@ class FakeCatalogRepository : CatalogRepository {
 
     override fun observeIngredient(id: Long): Flow<IngredientDetail?> = flowOf(null)
 
-    override suspend fun findDuplicate(name: String): DuplicateIngredient? = throw UnsupportedOperationException()
+    /** Names passed to [findDuplicate], in order. */
+    val duplicateChecks = mutableListOf<String>()
 
-    override suspend fun addIngredient(ingredient: Ingredient, aliases: List<String>): AddIngredientResult =
-        throw UnsupportedOperationException()
+    /** Ingredients saved by [addIngredient], with their new ids. */
+    val added = mutableListOf<Ingredient>()
+
+    override suspend fun findDuplicate(name: String): DuplicateIngredient? {
+        duplicateChecks += name
+        return duplicateOf(name)
+    }
+
+    private fun duplicateOf(name: String): DuplicateIngredient? {
+        val all = catalog.value.flatMap { it.ingredients }
+        all.firstOrNull { IngredientName.same(name, it.name) }?.let { return DuplicateIngredient(it, name, null) }
+        aliases.value.forEach { (id, list) ->
+            list.firstOrNull { IngredientName.same(name, it) }?.let { alias ->
+                return DuplicateIngredient(all.first { it.id == id }, name, alias)
+            }
+        }
+        return null
+    }
+
+    override suspend fun addIngredient(ingredient: Ingredient, aliases: List<String>): AddIngredientResult {
+        duplicateOf(ingredient.name)?.let { return AddIngredientResult.Duplicate(it) }
+        val id = (catalog.value.flatMap { it.ingredients }.maxOfOrNull { it.id } ?: 0) + 1
+        val saved = ingredient.copy(id = id, name = ingredient.name.trim())
+        added += saved
+        catalog.value = catalog.value.map { group ->
+            if (group.category.id == saved.categoryId) group.copy(ingredients = group.ingredients + saved) else group
+        }
+        return AddIngredientResult.Added(id)
+    }
 
     override fun observeStock(ingredientId: Long): Flow<List<InventoryItem>> = flowOf(emptyList())
 

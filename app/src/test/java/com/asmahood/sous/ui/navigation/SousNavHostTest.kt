@@ -150,7 +150,7 @@ class SousNavHostTest {
         composeRule.onNodeWithText(string(R.string.action_new_ingredient), useUnmergedTree = true).performClick()
         composeRule.onNode(title(R.string.title_new_ingredient)).assertIsDisplayed()
 
-        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
         composeRule.onNode(title(R.string.title_catalog)).assertIsDisplayed()
     }
 

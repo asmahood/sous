@@ -201,6 +201,35 @@ class CatalogViewModelTest {
         assertEquals(emptyList<String>(), rows[1].aliases)
     }
 
+    @Test
+    fun `search offers adding the text as a new ingredient when nothing has that name`() = runWithState {
+        viewModel.onQueryChange("dragon fruit")
+        assertTrue(results().offerNewIngredient)
+
+        // Partial matches only: Green onion matches "onion" but isn't called that.
+        viewModel.onQueryChange("onion")
+        assertEquals(listOf("Green onion"), results().rows.map { it.name })
+        assertTrue(results().offerNewIngredient)
+    }
+
+    @Test
+    fun `search doesn't offer a new ingredient for an existing name or alias`() = runWithState {
+        viewModel.onQueryChange("CORN")
+        assertFalse(results().offerNewIngredient)
+
+        viewModel.onQueryChange("scallion")
+        assertFalse(results().offerNewIngredient)
+    }
+
+    @Test
+    fun `a name in another category than the filter's isn't offered as new`() = runWithState {
+        viewModel.onCategorySelected(meat.id)
+        viewModel.onQueryChange("corn")
+
+        assertTrue(results().rows.isEmpty())
+        assertFalse(results().offerNewIngredient)
+    }
+
     private companion object {
         fun category(id: Long, name: String, sortOrder: Int) = Category(
             id = id,
