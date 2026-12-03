@@ -68,6 +68,24 @@ sealed interface AddIngredientResult {
  */
 data class MatchSuggestion(val best: Ingredient?, val candidates: List<Ingredient>)
 
+/** What [CatalogRepository.learnAlias] did with a recipe line's ingredient text. */
+sealed interface LearnAliasResult {
+    /** The text is now an alias of the ingredient, with id [aliasId]. */
+    data class Learned(val aliasId: Long) : LearnAliasResult
+
+    /** Nothing was saved: the text is already the ingredient's name or one of its aliases. */
+    data object AlreadyKnown : LearnAliasResult
+
+    /** Nothing was saved: the text is another ingredient's name or alias, which keeps it. */
+    data class BelongsToOther(val duplicate: DuplicateIngredient) : LearnAliasResult
+
+    /** Nothing was saved: there is no ingredient with that id. */
+    data object NotFound : LearnAliasResult
+
+    /** Nothing was saved: the text is blank or has no letters or digits. */
+    data object Blank : LearnAliasResult
+}
+
 /** A recipe, by id and name, for showing where an ingredient is used. */
 data class RecipeRef(val id: Long, val name: String)
 
@@ -277,6 +295,19 @@ interface CatalogRepository {
      * @throws android.database.sqlite.SQLiteConstraintException if the alias is already taken
      */
     suspend fun addAlias(ingredientId: Long, alias: String): Long
+
+    /**
+     * Saves [text], the ingredient text of a recipe line whose suggested match the user changed,
+     * as an alias of the ingredient with [ingredientId], so the next recipe with that text matches
+     * it ("scallions" → Green onion). Stored lowercase with single spaces, as the user's own alias:
+     * it survives seed updates and Reset to default, and doesn't mark a seeded ingredient
+     * user-modified. The search index is updated.
+     *
+     * Nothing is saved if the text is already the ingredient's name or alias, or another
+     * ingredient's, by the rule [findDuplicate] uses (ignoring case, accents and singular/plural).
+     * Never throws for any of these, so a recipe save can call it for every corrected line.
+     */
+    suspend fun learnAlias(ingredientId: Long, text: String): LearnAliasResult
 
     /**
      * Removes the alias with [aliasId]. Does nothing if there is none. Removing a seeded alias

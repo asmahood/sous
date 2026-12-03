@@ -7,6 +7,7 @@ import com.asmahood.sous.data.catalog.DeleteIngredientResult
 import com.asmahood.sous.data.catalog.DuplicateIngredient
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.catalog.IngredientUsage
+import com.asmahood.sous.data.catalog.LearnAliasResult
 import com.asmahood.sous.data.catalog.MatchSuggestion
 import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
@@ -178,6 +179,8 @@ class FakeCatalogRepository : CatalogRepository {
     }
 
     override suspend fun addAlias(ingredientId: Long, alias: String): Long = throw UnsupportedOperationException()
+
+    override suspend fun learnAlias(ingredientId: Long, text: String): LearnAliasResult = throw UnsupportedOperationException()
 
     override suspend fun removeAlias(aliasId: Long) = throw UnsupportedOperationException()
 }
