@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.data.catalog.IngredientUsage
+import com.asmahood.sous.data.catalog.RecipeRef
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Protein
@@ -59,9 +61,9 @@ class IngredientDetailScreenTest {
         canReset = true,
     )
 
-    private fun show(state: IngredientDetailUiState, onBack: () -> Unit = {}) {
+    private fun show(state: IngredientDetailUiState, onBack: () -> Unit = {}, actions: DetailActions = DetailActions()) {
         composeRule.setContent {
-            SousTheme { IngredientDetailScreen(state, DetailActions(), onBack = onBack) }
+            SousTheme { IngredientDetailScreen(state, actions, onBack = onBack) }
         }
     }
 
@@ -131,5 +133,59 @@ class IngredientDetailScreenTest {
         composeRule.onNodeWithText(text(R.string.ingredient_units_cleared_grams))
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun `delete shows only for a custom ingredient`() {
+        var clicked = false
+        show(state.copy(isEdited = false, canReset = false, canDelete = true), actions = DetailActions(onDeleteClick = { clicked = true }))
+        composeRule.onNodeWithContentDescription(text(R.string.ingredient_delete)).performClick()
+        assertTrue(clicked)
+    }
+
+    @Test
+    fun `no delete for a seeded ingredient`() {
+        show(state)
+        composeRule.onNodeWithContentDescription(text(R.string.ingredient_delete)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the delete confirmation deletes on Delete`() {
+        var confirmed = false
+        show(
+            state.copy(canReset = false, canDelete = true, dialog = DetailDialog.ConfirmDelete(discardsEdits = true)),
+            actions = DetailActions(onDeleteConfirmed = { confirmed = true }),
+        )
+        composeRule.onNodeWithText(context.getString(R.string.ingredient_delete_title, "Chicken thigh")).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "${text(R.string.ingredient_delete_body)} ${text(R.string.ingredient_reset_discards)}",
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.ingredient_delete_confirm)).performClick()
+        assertTrue(confirmed)
+    }
+
+    @Test
+    fun `a blocked delete lists where the ingredient is used`() {
+        val usage = IngredientUsage(
+            recipes = listOf(RecipeRef(1, "Paella"), RecipeRef(2, "Risotto")),
+            inventoryItems = mapOf(Location.FRIDGE to 2, Location.PANTRY to 1),
+            groceryItems = 1,
+            substitutions = 2,
+        )
+        show(state.copy(canReset = false, canDelete = true, dialog = DetailDialog.DeleteBlocked(usage)))
+        composeRule.onNodeWithText(context.getString(R.string.ingredient_delete_blocked_title, "Chicken thigh")).assertIsDisplayed()
+        composeRule.onNodeWithText("• Recipes: Paella, Risotto").assertIsDisplayed()
+        composeRule.onNodeWithText("• In stock: 1 in Pantry, 2 in Fridge").assertIsDisplayed()
+        composeRule.onNodeWithText("• On the grocery list (1 item)").assertIsDisplayed()
+        composeRule.onNodeWithText("• Used in 2 substitutions").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a blocked delete shows only the kinds of use there are`() {
+        show(state.copy(canDelete = true, dialog = DetailDialog.DeleteBlocked(IngredientUsage(groceryItems = 3))))
+        composeRule.onNodeWithText("• On the grocery list (3 items)").assertIsDisplayed()
+        composeRule.onNodeWithText("Recipes", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("In stock", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("substitution", substring = true).assertDoesNotExist()
     }
 }

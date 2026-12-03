@@ -2,9 +2,13 @@ package com.asmahood.sous.ui.ingredient
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.lifecycle.SavedStateHandle
+import android.database.sqlite.SQLiteException
 import com.asmahood.sous.data.catalog.CategoryWithIngredients
+import com.asmahood.sous.data.catalog.DeleteIngredientResult
 import com.asmahood.sous.data.catalog.DuplicateIngredient
 import com.asmahood.sous.data.catalog.IngredientDetail
+import com.asmahood.sous.data.catalog.IngredientUsage
+import com.asmahood.sous.data.catalog.RecipeRef
 import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
 import com.asmahood.sous.data.catalog.UnitEdit
@@ -762,6 +766,106 @@ class IngredientDetailViewModelTest {
         viewModel.onResetConfirmed()
 
         assertEquals(listOf<DetailEvent>(DetailEvent.Message(DetailMessage.ResetNotInSeed)), events)
+        assertFalse(state.isBusy)
+    }
+
+    // ---- Delete -------------------------------------------------------------------------
+
+    private val chiliUsage = IngredientUsage(
+        recipes = listOf(RecipeRef(1, "Dan dan noodles")),
+        inventoryItems = mapOf(Location.PANTRY to 1),
+        groceryItems = 1,
+        substitutions = 2,
+    )
+
+    @Test
+    fun `only a custom ingredient can be deleted`() {
+        test { assertFalse(state.canDelete) }
+        repository.details.value += thigh.id to thighDetail.copy(ingredient = thigh.copy(userModified = true))
+        test { assertFalse(state.canDelete) }
+        test(id = chiliCrisp.id) { assertTrue(state.canDelete) }
+    }
+
+    @Test
+    fun `delete does nothing on a seeded ingredient`() = test {
+        viewModel.onDeleteClick()
+        viewModel.onDeleteConfirmed()
+
+        assertNull(state.dialog)
+        assertTrue(repository.deletes.isEmpty())
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun `delete asks first and says when unsaved edits will be lost`() = test(id = chiliCrisp.id) {
+        viewModel.onDeleteClick()
+        assertEquals(DetailDialog.ConfirmDelete(discardsEdits = false), state.dialog)
+
+        viewModel.onDialogDismissed()
+        viewModel.onUsualLocationChange(Location.FRIDGE)
+        viewModel.onDeleteClick()
+        assertEquals(DetailDialog.ConfirmDelete(discardsEdits = true), state.dialog)
+        assertTrue(repository.deletes.isEmpty())
+    }
+
+    @Test
+    fun `an ingredient in use can't be deleted and the dialog says where it's used`() = test(id = chiliCrisp.id) {
+        repository.usage[chiliCrisp.id] = chiliUsage
+        viewModel.onDeleteClick()
+
+        assertEquals(DetailDialog.DeleteBlocked(chiliUsage), state.dialog)
+        assertTrue(repository.deletes.isEmpty())
+        assertFalse(state.isBusy)
+    }
+
+    @Test
+    fun `confirming deletes the ingredient and leaves without showing Not found`() = test(id = chiliCrisp.id) {
+        val states = mutableListOf<IngredientDetailUiState>()
+        val recorder = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect { states += it } }
+        viewModel.onDeleteClick()
+        viewModel.onDeleteConfirmed()
+        recorder.cancel()
+
+        assertEquals(listOf(chiliCrisp.id), repository.deletes)
+        assertFalse(chiliCrisp.id in repository.details.value)
+        assertEquals(listOf<DetailEvent>(DetailEvent.Deleted), events)
+        assertNull(state.dialog)
+        assertFalse(states.any { it is IngredientDetailUiState.NotFound })
+    }
+
+    @Test
+    fun `an ingredient used since Delete was tapped is not deleted`() = test(id = chiliCrisp.id) {
+        viewModel.onDeleteClick()
+        repository.usage[chiliCrisp.id] = chiliUsage
+        viewModel.onDeleteConfirmed()
+
+        assertEquals(DetailDialog.DeleteBlocked(chiliUsage), state.dialog)
+        assertTrue(chiliCrisp.id in repository.details.value)
+        assertTrue(events.isEmpty())
+        assertFalse(state.isBusy)
+    }
+
+    @Test
+    fun `an ingredient already gone counts as deleted`() = test(id = chiliCrisp.id) {
+        repository.onDelete = { DeleteIngredientResult.NotFound }
+        viewModel.onDeleteClick()
+        viewModel.onDeleteConfirmed()
+
+        assertEquals(listOf<DetailEvent>(DetailEvent.Deleted), events)
+    }
+
+    @Test
+    fun `a refused or failed delete says so and changes nothing`() = test(id = chiliCrisp.id) {
+        repository.onDelete = { DeleteIngredientResult.Seeded }
+        viewModel.onDeleteClick()
+        viewModel.onDeleteConfirmed()
+        repository.onDelete = { throw SQLiteException("disk full") }
+        viewModel.onDeleteClick()
+        viewModel.onDeleteConfirmed()
+
+        val failed = DetailEvent.Message(DetailMessage.DeleteFailed)
+        assertEquals(listOf<DetailEvent>(failed, failed), events)
+        assertEquals("Chili crisp", state.name)
         assertFalse(state.isBusy)
     }
 
