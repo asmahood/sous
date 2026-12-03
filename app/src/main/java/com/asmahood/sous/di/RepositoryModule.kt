@@ -2,6 +2,8 @@ package com.asmahood.sous.di
 
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.catalog.OfflineCatalogRepository
+import com.asmahood.sous.data.recipe.OfflineRecipeRepository
+import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import dagger.Binds
@@ -19,4 +21,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindSettingsRepository(impl: OfflineSettingsRepository): SettingsRepository
+
+    @Binds
+    abstract fun bindRecipeRepository(impl: OfflineRecipeRepository): RecipeRepository
 }
