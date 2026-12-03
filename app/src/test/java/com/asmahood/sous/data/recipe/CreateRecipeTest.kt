@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.recipe
 
+import android.database.sqlite.SQLiteException
 import com.asmahood.sous.data.catalog.assertThrowsIllegalArgument
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.category
@@ -21,6 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -303,5 +305,24 @@ class CreateRecipeTest {
         val id = saved(draft().copy(lines = listOf(IngredientLineDraft("  ", garlic, 2.0))))
 
         assertEquals("Garlic", db.recipeDao().getIngredients(id).single().originalText)
+    }
+
+    // --- Transaction ---
+
+    @Test
+    fun `a save that fails after the recipe and lines are written leaves nothing behind`() = runTest {
+        // Steps are written last; make their insert fail.
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TEMP TRIGGER fail_step BEFORE INSERT ON recipe_step BEGIN SELECT RAISE(ABORT, 'step write failed'); END",
+        )
+
+        try {
+            repository.createRecipe(draft().copy(steps = listOf("Mix.")))
+            fail("expected the step insert to fail")
+        } catch (expected: SQLiteException) {
+            // The trigger aborted the save.
+        }
+
+        assertNothingSaved()
     }
 }
