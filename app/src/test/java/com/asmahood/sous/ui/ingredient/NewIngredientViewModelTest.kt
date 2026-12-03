@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.ingredient
 
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.catalog.CategoryWithIngredients
 import com.asmahood.sous.engine.model.BaseUnit
@@ -11,6 +12,7 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -303,5 +305,29 @@ class NewIngredientViewModelTest {
         advanceUntilIdle()
 
         assertEquals(1, repository.added.size)
+    }
+
+    @Test
+    fun `a database error on save says so and keeps the form for another try`() = runTest {
+        val failures = mutableListOf<Unit>()
+        val vm = viewModel("Dragon fruit")
+        backgroundScope.launch(mainDispatcherRule.dispatcher) { vm.saveFailures.collect { failures += it } }
+        vm.onCategorySelected(produce.id)
+        val form = vm.uiState.form
+        repository.addFailure = SQLiteException("disk I/O error")
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(1, failures.size)
+        assertNull(vm.uiState.result)
+        assertFalse(vm.uiState.isSaving)
+        assertEquals(form, vm.uiState.form)
+        assertTrue(vm.uiState.canSave)
+
+        repository.addFailure = null
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(NewIngredientResult.Saved(repository.added.single().id), vm.uiState.result)
     }
 }

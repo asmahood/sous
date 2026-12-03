@@ -103,7 +103,11 @@ class FakeCatalogRepository : CatalogRepository {
         return null
     }
 
+    /** Thrown by [addIngredient] instead of saving, when set. */
+    var addFailure: Exception? = null
+
     override suspend fun addIngredient(ingredient: Ingredient, aliases: List<String>): AddIngredientResult {
+        addFailure?.let { throw it }
         duplicateOf(ingredient.name)?.let { return AddIngredientResult.Duplicate(it) }
         val id = (catalog.value.flatMap { it.ingredients }.maxOfOrNull { it.id } ?: 0) + 1
         val saved = ingredient.copy(id = id, name = ingredient.name.trim())

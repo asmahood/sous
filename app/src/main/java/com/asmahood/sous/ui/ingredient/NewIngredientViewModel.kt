@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.ingredient
 
+import android.database.sqlite.SQLiteException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,11 +16,14 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -38,6 +42,11 @@ class NewIngredientViewModel @Inject constructor(
     /** Compose state, so text fields update synchronously while typing. */
     var uiState by mutableStateOf(NewIngredientUiState(form = initialForm))
         private set
+
+    private val _saveFailures = Channel<Unit>(Channel.BUFFERED)
+
+    /** Emits when a save fails in the database; the screen says so and the form stays as it was. */
+    val saveFailures: Flow<Unit> = _saveFailures.receiveAsFlow()
 
     /** The name as typed, for the debounced duplicate check. */
     private val names = MutableStateFlow(initialForm.name)
@@ -101,11 +110,16 @@ class NewIngredientViewModel @Inject constructor(
         val category = state.category ?: return
         uiState = state.copy(isSaving = true)
         viewModelScope.launch {
-            val result = repository.addIngredient(state.form.toIngredient(category))
-            uiState = when (result) {
-                is AddIngredientResult.Added ->
-                    uiState.copy(isSaving = false, result = NewIngredientResult.Saved(result.id))
-                is AddIngredientResult.Duplicate -> uiState.copy(isSaving = false, duplicate = result.duplicate)
+            try {
+                uiState = when (val result = repository.addIngredient(state.form.toIngredient(category))) {
+                    is AddIngredientResult.Added -> uiState.copy(result = NewIngredientResult.Saved(result.id))
+                    is AddIngredientResult.Duplicate -> uiState.copy(duplicate = result.duplicate)
+                }
+            } catch (e: SQLiteException) {
+                // Nothing was saved; the form stays as entered so the user can try again.
+                _saveFailures.send(Unit)
+            } finally {
+                uiState = uiState.copy(isSaving = false)
             }
         }
     }

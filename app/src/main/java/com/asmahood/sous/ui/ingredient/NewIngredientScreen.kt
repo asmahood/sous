@@ -19,6 +19,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,11 +29,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -54,6 +58,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
+import kotlinx.coroutines.launch
 
 /**
  * New ingredient (full-screen route). [onDone] gets the ingredient the caller should select:
@@ -77,8 +82,16 @@ fun NewIngredientScreen(
         lifecycle.withResumed {}
         currentOnDone(result)
     }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    LaunchedEffect(viewModel) {
+        viewModel.saveFailures.collect {
+            launch { snackbarHostState.showSnackbar(resources.getString(R.string.ingredient_msg_save_failed)) }
+        }
+    }
     NewIngredientScreen(
         state = state,
+        snackbarHostState = snackbarHostState,
         onClose = onClose,
         onNameChange = viewModel::onNameChange,
         onCategorySelected = viewModel::onCategorySelected,
@@ -106,6 +119,7 @@ internal fun NewIngredientScreen(
     onUseExisting: () -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var confirmingDiscard by rememberSaveable { mutableStateOf(false) }
     val askBeforeClosing = state.isDirty && state.result == null
@@ -125,6 +139,7 @@ internal fun NewIngredientScreen(
 
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
