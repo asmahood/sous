@@ -2,6 +2,7 @@ package com.asmahood.sous.data.catalog
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.seed.NoSeed
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
@@ -40,7 +41,7 @@ class CustomIngredientTest {
     fun setUp() = runTest {
         db = inMemoryDatabase()
         sql = db.openHelper.writableDatabase
-        repository = OfflineCatalogRepository(db, Clock.systemUTC())
+        repository = OfflineCatalogRepository(db, NoSeed, Clock.systemUTC())
         val entity = category("Produce").copy(
             defaultTrackingMode = TrackingMode.EXACT,
             defaultBaseUnit = BaseUnit.EACH,

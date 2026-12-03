@@ -14,10 +14,16 @@ import java.time.DayOfWeek
 import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.retryWhen
 
 /**
  * [SettingsRepository] backed by DataStore Preferences.
@@ -26,14 +32,39 @@ import kotlinx.coroutines.flow.map
  * default, so defaults can change in later versions. Times are stored as minutes
  * past midnight and enums by constant name. A stored value that can't be decoded
  * falls back to the default rather than failing.
+ *
+ * A DataStore read [IOException] doesn't end [settings]: the flow reads again
+ * after a backoff (see [readRetryDelay]), so long-lived collectors keep getting
+ * changes once the store recovers. While the error lasts, collectors keep the
+ * last good value, or get the defaults if nothing has been read yet.
  */
 @Singleton
 class OfflineSettingsRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>,
 ) : SettingsRepository {
 
-    override val settings: Flow<Settings> = dataStore.data
-        .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
+    override val settings: Flow<Settings> = flow {
+        // Per collection: whether this collector has had a value yet, and failed
+        // reads since the last good one (so each outage starts the backoff afresh).
+        var hasValue = false
+        var failedReads = 0L
+        emitAll(
+            dataStore.data
+                .onEach {
+                    hasValue = true
+                    failedReads = 0
+                }
+                .retryWhen { error, _ ->
+                    if (error !is IOException) return@retryWhen false
+                    if (!hasValue) {
+                        hasValue = true
+                        emit(emptyPreferences())
+                    }
+                    delay(readRetryDelay(failedReads++))
+                    true
+                },
+        )
+    }
         .map { it.toSettings() }
         .distinctUntilChanged()
 
@@ -206,4 +237,19 @@ class OfflineSettingsRepository @Inject constructor(
         inline fun <reified E : Enum<E>> Set<String>.toEnumSet(): Set<E> =
             mapNotNullTo(mutableSetOf()) { enumOrNull<E>(it) }
     }
+}
+
+private val FIRST_READ_RETRY_DELAY = 1.seconds
+private val MAX_READ_RETRY_DELAY = 60.seconds
+
+/** Doubling stops here (2^6 s > the cap), so large attempt counts can't overflow. */
+private const val MAX_READ_RETRY_DOUBLINGS = 6
+
+/**
+ * Wait before settings read retry number [attempt] (0-based): 1 s, doubling each
+ * time, capped at 60 s.
+ */
+internal fun readRetryDelay(attempt: Long): Duration {
+    val doublings = attempt.coerceIn(0, MAX_READ_RETRY_DOUBLINGS.toLong()).toInt()
+    return (FIRST_READ_RETRY_DELAY * (1 shl doublings)).coerceAtMost(MAX_READ_RETRY_DELAY)
 }

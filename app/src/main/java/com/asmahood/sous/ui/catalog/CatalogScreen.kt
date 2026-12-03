@@ -34,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -52,10 +51,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.ui.components.SourceBadgeLabel
 import com.asmahood.sous.ui.ingredient.AddAsNewIngredientRow
 import com.asmahood.sous.ui.ingredient.addAsNewIngredientItem
 import com.asmahood.sous.ui.theme.SousTheme
-import com.asmahood.sous.ui.theme.extendedColors
 
 /** Ingredient catalog (full-screen route): browse by category, search names and aliases. */
 @Composable
@@ -317,38 +316,6 @@ private fun trackingText(row: CatalogRow): String {
         BaseUnit.EACH -> row.eachUnitName ?: stringResource(R.string.catalog_unit_each)
     }
     return stringResource(R.string.catalog_tracking_and_unit, mode, unit)
-}
-
-@Composable
-private fun SourceBadgeLabel(badge: SourceBadge) {
-    val colors = MaterialTheme.colorScheme
-    val (label, container, content) = when (badge) {
-        SourceBadge.FOODKEEPER ->
-            Triple(R.string.catalog_badge_foodkeeper, colors.secondaryContainer, colors.onSecondaryContainer)
-        SourceBadge.HEALTH_CANADA ->
-            Triple(R.string.catalog_badge_health_canada, colors.secondaryContainer, colors.onSecondaryContainer)
-        SourceBadge.ESTIMATE -> Triple(
-            R.string.catalog_badge_estimate,
-            MaterialTheme.extendedColors.warning.colorContainer,
-            MaterialTheme.extendedColors.warning.onColorContainer,
-        )
-        SourceBadge.CUSTOM ->
-            Triple(R.string.catalog_badge_custom, colors.tertiaryContainer, colors.onTertiaryContainer)
-        SourceBadge.ADDED_BY_YOU ->
-            Triple(R.string.catalog_badge_added_by_you, colors.primaryContainer, colors.onPrimaryContainer)
-    }
-    Badge(text = stringResource(label), container = container, content = content)
-}
-
-@Composable
-private fun Badge(text: String, container: Color, content: Color) {
-    Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.small) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
-    }
 }
 
 // ---- Previews ----------------------------------------------------------------------------
