@@ -34,6 +34,7 @@ import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.components.PlaceholderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
+import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
 import com.asmahood.sous.ui.plan.PlanScreen
 import com.asmahood.sous.ui.recipes.RecipesScreen
@@ -117,13 +118,10 @@ fun SousNavHost(
                     onNewIngredient = dropUnlessResumed { navController.navigate(NewIngredient) },
                 )
             }
-            // Placeholders until the ingredient detail and New ingredient screens are built.
             composable<IngredientDetail> {
-                PlaceholderScreen(
-                    title = stringResource(R.string.title_ingredient_detail),
-                    onBack = dropUnlessResumed { navController.popBackStack() },
-                )
+                IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
+            // Placeholder until the New ingredient screen is built.
             composable<NewIngredient> {
                 PlaceholderScreen(
                     title = stringResource(R.string.title_new_ingredient),

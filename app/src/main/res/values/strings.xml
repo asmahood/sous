@@ -36,5 +36,94 @@
     <string name="catalog_badge_custom">Custom</string>
     <string name="catalog_badge_added_by_you">Added by you</string>
 
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_done">Done</string>
+    <string name="action_add">Add</string>
+
+    <string name="location_pantry">Pantry</string>
+    <string name="location_fridge">Fridge</string>
+    <string name="location_freezer">Freezer</string>
+
+    <string name="protein_chicken">Chicken</string>
+    <string name="protein_turkey">Turkey</string>
+    <string name="protein_beef">Beef</string>
+    <string name="protein_pork">Pork</string>
+    <string name="protein_lamb">Lamb</string>
+    <string name="protein_fish">Fish</string>
+    <string name="protein_seafood">Seafood</string>
+    <string name="protein_tofu">Tofu</string>
+    <string name="protein_legumes">Legumes</string>
+    <string name="protein_eggs">Eggs</string>
+    <string name="protein_vegetables">Vegetables</string>
+    <string name="protein_not_a_protein">Not a protein</string>
+
+    <string name="level_full">Full</string>
+    <string name="level_low">Low</string>
+    <string name="level_out">Out</string>
+
+    <string name="ingredient_not_found">This ingredient no longer exists</string>
+    <string name="ingredient_edited_by_you">Edited by you</string>
+    <string name="ingredient_category">Category</string>
+    <string name="ingredient_protein">Main protein</string>
+    <string name="ingredient_usual_location">Usual location</string>
+    <string name="ingredient_tracking">Tracking</string>
+    <string name="ingredient_tracking_exact">Exact amount</string>
+    <string name="ingredient_tracking_level">Level (Full/Low/Out)</string>
+    <string name="ingredient_stored_in_grams">Stored in grams.</string>
+    <string name="ingredient_stored_in_millilitres">Stored in millilitres.</string>
+    <string name="ingredient_counted_in">Counted in %1$s.</string>
+    <string name="ingredient_counted_each">Counted one at a time.</string>
+    <string name="ingredient_shelf_life">Shelf life</string>
+    <string name="ingredient_not_stored">Not stored</string>
+    <plurals name="ingredient_shelf_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="ingredient_shelf_months">%d mo</string>
+    <string name="ingredient_shelf_life_note">Changes apply to new stock only — items already in your kitchen keep their dates.</string>
+    <string name="ingredient_never_expires">Doesn’t expire, so it has no use-by date.</string>
+    <string name="ingredient_shelf_life_dialog_title">%1$s shelf life</string>
+    <string name="ingredient_shelf_life_days">Days</string>
+    <string name="ingredient_keep_stocked">Keep stocked</string>
+    <string name="ingredient_keep_stocked_summary">Add to the grocery list when it runs low</string>
+    <string name="ingredient_keep_stocked_min">Minimum</string>
+    <string name="ingredient_keep_stocked_min_error">Enter an amount above 0</string>
+    <string name="ingredient_units">Units</string>
+    <string name="ingredient_unit_one">1 %1$s</string>
+    <string name="ingredient_unit_worth">≈ %1$s %2$s</string>
+    <string name="ingredient_learned">· learned</string>
+    <string name="ingredient_add_unit">Add unit</string>
+    <string name="ingredient_unit_name">Unit name</string>
+    <string name="ingredient_unit_amount">Amount in one (%1$s)</string>
+    <string name="ingredient_unit_exists">This unit is already listed</string>
+    <string name="ingredient_remove">Remove %1$s</string>
+    <string name="ingredient_no_units">No units yet</string>
+    <string name="ingredient_also_known_as">Also known as</string>
+    <string name="ingredient_add_alias">Add alias</string>
+    <string name="ingredient_alias">Alias</string>
+    <string name="ingredient_alias_taken">Already used by %1$s</string>
+    <string name="ingredient_reset">Reset to default</string>
+    <string name="ingredient_reset_title">Reset %1$s to default?</string>
+    <string name="ingredient_reset_body">Its seeded category, tracking, shelf life, aliases and units come back. Aliases and units you added are kept.</string>
+    <string name="ingredient_reset_discards">Your unsaved changes will be lost.</string>
+    <string name="ingredient_reset_confirm">Reset</string>
+    <string name="ingredient_discard_title">Discard changes?</string>
+    <string name="ingredient_discard_body">Your changes to %1$s won’t be saved.</string>
+    <string name="ingredient_discard">Discard</string>
+    <string name="ingredient_keep_editing">Keep editing</string>
+    <string name="ingredient_stock_title_exact">How much is there now?</string>
+    <string name="ingredient_stock_title_level">How much is left?</string>
+    <string name="ingredient_stock_body_exact">%1$s is in your kitchen. Enter what each batch has now, in %2$s.</string>
+    <string name="ingredient_stock_body_level">%1$s is in your kitchen. Pick how full each batch is now.</string>
+    <string name="ingredient_stock_batch">%1$s · now %2$s</string>
+    <string name="ingredient_stock_confirm">Continue</string>
+    <string name="ingredient_msg_alias_taken">An alias is already used by another ingredient. Nothing was saved.</string>
+    <string name="ingredient_msg_save_failed">Something went wrong, so nothing was changed. Try again.</string>
+    <string name="ingredient_msg_reset_done">Reset to default</string>
+    <string name="ingredient_msg_reset_conflict">Can’t reset: %1$s now uses this ingredient’s name or aliases</string>
+    <string name="ingredient_msg_reset_not_in_seed">Can’t reset: the bundled catalog no longer has this ingredient</string>
+    <string name="ingredient_msg_reset_not_possible">There’s nothing to reset</string>
+
     <string name="placeholder_coming_soon">Coming soon</string>
 </resources>
