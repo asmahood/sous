@@ -14,6 +14,8 @@ import com.asmahood.sous.data.seed.SeedIngredient
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.search.CatalogEntry
+import com.asmahood.sous.engine.search.IngredientMatcher
 import com.asmahood.sous.engine.search.IngredientName
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.InventoryItem
@@ -83,6 +85,17 @@ class OfflineCatalogRepository @Inject constructor(
                 )
             }
         }
+
+    override suspend fun suggestMatch(ingredientText: String): MatchSuggestion {
+        if (ingredientText.isBlank()) return MatchSuggestion(null, emptyList())
+        val (ingredients, aliases) = db.withTransaction { ingredientDao.getAll() to aliasDao.getAll() }
+        val entries = ingredients.map { CatalogEntry(it.id, it.name, isAlias = false) } +
+            aliases.map { CatalogEntry(it.ingredientId, it.alias, isAlias = true) }
+        val match = IngredientMatcher.match(ingredientText, entries)
+        val byId = ingredients.associateBy { it.id }
+        val candidates = match.rankedIds.mapNotNull { byId[it]?.toModel() }
+        return MatchSuggestion(best = candidates.firstOrNull { it.id == match.bestId }, candidates = candidates)
+    }
 
     override suspend fun findDuplicate(name: String): DuplicateIngredient? =
         db.withTransaction { findDuplicates(listOf(name)) }

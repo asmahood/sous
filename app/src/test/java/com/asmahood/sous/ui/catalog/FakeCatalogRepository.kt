@@ -7,12 +7,15 @@ import com.asmahood.sous.data.catalog.DeleteIngredientResult
 import com.asmahood.sous.data.catalog.DuplicateIngredient
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.catalog.IngredientUsage
+import com.asmahood.sous.data.catalog.MatchSuggestion
 import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
 import com.asmahood.sous.data.catalog.UnitEdit
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.search.CatalogEntry
+import com.asmahood.sous.engine.search.IngredientMatcher
 import com.asmahood.sous.engine.search.IngredientName
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +30,8 @@ import kotlinx.coroutines.flow.map
  * recorded, and do what [onUpdate] and [onReset] say. [findDuplicate] returns the entry in
  * [duplicates], else an ingredient in [catalog] or [aliases] with the same name; [addIngredient]
  * adds to [catalog] unless the name is a duplicate. [getUsage] reads [usage]; [deleteIngredient]
- * removes from [details]. Other writes are not supported.
+ * removes from [details]. [suggestMatch] runs the real matcher over [catalog] and [aliases].
+ * Other writes are not supported.
  */
 class FakeCatalogRepository : CatalogRepository {
 
@@ -82,6 +86,15 @@ class FakeCatalogRepository : CatalogRepository {
     }
 
     override fun observeIngredient(id: Long): Flow<IngredientDetail?> = details.map { it[id] }
+
+    override suspend fun suggestMatch(ingredientText: String): MatchSuggestion {
+        val all = catalog.value.flatMap { it.ingredients }
+        val entries = all.map { CatalogEntry(it.id, it.name, isAlias = false) } +
+            aliases.value.flatMap { (id, list) -> list.map { CatalogEntry(id, it, isAlias = true) } }
+        val match = IngredientMatcher.match(ingredientText, entries)
+        val candidates = match.rankedIds.map { id -> all.first { it.id == id } }
+        return MatchSuggestion(candidates.firstOrNull { it.id == match.bestId }, candidates)
+    }
 
     /** Names passed to [findDuplicate], in order. */
     val duplicateChecks = mutableListOf<String>()

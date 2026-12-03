@@ -14,7 +14,11 @@ object IngredientName {
         return aWords.indices.all { i -> sameWord(aWords[i], bWords[i]) }
     }
 
-    private fun sameWord(a: String, b: String): Boolean = a == b || forms(a).any { it in forms(b) }
+    /**
+     * Whether two words from [IngredientQuery.words] are the same word, ignoring
+     * singular/plural ("tomatoes" = "tomato", "chilies" = "chili").
+     */
+    fun sameWord(a: String, b: String): Boolean = a == b || forms(a).any { it in forms(b) }
 
     /**
      * The word and its singular. An "-ies" word also gives its "-ie" and "-i"
