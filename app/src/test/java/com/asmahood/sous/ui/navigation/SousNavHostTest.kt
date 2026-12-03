@@ -170,8 +170,8 @@ class SousNavHostTest {
 
         composeRule.onNode(title(R.string.title_ingredient_detail)).assertIsDisplayed()
         assertEquals(
-            navController.currentBackStackEntry?.toRoute<IngredientDetail>()?.ingredientId,
             runBlocking { catalog.observeCatalog().first().single().ingredients.single().id },
+            navController.currentBackStackEntry?.toRoute<IngredientDetail>()?.ingredientId,
         )
     }
 }

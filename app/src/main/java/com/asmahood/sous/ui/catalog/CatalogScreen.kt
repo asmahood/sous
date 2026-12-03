@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -124,7 +126,11 @@ internal fun CatalogScreen(
                 !state.isLoaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                else -> CatalogList(content = state.content, onOpenIngredient = onOpenIngredient)
+                else -> CatalogList(
+                    content = state.content,
+                    selectedCategoryName = state.categories.find { it.id == state.selectedCategoryId }?.name,
+                    onOpenIngredient = onOpenIngredient,
+                )
             }
         }
     }
@@ -132,6 +138,8 @@ internal fun CatalogScreen(
 
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    // Results update as you type, so the Search key only needs to put the keyboard away.
+    val keyboardController = LocalSoftwareKeyboardController.current
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
@@ -156,6 +164,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
             capitalization = KeyboardCapitalization.None,
             imeAction = ImeAction.Search,
         ),
+        keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
     )
 }
 
@@ -187,15 +196,29 @@ private fun CategoryChips(
 }
 
 @Composable
-private fun CatalogList(content: CatalogContent, onOpenIngredient: (Long) -> Unit) {
+private fun CatalogList(
+    content: CatalogContent,
+    /** The filter chip's category name; null when All is selected. */
+    selectedCategoryName: String?,
+    onOpenIngredient: (Long) -> Unit,
+) {
     val isEmpty = when (content) {
         is CatalogContent.Browse -> content.sections.isEmpty()
         is CatalogContent.Results -> content.rows.isEmpty()
     }
     if (isEmpty) {
         val message = when (content) {
-            is CatalogContent.Browse -> stringResource(R.string.catalog_empty_category)
-            is CatalogContent.Results -> stringResource(R.string.catalog_no_results, content.query)
+            // An empty catalog with All selected: the seed hasn't been imported yet, or failed to.
+            is CatalogContent.Browse -> if (selectedCategoryName == null) {
+                stringResource(R.string.catalog_empty)
+            } else {
+                stringResource(R.string.catalog_empty_category)
+            }
+            is CatalogContent.Results -> if (selectedCategoryName == null) {
+                stringResource(R.string.catalog_no_results, content.query)
+            } else {
+                stringResource(R.string.catalog_no_results_in_category, content.query, selectedCategoryName)
+            }
         }
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.TopCenter) {
             Text(

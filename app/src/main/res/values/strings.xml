@@ -20,7 +20,9 @@
     <string name="catalog_search_hint">Search ingredients or aliases</string>
     <string name="catalog_filter_all">All</string>
     <string name="catalog_no_results">No ingredients match “%1$s”</string>
+    <string name="catalog_no_results_in_category">No ingredients in %2$s match “%1$s”</string>
     <string name="catalog_empty_category">No ingredients in this category</string>
+    <string name="catalog_empty">The catalog is empty</string>
     <string name="catalog_also_known_as">Also: %1$s</string>
     <string name="catalog_tracking_exact">Exact</string>
     <string name="catalog_tracking_level">Level</string>
