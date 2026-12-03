@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.catalog
 
+import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.IngredientAlias
@@ -7,6 +8,7 @@ import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.TrackingMode
 import kotlinx.coroutines.flow.Flow
 
 /** A category and its ingredients, sorted by name. */
@@ -89,6 +91,45 @@ sealed interface DeleteIngredientResult {
     data class InUse(val usage: IngredientUsage) : DeleteIngredientResult
 }
 
+sealed interface ResetIngredientResult {
+    /** The ingredient now has the seed's values. */
+    data object Reset : ResetIngredientResult
+
+    /** There is no ingredient with that id. */
+    data object NotFound : ResetIngredientResult
+
+    /** A custom ingredient, or a seeded one the user hasn't edited: there is nothing to reset. */
+    data object NotResettable : ResetIngredientResult
+
+    /** The bundled seed no longer has the ingredient's `seed_key`, so there are no defaults to restore. */
+    data object NotInSeed : ResetIngredientResult
+
+    /**
+     * Nothing was saved: the reset changes the tracking mode, or the base unit of an
+     * exact-tracked ingredient, while it's in stock. Ask for the current amount or level of
+     * each of [batches] and reset again with them.
+     *
+     * @property trackingMode the tracking mode the reset restores
+     * @property baseUnit the base unit the reset restores; amounts are in this unit
+     */
+    data class NeedsStock(
+        val trackingMode: TrackingMode,
+        val baseUnit: BaseUnit,
+        val batches: List<InventoryItem>,
+    ) : ResetIngredientResult
+
+    /**
+     * Nothing was saved: another ingredient now holds the seed's name or some of its aliases.
+     *
+     * @property name the ingredient using the seed's name, or null if it's free
+     * @property aliases one entry per seeded alias another ingredient has (as its alias)
+     */
+    data class Conflict(
+        val name: DuplicateIngredient?,
+        val aliases: List<DuplicateIngredient>,
+    ) : ResetIngredientResult
+}
+
 /**
  * The single entry point for catalog reads and writes. Writes keep the
  * ingredient search index in step with ingredients and aliases.
@@ -162,6 +203,30 @@ interface CatalogRepository {
         units: List<UnitEdit>? = null,
         stock: Map<Long, StockCount> = emptyMap(),
     )
+
+    /**
+     * Restores the edited seeded ingredient with [id] to the bundled seed's values; only
+     * ingredients with [Ingredient.canResetToDefault] can be reset.
+     *
+     * - Every seeded field is restored, including the category and shelf-life source, and
+     *   [Ingredient.userModified] is cleared. The id and the keep-stocked minimum are kept: the
+     *   minimum is the user's own setting, not a seeded value.
+     * - The seed's aliases and units replace the seeded ones, so seeded entries the user removed
+     *   come back and edited unit factors are restored.
+     * - The user's own aliases and units (learned from recipes or added in the edit form; the
+     *   catalog doesn't tell them apart) are kept, except a unit with the same name as a seeded
+     *   one, which the seed's replaces.
+     * - Nutrition the user entered or linked ([com.asmahood.sous.engine.model.NutritionSource.USER])
+     *   is kept, as the seed merge does; otherwise the seed's nutrition is restored.
+     * - When the reset changes the tracking mode, or an exact-tracked base unit, while the
+     *   ingredient is in stock, [stock] must give every batch its new count, as for
+     *   [updateIngredient]. Without them the result is [ResetIngredientResult.NeedsStock].
+     *
+     * Nothing is saved unless the result is [ResetIngredientResult.Reset].
+     *
+     * @throws IllegalArgumentException if a [stock] entry is the wrong kind
+     */
+    suspend fun resetIngredient(id: Long, stock: Map<Long, StockCount> = emptyMap()): ResetIngredientResult
 
     /** Everything that uses the ingredient with [id]; [IngredientUsage.isUnused] if nothing does. */
     suspend fun getUsage(id: Long): IngredientUsage

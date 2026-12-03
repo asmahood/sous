@@ -9,12 +9,15 @@ import com.asmahood.sous.data.db.entity.InventoryEventEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.mapper.toEntity
 import com.asmahood.sous.data.db.mapper.toModel
+import com.asmahood.sous.data.seed.SeedDatabase
+import com.asmahood.sous.data.seed.SeedIngredient
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.search.IngredientName
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.search.IngredientQuery
@@ -31,6 +34,7 @@ import kotlinx.coroutines.flow.map
 @Singleton
 class OfflineCatalogRepository @Inject constructor(
     private val db: SousDatabase,
+    private val seed: SeedDatabase,
     private val clock: Clock,
 ) : CatalogRepository {
 
@@ -42,6 +46,7 @@ class OfflineCatalogRepository @Inject constructor(
     private val inventoryEventDao = db.inventoryEventDao()
     private val searchDao = db.ingredientSearchDao()
     private val usageDao = db.ingredientUsageDao()
+    private val seedMergeDao = db.seedMergeDao()
 
     override fun observeCatalog(): Flow<List<CategoryWithIngredients>> =
         categoryDao.observeAllWithIngredients().map { rows ->
@@ -145,12 +150,10 @@ class OfflineCatalogRepository @Inject constructor(
      * changes. Each converted batch gets an adjust event with its old state, under one action id.
      */
     private suspend fun convertStock(stored: IngredientEntity, edited: IngredientEntity, stock: Map<Long, StockCount>) {
-        val toExact = edited.trackingMode == TrackingMode.EXACT &&
-            (stored.trackingMode != TrackingMode.EXACT || stored.baseUnit != edited.baseUnit)
-        val toLevel = edited.trackingMode == TrackingMode.LEVEL && stored.trackingMode != TrackingMode.LEVEL
-        if (!toExact && !toLevel) return
-        val items = inventoryItemDao.getForIngredient(stored.id)
+        val items = batchesToConvert(stored, edited)
         if (items.isEmpty()) return
+        val toExact = edited.trackingMode == TrackingMode.EXACT
+        val toLevel = !toExact
 
         val converted = items.map { item ->
             when (val count = stock[item.id]) {
@@ -189,6 +192,108 @@ class OfflineCatalogRepository @Inject constructor(
                 )
             },
         )
+    }
+
+    /**
+     * The in-stock batches that need a new count when [stored] becomes [edited]: all of them when
+     * the tracking mode changes, or the base unit of an exact-tracked ingredient; otherwise none.
+     */
+    private suspend fun batchesToConvert(stored: IngredientEntity, edited: IngredientEntity): List<InventoryItemEntity> {
+        val toExact = edited.trackingMode == TrackingMode.EXACT &&
+            (stored.trackingMode != TrackingMode.EXACT || stored.baseUnit != edited.baseUnit)
+        val toLevel = edited.trackingMode == TrackingMode.LEVEL && stored.trackingMode != TrackingMode.LEVEL
+        if (!toExact && !toLevel) return emptyList()
+        return inventoryItemDao.getForIngredient(stored.id)
+    }
+
+    override suspend fun resetIngredient(id: Long, stock: Map<Long, StockCount>): ResetIngredientResult {
+        val seedKey = when (val current = ingredientDao.getById(id)) {
+            null -> return ResetIngredientResult.NotFound
+            else -> if (current.toModel().canResetToDefault) current.seedKey!! else return ResetIngredientResult.NotResettable
+        }
+        // File IO, so outside the transaction.
+        val defaults = seed.ingredient(seedKey) ?: return ResetIngredientResult.NotInSeed
+        return db.withTransaction { reset(id, defaults, stock) }
+    }
+
+    private suspend fun reset(id: Long, defaults: SeedIngredient, stock: Map<Long, StockCount>): ResetIngredientResult {
+        // Checked again: the ingredient may have changed while the seed was read.
+        val stored = ingredientDao.getById(id) ?: return ResetIngredientResult.NotFound
+        if (stored.seedKey != defaults.seedKey || !stored.userModified) return ResetIngredientResult.NotResettable
+
+        val categoryId = seedMergeDao.categories().firstOrNull { it.name == defaults.categoryName }?.id
+        checkNotNull(categoryId) { "seed ingredient ${defaults.seedKey} has unknown category ${defaults.categoryName}" }
+        val restored = defaults.ingredient.copy(
+            id = stored.id,
+            categoryId = categoryId,
+            keepStockedMin = stored.keepStockedMin.takeIf { defaults.ingredient.trackingMode == TrackingMode.EXACT },
+            seedKey = stored.seedKey,
+            userModified = false,
+        )
+
+        resetConflict(stored, defaults)?.let { return it }
+        val batches = batchesToConvert(stored, restored)
+        if (batches.any { it.id !in stock }) {
+            return ResetIngredientResult.NeedsStock(restored.trackingMode, restored.baseUnit, batches.map { it.toModel() })
+        }
+
+        convertStock(stored, restored, stock)
+        ingredientDao.update(restored)
+        resetAliases(id, defaults.aliases)
+        resetUnits(id, defaults)
+        resetNutrition(id, defaults)
+        searchDao.rebuild(listOf(id))
+        return ResetIngredientResult.Reset
+    }
+
+    /** A [ResetIngredientResult.Conflict] if another ingredient holds the seed's name or a seeded alias. */
+    private suspend fun resetConflict(stored: IngredientEntity, defaults: SeedIngredient): ResetIngredientResult.Conflict? {
+        val others = ingredientDao.getAll().filter { it.id != stored.id }.associateBy { it.id }
+        val nameHolder = others.values.firstOrNull { it.name == defaults.ingredient.name }
+            ?.let { DuplicateIngredient(it.toModel(), defaults.ingredient.name, matchedAlias = null) }
+        val wanted = defaults.aliases.toSet()
+        val aliasHolders = aliasDao.getAll()
+            .filter { it.alias in wanted && it.ingredientId != stored.id }
+            .sortedBy { it.alias }
+            .map { DuplicateIngredient(others.getValue(it.ingredientId).toModel(), it.alias, matchedAlias = it.alias) }
+        if (nameHolder == null && aliasHolders.isEmpty()) return null
+        return ResetIngredientResult.Conflict(nameHolder, aliasHolders)
+    }
+
+    /** Makes the seeded aliases exactly [seeded], keeping the user's; one the user re-added becomes seeded again. */
+    private suspend fun resetAliases(ingredientId: Long, seeded: List<String>) {
+        val wanted = seeded.toSet()
+        val current = aliasDao.getForIngredient(ingredientId)
+        current.filter { it.isSeeded && it.alias !in wanted || !it.isSeeded && it.alias in wanted }
+            .forEach { aliasDao.delete(it) }
+        val kept = current.filter { it.isSeeded && it.alias in wanted }.map { it.alias }.toSet()
+        aliasDao.insertAll((wanted - kept).map { IngredientAliasEntity(ingredientId = ingredientId, alias = it, isSeeded = true) })
+    }
+
+    /**
+     * Makes the seeded units exactly the seed's, keeping the user's except any with the same
+     * name (as the unit converter reads it) as a seeded one.
+     */
+    private suspend fun resetUnits(ingredientId: Long, defaults: SeedIngredient) {
+        val seededNames = defaults.units.map { UnitNames.normalise(it.unit) }.toSet()
+        unitDao.getForIngredient(ingredientId)
+            .filter { it.isSeeded || UnitNames.normalise(it.unit) in seededNames }
+            .forEach { unitDao.delete(it) }
+        unitDao.insertAll(
+            defaults.units.map {
+                IngredientUnitEntity(ingredientId = ingredientId, unit = it.unit, factor = it.factor, isSeeded = true)
+            },
+        )
+    }
+
+    /** Restores the seed's nutrition, unless the user entered or linked their own. */
+    private suspend fun resetNutrition(ingredientId: Long, defaults: SeedIngredient) {
+        val current = seedMergeDao.nutrition(ingredientId)
+        if (current?.source == NutritionSource.USER) return
+        when (val nutrition = defaults.nutrition) {
+            null -> if (current != null) seedMergeDao.deleteNutrition(ingredientId)
+            else -> seedMergeDao.upsertNutrition(nutrition.copy(ingredientId = ingredientId))
+        }
     }
 
     /** Makes the ingredient's aliases exactly [wanted]. Returns true if anything changed. */

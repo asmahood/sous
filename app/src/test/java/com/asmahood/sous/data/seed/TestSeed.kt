@@ -166,3 +166,6 @@ class TestSeed(private val version: Int) {
         }
     }
 }
+
+/** A [SeedDatabase] for tests that never read the seed: any read fails. */
+val NoSeed = SeedDatabase { error("this test has no seed") }

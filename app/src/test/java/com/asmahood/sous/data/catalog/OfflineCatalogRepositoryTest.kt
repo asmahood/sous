@@ -1,6 +1,7 @@
 package com.asmahood.sous.data.catalog
 
 import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.seed.NoSeed
 import com.asmahood.sous.data.db.assertConstraintViolation
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.entity.IngredientAliasEntity
@@ -31,7 +32,7 @@ class OfflineCatalogRepositoryTest {
     @Before
     fun setUp() = runTest {
         db = inMemoryDatabase()
-        repository = OfflineCatalogRepository(db, Clock.systemUTC())
+        repository = OfflineCatalogRepository(db, NoSeed, Clock.systemUTC())
         produceId = db.categoryDao().insertAll(listOf(category("Produce", sortOrder = 1))).single()
         dairyId = db.categoryDao().insertAll(listOf(category("Dairy & Eggs", sortOrder = 0))).single()
     }
