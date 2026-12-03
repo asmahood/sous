@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -65,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.data.catalog.IngredientUsage
+import com.asmahood.sous.data.catalog.RecipeRef
 import com.asmahood.sous.data.catalog.StockCount
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
@@ -90,7 +94,7 @@ fun IngredientDetailScreen(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                DetailEvent.Saved -> onBack()
+                DetailEvent.Saved, DetailEvent.Deleted -> onBack()
                 is DetailEvent.Message -> launch {
                     snackbarHostState.showSnackbar(resources.getString(event.message.text(), *event.message.args()))
                 }
@@ -118,6 +122,8 @@ fun IngredientDetailScreen(
             onDialogDismissed = viewModel::onDialogDismissed,
             onResetClick = viewModel::onResetClick,
             onResetConfirmed = viewModel::onResetConfirmed,
+            onDeleteClick = viewModel::onDeleteClick,
+            onDeleteConfirmed = viewModel::onDeleteConfirmed,
             onSave = viewModel::onSave,
         ),
         onBack = onBack,
@@ -146,6 +152,8 @@ internal data class DetailActions(
     val onDialogDismissed: () -> Unit = {},
     val onResetClick: () -> Unit = {},
     val onResetConfirmed: () -> Unit = {},
+    val onDeleteClick: () -> Unit = {},
+    val onDeleteConfirmed: () -> Unit = {},
     val onSave: () -> Unit = {},
 )
 
@@ -193,6 +201,14 @@ internal fun IngredientDetailScreen(
                             content = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.padding(end = 16.dp),
                         )
+                    }
+                    if (loaded?.canDelete == true) {
+                        IconButton(onClick = actions.onDeleteClick, enabled = !loaded.isBusy) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_delete),
+                                contentDescription = stringResource(R.string.ingredient_delete),
+                            )
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior,
@@ -599,6 +615,58 @@ private fun ViewModelDialog(dialog: DetailDialog, state: IngredientDetailUiState
                 TextButton(onClick = actions.onDialogDismissed) { Text(stringResource(R.string.action_cancel)) }
             },
         )
+        is DetailDialog.ConfirmDelete -> AlertDialog(
+            onDismissRequest = actions.onDialogDismissed,
+            title = { Text(stringResource(R.string.ingredient_delete_title, state.name)) },
+            text = {
+                val body = stringResource(R.string.ingredient_delete_body)
+                Text(if (dialog.discardsEdits) "$body ${stringResource(R.string.ingredient_reset_discards)}" else body)
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = actions.onDeleteConfirmed,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(stringResource(R.string.ingredient_delete_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = actions.onDialogDismissed) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+        is DetailDialog.DeleteBlocked -> AlertDialog(
+            onDismissRequest = actions.onDialogDismissed,
+            title = { Text(stringResource(R.string.ingredient_delete_blocked_title, state.name)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.ingredient_delete_blocked_body))
+                    usageLines(dialog.usage).forEach { Text("• $it") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = actions.onDialogDismissed) { Text(stringResource(R.string.action_ok)) }
+            },
+        )
+    }
+}
+
+/** One line per kind of use: recipes by name, stock per location, grocery rows, substitutions. */
+@Composable
+private fun usageLines(usage: IngredientUsage): List<String> = buildList {
+    if (usage.recipes.isNotEmpty()) {
+        add(stringResource(R.string.ingredient_delete_blocked_recipes, usage.recipes.joinToString(", ") { it.name }))
+    }
+    if (usage.inventoryItems.isNotEmpty()) {
+        val perLocation = Location.entries.mapNotNull { location ->
+            usage.inventoryItems[location]?.let {
+                stringResource(R.string.ingredient_delete_blocked_stock_at, it, locationLabel(location))
+            }
+        }
+        add(stringResource(R.string.ingredient_delete_blocked_stock, perLocation.joinToString(", ")))
+    }
+    if (usage.groceryItems > 0) {
+        add(pluralStringResource(R.plurals.ingredient_delete_blocked_grocery, usage.groceryItems, usage.groceryItems))
+    }
+    if (usage.substitutions > 0) {
+        add(pluralStringResource(R.plurals.ingredient_delete_blocked_substitutions, usage.substitutions, usage.substitutions))
     }
 }
 
@@ -756,6 +824,7 @@ private fun DetailMessage.text(): Int = when (this) {
     is DetailMessage.ResetConflict -> R.string.ingredient_msg_reset_conflict
     DetailMessage.ResetNotInSeed -> R.string.ingredient_msg_reset_not_in_seed
     DetailMessage.ResetNotPossible -> R.string.ingredient_msg_reset_not_possible
+    DetailMessage.DeleteFailed -> R.string.ingredient_msg_delete_failed
 }
 
 private fun DetailMessage.args(): Array<Any> = when (this) {
@@ -828,6 +897,7 @@ private fun IngredientDetailCustomLevelPreview() {
                 isDirty = false,
                 canSave = false,
                 canReset = false,
+                canDelete = true,
             ),
             actions = DetailActions(),
             onBack = {},
@@ -850,6 +920,31 @@ private fun IngredientDetailStockPromptPreview() {
                     batches = listOf(
                         StockBatch(1, Location.FRIDGE, amount = 450.0, level = null),
                         StockBatch(2, Location.FREEZER, amount = 900.0, level = null),
+                    ),
+                ),
+            ),
+            actions = DetailActions(),
+            onBack = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun IngredientDetailDeleteBlockedPreview() {
+    SousTheme {
+        IngredientDetailScreen(
+            state = previewState.copy(
+                name = "Grandma's chili crisp",
+                isEdited = false,
+                canReset = false,
+                canDelete = true,
+                dialog = DetailDialog.DeleteBlocked(
+                    IngredientUsage(
+                        recipes = listOf(RecipeRef(1, "Dan dan noodles"), RecipeRef(2, "Fried eggs")),
+                        inventoryItems = mapOf(Location.PANTRY to 1, Location.FRIDGE to 2),
+                        groceryItems = 1,
+                        substitutions = 2,
                     ),
                 ),
             ),

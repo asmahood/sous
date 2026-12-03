@@ -104,6 +104,25 @@
     <string name="ingredient_reset_body">Its seeded category, tracking, shelf life, aliases and units come back. Aliases and units you added are kept.</string>
     <string name="ingredient_reset_discards">Your unsaved changes will be lost.</string>
     <string name="ingredient_reset_confirm">Reset</string>
+    <string name="ingredient_delete">Delete ingredient</string>
+    <string name="ingredient_delete_title">Delete %1$s?</string>
+    <string name="ingredient_delete_body">This can’t be undone.</string>
+    <string name="ingredient_delete_confirm">Delete</string>
+    <string name="ingredient_delete_blocked_title">Can’t delete %1$s</string>
+    <string name="ingredient_delete_blocked_body">It’s still used by:</string>
+    <string name="ingredient_delete_blocked_recipes">Recipes: %1$s</string>
+    <string name="ingredient_delete_blocked_stock">In stock: %1$s</string>
+    <string name="ingredient_delete_blocked_stock_at">%1$d in %2$s</string>
+    <plurals name="ingredient_delete_blocked_grocery">
+        <item quantity="one">On the grocery list (%d item)</item>
+        <item quantity="other">On the grocery list (%d items)</item>
+    </plurals>
+    <plurals name="ingredient_delete_blocked_substitutions">
+        <item quantity="one">Used in %d substitution</item>
+        <item quantity="other">Used in %d substitutions</item>
+    </plurals>
+    <string name="ingredient_msg_delete_failed">Couldn’t delete. Nothing was changed.</string>
+    <string name="action_ok">OK</string>
     <string name="ingredient_discard_title">Discard changes?</string>
     <string name="ingredient_discard_body">Your changes to %1$s won’t be saved.</string>
     <string name="ingredient_discard">Discard</string>

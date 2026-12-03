@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.asmahood.sous.data.catalog.CatalogRepository
+import com.asmahood.sous.data.catalog.DeleteIngredientResult
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
@@ -68,12 +69,16 @@ class IngredientDetailViewModel @Inject constructor(
 
     private val editor = MutableStateFlow<Editor?>(null)
 
+    /** Set once the ingredient is deleted, so the screen keeps showing it while it leaves. */
+    private var deleted = false
+
     private val _events = Channel<DetailEvent>(Channel.BUFFERED)
     val events: Flow<DetailEvent> = _events.receiveAsFlow()
 
     init {
         viewModelScope.launch {
             repository.observeIngredient(ingredientId).collect { detail ->
+                if (detail == null && deleted) return@collect
                 stored.value = detail?.let(Stored::Found) ?: Stored.Missing
                 if (detail != null && editor.value == null) loadForm(detail)
             }
@@ -114,6 +119,7 @@ class IngredientDetailViewModel @Inject constructor(
             isDirty = isDirty,
             canSave = isDirty && !form.keepStockedMinInvalid && !form.eachUnitNameMissing && !editor.busy,
             canReset = ingredient.canResetToDefault,
+            canDelete = !ingredient.isSeeded,
             isBusy = editor.busy,
             dialog = editor.dialog,
             unitsClearedFrom = SavedUnit(initial.baseUnit, initial.eachUnitNameToSave)
@@ -383,6 +389,63 @@ class IngredientDetailViewModel @Inject constructor(
                 _events.send(DetailEvent.Message(DetailMessage.SaveFailed))
             } catch (e: IllegalArgumentException) {
                 _events.send(DetailEvent.Message(DetailMessage.SaveFailed))
+            } finally {
+                editor.update { it?.copy(busy = false) }
+            }
+        }
+    }
+
+    /**
+     * Delete was tapped: confirm if nothing uses the ingredient, otherwise say where it's used.
+     * Seeded ingredients can't be deleted.
+     */
+    fun onDeleteClick() {
+        val current = editor.value ?: return
+        if (current.busy || storedIngredient()?.isSeeded != false) return
+        editor.update { it?.copy(busy = true) }
+        viewModelScope.launch {
+            try {
+                val usage = repository.getUsage(ingredientId)
+                editor.update {
+                    val dialog = if (usage.isUnused) {
+                        DetailDialog.ConfirmDelete(discardsEdits = it?.form?.differsFrom(it.initial) == true)
+                    } else {
+                        DetailDialog.DeleteBlocked(usage)
+                    }
+                    it?.copy(dialog = dialog)
+                }
+            } catch (e: SQLiteException) {
+                _events.send(DetailEvent.Message(DetailMessage.DeleteFailed))
+            } finally {
+                editor.update { it?.copy(busy = false) }
+            }
+        }
+    }
+
+    fun onDeleteConfirmed() {
+        setDialog(null)
+        if (editor.value?.busy != false || storedIngredient()?.isSeeded != false) return
+        editor.update { it?.copy(busy = true) }
+        // Set before the delete: the stored ingredient may disappear before deleteIngredient returns.
+        deleted = true
+        viewModelScope.launch {
+            try {
+                when (val result = repository.deleteIngredient(ingredientId)) {
+                    // Already gone counts as deleted: either way there's nothing left to show.
+                    DeleteIngredientResult.Deleted, DeleteIngredientResult.NotFound -> _events.send(DetailEvent.Deleted)
+                    // Something started using it since Delete was tapped.
+                    is DeleteIngredientResult.InUse -> {
+                        deleted = false
+                        setDialog(DetailDialog.DeleteBlocked(result.usage))
+                    }
+                    DeleteIngredientResult.Seeded -> {
+                        deleted = false
+                        _events.send(DetailEvent.Message(DetailMessage.DeleteFailed))
+                    }
+                }
+            } catch (e: SQLiteException) {
+                deleted = false
+                _events.send(DetailEvent.Message(DetailMessage.DeleteFailed))
             } finally {
                 editor.update { it?.copy(busy = false) }
             }

@@ -25,7 +25,8 @@ import kotlinx.coroutines.flow.map
  * [observeStock] read [details] and [stock]; [updateIngredient] and [resetIngredient] are
  * recorded, and do what [onUpdate] and [onReset] say. [findDuplicate] returns the entry in
  * [duplicates], else an ingredient in [catalog] or [aliases] with the same name; [addIngredient]
- * adds to [catalog] unless the name is a duplicate. Other writes are not supported.
+ * adds to [catalog] unless the name is a duplicate. [getUsage] reads [usage]; [deleteIngredient]
+ * removes from [details]. Other writes are not supported.
  */
 class FakeCatalogRepository : CatalogRepository {
 
@@ -136,9 +137,28 @@ class FakeCatalogRepository : CatalogRepository {
         return onReset(id, stock)
     }
 
-    override suspend fun getUsage(id: Long): IngredientUsage = throw UnsupportedOperationException()
+    /** What [getUsage] and [deleteIngredient] see, by ingredient id; absent means unused. */
+    val usage = mutableMapOf<Long, IngredientUsage>()
 
-    override suspend fun deleteIngredient(id: Long): DeleteIngredientResult = throw UnsupportedOperationException()
+    /** Ids passed to [deleteIngredient], in order. */
+    val deletes = mutableListOf<Long>()
+
+    /** Runs on each [deleteIngredient] after it's recorded; throw from it to fail the delete, or return a result to use. */
+    var onDelete: (Long) -> DeleteIngredientResult? = { null }
+
+    override suspend fun getUsage(id: Long): IngredientUsage = usage[id] ?: IngredientUsage()
+
+    /** Refuses seeded and used ingredients like the real one; otherwise removes it from [details]. */
+    override suspend fun deleteIngredient(id: Long): DeleteIngredientResult {
+        deletes += id
+        onDelete(id)?.let { return it }
+        val detail = details.value[id] ?: return DeleteIngredientResult.NotFound
+        if (detail.ingredient.isSeeded) return DeleteIngredientResult.Seeded
+        val used = getUsage(id)
+        if (!used.isUnused) return DeleteIngredientResult.InUse(used)
+        details.value = details.value - id
+        return DeleteIngredientResult.Deleted
+    }
 
     override suspend fun addAlias(ingredientId: Long, alias: String): Long = throw UnsupportedOperationException()
 

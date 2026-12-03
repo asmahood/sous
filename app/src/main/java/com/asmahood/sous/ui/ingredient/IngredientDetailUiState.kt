@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.ingredient
 
+import com.asmahood.sous.data.catalog.IngredientUsage
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
@@ -30,7 +31,9 @@ sealed interface IngredientDetailUiState {
         val canSave: Boolean,
         /** True for a seeded ingredient the user has edited (as saved). */
         val canReset: Boolean,
-        /** True while a save or reset runs. */
+        /** True for a custom ingredient: only those can be deleted. */
+        val canDelete: Boolean = false,
+        /** True while a save, reset or delete runs. */
         val isBusy: Boolean = false,
         val dialog: DetailDialog? = null,
         /**
@@ -82,6 +85,12 @@ sealed interface DetailDialog {
 
     /** Confirms "Reset to default"; [discardsEdits] when the form has unsaved changes. */
     data class ConfirmReset(val discardsEdits: Boolean) : DetailDialog
+
+    /** Confirms deleting an unused custom ingredient; [discardsEdits] when the form has unsaved changes. */
+    data class ConfirmDelete(val discardsEdits: Boolean) : DetailDialog
+
+    /** The ingredient can't be deleted: [usage] says where it's still used. */
+    data class DeleteBlocked(val usage: IngredientUsage) : DetailDialog
 }
 
 /** One in-stock batch as the stock prompt lists it: where it is and what it holds now. */
@@ -98,6 +107,9 @@ data class StockBatch(
 sealed interface DetailEvent {
     /** The edit was saved: leave the screen. */
     data object Saved : DetailEvent
+
+    /** The ingredient was deleted: leave the screen. */
+    data object Deleted : DetailEvent
 
     data class Message(val message: DetailMessage) : DetailEvent
 }
@@ -120,4 +132,7 @@ sealed interface DetailMessage {
 
     /** There's nothing to reset (or the ingredient is gone). */
     data object ResetNotPossible : DetailMessage
+
+    /** The delete failed; nothing was deleted. */
+    data object DeleteFailed : DetailMessage
 }
