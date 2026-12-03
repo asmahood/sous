@@ -398,6 +398,24 @@ class OfflineCatalogRepository @Inject constructor(
         }
     }
 
+    override suspend fun learnAlias(ingredientId: Long, text: String): LearnAliasResult {
+        val alias = normaliseAlias(text)
+        if (alias.isEmpty()) return LearnAliasResult.Blank
+        return db.withTransaction {
+            if (ingredientDao.getById(ingredientId) == null) return@withTransaction LearnAliasResult.NotFound
+            val (own, others) = ingredientDao.getAll().partition { it.id == ingredientId }
+            val (ownAliases, otherAliases) = aliasDao.getAll().partition { it.ingredientId == ingredientId }
+            // Its own first: text that is this ingredient's, and loosely also another's, is known.
+            if (NameIndex(own, ownAliases).duplicateOf(alias) != null) return@withTransaction LearnAliasResult.AlreadyKnown
+            NameIndex(others, otherAliases).duplicateOf(alias)?.let {
+                return@withTransaction LearnAliasResult.BelongsToOther(it)
+            }
+            val id = aliasDao.insert(IngredientAliasEntity(ingredientId = ingredientId, alias = alias, isSeeded = false))
+            searchDao.rebuild(listOf(ingredientId))
+            LearnAliasResult.Learned(id)
+        }
+    }
+
     override suspend fun removeAlias(aliasId: Long) = db.withTransaction {
         val alias = aliasDao.getById(aliasId) ?: return@withTransaction
         aliasDao.delete(alias)
