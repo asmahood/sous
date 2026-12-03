@@ -56,7 +56,11 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class IngredientDetail(val ingredientId: Long)
 
-@Serializable data object NewIngredient
+/**
+ * Adds a custom ingredient, with [name] pre-filled (the text a picker searched for). Saving returns
+ * the new ingredient's id to the calling screen; see `ui/ingredient/NewIngredientResult.kt`.
+ */
+@Serializable data class NewIngredient(val name: String = "")
 
 @Serializable data object History
 

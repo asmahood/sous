@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.ui.ingredient.offersNewIngredient
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -67,6 +68,9 @@ class CatalogViewModel @Inject constructor(
             CatalogContent.Results(
                 query = q,
                 rows = matches.filter { categoryId == null || it.categoryId == categoryId }.map { it.row() },
+                // Against every match, not just the filtered ones: adding a name another category
+                // already has would only hit the duplicate warning.
+                offerNewIngredient = offersNewIngredient(q, matches.flatMap { listOf(it.name) + aliases[it.id].orEmpty() }),
             )
         }
         CatalogUiState(

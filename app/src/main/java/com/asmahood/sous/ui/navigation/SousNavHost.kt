@@ -114,19 +114,19 @@ fun SousNavHost(
                             navController.navigate(IngredientDetail(id))
                         }
                     },
-                    onNewIngredient = dropUnlessResumed { navController.navigate(NewIngredient) },
+                    onNewIngredient = dropUnlessResumed { navController.navigate(NewIngredient()) },
+                    onAddNewIngredient = { name ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(NewIngredient(name))
+                        }
+                    },
                 )
             }
-            // Placeholders until the ingredient detail and New ingredient screens are built.
+            newIngredientDestination(navController)
+            // Placeholder until the ingredient detail screen is built.
             composable<IngredientDetail> {
                 PlaceholderScreen(
                     title = stringResource(R.string.title_ingredient_detail),
-                    onBack = dropUnlessResumed { navController.popBackStack() },
-                )
-            }
-            composable<NewIngredient> {
-                PlaceholderScreen(
-                    title = stringResource(R.string.title_new_ingredient),
                     onBack = dropUnlessResumed { navController.popBackStack() },
                 )
             }
