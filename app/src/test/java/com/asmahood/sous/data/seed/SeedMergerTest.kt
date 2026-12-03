@@ -155,7 +155,7 @@ class SeedMergerTest {
     @Test
     fun `seeded ingredients are searchable through the catalog repository`() = runTest {
         merger(version1).mergeIfNeeded()
-        val catalog = OfflineCatalogRepository(db, Clock.systemUTC())
+        val catalog = OfflineCatalogRepository(db, NoSeed, Clock.systemUTC())
 
         assertEquals(listOf("Green onion"), catalog.search("scallion").first().map { it.name })
         assertEquals(listOf("Cilantro"), catalog.search("coriander").first().map { it.name })
@@ -243,7 +243,7 @@ class SeedMergerTest {
     @Test
     fun `an edit saved through the catalog repository survives the next seed version`() = runTest {
         merger(version1).mergeIfNeeded()
-        val catalog = OfflineCatalogRepository(db, Clock.systemUTC())
+        val catalog = OfflineCatalogRepository(db, NoSeed, Clock.systemUTC())
         val cilantro = bySeedKey("cilantro")
         catalog.updateIngredient(cilantro.toModel().copy(fridgeDays = 4), aliases = listOf("coriander", "dhania"))
 
@@ -258,7 +258,7 @@ class SeedMergerTest {
     @Test
     fun `a removed seeded alias stays removed after the next seed version`() = runTest {
         merger(version1).mergeIfNeeded()
-        val catalog = OfflineCatalogRepository(db, Clock.systemUTC())
+        val catalog = OfflineCatalogRepository(db, NoSeed, Clock.systemUTC())
         val greenOnion = bySeedKey("green-onion")
         val scallion = db.ingredientAliasDao().getForIngredient(greenOnion.id).single { it.alias == "scallion" }
         catalog.removeAlias(scallion.id)
@@ -271,7 +271,7 @@ class SeedMergerTest {
     @Test
     fun `a keep-stocked edit alone still takes seed updates and keeps the minimum`() = runTest {
         merger(version1).mergeIfNeeded()
-        val catalog = OfflineCatalogRepository(db, Clock.systemUTC())
+        val catalog = OfflineCatalogRepository(db, NoSeed, Clock.systemUTC())
         catalog.updateIngredient(bySeedKey("green-onion").toModel().copy(keepStockedMin = 2.0))
 
         merger(version2).mergeIfNeeded()

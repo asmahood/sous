@@ -52,6 +52,9 @@ data class Ingredient(
 ) {
     val isSeeded: Boolean get() = seedKey != null
 
+    /** True for a seeded ingredient the user has edited: only those offer "Reset to default". */
+    val canResetToDefault: Boolean get() = isSeeded && userModified
+
     /** Shelf life in days at [location], or null if it isn't normally stored there. */
     fun shelfLifeDays(location: Location): Int? = when (location) {
         Location.PANTRY -> pantryDays

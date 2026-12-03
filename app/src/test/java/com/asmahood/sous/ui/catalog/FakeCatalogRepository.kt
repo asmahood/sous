@@ -7,6 +7,7 @@ import com.asmahood.sous.data.catalog.DeleteIngredientResult
 import com.asmahood.sous.data.catalog.DuplicateIngredient
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.catalog.IngredientUsage
+import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
 import com.asmahood.sous.data.catalog.UnitEdit
 import com.asmahood.sous.engine.model.Ingredient
@@ -59,6 +60,9 @@ class FakeCatalogRepository : CatalogRepository {
         units: List<UnitEdit>?,
         stock: Map<Long, StockCount>,
     ) = throw UnsupportedOperationException()
+
+    override suspend fun resetIngredient(id: Long, stock: Map<Long, StockCount>): ResetIngredientResult =
+        throw UnsupportedOperationException()
 
     override suspend fun getUsage(id: Long): IngredientUsage = throw UnsupportedOperationException()
 
