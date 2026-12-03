@@ -105,18 +105,28 @@ class OfflineCatalogRepository @Inject constructor(
     private suspend fun findDuplicates(candidates: List<String>): DuplicateIngredient? {
         val wanted = candidates.filter { it.isNotBlank() }
         if (wanted.isEmpty()) return null
-        val ingredients = ingredientDao.getAll().sortedBy { it.id }
-        val aliases = aliasDao.getAll().sortedBy { it.id }
-        for (entered in wanted) {
+        val catalog = NameIndex(ingredientDao.getAll(), aliasDao.getAll())
+        return wanted.firstNotNullOfOrNull { catalog.duplicateOf(it) }
+    }
+
+    /**
+     * Ingredient names and aliases to check new ones against with [IngredientName.same]: names
+     * first, then aliases, each in id order.
+     */
+    private class NameIndex(ingredients: List<IngredientEntity>, aliases: List<IngredientAliasEntity>) {
+        private val ingredients = ingredients.sortedBy { it.id }
+        private val byId = ingredients.associateBy { it.id }
+        private val aliases = aliases.filter { it.ingredientId in byId }.sortedBy { it.id }
+
+        /** The ingredient whose name or alias is the same as [entered], or null if none is. */
+        fun duplicateOf(entered: String): DuplicateIngredient? {
             ingredients.firstOrNull { IngredientName.same(entered, it.name) }?.let {
                 return DuplicateIngredient(it.toModel(), entered, matchedAlias = null)
             }
-            aliases.firstOrNull { IngredientName.same(entered, it.alias) }?.let { alias ->
-                val owner = ingredients.first { it.id == alias.ingredientId }
-                return DuplicateIngredient(owner.toModel(), entered, matchedAlias = alias.alias)
+            return aliases.firstOrNull { IngredientName.same(entered, it.alias) }?.let {
+                DuplicateIngredient(byId.getValue(it.ingredientId).toModel(), entered, matchedAlias = it.alias)
             }
         }
-        return null
     }
 
     override fun observeStock(ingredientId: Long): Flow<List<InventoryItem>> =
@@ -245,24 +255,25 @@ class OfflineCatalogRepository @Inject constructor(
         convertStock(stored, restored, stock)
         ingredientDao.update(restored)
         resetAliases(id, defaults.aliases)
-        resetUnits(id, defaults)
+        resetUnits(id, defaults, keepOwn = restored.baseUnit == stored.baseUnit)
         resetNutrition(id, defaults)
         searchDao.rebuild(listOf(id))
         return ResetIngredientResult.Reset
     }
 
-    /** A [ResetIngredientResult.Conflict] if another ingredient holds the seed's name or a seeded alias. */
+    /**
+     * A [ResetIngredientResult.Conflict] if the seed's name or a seeded alias is the same as
+     * another ingredient's name or alias, by the rule [findDuplicates] uses.
+     */
     private suspend fun resetConflict(stored: IngredientEntity, defaults: SeedIngredient): ResetIngredientResult.Conflict? {
-        val others = ingredientDao.getAll().filter { it.id != stored.id }.associateBy { it.id }
-        val nameHolder = others.values.firstOrNull { it.name == defaults.ingredient.name }
-            ?.let { DuplicateIngredient(it.toModel(), defaults.ingredient.name, matchedAlias = null) }
-        val wanted = defaults.aliases.toSet()
-        val aliasHolders = aliasDao.getAll()
-            .filter { it.alias in wanted && it.ingredientId != stored.id }
-            .sortedBy { it.alias }
-            .map { DuplicateIngredient(others.getValue(it.ingredientId).toModel(), it.alias, matchedAlias = it.alias) }
-        if (nameHolder == null && aliasHolders.isEmpty()) return null
-        return ResetIngredientResult.Conflict(nameHolder, aliasHolders)
+        val others = NameIndex(
+            ingredientDao.getAll().filter { it.id != stored.id },
+            aliasDao.getAll().filter { it.ingredientId != stored.id },
+        )
+        val name = others.duplicateOf(defaults.ingredient.name)
+        val aliases = defaults.aliases.sorted().mapNotNull { others.duplicateOf(it) }
+        if (name == null && aliases.isEmpty()) return null
+        return ResetIngredientResult.Conflict(name, aliases)
     }
 
     /** Makes the seeded aliases exactly [seeded], keeping the user's; one the user re-added becomes seeded again. */
@@ -276,13 +287,14 @@ class OfflineCatalogRepository @Inject constructor(
     }
 
     /**
-     * Makes the seeded units exactly the seed's, keeping the user's except any with the same
-     * name (as the unit converter reads it) as a seeded one.
+     * Makes the seeded units exactly the seed's. The user's are kept if [keepOwn], except any with
+     * the same name (as the unit converter reads it) as a seeded one; otherwise they're dropped,
+     * since their factors are in a base unit the ingredient no longer has.
      */
-    private suspend fun resetUnits(ingredientId: Long, defaults: SeedIngredient) {
+    private suspend fun resetUnits(ingredientId: Long, defaults: SeedIngredient, keepOwn: Boolean) {
         val seededNames = defaults.units.map { UnitNames.normalise(it.unit) }.toSet()
         unitDao.getForIngredient(ingredientId)
-            .filter { it.isSeeded || UnitNames.normalise(it.unit) in seededNames }
+            .filter { !keepOwn || it.isSeeded || UnitNames.normalise(it.unit) in seededNames }
             .forEach { unitDao.delete(it) }
         unitDao.insertAll(
             defaults.units.map {

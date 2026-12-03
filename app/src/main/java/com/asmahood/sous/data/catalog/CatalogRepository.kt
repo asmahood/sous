@@ -212,18 +212,23 @@ interface CatalogRepository {
      * ingredients with [Ingredient.canResetToDefault] can be reset.
      *
      * - Every seeded field is restored, including the category and shelf-life source, and
-     *   [Ingredient.userModified] is cleared. The id and the keep-stocked minimum are kept: the
-     *   minimum is the user's own setting, not a seeded value.
+     *   [Ingredient.userModified] is cleared. The id and the keep-stocked minimum are kept (the
+     *   minimum is the user's own setting, not a seeded value), unless the seed is level-tracked,
+     *   which can't be kept stocked.
      * - The seed's aliases and units replace the seeded ones, so seeded entries the user removed
      *   come back and edited unit factors are restored.
      * - The user's own aliases and units (learned from recipes or added in the edit form; the
      *   catalog doesn't tell them apart) are kept, except a unit with the same name as a seeded
-     *   one, which the seed's replaces.
+     *   one, which the seed's replaces. When the reset changes the base unit, the user's units are
+     *   dropped too: their factors are in the old base unit.
      * - Nutrition the user entered or linked ([com.asmahood.sous.engine.model.NutritionSource.USER])
      *   is kept, as the seed merge does; otherwise the seed's nutrition is restored.
      * - When the reset changes the tracking mode, or an exact-tracked base unit, while the
      *   ingredient is in stock, [stock] must give every batch its new count, as for
      *   [updateIngredient]. Without them the result is [ResetIngredientResult.NeedsStock].
+     *
+     * - The reset is refused with [ResetIngredientResult.Conflict] if the seed's name or a seeded
+     *   alias is the same as another ingredient's name or alias, by the rule [findDuplicate] uses.
      *
      * Nothing is saved unless the result is [ResetIngredientResult.Reset].
      *
