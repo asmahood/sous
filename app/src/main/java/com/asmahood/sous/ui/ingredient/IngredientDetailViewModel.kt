@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.ingredient
 
 import android.database.sqlite.SQLiteConstraintException
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -86,11 +87,12 @@ class IngredientDetailViewModel @Inject constructor(
         groups.map { CategoryOption(it.category.id, it.category.name) }
     }
 
-    val uiState: StateFlow<IngredientDetailUiState> = combine(stored, editor, categories) { stored, editor, categories ->
+    val uiState: StateFlow<IngredientDetailUiState> = combine(stored, editor, stock, categories) { stored, editor, stock, categories ->
         when {
             stored == null -> IngredientDetailUiState.Loading
             stored is Stored.Missing -> IngredientDetailUiState.NotFound
-            editor == null -> IngredientDetailUiState.Loading
+            // Edits that depend on stock (the tracking switch, saving it) wait until stock is known.
+            editor == null || stock == null -> IngredientDetailUiState.Loading
             else -> loaded((stored as Stored.Found).detail, editor, categories)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), IngredientDetailUiState.Loading)
@@ -163,7 +165,7 @@ class IngredientDetailViewModel @Inject constructor(
             }
             return
         }
-        val batches = stock.value.orEmpty()
+        val batches = stock.value ?: return
         if (batches.isEmpty()) {
             switchTracking(mode, emptyMap())
         } else {
@@ -261,7 +263,12 @@ class IngredientDetailViewModel @Inject constructor(
             }
             val learned = storedIngredient()?.isSeeded == true
             editor.update {
-                it?.copy(form = it.form.copy(aliases = it.form.aliases + AliasChip(alias, learned)), dialog = null)
+                // Checked again here: a second tap may have added it while findDuplicate ran.
+                if (it == null || it.form.aliases.any { a -> a.alias == alias }) {
+                    it?.copy(dialog = null)
+                } else {
+                    it.copy(form = it.form.copy(aliases = it.form.aliases + AliasChip(alias, learned)), dialog = null)
+                }
             }
         }
     }
@@ -272,7 +279,7 @@ class IngredientDetailViewModel @Inject constructor(
         val form = current.form
         if (current.busy || !form.differsFrom(current.initial) || form.keepStockedMinInvalid) return
         // Stock added since the switch would have no count: ask again for every batch.
-        val batches = stock.value.orEmpty()
+        val batches = stock.value ?: return
         if (form.trackingMode != base.trackingMode && batches.any { it.id !in form.stock }) {
             setDialog(stockPrompt(form.trackingMode, batches))
             return
@@ -289,6 +296,11 @@ class IngredientDetailViewModel @Inject constructor(
                 _events.send(DetailEvent.Saved)
             } catch (e: SQLiteConstraintException) {
                 _events.send(DetailEvent.Message(DetailMessage.AliasTaken))
+            } catch (e: SQLiteException) {
+                _events.send(DetailEvent.Message(DetailMessage.SaveFailed))
+            } catch (e: IllegalArgumentException) {
+                // The repository refused the edit (e.g. stock changed under it); nothing was saved.
+                _events.send(DetailEvent.Message(DetailMessage.SaveFailed))
             } finally {
                 editor.update { it?.copy(busy = false) }
             }
@@ -329,6 +341,10 @@ class IngredientDetailViewModel @Inject constructor(
                     ResetIngredientResult.NotFound, ResetIngredientResult.NotResettable ->
                         _events.send(DetailEvent.Message(DetailMessage.ResetNotPossible))
                 }
+            } catch (e: SQLiteException) {
+                _events.send(DetailEvent.Message(DetailMessage.SaveFailed))
+            } catch (e: IllegalArgumentException) {
+                _events.send(DetailEvent.Message(DetailMessage.SaveFailed))
             } finally {
                 editor.update { it?.copy(busy = false) }
             }

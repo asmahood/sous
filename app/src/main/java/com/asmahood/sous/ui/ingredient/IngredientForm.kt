@@ -68,6 +68,9 @@ data class IngredientForm(
             keepStocked = keeps,
             keepStockedMinText = if (keeps) keepStockedMin?.toString() ?: keepStockedMinText.trim() else "",
             stock = emptyMap(),
+            // By content: order and the learned mark don't change what's saved.
+            aliases = aliases.map { it.copy(learned = false) }.sortedBy { it.alias },
+            units = units.map { it.copy(learned = false) }.sortedBy { it.unit },
         )
     }
 
@@ -88,12 +91,12 @@ data class IngredientForm(
 
     /** The aliases to save, or null when they're the same as [initial]'s. */
     fun aliasesToSave(initial: IngredientForm): List<String>? =
-        aliases.map { it.alias }.takeIf { it != initial.aliases.map { a -> a.alias } }
+        aliases.map { it.alias }.takeIf { it.toSet() != initial.aliases.map { a -> a.alias }.toSet() }
 
     /** The units to save, or null when they're the same as [initial]'s. */
     fun unitsToSave(initial: IngredientForm): List<UnitEdit>? =
         units.map { UnitEdit(it.unit, it.factor) }
-            .takeIf { it != initial.units.map { u -> UnitEdit(u.unit, u.factor) } }
+            .takeIf { it.toSet() != initial.units.map { u -> UnitEdit(u.unit, u.factor) }.toSet() }
 
     /** Whether a unit called [name] can be added: not blank and not the same unit as one already listed. */
     fun canAddUnit(name: String): Boolean {
@@ -116,7 +119,8 @@ data class IngredientForm(
                 fridgeDays = ingredient.fridgeDays,
                 freezerDays = ingredient.freezerDays,
                 keepStocked = ingredient.keepStockedMin != null,
-                keepStockedMinText = ingredient.keepStockedMin?.let(::formatAmount).orEmpty(),
+                // Unrounded, so saving another edit writes the stored minimum back unchanged.
+                keepStockedMinText = ingredient.keepStockedMin?.let(::formatExact).orEmpty(),
                 units = detail.units.map { UnitRow(it.unit, it.factor, learned = markLearned && !it.isSeeded) },
                 aliases = detail.aliases.map { AliasChip(it.alias, learned = markLearned && !it.isSeeded) },
             )
@@ -130,6 +134,10 @@ data class IngredientForm(
 /** A typed amount ("1.5", "1,5"), or null if it isn't a non-negative number. */
 internal fun parseAmount(text: String): Double? =
     text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 && it.isFinite() }
+
+/** An amount exactly, without a trailing ".0": 6, 0.125. */
+internal fun formatExact(amount: Double): String =
+    if (amount == Math.floor(amount) && amount < 1e15) amount.toLong().toString() else amount.toString()
 
 /** An amount without a trailing ".0" and with at most two decimals: 5, 2.5, 0.33. */
 internal fun formatAmount(amount: Double): String {

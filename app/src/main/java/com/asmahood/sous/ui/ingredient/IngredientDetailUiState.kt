@@ -94,6 +94,9 @@ sealed interface DetailMessage {
     /** The save failed because a new alias was taken meanwhile. */
     data object AliasTaken : DetailMessage
 
+    /** A save or reset failed; nothing was changed. */
+    data object SaveFailed : DetailMessage
+
     /** The ingredient now has its seeded values. */
     data object ResetDone : DetailMessage
 

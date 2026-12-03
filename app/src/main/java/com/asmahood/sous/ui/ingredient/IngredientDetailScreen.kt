@@ -49,9 +49,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -266,12 +266,38 @@ private sealed interface LocalDialog {
     data object UsualLocation : LocalDialog
     data class ShelfLife(val location: Location) : LocalDialog
     data object AddUnit : LocalDialog
+
+    companion object {
+        /** Saves the open dialog as a short key ("shelf:FRIDGE"), so it stays open across rotation. */
+        val Saver: Saver<LocalDialog?, String> = Saver(
+            save = { dialog ->
+                when (dialog) {
+                    null -> ""
+                    LocalDialog.Category -> "category"
+                    LocalDialog.Protein -> "protein"
+                    LocalDialog.UsualLocation -> "location"
+                    LocalDialog.AddUnit -> "unit"
+                    is LocalDialog.ShelfLife -> "shelf:${dialog.location.name}"
+                }
+            },
+            restore = { key ->
+                when {
+                    key == "category" -> LocalDialog.Category
+                    key == "protein" -> LocalDialog.Protein
+                    key == "location" -> LocalDialog.UsualLocation
+                    key == "unit" -> LocalDialog.AddUnit
+                    key.startsWith("shelf:") -> LocalDialog.ShelfLife(Location.valueOf(key.removePrefix("shelf:")))
+                    else -> null
+                }
+            },
+        )
+    }
 }
 
 @Composable
 private fun DetailContent(state: IngredientDetailUiState.Loaded, actions: DetailActions) {
     val form = state.form
-    var localDialog by remember { mutableStateOf<LocalDialog?>(null) }
+    var localDialog by rememberSaveable(stateSaver = LocalDialog.Saver) { mutableStateOf<LocalDialog?>(null) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -749,8 +775,9 @@ private fun AddAliasDialog(dialog: DetailDialog.AddAlias, actions: DetailActions
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StockPromptDialog(dialog: DetailDialog.StockPrompt, name: String, actions: DetailActions) {
-    val amounts = remember(dialog) { mutableStateMapOf<Long, String>() }
-    val levels = remember(dialog) { mutableStateMapOf<Long, Level>() }
+    // Saveable so typed answers survive rotation (the dialog itself lives in the ViewModel).
+    var amounts by rememberSaveable(dialog) { mutableStateOf(mapOf<Long, String>()) }
+    var levels by rememberSaveable(dialog) { mutableStateOf(mapOf<Long, Level>()) }
     val toExact = dialog.target == TrackingMode.EXACT
     val newUnit = unitLabel(dialog.baseUnit, dialog.eachUnitName)
     val currentUnit = unitLabel(dialog.currentBaseUnit, dialog.currentEachUnitName)
@@ -789,7 +816,7 @@ private fun StockPromptDialog(dialog: DetailDialog.StockPrompt, name: String, ac
                     if (toExact) {
                         OutlinedTextField(
                             value = amounts[batch.id].orEmpty(),
-                            onValueChange = { amounts[batch.id] = it },
+                            onValueChange = { amounts = amounts + (batch.id to it) },
                             suffix = { Text(newUnit) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
@@ -799,7 +826,7 @@ private fun StockPromptDialog(dialog: DetailDialog.StockPrompt, name: String, ac
                             Level.entries.forEachIndexed { index, level ->
                                 SegmentedButton(
                                     selected = levels[batch.id] == level,
-                                    onClick = { levels[batch.id] = level },
+                                    onClick = { levels = levels + (batch.id to level) },
                                     shape = SegmentedButtonDefaults.itemShape(index, Level.entries.size),
                                 ) { Text(levelLabel(level)) }
                             }
@@ -866,6 +893,7 @@ private fun unitLabel(baseUnit: BaseUnit, eachUnitName: String?): String = when 
 
 private fun DetailMessage.text(): Int = when (this) {
     DetailMessage.AliasTaken -> R.string.ingredient_msg_alias_taken
+    DetailMessage.SaveFailed -> R.string.ingredient_msg_save_failed
     DetailMessage.ResetDone -> R.string.ingredient_msg_reset_done
     is DetailMessage.ResetConflict -> R.string.ingredient_msg_reset_conflict
     DetailMessage.ResetNotInSeed -> R.string.ingredient_msg_reset_not_in_seed

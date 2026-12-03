@@ -139,6 +139,19 @@ class IngredientDetailViewModelTest {
     }
 
     @Test
+    fun `the screen stays loading and ignores a tracking switch until stock is known`() {
+        repository.stock.value = null
+        test {
+            assertEquals(IngredientDetailUiState.Loading, viewModel.uiState.value)
+            viewModel.onTrackingModeChange(TrackingMode.LEVEL)
+
+            repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch))
+            assertEquals(TrackingMode.EXACT, form.trackingMode)
+            assertNull(state.dialog)
+        }
+    }
+
+    @Test
     fun `an id with no ingredient is not found`() = test(id = 404) {
         assertEquals(IngredientDetailUiState.NotFound, viewModel.uiState.value)
     }
@@ -230,6 +243,37 @@ class IngredientDetailViewModelTest {
             viewModel.onKeepStockedMinChange("500.0")
             assertFalse(state.isDirty)
         }
+    }
+
+    @Test
+    fun `a minimum with more decimals loads unrounded and is saved back unchanged`() {
+        repository.details.value = mapOf(thigh.id to thighDetail.copy(ingredient = thigh.copy(keepStockedMin = 0.125)))
+        test {
+            assertEquals("0.125", form.keepStockedMinText)
+            viewModel.onCategoryChange(produce.id)
+            viewModel.onSave()
+
+            assertEquals(0.125, repository.updates.single().ingredient.keepStockedMin)
+        }
+    }
+
+    @Test
+    fun `removing and re-adding an alias or unit is not a change`() = test {
+        viewModel.onRemoveAlias("boneless thigh")
+        viewModel.onAddAlias("boneless thigh")
+        viewModel.onRemoveUnit("thigh")
+        viewModel.onAddUnit("thigh", 150.0)
+
+        assertFalse(state.isDirty)
+        assertFalse(state.canSave)
+    }
+
+    @Test
+    fun `adding the same alias twice adds it once`() = test {
+        viewModel.onAddAlias("thigh meat")
+        viewModel.onAddAlias("Thigh meat")
+
+        assertEquals(1, form.aliases.count { it.alias == "thigh meat" })
     }
 
     @Test
@@ -403,6 +447,17 @@ class IngredientDetailViewModelTest {
         viewModel.onSave()
 
         assertEquals(listOf<DetailEvent>(DetailEvent.Message(DetailMessage.AliasTaken)), events)
+        assertTrue(state.isDirty)
+        assertFalse(state.isBusy)
+    }
+
+    @Test
+    fun `a save the repository refuses shows a message instead of crashing`() = test {
+        repository.onUpdate = { throw IllegalArgumentException("batch 100 needs its current level") }
+        viewModel.onCategoryChange(produce.id)
+        viewModel.onSave()
+
+        assertEquals(listOf<DetailEvent>(DetailEvent.Message(DetailMessage.SaveFailed)), events)
         assertTrue(state.isDirty)
         assertFalse(state.isBusy)
     }

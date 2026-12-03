@@ -119,6 +119,7 @@
     <string name="ingredient_stock_batch">%1$s · now %2$s</string>
     <string name="ingredient_stock_confirm">Continue</string>
     <string name="ingredient_msg_alias_taken">An alias is already used by another ingredient. Nothing was saved.</string>
+    <string name="ingredient_msg_save_failed">Something went wrong, so nothing was changed. Try again.</string>
     <string name="ingredient_msg_reset_done">Reset to default</string>
     <string name="ingredient_msg_reset_conflict">Can’t reset: %1$s now uses this ingredient’s name or aliases</string>
     <string name="ingredient_msg_reset_not_in_seed">Can’t reset: the bundled catalog no longer has this ingredient</string>

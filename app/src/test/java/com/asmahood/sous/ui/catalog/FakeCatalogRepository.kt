@@ -15,6 +15,7 @@ import com.asmahood.sous.engine.model.InventoryItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 
 /**
@@ -34,8 +35,8 @@ class FakeCatalogRepository : CatalogRepository {
     /** What [observeIngredient] returns, by ingredient id. */
     val details = MutableStateFlow<Map<Long, IngredientDetail>>(emptyMap())
 
-    /** What [observeStock] returns, by ingredient id. */
-    val stock = MutableStateFlow<Map<Long, List<InventoryItem>>>(emptyMap())
+    /** What [observeStock] returns, by ingredient id; null holds back the first emission. */
+    val stock = MutableStateFlow<Map<Long, List<InventoryItem>>?>(emptyMap())
 
     /** What [findDuplicate] returns, by the exact name asked for. */
     val duplicates = mutableMapOf<String, DuplicateIngredient>()
@@ -82,7 +83,7 @@ class FakeCatalogRepository : CatalogRepository {
     override suspend fun addIngredient(ingredient: Ingredient, aliases: List<String>): AddIngredientResult =
         throw UnsupportedOperationException()
 
-    override fun observeStock(ingredientId: Long): Flow<List<InventoryItem>> = stock.map { it[ingredientId].orEmpty() }
+    override fun observeStock(ingredientId: Long): Flow<List<InventoryItem>> = stock.filterNotNull().map { it[ingredientId].orEmpty() }
 
     override suspend fun updateIngredient(
         ingredient: Ingredient,
