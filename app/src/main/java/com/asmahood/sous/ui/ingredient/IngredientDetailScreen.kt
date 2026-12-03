@@ -399,7 +399,7 @@ private fun BaseUnitSection(state: IngredientDetailUiState.Loaded, actions: Deta
         SectionLabel(stringResource(R.string.ingredient_unit))
         BaseUnitChoice(selected = state.form.baseUnit, onSelect = actions.onBaseUnitChange)
         if (state.form.baseUnit == BaseUnit.EACH) {
-            EachUnitNameField(value = state.form.eachUnitName, onValueChange = actions.onEachUnitNameChange, required = true)
+            EachUnitNameField(value = state.form.eachUnitName, onValueChange = actions.onEachUnitNameChange)
         }
     }
 }

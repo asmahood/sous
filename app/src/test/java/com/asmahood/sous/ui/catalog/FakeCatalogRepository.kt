@@ -10,6 +10,7 @@ import com.asmahood.sous.data.catalog.IngredientUsage
 import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
 import com.asmahood.sous.data.catalog.UnitEdit
+import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.search.IngredientName
@@ -109,6 +110,9 @@ class FakeCatalogRepository : CatalogRepository {
 
     override suspend fun addIngredient(ingredient: Ingredient, aliases: List<String>): AddIngredientResult {
         addFailure?.let { throw it }
+        if (ingredient.baseUnit == BaseUnit.EACH) {
+            require(!ingredient.eachUnitName.isNullOrBlank()) { "an each-unit ingredient needs its unit name" }
+        }
         duplicateOf(ingredient.name)?.let { return AddIngredientResult.Duplicate(it) }
         val id = (catalog.value.flatMap { it.ingredients }.maxOfOrNull { it.id } ?: 0) + 1
         val saved = ingredient.copy(id = id, name = ingredient.name.trim())

@@ -19,6 +19,9 @@ data class NewIngredientForm(
     val fridgeDays: Int? = null,
     val freezerDays: Int? = null,
 ) {
+    /** True while the unit is each and one unit has no name yet; saving waits for one. */
+    val eachUnitNameMissing: Boolean get() = baseUnit == BaseUnit.EACH && eachUnitName.isBlank()
+
     fun shelfLifeDays(location: Location): Int? = when (location) {
         Location.PANTRY -> pantryDays
         Location.FRIDGE -> fridgeDays
@@ -50,6 +53,7 @@ data class NewIngredientUiState(
     val canSave: Boolean
         get() = form.name.isNotBlank() &&
             category != null &&
+            !form.eachUnitNameMissing &&
             duplicate == null &&
             !isSaving &&
             result == null

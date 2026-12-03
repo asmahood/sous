@@ -74,7 +74,10 @@ class NewIngredientScreenTest {
     }
 
     private val untouched = NewIngredientUiState(form = NewIngredientForm(name = "Dragon fruit"), categories = listOf(produce))
-    private val edited = untouched.copy(form = untouched.form.copy(categoryId = produce.id, baseUnit = BaseUnit.EACH), isDirty = true)
+    private val edited = untouched.copy(
+        form = untouched.form.copy(categoryId = produce.id, baseUnit = BaseUnit.EACH, eachUnitName = "fruit"),
+        isDirty = true,
+    )
 
     private fun closeButton() = composeRule.onNodeWithContentDescription(string(R.string.action_close))
 
@@ -160,6 +163,21 @@ class NewIngredientScreenTest {
         composeRule.onNodeWithText(string(R.string.ingredient_each_unit_name)).assertExists()
         composeRule.onNodeWithText(string(R.string.location_freezer)).assertExists()
         composeRule.onNodeWithText(string(R.string.action_save)).assertIsEnabled()
+    }
+
+    @Test
+    fun `a blank one-unit name shows the error and Save is off`() {
+        show(edited.copy(form = edited.form.copy(eachUnitName = "")))
+
+        composeRule.onNodeWithText(string(R.string.ingredient_each_unit_name_missing)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.action_save)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a named one unit shows no error`() {
+        show(edited)
+
+        composeRule.onNodeWithText(string(R.string.ingredient_each_unit_name_missing)).assertDoesNotExist()
     }
 
     @Test

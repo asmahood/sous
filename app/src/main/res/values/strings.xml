@@ -156,9 +156,8 @@
     <string name="ingredient_unit_gram">Grams</string>
     <string name="ingredient_unit_millilitre">Millilitres</string>
     <string name="ingredient_unit_each">Each</string>
-    <string name="ingredient_each_unit_name">One unit is called (optional)</string>
+    <string name="ingredient_each_unit_name">One unit is called</string>
     <string name="ingredient_each_unit_name_hint">e.g. bulb</string>
-    <string name="ingredient_each_unit_name_required">One unit is called</string>
     <string name="ingredient_each_unit_name_missing">Name one unit, e.g. egg</string>
     <string name="ingredient_units_cleared_grams">These units were in grams, so they’ve been removed. Add them again in the new unit.</string>
     <string name="ingredient_units_cleared_millilitres">These units were in millilitres, so they’ve been removed. Add them again in the new unit.</string>

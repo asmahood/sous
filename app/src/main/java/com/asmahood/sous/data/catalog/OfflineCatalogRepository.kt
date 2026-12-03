@@ -90,6 +90,7 @@ class OfflineCatalogRepository @Inject constructor(
     override suspend fun addIngredient(ingredient: Ingredient, aliases: List<String>): AddIngredientResult {
         val name = ingredient.name.trim()
         require(name.isNotEmpty()) { "name is blank" }
+        validate(ingredient)
         val normalised = aliases.map(::normaliseAlias).filter { it.isNotEmpty() }.distinct()
         return db.withTransaction {
             findDuplicates(listOf(name) + normalised)?.let { return@withTransaction AddIngredientResult.Duplicate(it) }

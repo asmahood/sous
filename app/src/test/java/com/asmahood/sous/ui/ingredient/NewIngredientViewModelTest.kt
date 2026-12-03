@@ -95,10 +95,49 @@ class NewIngredientViewModelTest {
         val vm = viewModel()
         assertFalse(vm.uiState.canSave)
 
-        vm.onNameChange("Dragon fruit")
+        vm.onNameChange("Sumac")
         assertFalse(vm.uiState.canSave)
 
+        vm.onCategorySelected(spices.id)
+        assertTrue(vm.uiState.canSave)
+    }
+
+    @Test
+    fun `saving an each-unit ingredient needs the name of one unit`() = runTest {
+        val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
+        assertTrue(vm.uiState.form.eachUnitNameMissing)
+        assertFalse(vm.uiState.canSave)
+
+        vm.onEachUnitNameChange("   ")
+        assertFalse(vm.uiState.canSave)
+
+        vm.onEachUnitNameChange("fruit")
+        assertFalse(vm.uiState.form.eachUnitNameMissing)
+        assertTrue(vm.uiState.canSave)
+    }
+
+    @Test
+    fun `save does nothing while one unit has no name`() = runTest {
+        val vm = viewModel("Dragon fruit")
+        vm.onCategorySelected(produce.id)
+        settle()
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(repository.added.isEmpty())
+        assertNull(vm.uiState.result)
+    }
+
+    @Test
+    fun `a unit other than each saves without a one-unit name`() = runTest {
+        val vm = viewModel("Dragon fruit")
+        vm.onCategorySelected(produce.id)
+
+        vm.onBaseUnitChange(BaseUnit.GRAM)
+
+        assertFalse(vm.uiState.form.eachUnitNameMissing)
         assertTrue(vm.uiState.canSave)
     }
 
@@ -270,6 +309,7 @@ class NewIngredientViewModelTest {
     fun `blanking the usual location's shelf life moves it to a location that has one`() = runTest {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
+        vm.onEachUnitNameChange("fruit")
         vm.onShelfLifeChange(Location.FRIDGE, null)
 
         vm.save()
@@ -283,6 +323,7 @@ class NewIngredientViewModelTest {
         val vm = viewModel()
         vm.onNameChange("Scallion")
         vm.onCategorySelected(produce.id)
+        vm.onEachUnitNameChange("fruit")
 
         // Saved before the debounced check ran; the repository refuses it.
         vm.save()
@@ -297,6 +338,7 @@ class NewIngredientViewModelTest {
     fun `saving twice adds once`() = runTest {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
+        vm.onEachUnitNameChange("fruit")
 
         vm.save()
         vm.save()
@@ -313,6 +355,7 @@ class NewIngredientViewModelTest {
         val vm = viewModel("Dragon fruit")
         backgroundScope.launch(mainDispatcherRule.dispatcher) { vm.saveFailures.collect { failures += it } }
         vm.onCategorySelected(produce.id)
+        vm.onEachUnitNameChange("fruit")
         val form = vm.uiState.form
         repository.addFailure = SQLiteException("disk I/O error")
 
