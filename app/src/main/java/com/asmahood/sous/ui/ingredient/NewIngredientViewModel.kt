@@ -76,9 +76,9 @@ class NewIngredientViewModel @Inject constructor(
                 trackingMode = category.defaultTrackingMode,
                 baseUnit = category.defaultBaseUnit,
                 eachUnitName = form.eachUnitName.takeIf { form.baseUnit == category.defaultBaseUnit }.orEmpty(),
-                pantryDays = category.defaultPantryDays?.toString().orEmpty(),
-                fridgeDays = category.defaultFridgeDays?.toString().orEmpty(),
-                freezerDays = category.defaultFreezerDays?.toString().orEmpty(),
+                pantryDays = category.defaultPantryDays,
+                fridgeDays = category.defaultFridgeDays,
+                freezerDays = category.defaultFreezerDays,
             ),
         )
     }
@@ -89,10 +89,10 @@ class NewIngredientViewModel @Inject constructor(
 
     fun onEachUnitNameChange(name: String) = updateForm(uiState.form.copy(eachUnitName = name))
 
-    /** Sets [location]'s shelf life; anything but digits is dropped, up to [MAX_DAYS_DIGITS]. */
-    fun onDaysChange(location: Location, text: String) {
-        val digits = text.filter { it.isDigit() }.take(MAX_DAYS_DIGITS)
-        updateForm(uiState.form.withDaysText(location, digits))
+    /** Sets [location]'s shelf life in days; null means it isn't stored there. */
+    fun onShelfLifeChange(location: Location, days: Int?) {
+        require(days == null || days > 0) { "shelf life must be at least a day, was $days" }
+        updateForm(uiState.form.withShelfLife(location, days))
     }
 
     fun save() {
@@ -125,7 +125,6 @@ class NewIngredientViewModel @Inject constructor(
         /** The [com.asmahood.sous.ui.navigation.NewIngredient] route's argument. */
         const val NAME_ARG = "name"
         const val DUPLICATE_CHECK_DELAY_MILLIS = 300L
-        const val MAX_DAYS_DIGITS = 4
     }
 }
 
@@ -138,15 +137,15 @@ internal fun NewIngredientForm.toIngredient(category: Category) = category.newIn
     trackingMode = trackingMode,
     baseUnit = baseUnit,
     eachUnitName = eachUnitName.trim().takeIf { baseUnit == BaseUnit.EACH && it.isNotEmpty() },
-    pantryDays = days(Location.PANTRY),
-    fridgeDays = days(Location.FRIDGE),
-    freezerDays = days(Location.FREEZER),
+    pantryDays = pantryDays,
+    fridgeDays = fridgeDays,
+    freezerDays = freezerDays,
     usualLocation = usualLocation(category.defaultLocation),
 )
 
 private fun NewIngredientForm.usualLocation(default: Location): Location =
-    if (days(default) != null) {
+    if (shelfLifeDays(default) != null) {
         default
     } else {
-        listOf(Location.FRIDGE, Location.PANTRY, Location.FREEZER).firstOrNull { days(it) != null } ?: default
+        listOf(Location.FRIDGE, Location.PANTRY, Location.FREEZER).firstOrNull { shelfLifeDays(it) != null } ?: default
     }

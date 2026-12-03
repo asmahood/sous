@@ -147,7 +147,7 @@ class NewIngredientRoundTripTest {
         composeRule.onNode(newIngredientTitle()).assertIsDisplayed()
         composeRule.onNode(hasSetTextAction() and hasText("dragon fruit")).assertIsDisplayed()
 
-        composeRule.onNodeWithText(string(R.string.new_ingredient_category)).performClick()
+        composeRule.onNodeWithText(string(R.string.ingredient_category)).performClick()
         composeRule.onNodeWithText("Produce").performClick()
         composeRule.onNodeWithText(string(R.string.action_save)).performClick()
 

@@ -110,9 +110,9 @@ class NewIngredientViewModelTest {
         assertEquals(produce, vm.uiState.category)
         assertEquals(TrackingMode.EXACT, form.trackingMode)
         assertEquals(BaseUnit.EACH, form.baseUnit)
-        assertEquals("", form.pantryDays)
-        assertEquals("5", form.fridgeDays)
-        assertEquals("240", form.freezerDays)
+        assertNull(form.pantryDays)
+        assertEquals(5, form.fridgeDays)
+        assertEquals(240, form.freezerDays)
     }
 
     @Test
@@ -120,16 +120,16 @@ class NewIngredientViewModelTest {
         val vm = viewModel("Sumac")
         vm.onCategorySelected(produce.id)
         vm.onTrackingModeChange(TrackingMode.LEVEL)
-        vm.onDaysChange(Location.FRIDGE, "9")
+        vm.onShelfLifeChange(Location.FRIDGE, 9)
 
         vm.onCategorySelected(spices.id)
 
         val form = vm.uiState.form
         assertEquals(TrackingMode.LEVEL, form.trackingMode)
         assertEquals(BaseUnit.GRAM, form.baseUnit)
-        assertEquals("1095", form.pantryDays)
-        assertEquals("", form.fridgeDays)
-        assertEquals("", form.freezerDays)
+        assertEquals(1095, form.pantryDays)
+        assertNull(form.fridgeDays)
+        assertNull(form.freezerDays)
     }
 
     @Test
@@ -146,23 +146,16 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `shelf-life fields keep digits only and reject zero`() = runTest {
+    fun `shelf life can be set or cleared per location`() = runTest {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
 
-        vm.onDaysChange(Location.PANTRY, "1a2.")
-        assertEquals("12", vm.uiState.form.pantryDays)
+        vm.onShelfLifeChange(Location.PANTRY, 3)
+        vm.onShelfLifeChange(Location.FREEZER, null)
 
-        vm.onDaysChange(Location.PANTRY, "123456")
-        assertEquals("1234", vm.uiState.form.pantryDays)
-
-        vm.onDaysChange(Location.PANTRY, "0")
-        assertTrue(vm.uiState.form.hasDaysError(Location.PANTRY))
-        assertFalse(vm.uiState.canSave)
-
-        vm.onDaysChange(Location.PANTRY, "")
-        assertFalse(vm.uiState.form.hasDaysError(Location.PANTRY))
-        assertTrue(vm.uiState.canSave)
+        assertEquals(3, vm.uiState.form.pantryDays)
+        assertEquals(5, vm.uiState.form.fridgeDays)
+        assertNull(vm.uiState.form.freezerDays)
     }
 
     @Test
@@ -238,7 +231,7 @@ class NewIngredientViewModelTest {
         val vm = viewModel(" Dragon fruit ")
         vm.onCategorySelected(produce.id)
         vm.onEachUnitNameChange(" fruit ")
-        vm.onDaysChange(Location.FREEZER, "")
+        vm.onShelfLifeChange(Location.FREEZER, null)
         settle()
 
         vm.save()
@@ -275,7 +268,7 @@ class NewIngredientViewModelTest {
     fun `blanking the usual location's shelf life moves it to a location that has one`() = runTest {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
-        vm.onDaysChange(Location.FRIDGE, "")
+        vm.onShelfLifeChange(Location.FRIDGE, null)
 
         vm.save()
         advanceUntilIdle()

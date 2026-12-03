@@ -7,6 +7,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -48,6 +52,7 @@ class NewIngredientScreenTest {
 
     private var closes = 0
     private var usedExisting = 0
+    private val shelfLifeChanges = mutableListOf<Pair<Location, Int?>>()
 
     private fun show(state: NewIngredientUiState) {
         composeRule.setContent {
@@ -60,7 +65,7 @@ class NewIngredientScreenTest {
                     onTrackingModeChange = {},
                     onBaseUnitChange = {},
                     onEachUnitNameChange = {},
-                    onDaysChange = { _, _ -> },
+                    onShelfLifeChange = { location, days -> shelfLifeChanges += location to days },
                     onUseExisting = { usedExisting++ },
                     onSave = {},
                 )
@@ -115,10 +120,10 @@ class NewIngredientScreenTest {
         show(edited)
 
         closeButton().performClick()
-        composeRule.onNodeWithText(string(R.string.new_ingredient_discard_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.ingredient_discard_title)).assertIsDisplayed()
         assertEquals(0, closes)
 
-        composeRule.onNodeWithText(string(R.string.new_ingredient_discard_confirm)).performClick()
+        composeRule.onNodeWithText(string(R.string.ingredient_discard)).performClick()
 
         discardDialog().assertDoesNotExist()
         assertEquals(1, closes)
@@ -129,9 +134,9 @@ class NewIngredientScreenTest {
         show(edited)
 
         systemBack()
-        composeRule.onNodeWithText(string(R.string.new_ingredient_discard_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.ingredient_discard_title)).assertIsDisplayed()
 
-        composeRule.onNodeWithText(string(R.string.new_ingredient_discard_dismiss)).performClick()
+        composeRule.onNodeWithText(string(R.string.ingredient_keep_editing)).performClick()
 
         discardDialog().assertDoesNotExist()
         assertEquals(0, closes)
@@ -153,7 +158,7 @@ class NewIngredientScreenTest {
         composeRule.onNodeWithText(string(R.string.ingredient_tracking_exact)).assertExists()
         composeRule.onNodeWithText(string(R.string.ingredient_unit_each)).assertExists()
         composeRule.onNodeWithText(string(R.string.ingredient_each_unit_name)).assertExists()
-        composeRule.onNodeWithText(string(R.string.ingredient_location_freezer)).assertExists()
+        composeRule.onNodeWithText(string(R.string.location_freezer)).assertExists()
         composeRule.onNodeWithText(string(R.string.action_save)).assertIsEnabled()
     }
 
@@ -169,5 +174,16 @@ class NewIngredientScreenTest {
         composeRule.onNodeWithText(string(R.string.new_ingredient_use_existing, "Green onion")).performClick()
 
         assertEquals(1, usedExisting)
+    }
+
+    @Test
+    fun `tapping a shelf-life cell sets its days in a dialog`() {
+        show(edited)
+
+        composeRule.onNodeWithText(string(R.string.location_fridge)).performScrollTo().performClick()
+        composeRule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("3")
+        composeRule.onNodeWithText(string(R.string.action_done)).performClick()
+
+        assertEquals(listOf(Location.FRIDGE to 3), shelfLifeChanges)
     }
 }

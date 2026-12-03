@@ -1,8 +1,6 @@
 package com.asmahood.sous.ui.ingredient
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -33,7 +29,6 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -59,9 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -370,52 +363,12 @@ private fun DetailContent(state: IngredientDetailUiState.Loaded, actions: Detail
 /** Ingredients' proteins; [Protein.NONE] is for recipes, so "None" here is null. */
 private val proteinOptions: List<Protein?> = listOf(null) + Protein.entries.filter { it != Protein.NONE }
 
-@Composable
-private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.semantics { heading() },
-    )
-}
-
-@Composable
-private fun ValueRow(label: String, value: String, onClick: () -> Unit) {
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(onClickLabel = label, role = Role.Button, onClick = onClick),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("$value ▾", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        }
-        HorizontalDivider()
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackingSection(state: IngredientDetailUiState.Loaded, actions: DetailActions) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.ingredient_tracking))
-        val modes = listOf(
-            TrackingMode.EXACT to stringResource(R.string.ingredient_tracking_exact),
-            TrackingMode.LEVEL to stringResource(R.string.ingredient_tracking_level),
-        )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            modes.forEachIndexed { index, (mode, label) ->
-                SegmentedButton(
-                    selected = state.form.trackingMode == mode,
-                    onClick = { actions.onTrackingModeChange(mode) },
-                    shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-        }
+        TrackingModeChoice(selected = state.form.trackingMode, onSelect = actions.onTrackingModeChange)
         Text(
             text = when (state.baseUnit) {
                 BaseUnit.GRAM -> stringResource(R.string.ingredient_stored_in_grams)
@@ -439,11 +392,7 @@ private fun ShelfLifeSection(state: IngredientDetailUiState.Loaded, onEdit: (Loc
         if (state.neverExpires) {
             Text(stringResource(R.string.ingredient_never_expires), style = MaterialTheme.typography.bodyMedium)
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Location.entries.forEach { location ->
-                    ShelfLifeCell(location, state.form.shelfLifeDays(location), { onEdit(location) }, Modifier.weight(1f))
-                }
-            }
+            ShelfLifeCells(days = state.form::shelfLifeDays, onEdit = onEdit)
         }
         Text(
             text = stringResource(R.string.ingredient_shelf_life_note),
@@ -451,36 +400,6 @@ private fun ShelfLifeSection(state: IngredientDetailUiState.Loaded, onEdit: (Loc
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-@Composable
-private fun ShelfLifeCell(location: Location, days: Int?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val label = locationLabel(location)
-    val stored = days != null
-    Surface(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 72.dp),
-        shape = MaterialTheme.shapes.medium,
-        color = if (stored) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
-        border = if (stored) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                text = if (days == null) stringResource(R.string.ingredient_not_stored) else shelfLifeText(days),
-                style = if (stored) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                color = if (stored) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** "2 days", or "6 mo" for a whole number of months from 60 days up. */
-@Composable
-internal fun shelfLifeText(days: Int): String = if (days >= 60 && days % 30 == 0) {
-    stringResource(R.string.ingredient_shelf_months, days / 30)
-} else {
-    pluralStringResource(R.plurals.ingredient_shelf_days, days, days)
 }
 
 @Composable
@@ -600,83 +519,6 @@ private fun AliasesSection(state: IngredientDetailUiState.Loaded, actions: Detai
 }
 
 // ---- Dialogs -----------------------------------------------------------------------------
-
-@Composable
-private fun <T> ChoiceDialog(
-    title: String,
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                options.forEach { (value, label) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected = value == selected,
-                                role = Role.RadioButton,
-                                onClick = {
-                                    onSelect(value)
-                                    onDismiss()
-                                },
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = value == selected, onClick = null)
-                        Spacer(Modifier.width(16.dp))
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
-}
-
-@Composable
-private fun ShelfLifeDialog(location: Location, days: Int?, onDone: (Int?) -> Unit, onDismiss: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf(days?.toString().orEmpty()) }
-    val parsed = text.trim().toIntOrNull()?.takeIf { it > 0 }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.ingredient_shelf_life_dialog_title, locationLabel(location))) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.filter(Char::isDigit).take(4) },
-                label = { Text(stringResource(R.string.ingredient_shelf_life_days)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onDone(parsed)
-                    onDismiss()
-                },
-                enabled = parsed != null,
-            ) { Text(stringResource(R.string.action_done)) }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = {
-                    onDone(null)
-                    onDismiss()
-                }) { Text(stringResource(R.string.ingredient_not_stored)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-            }
-        },
-    )
-}
 
 @Composable
 private fun AddUnitDialog(form: IngredientForm, unitLabel: String, onAdd: (String, Double) -> Unit, onDismiss: () -> Unit) {
@@ -845,15 +687,6 @@ private fun StockPromptDialog(dialog: DetailDialog.StockPrompt, name: String, ac
 }
 
 // ---- Labels ------------------------------------------------------------------------------
-
-@Composable
-private fun locationLabel(location: Location): String = stringResource(
-    when (location) {
-        Location.PANTRY -> R.string.location_pantry
-        Location.FRIDGE -> R.string.location_fridge
-        Location.FREEZER -> R.string.location_freezer
-    },
-)
 
 @Composable
 private fun levelLabel(level: Level): String = stringResource(

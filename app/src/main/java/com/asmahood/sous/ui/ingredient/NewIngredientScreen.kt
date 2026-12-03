@@ -13,11 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -89,7 +85,7 @@ fun NewIngredientScreen(
         onTrackingModeChange = viewModel::onTrackingModeChange,
         onBaseUnitChange = viewModel::onBaseUnitChange,
         onEachUnitNameChange = viewModel::onEachUnitNameChange,
-        onDaysChange = viewModel::onDaysChange,
+        onShelfLifeChange = viewModel::onShelfLifeChange,
         onUseExisting = viewModel::useExisting,
         onSave = viewModel::save,
         modifier = modifier,
@@ -106,7 +102,7 @@ internal fun NewIngredientScreen(
     onTrackingModeChange: (TrackingMode) -> Unit,
     onBaseUnitChange: (BaseUnit) -> Unit,
     onEachUnitNameChange: (String) -> Unit,
-    onDaysChange: (Location, String) -> Unit,
+    onShelfLifeChange: (Location, Int?) -> Unit,
     onUseExisting: () -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
@@ -188,9 +184,13 @@ internal fun NewIngredientScreen(
                 onSelect = onCategorySelected,
             )
             if (state.category != null) {
-                TrackingModeSelector(selected = state.form.trackingMode, onSelect = onTrackingModeChange)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BaseUnitSelector(selected = state.form.baseUnit, onSelect = onBaseUnitChange)
+                    SectionLabel(stringResource(R.string.ingredient_tracking))
+                    TrackingModeChoice(selected = state.form.trackingMode, onSelect = onTrackingModeChange)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel(stringResource(R.string.ingredient_unit))
+                    BaseUnitChoice(selected = state.form.baseUnit, onSelect = onBaseUnitChange)
                     if (state.form.baseUnit == BaseUnit.EACH) {
                         OutlinedTextField(
                             value = state.form.eachUnitName,
@@ -199,17 +199,36 @@ internal fun NewIngredientScreen(
                             label = { Text(stringResource(R.string.ingredient_each_unit_name)) },
                             placeholder = { Text(stringResource(R.string.ingredient_each_unit_name_hint)) },
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         )
                     }
                 }
-                ShelfLifeDaysFields(
-                    days = state.form::daysText,
-                    hasError = state.form::hasDaysError,
-                    onDaysChange = onDaysChange,
-                )
+                ShelfLifeField(form = state.form, onShelfLifeChange = onShelfLifeChange)
             }
         }
+    }
+}
+
+/** The shelf-life cells; tapping one opens the same days dialog as the Ingredient detail screen. */
+@Composable
+private fun ShelfLifeField(form: NewIngredientForm, onShelfLifeChange: (Location, Int?) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf<Location?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.ingredient_shelf_life))
+        ShelfLifeCells(days = form::shelfLifeDays, onEdit = { editing = it })
+        Text(
+            text = stringResource(R.string.ingredient_shelf_life_help),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    editing?.let { location ->
+        ShelfLifeDialog(
+            location = location,
+            days = form.shelfLifeDays(location),
+            onDone = { onShelfLifeChange(location, it) },
+            onDismiss = { editing = null },
+        )
     }
 }
 
@@ -240,45 +259,31 @@ private fun DuplicateWarning(duplicate: DuplicateIngredient, onUseExisting: () -
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CategoryField(categories: List<Category>, selected: Category?, onSelect: (Long) -> Unit) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-            OutlinedTextField(
-                value = selected?.name.orEmpty(),
-                onValueChange = {},
-                readOnly = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                label = { Text(stringResource(R.string.new_ingredient_category)) },
-                placeholder = { Text(stringResource(R.string.new_ingredient_category_hint)) },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                singleLine = true,
-            )
-            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                categories.forEach { category ->
-                    DropdownMenuItem(
-                        text = { Text(category.name) },
-                        onClick = {
-                            expanded = false
-                            onSelect(category.id)
-                        },
-                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
-                    )
-                }
-            }
-        }
+        ValueRow(
+            label = stringResource(R.string.ingredient_category),
+            value = selected?.name ?: stringResource(R.string.new_ingredient_category_hint),
+            onClick = { choosing = true },
+        )
         if (selected == null) {
             Text(
                 text = stringResource(R.string.new_ingredient_category_help),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
+    }
+    if (choosing) {
+        ChoiceDialog(
+            title = stringResource(R.string.ingredient_category),
+            options = categories.map { it.id as Long? to it.name },
+            selected = selected?.id,
+            onSelect = { id -> id?.let(onSelect) },
+            onDismiss = { choosing = false },
+        )
     }
 }
 
@@ -286,13 +291,13 @@ private fun CategoryField(categories: List<Category>, selected: Category?, onSel
 private fun DiscardDialog(onDiscard: () -> Unit, onKeepEditing: () -> Unit) {
     AlertDialog(
         onDismissRequest = onKeepEditing,
-        title = { Text(stringResource(R.string.new_ingredient_discard_title)) },
+        title = { Text(stringResource(R.string.ingredient_discard_title)) },
         text = { Text(stringResource(R.string.new_ingredient_discard_text)) },
         confirmButton = {
-            TextButton(onClick = onDiscard) { Text(stringResource(R.string.new_ingredient_discard_confirm)) }
+            TextButton(onClick = onDiscard) { Text(stringResource(R.string.ingredient_discard)) }
         },
         dismissButton = {
-            TextButton(onClick = onKeepEditing) { Text(stringResource(R.string.new_ingredient_discard_dismiss)) }
+            TextButton(onClick = onKeepEditing) { Text(stringResource(R.string.ingredient_keep_editing)) }
         },
     )
 }
@@ -338,8 +343,8 @@ private fun NewIngredientFilledPreview() {
                 categoryId = 1,
                 baseUnit = BaseUnit.EACH,
                 eachUnitName = "fruit",
-                fridgeDays = "5",
-                freezerDays = "240",
+                fridgeDays = 5,
+                freezerDays = 240,
             ),
             categories = previewCategories,
             isDirty = true,
