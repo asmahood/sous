@@ -10,11 +10,14 @@
     <string name="title_catalog">Ingredient catalog</string>
     <string name="title_ingredient_detail">Ingredient</string>
     <string name="title_new_ingredient">New ingredient</string>
+    <string name="title_new_recipe">New recipe</string>
+    <string name="title_edit_recipe">Edit recipe</string>
 
     <string name="action_back">Back</string>
     <string name="action_open_catalog">Ingredient catalog</string>
 
     <string name="action_new_ingredient">New ingredient</string>
+    <string name="action_new_recipe">New recipe</string>
     <string name="action_clear_search">Clear search</string>
 
     <string name="catalog_search_hint">Search ingredients or aliases</string>
@@ -164,6 +167,13 @@
     <string name="ingredient_units_cleared_each">These units were per %1$s, so they’ve been removed. Add them again in the new unit.</string>
     <string name="ingredient_units_cleared_item">item</string>
     <string name="ingredient_shelf_life_help">Tap a place to set how many days it keeps there.</string>
+
+    <string name="recipes_empty_title">No recipes yet</string>
+    <string name="recipes_empty_body">Tap New recipe to add your first one.</string>
+    <string name="recipe_type_main">Main</string>
+    <string name="recipe_type_side">Side</string>
+    <string name="recipe_type_spice_rub">Spice rub</string>
+    <string name="recipe_type_marinade">Marinade</string>
 
     <string name="placeholder_coming_soon">Coming soon</string>
 </resources>
