@@ -147,6 +147,9 @@ interface CatalogRepository {
      */
     fun search(query: String): Flow<List<Ingredient>>
 
+    /** Every ingredient's aliases by ingredient id, each list sorted; ingredients without aliases are absent. */
+    fun observeAliases(): Flow<Map<Long, List<String>>>
+
     /** The ingredient with [id] and its category, aliases and units; null if there is none. */
     fun observeIngredient(id: Long): Flow<IngredientDetail?>
 

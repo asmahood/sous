@@ -264,6 +264,17 @@ class OfflineCatalogRepositoryTest {
     }
 
     @Test
+    fun `aliases are grouped by ingredient and sorted, leaving out ingredients without any`() = runTest {
+        val garlic = add("Garlic", "garlic bulb", "allium")
+        val cilantro = add("Cilantro", "coriander")
+        add("Tomato")
+
+        val aliases = repository.observeAliases().first()
+
+        assertEquals(mapOf(garlic to listOf("allium", "garlic bulb"), cilantro to listOf("coriander")), aliases)
+    }
+
+    @Test
     fun `missing ingredient detail is null`() = runTest {
         assertNull(repository.observeIngredient(42).first())
     }

@@ -12,6 +12,9 @@ interface IngredientAliasDao {
     @Query("SELECT * FROM ingredient_alias WHERE ingredient_id = :ingredientId ORDER BY alias")
     fun observeForIngredient(ingredientId: Long): Flow<List<IngredientAliasEntity>>
 
+    @Query("SELECT * FROM ingredient_alias ORDER BY ingredient_id, alias")
+    fun observeAll(): Flow<List<IngredientAliasEntity>>
+
     @Query("SELECT * FROM ingredient_alias WHERE ingredient_id = :ingredientId ORDER BY alias")
     suspend fun getForIngredient(ingredientId: Long): List<IngredientAliasEntity>
 
