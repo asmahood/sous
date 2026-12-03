@@ -64,6 +64,7 @@ class IngredientResetTest {
             caloriesKcal = 32.0,
         )
         .ingredient("cilantro", "Cilantro", "Herbs", aliases = listOf("coriander"))
+        .ingredient("paprika", "Paprika", "Herbs", trackingMode = "LEVEL")
 
     @Before
     fun setUp() = runTest {
@@ -181,6 +182,30 @@ class IngredientResetTest {
 
         assertEquals(id, idOf("green-onion"))
         assertEquals(50.0, model(id).keepStockedMin!!, 0.0)
+    }
+
+    @Test
+    fun `the keep-stocked minimum is cleared when the seed is level-tracked`() = runTest {
+        val id = idOf("paprika")
+        repository.updateIngredient(model(id).copy(trackingMode = TrackingMode.EXACT, keepStockedMin = 50.0))
+        assertTrue(model(id).userModified)
+
+        assertEquals(ResetIngredientResult.Reset, repository.resetIngredient(id))
+
+        assertEquals(TrackingMode.LEVEL, model(id).trackingMode)
+        assertNull(model(id).keepStockedMin)
+    }
+
+    @Test
+    fun `the user's own units are dropped when the reset changes the base unit`() = runTest {
+        val id = editGreenOnion()
+        repository.updateIngredient(model(id), units = listOf(UnitEdit("bunch", 6.0), UnitEdit("handful", 2.0)))
+        assertEquals(BaseUnit.EACH, model(id).baseUnit)
+
+        repository.resetIngredient(id)
+
+        assertEquals(BaseUnit.GRAM, model(id).baseUnit)
+        assertEquals(listOf(Triple("bunch", 100.0, true)), units(id))
     }
 
     @Test
@@ -353,6 +378,61 @@ class IngredientResetTest {
             ResetIngredientResult.Conflict(
                 name = null,
                 aliases = listOf(DuplicateIngredient(model(cilantro), entered = "scallion", matchedAlias = "scallion")),
+            ),
+            result,
+        )
+        assertEquals(edited, snapshot(id))
+    }
+
+    @Test
+    fun `a name differing only in case or plural is a conflict`() = runTest {
+        val id = editGreenOnion()
+        val custom = model(idOf("cilantro")).copy(id = 0, name = "green Onions", seedKey = null)
+        val customId = (repository.addIngredient(custom) as AddIngredientResult.Added).id
+        val edited = snapshot(id)
+
+        val result = repository.resetIngredient(id)
+
+        assertEquals(
+            ResetIngredientResult.Conflict(
+                name = DuplicateIngredient(model(customId), entered = "Green onion", matchedAlias = null),
+                aliases = emptyList(),
+            ),
+            result,
+        )
+        assertEquals(edited, snapshot(id))
+    }
+
+    @Test
+    fun `another ingredient's name matching a seeded alias is a conflict`() = runTest {
+        val id = editGreenOnion()
+        val custom = model(idOf("cilantro")).copy(id = 0, name = "Scallions", seedKey = null)
+        val customId = (repository.addIngredient(custom) as AddIngredientResult.Added).id
+
+        val result = repository.resetIngredient(id)
+
+        assertEquals(
+            ResetIngredientResult.Conflict(
+                name = null,
+                aliases = listOf(DuplicateIngredient(model(customId), entered = "scallion", matchedAlias = null)),
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `another ingredient's alias matching the seed's name is a conflict`() = runTest {
+        val id = editGreenOnion()
+        val cilantro = idOf("cilantro")
+        repository.addAlias(cilantro, "green onion")
+        val edited = snapshot(id)
+
+        val result = repository.resetIngredient(id)
+
+        assertEquals(
+            ResetIngredientResult.Conflict(
+                name = DuplicateIngredient(model(cilantro), entered = "Green onion", matchedAlias = "green onion"),
+                aliases = emptyList(),
             ),
             result,
         )

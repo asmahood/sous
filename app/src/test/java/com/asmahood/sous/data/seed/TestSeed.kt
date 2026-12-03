@@ -21,6 +21,7 @@ class TestSeed(private val version: Int) {
         val aliases: List<String>,
         val units: Map<String, Double>,
         val caloriesKcal: Double?,
+        val trackingMode: String,
     )
 
     private val categories = mutableListOf<String>()
@@ -40,9 +41,10 @@ class TestSeed(private val version: Int) {
         aliases: List<String> = emptyList(),
         units: Map<String, Double> = emptyMap(),
         caloriesKcal: Double? = null,
+        trackingMode: String = "EXACT",
     ) = apply {
         ingredients += Ingredient(
-            seedKey, name, category, fridgeDays, shelfLifeSource, protein, aliases, units, caloriesKcal,
+            seedKey, name, category, fridgeDays, shelfLifeSource, protein, aliases, units, caloriesKcal, trackingMode,
         )
     }
 
@@ -78,7 +80,7 @@ class TestSeed(private val version: Int) {
                         put("id", id)
                         put("name", ing.name)
                         put("category_id", categoryIds.getValue(ing.category))
-                        put("tracking_mode", "EXACT")
+                        put("tracking_mode", ing.trackingMode)
                         put("base_unit", "GRAM")
                         put("usual_location", "FRIDGE")
                         put("fridge_days", ing.fridgeDays)
