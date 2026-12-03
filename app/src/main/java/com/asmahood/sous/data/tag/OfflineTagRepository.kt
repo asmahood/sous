@@ -2,6 +2,7 @@ package com.asmahood.sous.data.tag
 
 import androidx.room.withTransaction
 import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.db.dao.TagUse
 import com.asmahood.sous.data.db.entity.CuisineEntity
 import com.asmahood.sous.data.db.entity.RecipeCuisineEntity
 import com.asmahood.sous.data.db.entity.RecipeTagEntity
@@ -85,10 +86,19 @@ class OfflineTagRepository @Inject constructor(
     override fun observeTags(): Flow<List<Tag>> =
         tagDao.observeInUse().map { list -> list.map { it.toModel() } }
 
+    // Filtered in Kotlin: SQLite's LIKE only ignores case for ASCII.
     override fun suggestTags(query: String, limit: Int): Flow<List<Tag>> {
-        val escaped = collapse(query).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        return tagDao.search(pattern = "%$escaped%", prefixPattern = "$escaped%", limit = limit)
-            .map { list -> list.map { it.toModel() } }
+        val text = collapse(query)
+        return tagDao.observeUses().map { uses ->
+            uses.filter { it.tag.name.contains(text, ignoreCase = true) }
+                .sortedWith(
+                    compareByDescending<TagUse> { it.tag.name.startsWith(text, ignoreCase = true) }
+                        .thenByDescending { it.uses }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.tag.name },
+                )
+                .take(limit)
+                .map { it.tag.toModel() }
+        }
     }
 
     override fun observeRecipeTags(recipeId: Long): Flow<List<Tag>> =

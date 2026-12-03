@@ -122,6 +122,15 @@ class TagRepositoryTest {
     }
 
     @Test
+    fun `suggestions ignore case for non-ASCII names too`() = runTest {
+        repository.setRecipeTags(pasta, listOf("Québécois", "Crème brûlée"))
+        repository.setRecipeTags(curry, listOf("Weeknight"))
+
+        assertEquals(listOf("Québécois"), suggest("QUÉ"))
+        assertEquals(listOf("Crème brûlée"), suggest("BRÛL"))
+    }
+
+    @Test
     fun `wildcards in the query match literally`() = runTest {
         repository.setRecipeTags(pasta, listOf("100% rye", "1000 cal", "low_fat", "lowfat", "back\\slash"))
 

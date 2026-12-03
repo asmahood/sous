@@ -1,11 +1,15 @@
 package com.asmahood.sous.data.db.dao
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.Query
 import com.asmahood.sous.data.db.entity.RecipeTagEntity
 import com.asmahood.sous.data.db.entity.TagEntity
 import kotlinx.coroutines.flow.Flow
+
+/** A tag and how many recipes have it. */
+data class TagUse(@Embedded val tag: TagEntity, val uses: Int)
 
 @Dao
 interface TagDao {
@@ -18,20 +22,9 @@ interface TagDao {
     )
     fun observeInUse(): Flow<List<TagEntity>>
 
-    /**
-     * Tags in use whose name matches [pattern] (a LIKE pattern escaped with `\`): those matching
-     * [prefixPattern] first, then the most used, then by name.
-     */
-    @Query(
-        """
-        SELECT t.* FROM tag t JOIN recipe_tag rt ON rt.tag_id = t.id
-        WHERE t.name LIKE :pattern ESCAPE '\'
-        GROUP BY t.id
-        ORDER BY (t.name LIKE :prefixPattern ESCAPE '\') DESC, COUNT(*) DESC, t.name COLLATE NOCASE
-        LIMIT :limit
-        """,
-    )
-    fun search(pattern: String, prefixPattern: String, limit: Int): Flow<List<TagEntity>>
+    /** Tags in use, each with how many recipes have it. */
+    @Query("SELECT t.*, COUNT(*) AS uses FROM tag t JOIN recipe_tag rt ON rt.tag_id = t.id GROUP BY t.id")
+    fun observeUses(): Flow<List<TagUse>>
 
     @Query("SELECT * FROM tag")
     suspend fun getAll(): List<TagEntity>
