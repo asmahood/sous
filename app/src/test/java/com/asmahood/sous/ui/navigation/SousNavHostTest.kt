@@ -200,7 +200,7 @@ class SousNavHostTest {
         composeRule.onNodeWithText(string(R.string.action_new_recipe), useUnmergedTree = true)
 
     @Test
-    fun `new recipe opens the recipe form without the bottom bar and back returns to recipes`() {
+    fun `new recipe opens the recipe form without the bottom bar and closing returns to recipes`() {
         composeRule.onNode(tab(TopLevelTab.RECIPES)).performClick()
         newRecipeButton().performClick()
 
@@ -208,7 +208,8 @@ class SousNavHostTest {
         TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
         assertEquals(RecipeForm(), navController.currentBackStackEntry?.toRoute<RecipeForm>())
 
-        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        // Untouched, so it closes without asking.
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
 
         composeRule.onNode(title(R.string.tab_recipes)).assertIsDisplayed()
         composeRule.onNode(tab(TopLevelTab.RECIPES)).assertIsSelected()

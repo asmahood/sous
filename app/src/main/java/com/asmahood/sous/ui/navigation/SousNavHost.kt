@@ -38,6 +38,7 @@ import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
 import com.asmahood.sous.ui.plan.PlanScreen
+import com.asmahood.sous.ui.recipes.RecipeFormScreen
 import com.asmahood.sous.ui.recipes.RecipesScreen
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.TodayScreen
@@ -134,12 +135,19 @@ fun SousNavHost(
             }
             newIngredientDestination(navController)
             composable<RecipeForm> { entry ->
-                // Stand-in until the recipe form is built.
-                val isNew = entry.toRoute<RecipeForm>().recipeId == null
-                PlaceholderScreen(
-                    title = stringResource(if (isNew) R.string.title_new_recipe else R.string.title_edit_recipe),
-                    onBack = dropUnlessResumed { navController.popBackStack() },
-                )
+                if (entry.toRoute<RecipeForm>().recipeId == null) {
+                    RecipeFormScreen(
+                        onClose = dropUnlessResumed { navController.popBackStack() },
+                        // Back to the Recipes list, which shows the new recipe.
+                        onSaved = { navController.popBackStack() },
+                    )
+                } else {
+                    // Stand-in until editing is built.
+                    PlaceholderScreen(
+                        title = stringResource(R.string.title_edit_recipe),
+                        onBack = dropUnlessResumed { navController.popBackStack() },
+                    )
+                }
             }
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
