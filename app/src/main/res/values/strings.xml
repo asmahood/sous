@@ -141,10 +141,10 @@
     <string name="ingredient_each_unit_name_hint">e.g. bulb</string>
     <string name="ingredient_each_unit_name_required">One unit is called</string>
     <string name="ingredient_each_unit_name_missing">Name one unit, e.g. egg</string>
-    <string name="ingredient_units_cleared">Units were in %1$s. Add them again in %2$s.</string>
-    <string name="ingredient_units_in_grams">grams</string>
-    <string name="ingredient_units_in_millilitres">millilitres</string>
-    <string name="ingredient_units_in_each">units of one</string>
+    <string name="ingredient_units_cleared_grams">These units were in grams, so they’ve been removed. Add them again in the new unit.</string>
+    <string name="ingredient_units_cleared_millilitres">These units were in millilitres, so they’ve been removed. Add them again in the new unit.</string>
+    <string name="ingredient_units_cleared_each">These units were per %1$s, so they’ve been removed. Add them again in the new unit.</string>
+    <string name="ingredient_units_cleared_item">item</string>
     <string name="ingredient_shelf_life_help">Tap a place to set how many days it keeps there.</string>
 
     <string name="placeholder_coming_soon">Coming soon</string>

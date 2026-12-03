@@ -128,7 +128,7 @@ class IngredientDetailScreenTest {
                 unitsClearedFrom = SavedUnit(BaseUnit.GRAM, null),
             ),
         )
-        composeRule.onNodeWithText(context.getString(R.string.ingredient_units_cleared, "grams", "millilitres"))
+        composeRule.onNodeWithText(text(R.string.ingredient_units_cleared_grams))
             .performScrollTo()
             .assertIsDisplayed()
     }

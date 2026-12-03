@@ -453,11 +453,7 @@ private fun UnitsSection(state: IngredientDetailUiState.Loaded, actions: DetailA
         SectionLabel(stringResource(R.string.ingredient_units))
         state.unitsClearedFrom?.let { saved ->
             Text(
-                stringResource(
-                    R.string.ingredient_units_cleared,
-                    unitsInLabel(saved.baseUnit, saved.eachUnitName),
-                    unitsInLabel(state.baseUnit, state.eachUnitName),
-                ),
+                unitsClearedNote(saved),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -734,12 +730,15 @@ private fun proteinLabel(protein: Protein?): String = stringResource(
     },
 )
 
-/** A base unit as the units-cleared note names it: grams, millilitres, or the ingredient's own unit ("egg"). */
+/** Why the units went after a base-unit change: they were in grams, millilitres, or per [SavedUnit.eachUnitName] ("per egg"). */
 @Composable
-private fun unitsInLabel(baseUnit: BaseUnit, eachUnitName: String?): String = when (baseUnit) {
-    BaseUnit.GRAM -> stringResource(R.string.ingredient_units_in_grams)
-    BaseUnit.MILLILITRE -> stringResource(R.string.ingredient_units_in_millilitres)
-    BaseUnit.EACH -> eachUnitName ?: stringResource(R.string.ingredient_units_in_each)
+private fun unitsClearedNote(saved: SavedUnit): String = when (saved.baseUnit) {
+    BaseUnit.GRAM -> stringResource(R.string.ingredient_units_cleared_grams)
+    BaseUnit.MILLILITRE -> stringResource(R.string.ingredient_units_cleared_millilitres)
+    BaseUnit.EACH -> stringResource(
+        R.string.ingredient_units_cleared_each,
+        saved.eachUnitName ?: stringResource(R.string.ingredient_units_cleared_item),
+    )
 }
 
 /** The short label of an amount's unit: g, ml, or the ingredient's own unit ("egg"). */
