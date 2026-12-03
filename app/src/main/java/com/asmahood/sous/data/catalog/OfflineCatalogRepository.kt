@@ -400,12 +400,13 @@ class OfflineCatalogRepository @Inject constructor(
 
     override suspend fun learnAlias(ingredientId: Long, text: String): LearnAliasResult {
         val alias = normaliseAlias(text)
-        if (alias.isEmpty()) return LearnAliasResult.Blank
+        // Wordless text ("-", "…") matches nothing, so it would be useless as an alias and never seen as known.
+        if (IngredientQuery.words(alias).isEmpty()) return LearnAliasResult.Blank
         return db.withTransaction {
             if (ingredientDao.getById(ingredientId) == null) return@withTransaction LearnAliasResult.NotFound
             val (own, others) = ingredientDao.getAll().partition { it.id == ingredientId }
             val (ownAliases, otherAliases) = aliasDao.getAll().partition { it.ingredientId == ingredientId }
-            // Its own first: text that is this ingredient's, and loosely also another's, is known.
+            // Check this ingredient first, so text that matches it and also another ingredient counts as known, not as the other's.
             if (NameIndex(own, ownAliases).duplicateOf(alias) != null) return@withTransaction LearnAliasResult.AlreadyKnown
             NameIndex(others, otherAliases).duplicateOf(alias)?.let {
                 return@withTransaction LearnAliasResult.BelongsToOther(it)

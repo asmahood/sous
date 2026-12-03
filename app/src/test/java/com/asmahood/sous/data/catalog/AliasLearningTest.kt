@@ -181,11 +181,15 @@ class AliasLearningTest {
     }
 
     @Test
-    fun `blank text and unknown ingredients save nothing`() = withCatalog { catalog ->
+    fun `blank or wordless text and unknown ingredients save nothing`() = withCatalog { catalog ->
         val before = catalog.allAliases()
 
         assertEquals(LearnAliasResult.Blank, catalog.repository.learnAlias(catalog.idOf("chickpea"), "   "))
         assertEquals(LearnAliasResult.NotFound, catalog.repository.learnAlias(9_999L, "garbanzo beans"))
+        repeat(2) {
+            assertEquals(LearnAliasResult.Blank, catalog.repository.learnAlias(catalog.idOf("chickpea"), "-"))
+            assertEquals(LearnAliasResult.Blank, catalog.repository.learnAlias(catalog.idOf("chickpea"), " & … "))
+        }
 
         assertEquals(before, catalog.allAliases())
     }

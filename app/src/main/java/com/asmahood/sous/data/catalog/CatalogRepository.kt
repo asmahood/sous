@@ -82,7 +82,7 @@ sealed interface LearnAliasResult {
     /** Nothing was saved: there is no ingredient with that id. */
     data object NotFound : LearnAliasResult
 
-    /** Nothing was saved: the text is blank. */
+    /** Nothing was saved: the text is blank or has no letters or digits. */
     data object Blank : LearnAliasResult
 }
 
