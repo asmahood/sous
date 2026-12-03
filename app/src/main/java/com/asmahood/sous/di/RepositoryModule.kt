@@ -6,6 +6,8 @@ import com.asmahood.sous.data.recipe.OfflineRecipeRepository
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.data.settings.SettingsRepository
+import com.asmahood.sous.data.tag.OfflineTagRepository
+import com.asmahood.sous.data.tag.TagRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -24,4 +26,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindRecipeRepository(impl: OfflineRecipeRepository): RecipeRepository
+
+    @Binds
+    abstract fun bindTagRepository(impl: OfflineTagRepository): TagRepository
 }
