@@ -205,12 +205,12 @@ class IngredientDetailViewModel @Inject constructor(
                 }
             }
             if (mode != form.trackingMode) {
-                form = if (mode == initial.trackingMode && unit == initial.baseUnit) {
-                    form.copy(trackingMode = mode, keepStocked = initial.keepStocked, keepStockedMinText = initial.keepStockedMinText)
-                } else {
-                    // Only exact-tracked ingredients can be kept stocked.
-                    form.copy(trackingMode = mode, keepStocked = form.keepStocked && mode == TrackingMode.EXACT)
-                }
+                // Only exact-tracked ingredients can be kept stocked.
+                form = form.copy(trackingMode = mode, keepStocked = form.keepStocked && mode == TrackingMode.EXACT)
+            }
+            if (mode == initial.trackingMode && unit == initial.baseUnit) {
+                // Back to the saved mode and unit, whichever change got here: keep stocked as saved.
+                form = form.copy(keepStocked = initial.keepStocked, keepStockedMinText = initial.keepStockedMinText)
             }
             form.copy(stock = counts)
         }

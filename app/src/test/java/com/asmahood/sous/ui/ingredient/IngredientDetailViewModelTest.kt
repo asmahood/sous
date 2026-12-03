@@ -514,6 +514,23 @@ class IngredientDetailViewModelTest {
     }
 
     @Test
+    fun `keep stocked comes back when a unit change is the last step back to the saved state`() {
+        repository.details.value = mapOf(thigh.id to thighWithMin)
+        test {
+            viewModel.onTrackingModeChange(TrackingMode.LEVEL)
+            viewModel.onBaseUnitChange(BaseUnit.MILLILITRE)
+            viewModel.onTrackingModeChange(TrackingMode.EXACT)
+            assertFalse(form.keepStocked)
+
+            viewModel.onBaseUnitChange(BaseUnit.GRAM)
+
+            assertTrue(form.keepStocked)
+            assertEquals("500", form.keepStockedMinText)
+            assertFalse(state.isDirty)
+        }
+    }
+
+    @Test
     fun `renaming the each unit alone needs no counts or units`() {
         repository.details.value = mapOf(egg.id to eggDetail)
         repository.stock.value = mapOf(egg.id to listOf(fridgeBatch))
