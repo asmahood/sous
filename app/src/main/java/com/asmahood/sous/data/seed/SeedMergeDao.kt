@@ -61,6 +61,9 @@ interface SeedMergeDao {
     @Query("DELETE FROM ingredient_nutrition WHERE ingredient_id = :ingredientId")
     suspend fun deleteNutrition(ingredientId: Long)
 
+    @Query("SELECT name FROM cuisine")
+    suspend fun cuisineNames(): List<String>
+
     /** Skips cuisines that already exist by name. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCuisines(cuisines: List<CuisineEntity>)

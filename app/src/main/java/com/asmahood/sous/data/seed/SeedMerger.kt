@@ -34,7 +34,8 @@ import kotlinx.coroutines.sync.withLock
  *   edited). Renames among seeded ingredients, including swaps, all apply.
  * - A new seeded ingredient whose name an edited seeded ingredient holds is
  *   skipped.
- * - Cuisines are inserted by name.
+ * - Cuisines are inserted by name, skipping any a cuisine already has ignoring case (a
+ *   custom one the user added first stays custom).
  * - Seeded ingredients that a later seed drops are left in place.
  * - Search rows are rebuilt for every ingredient the merge wrote.
  */
@@ -63,7 +64,11 @@ class SeedMerger @Inject constructor(
         database.withTransaction {
             val categoryIds = mergeCategories(dao, categories)
             val touched = mergeIngredients(dao, ingredients, categoryIds)
-            dao.insertCuisines(cuisines.map { CuisineEntity(name = it, isSeeded = true) })
+            val cuisineNames = dao.cuisineNames()
+            dao.insertCuisines(
+                cuisines.filter { name -> cuisineNames.none { it.equals(name, ignoreCase = true) } }
+                    .map { CuisineEntity(name = it, isSeeded = true) },
+            )
             database.ingredientSearchDao().rebuild(touched)
         }
         // Not in the transaction, but re-running the merge is harmless.

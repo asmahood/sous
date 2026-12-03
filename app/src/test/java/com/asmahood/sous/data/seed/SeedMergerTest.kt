@@ -3,6 +3,7 @@ package com.asmahood.sous.data.seed
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.asmahood.sous.data.catalog.OfflineCatalogRepository
 import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.db.entity.CuisineEntity
 import com.asmahood.sous.data.db.entity.IngredientAliasEntity
 import com.asmahood.sous.data.db.entity.IngredientEntity
 import com.asmahood.sous.data.db.entity.IngredientUnitEntity
@@ -191,6 +192,18 @@ class SeedMergerTest {
         assertEquals(seafood.id, bySeedKey("shrimp").categoryId)
         assertEquals(listOf("Indian", "Mexican", "Thai"), db.cuisineDao().observeAll().first().map { it.name })
         assertEquals(2, settings().settings.first().appliedSeedVersion)
+    }
+
+    @Test
+    fun `a new seeded cuisine a custom one already has ignoring case is skipped`() = runTest {
+        merger(version1).mergeIfNeeded()
+        db.cuisineDao().insert(CuisineEntity(name = "indian", isSeeded = false))
+
+        merger(version2).mergeIfNeeded()
+
+        val cuisines = db.cuisineDao().observeAll().first()
+        assertEquals(listOf("indian", "Mexican", "Thai"), cuisines.map { it.name })
+        assertFalse(cuisines.first().isSeeded)
     }
 
     @Test
