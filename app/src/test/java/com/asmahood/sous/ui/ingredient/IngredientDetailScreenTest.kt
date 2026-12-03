@@ -80,6 +80,13 @@ class IngredientDetailScreenTest {
     }
 
     @Test
+    fun `the protein row is labelled Main protein and says Not a protein when empty`() {
+        show(state.copy(form = form.copy(protein = null)))
+        composeRule.onNodeWithText(text(R.string.ingredient_protein)).assertIsDisplayed()
+        composeRule.onNodeWithText("${text(R.string.protein_not_a_protein)} ▾").assertIsDisplayed()
+    }
+
+    @Test
     fun `marks learned units`() {
         show(state)
         composeRule.onNodeWithText("≈ 900 g").performScrollTo().assertIsDisplayed()

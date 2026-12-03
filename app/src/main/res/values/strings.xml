@@ -56,7 +56,7 @@
     <string name="protein_legumes">Legumes</string>
     <string name="protein_eggs">Eggs</string>
     <string name="protein_vegetables">Vegetables</string>
-    <string name="protein_none">None</string>
+    <string name="protein_not_a_protein">Not a protein</string>
 
     <string name="level_full">Full</string>
     <string name="level_low">Low</string>
@@ -65,7 +65,7 @@
     <string name="ingredient_not_found">This ingredient no longer exists</string>
     <string name="ingredient_edited_by_you">Edited by you</string>
     <string name="ingredient_category">Category</string>
-    <string name="ingredient_protein">Counts as protein</string>
+    <string name="ingredient_protein">Main protein</string>
     <string name="ingredient_usual_location">Usual location</string>
     <string name="ingredient_tracking">Tracking</string>
     <string name="ingredient_tracking_exact">Exact amount</string>

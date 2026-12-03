@@ -840,7 +840,8 @@ private fun levelLabel(level: Level): String = stringResource(
 @Composable
 private fun proteinLabel(protein: Protein?): String = stringResource(
     when (protein) {
-        null, Protein.NONE -> R.string.protein_none
+        // NONE is for recipes; on an ingredient no protein is null.
+        null, Protein.NONE -> R.string.protein_not_a_protein
         Protein.CHICKEN -> R.string.protein_chicken
         Protein.TURKEY -> R.string.protein_turkey
         Protein.BEEF -> R.string.protein_beef
