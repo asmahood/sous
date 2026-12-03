@@ -90,6 +90,32 @@ private fun <T> SegmentedChoice(options: List<Pair<T, String>>, selected: T, onS
     }
 }
 
+/**
+ * The name of one [BaseUnit.EACH] unit ("bulb"). When [required], a blank name shows an error;
+ * otherwise the label says it's optional.
+ */
+@Composable
+internal fun EachUnitNameField(value: String, onValueChange: (String) -> Unit, required: Boolean) {
+    val missing = required && value.isBlank()
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = {
+            Text(stringResource(if (required) R.string.ingredient_each_unit_name_required else R.string.ingredient_each_unit_name))
+        },
+        placeholder = { Text(stringResource(R.string.ingredient_each_unit_name_hint)) },
+        isError = missing,
+        supportingText = if (missing) {
+            { Text(stringResource(R.string.ingredient_each_unit_name_missing)) }
+        } else {
+            null
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+    )
+}
+
 /** Pantry / Fridge / Freezer shelf-life cells; tapping one calls [onEdit] with its location. */
 @Composable
 internal fun ShelfLifeCells(days: (Location) -> Int?, onEdit: (Location) -> Unit) {

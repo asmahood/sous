@@ -104,6 +104,8 @@ fun IngredientDetailScreen(
             onProteinChange = viewModel::onProteinChange,
             onUsualLocationChange = viewModel::onUsualLocationChange,
             onTrackingModeChange = viewModel::onTrackingModeChange,
+            onBaseUnitChange = viewModel::onBaseUnitChange,
+            onEachUnitNameChange = viewModel::onEachUnitNameChange,
             onShelfLifeChange = viewModel::onShelfLifeChange,
             onKeepStockedChange = viewModel::onKeepStockedChange,
             onKeepStockedMinChange = viewModel::onKeepStockedMinChange,
@@ -130,6 +132,8 @@ internal data class DetailActions(
     val onProteinChange: (Protein?) -> Unit = {},
     val onUsualLocationChange: (Location) -> Unit = {},
     val onTrackingModeChange: (TrackingMode) -> Unit = {},
+    val onBaseUnitChange: (BaseUnit) -> Unit = {},
+    val onEachUnitNameChange: (String) -> Unit = {},
     val onShelfLifeChange: (Location, Int?) -> Unit = { _, _ -> },
     val onKeepStockedChange: (Boolean) -> Unit = {},
     val onKeepStockedMinChange: (String) -> Unit = {},
@@ -316,6 +320,7 @@ private fun DetailContent(state: IngredientDetailUiState.Loaded, actions: Detail
             )
         }
         TrackingSection(state, actions)
+        BaseUnitSection(state, actions)
         ShelfLifeSection(state, onEdit = { localDialog = LocalDialog.ShelfLife(it) })
         if (form.trackingMode == TrackingMode.EXACT) KeepStockedSection(state, actions)
         UnitsSection(state, actions, onAdd = { localDialog = LocalDialog.AddUnit })
@@ -369,16 +374,17 @@ private fun TrackingSection(state: IngredientDetailUiState.Loaded, actions: Deta
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.ingredient_tracking))
         TrackingModeChoice(selected = state.form.trackingMode, onSelect = actions.onTrackingModeChange)
-        Text(
-            text = when (state.baseUnit) {
-                BaseUnit.GRAM -> stringResource(R.string.ingredient_stored_in_grams)
-                BaseUnit.MILLILITRE -> stringResource(R.string.ingredient_stored_in_millilitres)
-                BaseUnit.EACH -> state.eachUnitName?.let { stringResource(R.string.ingredient_counted_in, it) }
-                    ?: stringResource(R.string.ingredient_counted_each)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    }
+}
+
+@Composable
+private fun BaseUnitSection(state: IngredientDetailUiState.Loaded, actions: DetailActions) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.ingredient_unit))
+        BaseUnitChoice(selected = state.form.baseUnit, onSelect = actions.onBaseUnitChange)
+        if (state.form.baseUnit == BaseUnit.EACH) {
+            EachUnitNameField(value = state.form.eachUnitName, onValueChange = actions.onEachUnitNameChange, required = true)
+        }
     }
 }
 
@@ -445,7 +451,19 @@ private fun UnitsSection(state: IngredientDetailUiState.Loaded, actions: DetailA
     val baseLabel = unitLabel(state.baseUnit, state.eachUnitName)
     Column {
         SectionLabel(stringResource(R.string.ingredient_units))
-        if (state.form.units.isEmpty()) {
+        state.unitsClearedFrom?.let { saved ->
+            Text(
+                stringResource(
+                    R.string.ingredient_units_cleared,
+                    unitsInLabel(saved.baseUnit, saved.eachUnitName),
+                    unitsInLabel(state.baseUnit, state.eachUnitName),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        if (state.form.units.isEmpty() && state.unitsClearedFrom == null) {
             Text(
                 stringResource(R.string.ingredient_no_units),
                 style = MaterialTheme.typography.bodyMedium,
@@ -716,6 +734,14 @@ private fun proteinLabel(protein: Protein?): String = stringResource(
     },
 )
 
+/** A base unit as the units-cleared note names it: grams, millilitres, or the ingredient's own unit ("egg"). */
+@Composable
+private fun unitsInLabel(baseUnit: BaseUnit, eachUnitName: String?): String = when (baseUnit) {
+    BaseUnit.GRAM -> stringResource(R.string.ingredient_units_in_grams)
+    BaseUnit.MILLILITRE -> stringResource(R.string.ingredient_units_in_millilitres)
+    BaseUnit.EACH -> eachUnitName ?: stringResource(R.string.ingredient_units_in_each)
+}
+
 /** The short label of an amount's unit: g, ml, or the ingredient's own unit ("egg"). */
 @Composable
 private fun unitLabel(baseUnit: BaseUnit, eachUnitName: String?): String = when (baseUnit) {
@@ -745,6 +771,8 @@ private val previewForm = IngredientForm(
     protein = Protein.CHICKEN,
     usualLocation = Location.FRIDGE,
     trackingMode = TrackingMode.EXACT,
+    baseUnit = BaseUnit.GRAM,
+    eachUnitName = "",
     pantryDays = null,
     fridgeDays = 2,
     freezerDays = 180,
@@ -761,8 +789,6 @@ private val previewForm = IngredientForm(
 private val previewState = IngredientDetailUiState.Loaded(
     name = "Chicken thigh",
     isEdited = true,
-    baseUnit = BaseUnit.GRAM,
-    eachUnitName = null,
     neverExpires = false,
     categories = listOf(CategoryOption(1, "Produce"), CategoryOption(2, "Meat & Poultry")),
     form = previewForm,
@@ -786,8 +812,8 @@ private fun IngredientDetailCustomLevelPreview() {
             state = previewState.copy(
                 name = "Grandma's chili crisp",
                 isEdited = false,
-                baseUnit = BaseUnit.MILLILITRE,
                 form = previewForm.copy(
+                    baseUnit = BaseUnit.MILLILITRE,
                     categoryId = 1,
                     protein = null,
                     usualLocation = Location.PANTRY,

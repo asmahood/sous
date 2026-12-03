@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.ingredient
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.catalog.StockCount
 import com.asmahood.sous.data.catalog.UnitEdit
+import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Protein
@@ -24,6 +25,9 @@ data class IngredientForm(
     val protein: Protein?,
     val usualLocation: Location,
     val trackingMode: TrackingMode,
+    val baseUnit: BaseUnit,
+    /** Name of one [BaseUnit.EACH] unit as typed ("egg"); ignored for other base units. */
+    val eachUnitName: String,
     val pantryDays: Int?,
     val fridgeDays: Int?,
     val freezerDays: Int?,
@@ -33,8 +37,8 @@ data class IngredientForm(
     val units: List<UnitRow>,
     val aliases: List<AliasChip>,
     /**
-     * Each in-stock batch's new amount or level (by item id), given when the tracking mode was
-     * switched away from the saved one; empty otherwise.
+     * Each in-stock batch's new amount or level (by item id), given when the tracking mode or
+     * base unit changed so that the batches need new counts; empty otherwise.
      */
     val stock: Map<Long, StockCount> = emptyMap(),
 ) {
@@ -44,6 +48,12 @@ data class IngredientForm(
     /** True when keep stocked is on with a missing or invalid minimum. */
     val keepStockedMinInvalid: Boolean
         get() = trackingMode == TrackingMode.EXACT && keepStocked && keepStockedMin == null
+
+    /** True when the base unit is [BaseUnit.EACH] and the unit has no name. */
+    val eachUnitNameMissing: Boolean get() = baseUnit == BaseUnit.EACH && eachUnitName.isBlank()
+
+    /** The unit name to save: trimmed for [BaseUnit.EACH], null otherwise or when blank. */
+    val eachUnitNameToSave: String? get() = eachUnitName.trim().takeIf { baseUnit == BaseUnit.EACH && it.isNotEmpty() }
 
     fun shelfLifeDays(location: Location): Int? = when (location) {
         Location.PANTRY -> pantryDays
@@ -67,6 +77,7 @@ data class IngredientForm(
         return copy(
             keepStocked = keeps,
             keepStockedMinText = if (keeps) keepStockedMin?.toString() ?: keepStockedMinText.trim() else "",
+            eachUnitName = eachUnitNameToSave.orEmpty(),
             stock = emptyMap(),
             // By content: order and the learned mark don't change what's saved.
             aliases = aliases.map { it.copy(learned = false) }.sortedBy { it.alias },
@@ -83,6 +94,8 @@ data class IngredientForm(
         protein = protein,
         usualLocation = usualLocation,
         trackingMode = trackingMode,
+        baseUnit = baseUnit,
+        eachUnitName = eachUnitNameToSave,
         pantryDays = pantryDays,
         fridgeDays = fridgeDays,
         freezerDays = freezerDays,
@@ -93,10 +106,13 @@ data class IngredientForm(
     fun aliasesToSave(initial: IngredientForm): List<String>? =
         aliases.map { it.alias }.takeIf { it.toSet() != initial.aliases.map { a -> a.alias }.toSet() }
 
-    /** The units to save, or null when they're the same as [initial]'s. */
+    /**
+     * The units to save, or null when they're the same as [initial]'s. A base-unit change always
+     * sends them: the repository needs the list in the new base unit.
+     */
     fun unitsToSave(initial: IngredientForm): List<UnitEdit>? =
         units.map { UnitEdit(it.unit, it.factor) }
-            .takeIf { it.toSet() != initial.units.map { u -> UnitEdit(u.unit, u.factor) }.toSet() }
+            .takeIf { baseUnit != initial.baseUnit || it.toSet() != initial.units.map { u -> UnitEdit(u.unit, u.factor) }.toSet() }
 
     /** Whether a unit called [name] can be added: not blank and not the same unit as one already listed. */
     fun canAddUnit(name: String): Boolean {
@@ -115,6 +131,8 @@ data class IngredientForm(
                 protein = ingredient.protein,
                 usualLocation = ingredient.usualLocation,
                 trackingMode = ingredient.trackingMode,
+                baseUnit = ingredient.baseUnit,
+                eachUnitName = ingredient.eachUnitName.orEmpty(),
                 pantryDays = ingredient.pantryDays,
                 fridgeDays = ingredient.fridgeDays,
                 freezerDays = ingredient.freezerDays,

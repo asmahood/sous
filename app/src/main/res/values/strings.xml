@@ -70,10 +70,6 @@
     <string name="ingredient_tracking">Tracking</string>
     <string name="ingredient_tracking_exact">Exact amount</string>
     <string name="ingredient_tracking_level">Level (Full/Low/Out)</string>
-    <string name="ingredient_stored_in_grams">Stored in grams.</string>
-    <string name="ingredient_stored_in_millilitres">Stored in millilitres.</string>
-    <string name="ingredient_counted_in">Counted in %1$s.</string>
-    <string name="ingredient_counted_each">Counted one at a time.</string>
     <string name="ingredient_shelf_life">Shelf life</string>
     <string name="ingredient_not_stored">Not stored</string>
     <plurals name="ingredient_shelf_days">
@@ -143,6 +139,12 @@
     <string name="ingredient_unit_each">Each</string>
     <string name="ingredient_each_unit_name">One unit is called (optional)</string>
     <string name="ingredient_each_unit_name_hint">e.g. bulb</string>
+    <string name="ingredient_each_unit_name_required">One unit is called</string>
+    <string name="ingredient_each_unit_name_missing">Name one unit, e.g. egg</string>
+    <string name="ingredient_units_cleared">Units were in %1$s. Add them again in %2$s.</string>
+    <string name="ingredient_units_in_grams">grams</string>
+    <string name="ingredient_units_in_millilitres">millilitres</string>
+    <string name="ingredient_units_in_each">units of one</string>
     <string name="ingredient_shelf_life_help">Tap a place to set how many days it keeps there.</string>
 
     <string name="placeholder_coming_soon">Coming soon</string>
