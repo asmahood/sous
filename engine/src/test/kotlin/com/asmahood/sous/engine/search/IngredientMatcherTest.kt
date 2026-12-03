@@ -76,8 +76,19 @@ class IngredientMatcherTest {
     fun `a name earlier in the text is only a candidate`() {
         standardCatalog()
         catalog.removeAll { names[it.ingredientId] == "Garlic powder" }
+        best("garlic paste") shouldBe null
+        ranked("garlic paste") shouldBe listOf("Garlic")
+    }
+
+    @Test
+    fun `a one-word head noun after a word naming something else is only a candidate`() {
+        standardCatalog()
+        add("Salt")
         best("garlic salt") shouldBe null
-        ranked("garlic salt") shouldBe listOf("Garlic")
+        ranked("garlic salt") shouldBe listOf("Garlic", "Salt")
+        best("cashew milk") shouldBe null
+        ranked("cashew milk") shouldBe listOf("Milk")
+        best("boneless baby spinach") shouldBe "Spinach"
     }
 
     @Test

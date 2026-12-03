@@ -21,9 +21,11 @@ data class IngredientMatch(val bestId: Long?, val rankedIds: List<Long>)
  *
  * 0. the same as the whole text ("scallions" → the "scallion" alias of Green onion);
  * 1. the same as the text without [DESCRIPTORS] ("large eggs" → Egg);
- * 2. a run of the text's words ending at its last word, the head noun
- *    ("extra virgin olive oil" → Olive oil);
- * 3. a run of the text's words anywhere else ("garlic powder" → Garlic);
+ * 2. a run of the text's words ending at its last word, the head noun, when the
+ *    name has two or more words ("extra virgin olive oil" → Olive oil) or every
+ *    word before it is a [DESCRIPTORS] or [HEAD_MODIFIERS] word ("baby spinach" → Spinach);
+ * 3. any other run of the text's words: "garlic powder" → Garlic, and "garlic salt"
+ *    → Salt, since "garlic" may name a different ingredient that isn't in the catalog;
  * 4. a name holding every word of the text, descriptors aside ("onion" → Red onion).
  *
  * Tiers 0–2 make the best match; 3 and 4 are only offered in the list. Within a
@@ -47,6 +49,15 @@ object IngredientMatcher {
         "large", "small", "medium", "big", "jumbo", "extra",
         "fresh", "freshly", "ripe", "organic",
         "chopped", "minced", "diced", "sliced", "grated", "shredded", "crushed",
+    )
+
+    /**
+     * Words in front of a one-word name that still leave it the same ingredient
+     * ("baby spinach" is Spinach, "boneless pork" is Pork), unlike "garlic" in
+     * "garlic salt" or "cashew" in "cashew milk".
+     */
+    val HEAD_MODIFIERS = setOf(
+        "baby", "young", "boneless", "skinless", "raw", "cooked", "frozen", "thawed",
     )
 
     fun match(text: String, entries: List<CatalogEntry>, limit: Int = DEFAULT_LIMIT): IngredientMatch {
@@ -83,9 +94,11 @@ object IngredientMatcher {
         if (same(name, words)) return scored(0)
         if (core.isNotEmpty() && same(name, core)) return scored(1)
 
-        val runEnds = runEnds(name, words) + runEnds(name, core)
-        if (runEnds.any { (end, of) -> end == of.lastIndex }) return scored(2)
-        if (runEnds.isNotEmpty()) return scored(3)
+        val runs = runStarts(name, words).map { it to words } + runStarts(name, core).map { it to core }
+        if (runs.any { (start, of) -> start + name.size == of.size && headMatch(name, of.subList(0, start)) }) {
+            return scored(2)
+        }
+        if (runs.isNotEmpty()) return scored(3)
 
         val wanted = core.ifEmpty { words }
         if (wanted.all { w -> name.any { IngredientName.sameWord(w, it) } }) return scored(4, wanted.size)
@@ -95,9 +108,13 @@ object IngredientMatcher {
     private fun same(a: List<String>, b: List<String>): Boolean =
         a.size == b.size && a.indices.all { IngredientName.sameWord(a[it], b[it]) }
 
-    /** Last index of each place [name] appears as a run of [words], paired with [words]. */
-    private fun runEnds(name: List<String>, words: List<String>): List<Pair<Int, List<String>>> =
+    /** Where each run of [words] equal to [name] starts. */
+    private fun runStarts(name: List<String>, words: List<String>): List<Int> =
         (0..words.size - name.size).filter { start ->
             name.indices.all { IngredientName.sameWord(name[it], words[start + it]) }
-        }.map { start -> start + name.size - 1 to words }
+        }
+
+    /** Whether [name], found at the end of the text after [before], is the ingredient the text names. */
+    private fun headMatch(name: List<String>, before: List<String>): Boolean =
+        name.size >= 2 || before.all { it in DESCRIPTORS || it in HEAD_MODIFIERS }
 }

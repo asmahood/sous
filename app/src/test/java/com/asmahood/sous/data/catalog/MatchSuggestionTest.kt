@@ -69,6 +69,14 @@ class MatchSuggestionTest {
     }
 
     @Test
+    fun `a generic head noun after another ingredient's word is offered, not pre-selected`() = withSeededCatalog { catalog, _ ->
+        assertNull(catalog.best("garlic salt"))
+        assertTrue("Salt" in catalog.candidates("garlic salt"))
+        assertNull(catalog.best("cashew milk"))
+        assertTrue("Milk" in catalog.candidates("cashew milk"))
+    }
+
+    @Test
     fun `the shortlist ranks the best match first`() = withSeededCatalog { catalog, _ ->
         val suggestion = catalog.suggestMatch("onion")
         assertEquals("Onion", suggestion.best?.name)
