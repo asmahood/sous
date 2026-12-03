@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.Seasoning
 import java.time.Clock
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
 
 /** [RecipeRepository] backed by the Room database. */
 @Singleton
@@ -20,6 +21,8 @@ class OfflineRecipeRepository @Inject constructor(
 ) : RecipeRepository {
 
     private val recipeDao = db.recipeDao()
+
+    override fun observeRecipeSummaries(): Flow<List<RecipeSummary>> = recipeDao.observeSummaries()
 
     override suspend fun createRecipe(draft: RecipeDraft): SaveRecipeResult {
         checkValues(draft)

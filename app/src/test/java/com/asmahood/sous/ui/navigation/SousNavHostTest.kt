@@ -23,6 +23,12 @@ import com.asmahood.sous.R
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.dao.CategoryDao
+import com.asmahood.sous.data.db.dao.IngredientDao
+import com.asmahood.sous.data.recipe.IngredientLineDraft
+import com.asmahood.sous.data.recipe.RecipeDraft
+import com.asmahood.sous.data.recipe.RecipeRepository
+import com.asmahood.sous.data.recipe.SaveRecipeResult
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.data.db.ingredient
 import com.asmahood.sous.data.db.mapper.toModel
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -59,6 +65,12 @@ class SousNavHostTest {
     @Inject
     lateinit var catalog: CatalogRepository
 
+    @Inject
+    lateinit var ingredientDao: IngredientDao
+
+    @Inject
+    lateinit var recipes: RecipeRepository
+
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     private fun string(@StringRes id: Int) = context.getString(id)
@@ -85,7 +97,7 @@ class SousNavHostTest {
     }
 
     @Test
-    fun `switching tabs shows each placeholder`() {
+    fun `switching tabs shows each tab's home`() {
         TopLevelTab.entries.forEach { tab ->
             composeRule.onNode(tab(tab)).performClick()
 
@@ -181,5 +193,49 @@ class SousNavHostTest {
             runBlocking { catalog.observeCatalog().first().single().ingredients.single().id },
             navController.currentBackStackEntry?.toRoute<IngredientDetail>()?.ingredientId,
         )
+    }
+
+    private fun newRecipeButton() =
+        // The extended FAB keeps its label out of the merged tree, so click the label itself.
+        composeRule.onNodeWithText(string(R.string.action_new_recipe), useUnmergedTree = true)
+
+    @Test
+    fun `new recipe opens the recipe form without the bottom bar and back returns to recipes`() {
+        composeRule.onNode(tab(TopLevelTab.RECIPES)).performClick()
+        newRecipeButton().performClick()
+
+        composeRule.onNode(title(R.string.title_new_recipe)).assertIsDisplayed()
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+        assertEquals(RecipeForm(), navController.currentBackStackEntry?.toRoute<RecipeForm>())
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+
+        composeRule.onNode(title(R.string.tab_recipes)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.RECIPES)).assertIsSelected()
+    }
+
+    @Test
+    fun `tapping a recipe opens it in the recipe form`() {
+        val id = runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            val draft = RecipeDraft(
+                name = "Garlic chicken",
+                type = RecipeType.MAIN,
+                servings = 4,
+                lines = listOf(IngredientLineDraft("1 bulb garlic", garlic, 1.0, "bulb")),
+            )
+            (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
+        }
+        composeRule.onNode(tab(TopLevelTab.RECIPES)).performClick()
+
+        val row = hasText("Garlic chicken") and hasClickAction()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(row).performClick()
+
+        composeRule.onNode(title(R.string.title_edit_recipe)).assertIsDisplayed()
+        assertEquals(RecipeForm(id), navController.currentBackStackEntry?.toRoute<RecipeForm>())
     }
 }

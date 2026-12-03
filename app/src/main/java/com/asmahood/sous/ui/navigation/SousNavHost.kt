@@ -30,7 +30,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CatalogScreen
+import com.asmahood.sous.ui.components.PlaceholderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
@@ -90,8 +93,16 @@ fun SousNavHost(
                 composable<PlanHome> { PlanScreen() }
             }
             navigation<RecipesGraph>(startDestination = RecipesHome) {
-                composable<RecipesHome> {
-                    RecipesScreen(onOpenCatalog = dropUnlessResumed { navController.navigate(Catalog) })
+                composable<RecipesHome> { entry ->
+                    RecipesScreen(
+                        onOpenCatalog = dropUnlessResumed { navController.navigate(Catalog) },
+                        onNewRecipe = dropUnlessResumed { navController.navigate(RecipeForm()) },
+                        onOpenRecipe = { id ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(RecipeForm(id))
+                            }
+                        },
+                    )
                 }
             }
             navigation<KitchenGraph>(startDestination = KitchenHome) {
@@ -122,6 +133,14 @@ fun SousNavHost(
                 )
             }
             newIngredientDestination(navController)
+            composable<RecipeForm> { entry ->
+                // Stand-in until the recipe form is built.
+                val isNew = entry.toRoute<RecipeForm>().recipeId == null
+                PlaceholderScreen(
+                    title = stringResource(if (isNew) R.string.title_new_recipe else R.string.title_edit_recipe),
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                )
+            }
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
