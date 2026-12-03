@@ -25,9 +25,11 @@ import com.asmahood.sous.engine.units.UnitConverter
  *    meat they go with, so chili with 500 g beef and 800 g beans is Beef, and
  *    carbonara with pancetta and four eggs is Pork.
  * 5. Within that tier, the protein with the most grams wins, summed over its
- *    lines (surf and turf, pork-and-shrimp fried rice). A line that can't be
- *    weighed ("to taste", an unknown unit, an ingredient not measured in
- *    grams) adds nothing but keeps its protein in the running.
+ *    lines (surf and turf, pork-and-shrimp fried rice). An ingredient counted
+ *    or measured in millilitres is weighed through its own g unit (the seed
+ *    gives a can of tuna 170 g). A line that can't be weighed ("to taste", an
+ *    unknown unit, no g unit) adds nothing but keeps its protein in the
+ *    running.
  * 6. A tie goes to the protein whose first line comes earliest in the recipe.
  */
 object MainProteinSuggestion {
@@ -74,10 +76,16 @@ object MainProteinSuggestion {
 
     private fun grams(line: RecipeIngredient, ingredient: Ingredient, units: List<IngredientUnit>): Double {
         val amount = line.amount ?: return 0.0
-        if (ingredient.baseUnit != BaseUnit.GRAM) return 0.0
-        val result = UnitConverter.toBase(amount, line.unit, ingredient, units)
-        return (result as? ConversionResult.Converted)?.amount ?: 0.0
+        val base = toBase(amount, line.unit, ingredient, units) ?: return 0.0
+        if (ingredient.baseUnit == BaseUnit.GRAM) return base
+        // Counted or millilitre ingredients (a can of tuna, hot dogs) weigh in
+        // through their own g unit: one g is perGram of the base unit.
+        val perGram = toBase(1.0, "g", ingredient, units) ?: return 0.0
+        return base / perGram
     }
+
+    private fun toBase(amount: Double, unit: String?, ingredient: Ingredient, units: List<IngredientUnit>): Double? =
+        (UnitConverter.toBase(amount, unit, ingredient, units) as? ConversionResult.Converted)?.amount
 
     private data class Candidate(val protein: Protein, val optional: Boolean, val grams: Double)
 }

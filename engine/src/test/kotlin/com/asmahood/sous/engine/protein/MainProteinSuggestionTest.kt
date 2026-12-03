@@ -49,16 +49,27 @@ class MainProteinSuggestionTest {
     private val broccoli = ingredient(13, Protein.VEGETABLES)
     private val onion = ingredient(14, protein = null)
     private val salt = ingredient(15, protein = null)
-    private val coconutMilk = ingredient(16, Protein.LEGUMES, BaseUnit.MILLILITRE)
+    private val fishStock = ingredient(16, Protein.FISH, BaseUnit.MILLILITRE)
     private val lamb = ingredient(17, Protein.LAMB)
     private val marked = ingredient(18, Protein.NONE)
+    private val cannedTuna = ingredient(19, Protein.FISH, BaseUnit.EACH, eachUnitName = "can")
+    private val hotDogs = ingredient(20, Protein.PORK, BaseUnit.EACH, eachUnitName = "hot dog")
 
     private val catalog = listOf(
         chickenBreast, groundTurkey, groundBeef, porkShoulder, pancetta, shrimp, salmon, firmTofu,
-        redLentils, blackBeans, egg, potato, broccoli, onion, salt, coconutMilk, lamb, marked,
+        redLentils, blackBeans, egg, potato, broccoli, onion, salt, fishStock, lamb, marked,
+        cannedTuna, hotDogs,
     ).associateBy { it.id }
 
     private val chickenUnits = listOf(IngredientUnit(ingredientId = chickenBreast.id, unit = "breast", factor = 200.0))
+
+    // Gram weights from seed/units.csv: a 170 g can of tuna, 50 g hot dogs.
+    private val countedUnits = mapOf(
+        chickenBreast.id to chickenUnits,
+        cannedTuna.id to listOf(IngredientUnit(ingredientId = cannedTuna.id, unit = "g", factor = 1.0 / 170)),
+        hotDogs.id to listOf(IngredientUnit(ingredientId = hotDogs.id, unit = "g", factor = 1.0 / 50)),
+        fishStock.id to listOf(IngredientUnit(ingredientId = fishStock.id, unit = "g", factor = 1.0)),
+    )
 
     private class Line(val ingredient: Ingredient, val amount: Double?, val unit: String?, val optional: Boolean)
 
@@ -67,7 +78,7 @@ class MainProteinSuggestionTest {
 
     private fun suggest(
         vararg lines: Line,
-        units: Map<Long, List<IngredientUnit>> = mapOf(chickenBreast.id to chickenUnits),
+        units: Map<Long, List<IngredientUnit>> = countedUnits,
     ): Protein = MainProteinSuggestion.suggest(
         lines.mapIndexed { index, it ->
             RecipeIngredient(
@@ -182,8 +193,24 @@ class MainProteinSuggestionTest {
     }
 
     @Test
-    fun `an ingredient not measured in grams adds nothing`() {
-        suggest(line(coconutMilk, 400.0, "ml"), line(redLentils, 200.0, "g")) shouldBe Protein.LEGUMES
+    fun `a counted ingredient is weighed through its g unit`() {
+        // 2 cans of tuna = 340 g, more than the bacon.
+        suggest(line(pancetta, 100.0, "g"), line(cannedTuna, 2.0)) shouldBe Protein.FISH
+        suggest(line(pancetta, 400.0, "g"), line(cannedTuna, 2.0, "cans")) shouldBe Protein.PORK
+        // 4 hot dogs = 200 g, more than the chili beef.
+        suggest(line(groundBeef, 100.0, "g"), line(hotDogs, 4.0)) shouldBe Protein.PORK
+    }
+
+    @Test
+    fun `a millilitre ingredient is weighed through its g unit`() {
+        // 500 ml of stock = 500 g, more than the shrimp.
+        suggest(line(shrimp, 200.0, "g"), line(fishStock, 500.0, "ml")) shouldBe Protein.FISH
+    }
+
+    @Test
+    fun `an ingredient with no g unit adds nothing`() {
+        suggest(line(cannedTuna, 2.0), line(pancetta, 100.0, "g"), units = emptyMap()) shouldBe Protein.PORK
+        suggest(line(fishStock, 500.0, "ml"), line(shrimp, 200.0, "g"), units = emptyMap()) shouldBe Protein.SEAFOOD
     }
 
     // Ties
