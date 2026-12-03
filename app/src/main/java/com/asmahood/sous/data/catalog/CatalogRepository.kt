@@ -60,6 +60,14 @@ sealed interface AddIngredientResult {
     data class Duplicate(val duplicate: DuplicateIngredient) : AddIngredientResult
 }
 
+/**
+ * The catalog's suggestion for the ingredient text of a recipe line.
+ *
+ * @property best the ingredient to pre-select, or null if nothing is close enough
+ * @property candidates a short list for the picker, best first; starts with [best] when there is one
+ */
+data class MatchSuggestion(val best: Ingredient?, val candidates: List<Ingredient>)
+
 /** A recipe, by id and name, for showing where an ingredient is used. */
 data class RecipeRef(val id: Long, val name: String)
 
@@ -146,6 +154,14 @@ interface CatalogRepository {
      * alias-only matches, each by name. A blank query matches nothing.
      */
     fun search(query: String): Flow<List<Ingredient>>
+
+    /**
+     * The catalog ingredient [ingredientText] most likely names, and a ranked shortlist
+     * for the picker, matching names and aliases by the rules of
+     * [com.asmahood.sous.engine.search.IngredientMatcher]: "scallions" → Green onion,
+     * "large eggs" → Egg, "extra virgin olive oil" → Olive oil. Blank text matches nothing.
+     */
+    suspend fun suggestMatch(ingredientText: String): MatchSuggestion
 
     /** Every ingredient's aliases by ingredient id, each list sorted; ingredients without aliases are absent. */
     fun observeAliases(): Flow<Map<Long, List<String>>>
