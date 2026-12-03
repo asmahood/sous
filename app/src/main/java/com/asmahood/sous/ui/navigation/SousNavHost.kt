@@ -30,9 +30,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
-import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CatalogScreen
-import com.asmahood.sous.ui.components.PlaceholderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
@@ -115,18 +113,17 @@ fun SousNavHost(
                             navController.navigate(IngredientDetail(id))
                         }
                     },
-                    onNewIngredient = dropUnlessResumed { navController.navigate(NewIngredient) },
+                    onNewIngredient = dropUnlessResumed { navController.navigate(NewIngredient()) },
+                    onAddNewIngredient = { name ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(NewIngredient(name))
+                        }
+                    },
                 )
             }
+            newIngredientDestination(navController)
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
-            }
-            // Placeholder until the New ingredient screen is built.
-            composable<NewIngredient> {
-                PlaceholderScreen(
-                    title = stringResource(R.string.title_new_ingredient),
-                    onBack = dropUnlessResumed { navController.popBackStack() },
-                )
             }
         }
     }

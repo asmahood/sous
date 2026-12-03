@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -51,6 +52,8 @@ import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.components.SourceBadgeLabel
+import com.asmahood.sous.ui.ingredient.AddAsNewIngredientRow
+import com.asmahood.sous.ui.ingredient.addAsNewIngredientItem
 import com.asmahood.sous.ui.theme.SousTheme
 
 /** Ingredient catalog (full-screen route): browse by category, search names and aliases. */
@@ -59,6 +62,7 @@ fun CatalogScreen(
     onBack: () -> Unit,
     onOpenIngredient: (Long) -> Unit,
     onNewIngredient: () -> Unit,
+    onAddNewIngredient: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CatalogViewModel = hiltViewModel(),
 ) {
@@ -71,6 +75,7 @@ fun CatalogScreen(
         onBack = onBack,
         onOpenIngredient = onOpenIngredient,
         onNewIngredient = onNewIngredient,
+        onAddNewIngredient = onAddNewIngredient,
         modifier = modifier,
     )
 }
@@ -85,6 +90,8 @@ internal fun CatalogScreen(
     onBack: () -> Unit,
     onOpenIngredient: (Long) -> Unit,
     onNewIngredient: () -> Unit,
+    /** Opens New ingredient with the searched text, from the picker's add-as-new row. */
+    onAddNewIngredient: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -129,6 +136,7 @@ internal fun CatalogScreen(
                     content = state.content,
                     selectedCategoryName = state.categories.find { it.id == state.selectedCategoryId }?.name,
                     onOpenIngredient = onOpenIngredient,
+                    onAddNewIngredient = onAddNewIngredient,
                 )
             }
         }
@@ -200,6 +208,7 @@ private fun CatalogList(
     /** The filter chip's category name; null when All is selected. */
     selectedCategoryName: String?,
     onOpenIngredient: (Long) -> Unit,
+    onAddNewIngredient: (String) -> Unit,
 ) {
     val isEmpty = when (content) {
         is CatalogContent.Browse -> content.sections.isEmpty()
@@ -219,12 +228,17 @@ private fun CatalogList(
                 stringResource(R.string.catalog_no_results_in_category, content.query, selectedCategoryName)
             }
         }
-        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.fillMaxSize()) {
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
             )
+            if (content is CatalogContent.Results && content.offerNewIngredient) {
+                AddAsNewIngredientRow(query = content.query, onClick = { onAddNewIngredient(content.query) })
+            }
         }
         return
     }
@@ -240,8 +254,11 @@ private fun CatalogList(
                     IngredientRow(row, onClick = { onOpenIngredient(row.id) })
                 }
             }
-            is CatalogContent.Results -> items(content.rows, key = { it.id }) { row ->
-                IngredientRow(row, onClick = { onOpenIngredient(row.id) })
+            is CatalogContent.Results -> {
+                items(content.rows, key = { it.id }) { row ->
+                    IngredientRow(row, onClick = { onOpenIngredient(row.id) })
+                }
+                if (content.offerNewIngredient) addAsNewIngredientItem(content.query, onAddNewIngredient)
             }
         }
     }
@@ -325,7 +342,7 @@ private val previewState = CatalogUiState(
 @Composable
 private fun CatalogScreenPreview() {
     SousTheme {
-        CatalogScreen(previewState, "", {}, {}, {}, {}, {})
+        CatalogScreen(previewState, "", {}, {}, {}, {}, {}, {})
     }
 }
 
@@ -341,6 +358,7 @@ private fun CatalogSearchPreview() {
             onBack = {},
             onOpenIngredient = {},
             onNewIngredient = {},
+            onAddNewIngredient = {},
         )
     }
 }
@@ -357,6 +375,7 @@ private fun CatalogNoResultsPreview() {
             onBack = {},
             onOpenIngredient = {},
             onNewIngredient = {},
+            onAddNewIngredient = {},
         )
     }
 }

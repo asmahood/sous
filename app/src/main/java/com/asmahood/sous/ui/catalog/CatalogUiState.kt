@@ -24,8 +24,15 @@ sealed interface CatalogContent {
     /** No search: ingredients grouped by category, empty categories left out. */
     data class Browse(val sections: List<CatalogSection>) : CatalogContent
 
-    /** A search for [query]: matches best first (name matches, then alias matches). */
-    data class Results(val query: String, val rows: List<CatalogRow>) : CatalogContent
+    /**
+     * A search for [query]: matches best first (name matches, then alias matches).
+     * [offerNewIngredient] when no ingredient (in any category) is named [query], by name or alias.
+     */
+    data class Results(
+        val query: String,
+        val rows: List<CatalogRow>,
+        val offerNewIngredient: Boolean = rows.isEmpty(),
+    ) : CatalogContent
 }
 
 data class CatalogSection(val categoryId: Long, val categoryName: String, val rows: List<CatalogRow>)

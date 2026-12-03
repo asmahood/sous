@@ -125,5 +125,25 @@
     <string name="ingredient_msg_reset_not_in_seed">Can’t reset: the bundled catalog no longer has this ingredient</string>
     <string name="ingredient_msg_reset_not_possible">There’s nothing to reset</string>
 
+    <string name="action_close">Close</string>
+
+    <string name="picker_add_as_new">Add “%1$s” as a new ingredient</string>
+
+    <string name="new_ingredient_name">Name</string>
+    <string name="new_ingredient_category_hint">Pick a category</string>
+    <string name="new_ingredient_category_help">Tracking, unit and shelf life start from the category’s defaults.</string>
+    <string name="new_ingredient_duplicate">%1$s is already in your catalog</string>
+    <string name="new_ingredient_duplicate_alias">%1$s is already in your catalog as “%2$s”</string>
+    <string name="new_ingredient_use_existing">Use %1$s</string>
+    <string name="new_ingredient_discard_text">What you’ve entered will be lost.</string>
+
+    <string name="ingredient_unit">Unit</string>
+    <string name="ingredient_unit_gram">Grams</string>
+    <string name="ingredient_unit_millilitre">Millilitres</string>
+    <string name="ingredient_unit_each">Each</string>
+    <string name="ingredient_each_unit_name">One unit is called (optional)</string>
+    <string name="ingredient_each_unit_name_hint">e.g. bulb</string>
+    <string name="ingredient_shelf_life_help">Tap a place to set how many days it keeps there.</string>
+
     <string name="placeholder_coming_soon">Coming soon</string>
 </resources>

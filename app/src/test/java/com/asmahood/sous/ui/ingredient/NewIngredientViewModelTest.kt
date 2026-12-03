@@ -1,0 +1,333 @@
+package com.asmahood.sous.ui.ingredient
+
+import android.database.sqlite.SQLiteException
+import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.catalog.CategoryWithIngredients
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Category
+import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.ShelfLifeSource
+import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.catalog.FakeCatalogRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class NewIngredientViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val repository = FakeCatalogRepository()
+
+    private val produce = Category(
+        id = 1,
+        name = "Produce",
+        sortOrder = 0,
+        defaultTrackingMode = TrackingMode.EXACT,
+        defaultBaseUnit = BaseUnit.EACH,
+        defaultLocation = Location.FRIDGE,
+        defaultFridgeDays = 5,
+        defaultFreezerDays = 240,
+    )
+    private val spices = Category(
+        id = 2,
+        name = "Spices",
+        sortOrder = 1,
+        defaultTrackingMode = TrackingMode.LEVEL,
+        defaultBaseUnit = BaseUnit.GRAM,
+        defaultLocation = Location.PANTRY,
+        defaultPantryDays = 1095,
+    )
+    private val greenOnion = Ingredient(
+        id = 11,
+        name = "Green onion",
+        categoryId = produce.id,
+        trackingMode = TrackingMode.EXACT,
+        baseUnit = BaseUnit.EACH,
+        usualLocation = Location.FRIDGE,
+        shelfLifeSource = ShelfLifeSource.HEALTH_CANADA,
+        seedKey = "green-onion",
+    )
+
+    @Before
+    fun setUp() {
+        repository.catalog.value = listOf(
+            CategoryWithIngredients(produce, listOf(greenOnion)),
+            CategoryWithIngredients(spices, emptyList()),
+        )
+        repository.aliases.value = mapOf(greenOnion.id to listOf("scallion"))
+    }
+
+    private fun viewModel(name: String? = null) = NewIngredientViewModel(
+        SavedStateHandle(if (name == null) emptyMap() else mapOf(NewIngredientViewModel.NAME_ARG to name)),
+        repository,
+    )
+
+    /** Lets the debounced duplicate check run. */
+    private fun TestScope.settle() = advanceTimeBy(NewIngredientViewModel.DUPLICATE_CHECK_DELAY_MILLIS + 1)
+
+    @Test
+    fun `the name comes pre-filled from the route and the form starts untouched`() = runTest {
+        val vm = viewModel("dragon fruit")
+
+        assertEquals("dragon fruit", vm.uiState.form.name)
+        assertNull(vm.uiState.form.categoryId)
+        assertFalse(vm.uiState.isDirty)
+        assertEquals(listOf("Produce", "Spices"), vm.uiState.categories.map { it.name })
+    }
+
+    @Test
+    fun `saving needs a name and a category`() = runTest {
+        val vm = viewModel()
+        assertFalse(vm.uiState.canSave)
+
+        vm.onNameChange("Dragon fruit")
+        assertFalse(vm.uiState.canSave)
+
+        vm.onCategorySelected(produce.id)
+        assertTrue(vm.uiState.canSave)
+    }
+
+    @Test
+    fun `picking a category fills tracking, unit and shelf lives from its defaults`() = runTest {
+        val vm = viewModel("Dragon fruit")
+
+        vm.onCategorySelected(produce.id)
+
+        val form = vm.uiState.form
+        assertEquals(produce, vm.uiState.category)
+        assertEquals(TrackingMode.EXACT, form.trackingMode)
+        assertEquals(BaseUnit.EACH, form.baseUnit)
+        assertNull(form.pantryDays)
+        assertEquals(5, form.fridgeDays)
+        assertEquals(240, form.freezerDays)
+    }
+
+    @Test
+    fun `changing category replaces edits with the new category's defaults`() = runTest {
+        val vm = viewModel("Sumac")
+        vm.onCategorySelected(produce.id)
+        vm.onTrackingModeChange(TrackingMode.LEVEL)
+        vm.onShelfLifeChange(Location.FRIDGE, 9)
+
+        vm.onCategorySelected(spices.id)
+
+        val form = vm.uiState.form
+        assertEquals(TrackingMode.LEVEL, form.trackingMode)
+        assertEquals(BaseUnit.GRAM, form.baseUnit)
+        assertEquals(1095, form.pantryDays)
+        assertNull(form.fridgeDays)
+        assertNull(form.freezerDays)
+    }
+
+    @Test
+    fun `the one-unit name survives a category change only if the unit stays each`() = runTest {
+        val vm = viewModel("Dragon fruit")
+        vm.onCategorySelected(produce.id)
+        vm.onEachUnitNameChange("fruit")
+
+        vm.onCategorySelected(produce.id)
+        assertEquals("fruit", vm.uiState.form.eachUnitName)
+
+        vm.onCategorySelected(spices.id)
+        assertEquals("", vm.uiState.form.eachUnitName)
+    }
+
+    @Test
+    fun `shelf life can be set or cleared per location`() = runTest {
+        val vm = viewModel("Dragon fruit")
+        vm.onCategorySelected(produce.id)
+
+        vm.onShelfLifeChange(Location.PANTRY, 3)
+        vm.onShelfLifeChange(Location.FREEZER, null)
+
+        assertEquals(3, vm.uiState.form.pantryDays)
+        assertEquals(5, vm.uiState.form.fridgeDays)
+        assertNull(vm.uiState.form.freezerDays)
+    }
+
+    @Test
+    fun `any edit makes the form dirty, and undoing it makes it clean again`() = runTest {
+        val vm = viewModel("Dragon fruit")
+
+        vm.onNameChange("Dragon fruits")
+        assertTrue(vm.uiState.isDirty)
+
+        vm.onNameChange("Dragon fruit")
+        assertFalse(vm.uiState.isDirty)
+
+        vm.onCategorySelected(produce.id)
+        assertTrue(vm.uiState.isDirty)
+    }
+
+    @Test
+    fun `a name matching an existing ingredient warns and blocks saving`() = runTest {
+        val vm = viewModel("green onions")
+        vm.onCategorySelected(produce.id)
+        settle()
+
+        assertEquals(greenOnion, vm.uiState.duplicate?.ingredient)
+        assertNull(vm.uiState.duplicate?.matchedAlias)
+        assertFalse(vm.uiState.canSave)
+    }
+
+    @Test
+    fun `a name matching an alias warns with the alias`() = runTest {
+        val vm = viewModel()
+        vm.onNameChange("Scallions")
+        settle()
+
+        assertEquals(greenOnion, vm.uiState.duplicate?.ingredient)
+        assertEquals("scallion", vm.uiState.duplicate?.matchedAlias)
+    }
+
+    @Test
+    fun `the duplicate check waits for typing to pause`() = runTest {
+        val vm = viewModel()
+        vm.onNameChange("S")
+        vm.onNameChange("Sc")
+        vm.onNameChange("Scallion")
+        settle()
+
+        assertEquals(listOf("Scallion"), repository.duplicateChecks)
+    }
+
+    @Test
+    fun `editing the name clears the warning until the new name is checked`() = runTest {
+        val vm = viewModel("Scallion")
+        settle()
+        assertEquals(greenOnion, vm.uiState.duplicate?.ingredient)
+
+        vm.onNameChange("Scallion oil")
+        assertNull(vm.uiState.duplicate)
+        settle()
+        assertNull(vm.uiState.duplicate)
+    }
+
+    @Test
+    fun `use existing finishes with the duplicated ingredient`() = runTest {
+        val vm = viewModel("Scallion")
+        settle()
+
+        vm.useExisting()
+
+        assertEquals(NewIngredientResult.UseExisting(greenOnion.id), vm.uiState.result)
+    }
+
+    @Test
+    fun `save adds the ingredient as entered and finishes with its id`() = runTest {
+        val vm = viewModel(" Dragon fruit ")
+        vm.onCategorySelected(produce.id)
+        vm.onEachUnitNameChange(" fruit ")
+        vm.onShelfLifeChange(Location.FREEZER, null)
+        settle()
+
+        vm.save()
+        advanceUntilIdle()
+
+        val saved = repository.added.single()
+        assertEquals("Dragon fruit", saved.name)
+        assertEquals(produce.id, saved.categoryId)
+        assertEquals(TrackingMode.EXACT, saved.trackingMode)
+        assertEquals(BaseUnit.EACH, saved.baseUnit)
+        assertEquals("fruit", saved.eachUnitName)
+        assertEquals(Location.FRIDGE, saved.usualLocation)
+        assertNull(saved.pantryDays)
+        assertEquals(5, saved.fridgeDays)
+        assertNull(saved.freezerDays)
+        assertEquals(ShelfLifeSource.CUSTOM, saved.shelfLifeSource)
+        assertEquals(NewIngredientResult.Saved(saved.id), vm.uiState.result)
+    }
+
+    @Test
+    fun `the one-unit name is dropped when the unit isn't each`() = runTest {
+        val vm = viewModel("Dragon fruit")
+        vm.onCategorySelected(produce.id)
+        vm.onEachUnitNameChange("fruit")
+        vm.onBaseUnitChange(BaseUnit.GRAM)
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertNull(repository.added.single().eachUnitName)
+    }
+
+    @Test
+    fun `blanking the usual location's shelf life moves it to a location that has one`() = runTest {
+        val vm = viewModel("Dragon fruit")
+        vm.onCategorySelected(produce.id)
+        vm.onShelfLifeChange(Location.FRIDGE, null)
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(Location.FREEZER, repository.added.single().usualLocation)
+    }
+
+    @Test
+    fun `a duplicate found on save shows the warning instead of finishing`() = runTest {
+        val vm = viewModel()
+        vm.onNameChange("Scallion")
+        vm.onCategorySelected(produce.id)
+
+        // Saved before the debounced check ran; the repository refuses it.
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(repository.added.isEmpty())
+        assertNull(vm.uiState.result)
+        assertEquals(greenOnion, vm.uiState.duplicate?.ingredient)
+    }
+
+    @Test
+    fun `saving twice adds once`() = runTest {
+        val vm = viewModel("Dragon fruit")
+        vm.onCategorySelected(produce.id)
+
+        vm.save()
+        vm.save()
+        advanceUntilIdle()
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.added.size)
+    }
+
+    @Test
+    fun `a database error on save says so and keeps the form for another try`() = runTest {
+        val failures = mutableListOf<Unit>()
+        val vm = viewModel("Dragon fruit")
+        backgroundScope.launch(mainDispatcherRule.dispatcher) { vm.saveFailures.collect { failures += it } }
+        vm.onCategorySelected(produce.id)
+        val form = vm.uiState.form
+        repository.addFailure = SQLiteException("disk I/O error")
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(1, failures.size)
+        assertNull(vm.uiState.result)
+        assertFalse(vm.uiState.isSaving)
+        assertEquals(form, vm.uiState.form)
+        assertTrue(vm.uiState.canSave)
+
+        repository.addFailure = null
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(NewIngredientResult.Saved(repository.added.single().id), vm.uiState.result)
+    }
+}
