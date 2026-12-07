@@ -155,6 +155,19 @@ class UnitConverterTest {
         convert(1.0, "lb", garlic, garlicUnits).amount() shouldBe (9.0718474 plusOrMinus 1e-9)
     }
 
+    @Test
+    fun `a per-each answer saved as a fraction converts recipe amounts to items`() {
+        // "1 can ≈ 400 g" is saved as g worth 1/400 can; "1 can ≈ 1.75 cup" as cup worth 1/1.75 can.
+        val beans = ingredient(9, BaseUnit.EACH, eachUnitName = "can")
+        val byWeight = units(beans, "g" to 1.0 / 400)
+        convert(800.0, "g", beans, byWeight).amount() shouldBe (2.0 plusOrMinus 1e-12)
+        convert(1.0, "kg", beans, byWeight).amount() shouldBe (2.5 plusOrMinus 1e-12)
+        convert(14.0, "oz", beans, byWeight).amount() shouldBe (0.99223331 plusOrMinus 1e-8)
+        val byVolume = units(beans, "cup" to 1.0 / 1.75)
+        convert(3.5, "cups", beans, byVolume).amount() shouldBe (2.0 plusOrMinus 1e-12)
+        convert(875.0, "ml", beans, byVolume).amount() shouldBe (2.0 plusOrMinus 1e-12)
+    }
+
     // NeedsConversion
 
     @Test

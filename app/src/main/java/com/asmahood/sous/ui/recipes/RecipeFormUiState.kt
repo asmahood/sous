@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.recipes.IngredientLineParser
 import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
 import com.asmahood.sous.engine.search.IngredientName
+import com.asmahood.sous.engine.units.GlobalUnit
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import java.time.LocalDate
 
@@ -21,6 +22,8 @@ data class UnitKey(val ingredientId: Long, val unit: String)
 
 /**
  * The "1 cup ≈ ___ g" question for a row whose unit doesn't convert to its ingredient's base unit.
+ * When the ingredient is counted and the row's unit is a weight or volume ([perEach]), the
+ * question is asked the other way round: "1 can ≈ ___ g".
  *
  * @property unit the row's unit, normalised as the converter reads it
  * @property eachUnitName the ingredient's each unit ("egg") when [baseUnit] is each
@@ -33,6 +36,21 @@ data class UnitPrompt(
     val eachUnitName: String? = null,
 ) {
     val key: UnitKey get() = UnitKey(ingredientId, unit)
+
+    /**
+     * Whether the answer is how much of [unit] one item is ("1 can ≈ 400 g"): the ingredient is
+     * counted and [unit] is a weight or volume. Otherwise it's how many base units one [unit] is
+     * ("1 cup ≈ 90 g", "1 dozen ≈ 12 egg").
+     */
+    val perEach: Boolean get() = baseUnit == BaseUnit.EACH && GlobalUnit.of(unit) != null
+
+    /**
+     * The factor to the base unit that [answer] gives [unit]: the answer itself, or for a
+     * [perEach] question its inverse (400 g a can is g worth 1/400 can), the way the catalog
+     * stores a counted ingredient's weight or volume. The converter scales that unit to the rest
+     * of its dimension, so kg and oz convert too.
+     */
+    fun factorFor(answer: Double): Double = if (perEach) 1 / answer else answer
 
     companion object {
         /** Longest answer the field takes. */
