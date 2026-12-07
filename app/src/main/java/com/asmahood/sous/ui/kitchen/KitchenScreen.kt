@@ -24,13 +24,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -84,16 +82,15 @@ internal fun KitchenScreen(
     onAddItem: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier,
         topBar = {
+            // No scroll behaviour: the bar would tint on scroll while the tabs under it don't.
             Column {
                 TopAppBar(
                     title = {
                         Text(stringResource(R.string.tab_kitchen), modifier = Modifier.semantics { heading() })
                     },
-                    scrollBehavior = scrollBehavior,
                 )
                 PrimaryTabRow(selectedTabIndex = state.selected.ordinal) {
                     KitchenTab.entries.forEach { tab ->
