@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.recipe.RecipeField
@@ -37,6 +40,10 @@ class RecipeFormScreenTest {
     private var closes = 0
     private var saves = 0
     private val typeChanges = mutableListOf<RecipeType>()
+    private var addedLines = 0
+    private var linesFocused = 0
+    private val removedLines = mutableListOf<Long>()
+    private val lineChanges = mutableListOf<Pair<Long, String>>()
 
     private fun show(state: RecipeFormUiState) {
         composeRule.setContent {
@@ -47,6 +54,10 @@ class RecipeFormScreenTest {
                         onClose = { closes++ },
                         onSave = { saves++ },
                         onTypeChange = { typeChanges += it },
+                        onAddLine = { addedLines++ },
+                        onLineChange = { id, text -> lineChanges += id to text },
+                        onRemoveLine = { removedLines += it },
+                        onLineFocused = { linesFocused++ },
                     ),
                 )
             }
@@ -102,7 +113,6 @@ class RecipeFormScreenTest {
 
         composeRule.onAllNodesWithText(string(R.string.recipe_form_required)).assertCountEquals(2)
         composeRule.onNodeWithText(string(R.string.recipe_form_ingredients_missing)).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.recipe_form_no_ingredients)).assertDoesNotExist()
     }
 
     @Test
@@ -110,7 +120,78 @@ class RecipeFormScreenTest {
         show(untouched)
 
         composeRule.onNodeWithText(string(R.string.recipe_form_required)).assertDoesNotExist()
-        composeRule.onNodeWithText(string(R.string.recipe_form_no_ingredients)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_ingredients_missing)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_line_unlinked)).assertDoesNotExist()
+    }
+
+    private fun withLines(vararg texts: String, unlinked: List<Int> = emptyList()) = RecipeFormUiState(
+        form = RecipeFormFields(lines = texts.mapIndexed { i, text -> IngredientLineRow(i.toLong(), text) }),
+        isDirty = true,
+        unlinkedLines = unlinked,
+    )
+
+    @Test
+    fun `each line shows its parsed parts`() {
+        show(withLines("2 cloves garlic, minced", "1½ cups rice", "2-3 tbsp butter", "1 L stock"))
+
+        composeRule.onNodeWithText("2 clove · garlic · minced").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1½ cup · rice").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2–3 tbsp · butter").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 L · stock").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a line without an amount shows To taste`() {
+        show(withLines("salt"))
+
+        composeRule.onNodeWithText("${string(R.string.recipe_line_to_taste)} · salt").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the parsed parts read with their names`() {
+        show(withLines("2 cloves garlic, minced"))
+
+        composeRule.onNodeWithContentDescription("Amount 2 clove, ingredient garlic, note minced")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `a blank line shows no parsed parts`() {
+        show(withLines(""))
+
+        composeRule.onNodeWithText(string(R.string.recipe_line_to_taste), substring = true).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_line_remove_blank)).assertExists()
+    }
+
+    @Test
+    fun `typing, adding and removing lines call through`() {
+        show(withLines("2 cloves garlic", "salt"))
+
+        composeRule.onNodeWithText("salt").performTextReplacement("sea salt")
+        composeRule.onNodeWithContentDescription("Remove 2 cloves garlic").performScrollTo().performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_form_add_ingredient)).performScrollTo().performClick()
+
+        assertEquals(listOf(1L to "sea salt"), lineChanges)
+        assertEquals(listOf(0L), removedLines)
+        assertEquals(1, addedLines)
+    }
+
+    @Test
+    fun `the row asked for takes focus, once`() {
+        show(withLines("salt", "pepper").copy(focusLineId = 1))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("pepper").assertIsFocused()
+        composeRule.onNodeWithText("salt").assertIsNotFocused()
+        assertEquals(1, linesFocused)
+    }
+
+    @Test
+    fun `unlinked lines are highlighted`() {
+        show(withLines("500 g shrimp", "salt", "pepper", unlinked = listOf(0, 2)))
+
+        composeRule.onAllNodesWithText(string(R.string.recipe_line_unlinked)).assertCountEquals(2)
     }
 
     @Test

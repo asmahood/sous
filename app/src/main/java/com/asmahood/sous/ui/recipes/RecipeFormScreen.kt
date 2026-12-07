@@ -4,14 +4,17 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,13 +35,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -60,6 +67,7 @@ import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.recipes.ParsedIngredientLine
 import com.asmahood.sous.ui.components.DiscardChangesDialog
 import com.asmahood.sous.ui.ingredient.SectionLabel
 import com.asmahood.sous.ui.theme.SousTheme
@@ -104,6 +112,11 @@ fun RecipeFormScreen(
             onCookMinutesChange = viewModel::onCookMinutesChange,
             onLeftoversKeepDaysChange = viewModel::onLeftoversKeepDaysChange,
             onFreezesWellChange = viewModel::onFreezesWellChange,
+            onAddLine = viewModel::onAddLine,
+            onLineChange = viewModel::onLineChange,
+            onRemoveLine = viewModel::onRemoveLine,
+            onLineNext = viewModel::onLineNext,
+            onLineFocused = viewModel::onLineFocused,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -121,6 +134,11 @@ internal data class RecipeFormActions(
     val onCookMinutesChange: (String) -> Unit = {},
     val onLeftoversKeepDaysChange: (String) -> Unit = {},
     val onFreezesWellChange: (Boolean) -> Unit = {},
+    val onAddLine: () -> Unit = {},
+    val onLineChange: (id: Long, text: String) -> Unit = { _, _ -> },
+    val onRemoveLine: (id: Long) -> Unit = {},
+    val onLineNext: (id: Long) -> Unit = {},
+    val onLineFocused: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -186,7 +204,7 @@ internal fun RecipeFormScreen(
             // Photo (#104) goes here or beside the name once its position is designed.
             BasicsSection(state, actions)
             // Cuisine, main protein and tags (#116) go here.
-            IngredientsSection(missing = RecipeField.INGREDIENTS in state.missing)
+            IngredientsSection(state, actions)
             // Steps (#103) go here.
         }
     }
@@ -315,21 +333,110 @@ private fun FreezesWellSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Un
     }
 }
 
-/** The ingredient lines (#102 fills this in); for now it only says there are none. */
+/**
+ * The ingredient lines: one text field per line, with its parsed parts underneath. Linking each
+ * line to a catalog ingredient (#108) and marking it optional (#111) slot into [IngredientLine].
+ */
 @Composable
-private fun IngredientsSection(missing: Boolean) {
+private fun IngredientsSection(state: RecipeFormUiState, actions: RecipeFormActions) {
+    val lines = state.form.lines
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.recipe_form_ingredients))
-        if (missing) {
+        if (RecipeField.INGREDIENTS in state.missing) {
             ErrorText(stringResource(R.string.recipe_form_ingredients_missing))
-        } else {
-            Text(
-                text = stringResource(R.string.recipe_form_no_ingredients),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        }
+        lines.forEachIndexed { index, row ->
+            key(row.id) {
+                IngredientLine(
+                    row = row,
+                    isLast = index == lines.lastIndex,
+                    unlinked = index in state.unlinkedLines,
+                    requestFocus = row.id == state.focusLineId,
+                    actions = actions,
+                )
+            }
+        }
+        TextButton(onClick = actions.onAddLine) {
+            Icon(painter = painterResource(R.drawable.ic_add), contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.recipe_form_add_ingredient))
         }
     }
+}
+
+@Composable
+private fun IngredientLine(
+    row: IngredientLineRow,
+    isLast: Boolean,
+    unlinked: Boolean,
+    requestFocus: Boolean,
+    actions: RecipeFormActions,
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(requestFocus) {
+        if (!requestFocus) return@LaunchedEffect
+        // The row may only just have been added; wait a frame for its field to be placed.
+        withFrameNanos {}
+        focusRequester.requestFocus()
+        actions.onLineFocused()
+    }
+    // Next from the last row adds another; a blank last row has nothing to follow, so it's Done.
+    val imeAction = if (isLast && row.text.isBlank()) ImeAction.Done else ImeAction.Next
+    Row(verticalAlignment = Alignment.Top) {
+        OutlinedTextField(
+            value = row.text,
+            onValueChange = { actions.onLineChange(row.id, it) },
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester),
+            placeholder = { Text(stringResource(R.string.recipe_line_placeholder)) },
+            singleLine = true,
+            isError = unlinked,
+            supportingText = if (row.parsed != null || unlinked) {
+                {
+                    Column {
+                        row.parsed?.let { ParsedParts(it) }
+                        if (unlinked) ErrorText(stringResource(R.string.recipe_line_unlinked))
+                    }
+                }
+            } else {
+                null
+            },
+            keyboardOptions = KeyboardOptions(imeAction = imeAction),
+            keyboardActions = KeyboardActions(onNext = { actions.onLineNext(row.id) }),
+        )
+        val removeLabel = if (row.text.isBlank()) {
+            stringResource(R.string.recipe_line_remove_blank)
+        } else {
+            stringResource(R.string.recipe_line_remove, row.text.trim())
+        }
+        // Lines up with the text field's 56dp box rather than the row with its supporting text.
+        IconButton(onClick = { actions.onRemoveLine(row.id) }, modifier = Modifier.padding(top = 4.dp)) {
+            Icon(painter = painterResource(R.drawable.ic_close), contentDescription = removeLabel)
+        }
+    }
+}
+
+/** "2 clove · garlic · minced", or "To taste · salt" for a line without an amount. */
+@Composable
+private fun ParsedParts(line: ParsedIngredientLine) {
+    val amount = IngredientLineText.amount(line)
+    val shownAmount = amount ?: stringResource(R.string.recipe_line_to_taste)
+    val ingredient = line.ingredient.takeIf { it.isNotBlank() }
+    val parts = listOfNotNull(shownAmount, ingredient, line.prepNote)
+    val description = listOfNotNull(
+        amount?.let { stringResource(R.string.recipe_line_amount_description, it) } ?: shownAmount,
+        ingredient?.let { stringResource(R.string.recipe_line_ingredient_description, it) },
+        line.prepNote?.let { stringResource(R.string.recipe_line_note_description, it) },
+    ).joinToString(", ")
+    Text(
+        text = parts.joinToString(" · "),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.semantics { contentDescription = description },
+    )
 }
 
 /** "Required" under a field the last Save found empty; null when it isn't. */
@@ -379,6 +486,35 @@ private fun RecipeFormFilledPreview() {
                 freezesWell = true,
             ),
             isDirty = true,
+        ),
+    )
+}
+
+private fun lines(vararg texts: String) = texts.mapIndexed { i, text -> IngredientLineRow(i.toLong(), text) }
+
+@PreviewLightDark
+@Composable
+private fun RecipeFormLinesPreview() {
+    Preview(
+        RecipeFormUiState(
+            form = RecipeFormFields(
+                name = "Garlic butter shrimp",
+                servings = "4",
+                lines = lines("2 cloves garlic, minced", "1½ cups rice", "2-3 tbsp butter (room temperature)", "salt", ""),
+            ),
+            isDirty = true,
+        ),
+    )
+}
+
+@PreviewLightDark
+@Composable
+private fun RecipeFormUnlinkedPreview() {
+    Preview(
+        RecipeFormUiState(
+            form = RecipeFormFields(name = "Garlic butter shrimp", servings = "4", lines = lines("500 g shrimp", "salt")),
+            isDirty = true,
+            unlinkedLines = listOf(0, 1),
         ),
     )
 }

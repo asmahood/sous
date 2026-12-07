@@ -184,7 +184,15 @@
     <string name="recipe_form_leftovers_keep">Leftovers keep (days)</string>
     <string name="recipe_form_freezes_well">Freezes well</string>
     <string name="recipe_form_ingredients">Ingredients</string>
-    <string name="recipe_form_no_ingredients">No ingredients yet</string>
+    <string name="recipe_form_add_ingredient">Add ingredient</string>
+    <string name="recipe_line_placeholder">e.g. 2 cloves garlic, minced</string>
+    <string name="recipe_line_remove">Remove %1$s</string>
+    <string name="recipe_line_remove_blank">Remove empty ingredient line</string>
+    <string name="recipe_line_to_taste">To taste</string>
+    <string name="recipe_line_unlinked">Not linked to an ingredient</string>
+    <string name="recipe_line_amount_description">Amount %1$s</string>
+    <string name="recipe_line_ingredient_description">ingredient %1$s</string>
+    <string name="recipe_line_note_description">note %1$s</string>
     <string name="recipe_form_required">Required</string>
     <string name="recipe_form_ingredients_missing">Add at least one ingredient</string>
     <string name="recipe_form_discard_text">What you’ve entered will be lost.</string>

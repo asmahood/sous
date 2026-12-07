@@ -29,6 +29,9 @@ class RecipeFormViewModel @Inject constructor(
 
     private val initialForm = RecipeFormFields()
 
+    /** The id for the next ingredient row; ids are never reused within a form. */
+    private var nextLineId = 0L
+
     /** Compose state, so text fields update synchronously while typing. */
     var uiState by mutableStateOf(RecipeFormUiState(form = initialForm))
         private set
@@ -54,6 +57,53 @@ class RecipeFormViewModel @Inject constructor(
 
     fun onFreezesWellChange(freezesWell: Boolean) = updateForm(uiState.form.copy(freezesWell = freezesWell))
 
+    /** Adds an empty row at the end and focuses it. */
+    fun onAddLine() {
+        val row = IngredientLineRow(id = nextLineId++)
+        updateForm(uiState.form.copy(lines = uiState.form.lines + row), RecipeField.INGREDIENTS)
+        uiState = uiState.copy(focusLineId = row.id)
+    }
+
+    fun onLineChange(id: Long, text: String) {
+        val lines = uiState.form.lines
+        val index = lines.indexOfFirst { it.id == id }
+        if (index < 0) return
+        updateForm(
+            uiState.form.copy(lines = lines.map { if (it.id == id) it.copy(text = text) else it }),
+            RecipeField.INGREDIENTS,
+        )
+        uiState = uiState.copy(unlinkedLines = uiState.unlinkedLines - index)
+    }
+
+    fun onRemoveLine(id: Long) {
+        val lines = uiState.form.lines
+        val index = lines.indexOfFirst { it.id == id }
+        if (index < 0) return
+        updateForm(uiState.form.copy(lines = lines.filterNot { it.id == id }))
+        uiState = uiState.copy(
+            unlinkedLines = uiState.unlinkedLines.filter { it != index }.map { if (it > index) it - 1 else it },
+        )
+    }
+
+    /**
+     * The keyboard's Next on a row: from the last row, adds a new one unless the last is blank;
+     * from any other row, moves to the next.
+     */
+    fun onLineNext(id: Long) {
+        val lines = uiState.form.lines
+        val index = lines.indexOfFirst { it.id == id }
+        when {
+            index < 0 -> return
+            index < lines.lastIndex -> uiState = uiState.copy(focusLineId = lines[index + 1].id)
+            lines[index].text.isNotBlank() -> onAddLine()
+        }
+    }
+
+    /** The screen has moved focus to [RecipeFormUiState.focusLineId]. */
+    fun onLineFocused() {
+        uiState = uiState.copy(focusLineId = null)
+    }
+
     fun save() {
         val state = uiState
         if (state.isSaving || state.savedId != null) return
@@ -78,7 +128,7 @@ class RecipeFormViewModel @Inject constructor(
     private fun updateForm(form: RecipeFormFields, edited: RecipeField? = null) {
         uiState = uiState.copy(
             form = form,
-            isDirty = form != initialForm,
+            isDirty = form.content() != initialForm.content(),
             missing = if (edited == null) uiState.missing else uiState.missing - edited,
         )
     }

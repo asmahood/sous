@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.recipes
 
 import android.database.sqlite.SQLiteException
+import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
@@ -189,5 +190,182 @@ class RecipeFormViewModelTest {
         assertTrue(vm.uiState.isDirty)
         assertNull(vm.uiState.savedId)
         assertFalse(vm.uiState.isSaving)
+    }
+
+    // ---- Ingredient lines ----------------------------------------------------------------
+
+    private fun RecipeFormViewModel.lineTexts() = uiState.form.lines.map { it.text }
+
+    /** Adds a row and types [text] into it; returns the row's id. */
+    private fun RecipeFormViewModel.addLine(text: String): Long {
+        onAddLine()
+        val id = uiState.form.lines.last().id
+        onLineChange(id, text)
+        return id
+    }
+
+    @Test
+    fun `opens with no ingredient lines`() {
+        assertTrue(viewModel().uiState.form.lines.isEmpty())
+    }
+
+    @Test
+    fun `adding a line appends an empty row and asks for focus on it`() {
+        val vm = viewModel()
+
+        vm.onAddLine()
+        vm.onAddLine()
+
+        val lines = vm.uiState.form.lines
+        assertEquals(listOf("", ""), vm.lineTexts())
+        assertEquals(2, lines.map { it.id }.toSet().size)
+        assertEquals(lines.last().id, vm.uiState.focusLineId)
+
+        vm.onLineFocused()
+        assertNull(vm.uiState.focusLineId)
+    }
+
+    @Test
+    fun `typing a line parses it into its parts`() {
+        val vm = viewModel()
+
+        vm.addLine("2 cloves garlic, minced")
+
+        val parsed = vm.uiState.form.lines.single().parsed!!
+        assertEquals(2.0, parsed.amount!!, 0.0)
+        assertEquals("clove", parsed.unit)
+        assertEquals("garlic", parsed.ingredient)
+        assertEquals("minced", parsed.prepNote)
+    }
+
+    @Test
+    fun `a blank row has no parsed parts`() {
+        val vm = viewModel()
+
+        vm.addLine("   ")
+
+        assertNull(vm.uiState.form.lines.single().parsed)
+    }
+
+    @Test
+    fun `editing and removing a line change only that row`() {
+        val vm = viewModel()
+        val garlic = vm.addLine("garlic")
+        vm.addLine("salt")
+        val pepper = vm.addLine("pepper")
+
+        vm.onLineChange(garlic, "2 cloves garlic")
+        vm.onRemoveLine(pepper)
+
+        assertEquals(listOf("2 cloves garlic", "salt"), vm.lineTexts())
+    }
+
+    @Test
+    fun `Next on the last line adds a row, unless the last line is blank`() {
+        val vm = viewModel()
+        val salt = vm.addLine("salt")
+
+        vm.onLineNext(salt)
+        assertEquals(listOf("salt", ""), vm.lineTexts())
+        val blank = vm.uiState.form.lines.last().id
+        assertEquals(blank, vm.uiState.focusLineId)
+
+        vm.onLineFocused()
+        vm.onLineNext(blank)
+        assertEquals(listOf("salt", ""), vm.lineTexts())
+        assertNull(vm.uiState.focusLineId)
+    }
+
+    @Test
+    fun `Next on an earlier line moves to the next one`() {
+        val vm = viewModel()
+        val salt = vm.addLine("salt")
+        val pepper = vm.addLine("pepper")
+        vm.onLineFocused()
+
+        vm.onLineNext(salt)
+
+        assertEquals(listOf("salt", "pepper"), vm.lineTexts())
+        assertEquals(pepper, vm.uiState.focusLineId)
+    }
+
+    @Test
+    fun `blank rows alone don't make the form dirty`() {
+        val vm = viewModel()
+
+        vm.onAddLine()
+        assertFalse(vm.uiState.isDirty)
+
+        val id = vm.uiState.form.lines.single().id
+        vm.onLineChange(id, "salt")
+        assertTrue(vm.uiState.isDirty)
+
+        vm.onRemoveLine(id)
+        assertFalse(vm.uiState.isDirty)
+    }
+
+    @Test
+    fun `saves every row in order with its parsed parts, a blank amount as to taste`() = runTest {
+        val vm = viewModel()
+        vm.addLine("2 cloves garlic, minced")
+        vm.addLine("")
+        vm.addLine("salt")
+        vm.addLine("2-3 tbsp butter (optional)")
+
+        vm.save()
+
+        assertEquals(
+            listOf(
+                IngredientLineDraft("2 cloves garlic, minced", amount = 2.0, unit = "clove", prepNote = "minced"),
+                IngredientLineDraft(""),
+                IngredientLineDraft("salt"),
+                IngredientLineDraft("2-3 tbsp butter (optional)", amount = 2.0, unit = "tbsp", optional = true),
+            ),
+            repository.createdDrafts.single().lines,
+        )
+        assertNull(repository.createdDrafts.single().lines.single { it.originalText == "salt" }.ingredientId)
+    }
+
+    @Test
+    fun `adding or editing a line clears the ingredients highlight`() = runTest {
+        repository.nextSaveResult = { SaveRecipeResult.Invalid(setOf(RecipeField.NAME, RecipeField.INGREDIENTS)) }
+        val vm = viewModel()
+        vm.save()
+
+        vm.onAddLine()
+        assertEquals(setOf(RecipeField.NAME), vm.uiState.missing)
+
+        vm.save()
+        vm.onLineChange(vm.uiState.form.lines.single().id, "salt")
+        assertEquals(setOf(RecipeField.NAME), vm.uiState.missing)
+    }
+
+    @Test
+    fun `editing an unlinked line clears its highlight only`() = runTest {
+        val vm = viewModel()
+        val garlic = vm.addLine("garlic")
+        vm.addLine("salt")
+        repository.nextSaveResult = { SaveRecipeResult.Invalid(unlinkedLines = listOf(0, 1)) }
+        vm.save()
+
+        vm.onLineChange(garlic, "2 cloves garlic")
+
+        assertEquals(listOf(1), vm.uiState.unlinkedLines)
+    }
+
+    @Test
+    fun `removing a line moves the later unlinked highlights up`() = runTest {
+        val vm = viewModel()
+        vm.addLine("garlic")
+        val salt = vm.addLine("salt")
+        vm.addLine("pepper")
+        vm.addLine("oil")
+        repository.nextSaveResult = { SaveRecipeResult.Invalid(unlinkedLines = listOf(0, 1, 3)) }
+        vm.save()
+
+        vm.onRemoveLine(salt)
+
+        assertEquals(listOf("garlic", "pepper", "oil"), vm.lineTexts())
+        assertEquals(listOf(0, 2), vm.uiState.unlinkedLines)
     }
 }
