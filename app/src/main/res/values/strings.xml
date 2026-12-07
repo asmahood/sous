@@ -12,6 +12,7 @@
     <string name="title_new_ingredient">New ingredient</string>
     <string name="title_new_recipe">New recipe</string>
     <string name="title_edit_recipe">Edit recipe</string>
+    <string name="title_add_item">Add item</string>
 
     <string name="action_back">Back</string>
     <string name="action_open_catalog">Ingredient catalog</string>
@@ -288,4 +289,26 @@
     <string name="kitchen_empty_freezer_title">Nothing in the freezer yet</string>
     <string name="kitchen_empty_all_title">Your kitchen is empty</string>
     <string name="kitchen_empty_body">Items you add show up here with their use-by dates.</string>
+
+    <!-- Add item -->
+    <string name="add_item_search_prompt">Search for what you’re adding, or add a new ingredient.</string>
+    <string name="add_item_change">Change</string>
+    <string name="add_item_amount">Amount</string>
+    <string name="add_item_unit">Unit</string>
+    <string name="add_item_level">Level</string>
+    <string name="add_item_location">Location</string>
+    <string name="add_item_opened">Already opened</string>
+    <plurals name="add_item_opened_hint">
+        <item quantity="one">Keeps %d day once opened</item>
+        <item quantity="other">Keeps %d days once opened</item>
+    </plurals>
+    <!-- %1$s is the ingredient, %2$s the location in lower case ("pantry"). -->
+    <string name="add_item_needs_use_by">%1$s isn’t usually kept in the %2$s. Choose another location or set a use-by date.</string>
+    <string name="add_item_use_by">Use-by</string>
+    <string name="add_item_use_by_pick">Pick a date</string>
+    <!-- %1$s is the unit that failed, %2$s the ingredient's base unit ("g"). -->
+    <string name="add_item_unit_unconvertible">Can’t convert %1$s to %2$s. Use %2$s or a unit it knows.</string>
+    <string name="add_item_msg_save_failed">Couldn’t save the item. Try again.</string>
+    <string name="add_item_msg_ingredient_gone">That ingredient no longer exists. Pick another.</string>
+    <string name="add_item_discard_text">The item you’re adding will be lost.</string>
 </resources>

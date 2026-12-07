@@ -1,0 +1,166 @@
+package com.asmahood.sous.ui.kitchen
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.R
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.ShelfLifeSource
+import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.ui.ingredient.IngredientPickerRow
+import com.asmahood.sous.ui.theme.SousTheme
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en")
+class AddItemScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
+
+    private val picks = mutableListOf<Long>()
+    private val addedNew = mutableListOf<String>()
+    private var changeTaps = 0
+    private var closeTaps = 0
+    private val opened = mutableListOf<Boolean>()
+
+    private fun show(state: AddItemUiState) {
+        composeRule.setContent {
+            SousTheme {
+                AddItemScreen(
+                    state = state,
+                    actions = AddItemActions(
+                        onClose = { closeTaps++ },
+                        onPick = { picks += it },
+                        onAddNewIngredient = { addedNew += it },
+                        onChangeIngredient = { changeTaps++ },
+                        onAlreadyOpenedChange = { opened += it },
+                    ),
+                    today = LocalDate.of(2026, 12, 7),
+                )
+            }
+        }
+    }
+
+    private fun ingredient(trackingMode: TrackingMode, openedDays: Int? = null) = Ingredient(
+        id = 1,
+        name = "Salsa",
+        categoryId = 1,
+        trackingMode = trackingMode,
+        baseUnit = BaseUnit.GRAM,
+        usualLocation = Location.PANTRY,
+        pantryDays = 365,
+        openedDays = openedDays,
+        openedLocation = Location.FRIDGE,
+        shelfLifeSource = ShelfLifeSource.CUSTOM,
+    )
+
+    private fun form(ingredient: Ingredient, state: AddItemUiState = AddItemUiState()) = state.copy(
+        searching = false,
+        picked = AddItemIngredient(ingredient, "Condiments", listOf("g", "kg")),
+        unit = "g",
+        location = Location.PANTRY,
+    )
+
+    @Test
+    fun `the search lists matches and offers adding the text as new`() {
+        show(AddItemUiState(query = "sal", results = listOf(IngredientPickerRow(1, "Salmon", detail = "Fish"))))
+
+        composeRule.onNodeWithText("Salmon").performClick()
+        composeRule.onNodeWithText(string(R.string.picker_add_as_new, "sal")).performClick()
+
+        assertEquals(listOf(1L), picks)
+        assertEquals(listOf("sal"), addedNew)
+        // No Save while searching.
+        composeRule.onNodeWithText(string(R.string.action_save)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `closing with nothing picked closes straight away`() {
+        show(AddItemUiState())
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+
+        assertEquals(1, closeTaps)
+    }
+
+    @Test
+    fun `an exact ingredient takes an amount and a unit`() {
+        show(form(ingredient(TrackingMode.EXACT)))
+
+        composeRule.onNodeWithText("Salsa").assertExists()
+        composeRule.onNode(hasText(string(R.string.add_item_amount)) and hasSetTextAction()).assertExists()
+        composeRule.onNodeWithText(string(R.string.add_item_unit)).assertExists()
+        composeRule.onNodeWithText(string(R.string.add_item_level).uppercase()).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.action_save)).assertIsNotEnabled()
+        composeRule.onNode(hasText(string(R.string.location_pantry)) and isSelectable()).assertIsSelected()
+
+        composeRule.onNodeWithText(string(R.string.add_item_change)).performClick()
+        assertEquals(1, changeTaps)
+    }
+
+    @Test
+    fun `a level ingredient takes a level and can save`() {
+        show(form(ingredient(TrackingMode.LEVEL)))
+
+        composeRule.onNode(hasText(string(R.string.level_full)) and isSelectable()).assertIsSelected()
+        composeRule.onNode(hasText(string(R.string.add_item_amount)) and hasSetTextAction()).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.action_save)).assertIsEnabled()
+    }
+
+    @Test
+    fun `Already opened shows only when opening matters`() {
+        show(form(ingredient(TrackingMode.LEVEL)))
+        composeRule.onNodeWithText(string(R.string.add_item_opened)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Already opened toggles`() {
+        show(form(ingredient(TrackingMode.LEVEL, openedDays = 14)))
+
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.add_item_opened_hint, 14, 14)).assertExists()
+        composeRule.onNodeWithText(string(R.string.add_item_opened)).performClick()
+
+        assertEquals(listOf(true), opened)
+    }
+
+    @Test
+    fun `a location the ingredient isn't kept at asks for a use-by`() {
+        show(form(ingredient(TrackingMode.LEVEL), AddItemUiState(needsUseBy = true)))
+
+        composeRule.onNodeWithText(string(R.string.add_item_needs_use_by, "Salsa", "pantry")).assertExists()
+        composeRule.onNodeWithText(string(R.string.add_item_use_by_pick)).assertExists()
+        composeRule.onNodeWithText(string(R.string.action_save)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a unit that couldn't be converted says so`() {
+        show(
+            form(ingredient(TrackingMode.EXACT), AddItemUiState(conversionFailed = true, unconvertibleUnit = "cup")),
+        )
+
+        composeRule.onNodeWithText(string(R.string.add_item_unit_unconvertible, "cup", "g")).assertExists()
+    }
+}

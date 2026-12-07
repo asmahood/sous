@@ -10,6 +10,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -77,7 +80,7 @@ class SousNavHostTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    private fun string(@StringRes id: Int) = context.getString(id)
+    private fun string(@StringRes id: Int, vararg args: Any) = context.getString(id, *args)
 
     private fun tab(tab: TopLevelTab): SemanticsMatcher = hasText(string(tab.label)) and isSelectable()
 
@@ -242,6 +245,77 @@ class SousNavHostTest {
 
         composeRule.onNode(title(R.string.title_edit_recipe)).assertIsDisplayed()
         assertEquals(RecipeForm(id), navController.currentBackStackEntry?.toRoute<RecipeForm>())
+    }
+
+    private fun addItemButton() =
+        // The extended FAB keeps its label out of the merged tree, so click the label itself.
+        composeRule.onNodeWithText(string(R.string.kitchen_action_add_item), useUnmergedTree = true)
+
+    private fun waitForNode(matcher: SemanticsMatcher) = composeRule.waitUntil(timeoutMillis = 5_000) {
+        composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun `add item opens from the kitchen without the bottom bar and closing returns to the kitchen`() {
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        addItemButton().performClick()
+
+        composeRule.onNode(title(R.string.title_add_item)).assertIsDisplayed()
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+        assertEquals(true, navController.currentDestination?.hasRoute<AddItem>())
+
+        // Nothing picked, so it closes without asking.
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+
+        composeRule.onNode(title(R.string.tab_kitchen)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).assertIsSelected()
+    }
+
+    @Test
+    fun `saving an item returns to the kitchen, which lists it`() {
+        runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            // Through the repository, so search finds it.
+            catalog.addIngredient(ingredient(produce, name = "Garlic").toModel())
+        }
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        addItemButton().performClick()
+
+        composeRule.onNode(hasSetTextAction()).performTextInput("garl")
+        val row = hasText("Garlic") and hasClickAction()
+        waitForNode(row)
+        composeRule.onNode(row).performClick()
+        val amount = hasText(string(R.string.add_item_amount)) and hasSetTextAction()
+        waitForNode(amount)
+        composeRule.onNode(amount).performTextInput("2")
+        composeRule.onNodeWithText(string(R.string.action_save)).performClick()
+
+        // The save runs on the database's thread before the screen closes.
+        waitForNode(title(R.string.tab_kitchen))
+        assertEquals(true, navController.currentDestination?.hasRoute<KitchenHome>())
+        waitForNode(hasText("Garlic"))
+    }
+
+    @Test
+    fun `add as new opens New ingredient, and the ingredient it returns is picked`() {
+        val id = runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            ingredientDao.insert(ingredient(produce, name = "Dragon fruit"))
+        }
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        addItemButton().performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput("lychee")
+        composeRule.onNodeWithText(string(R.string.picker_add_as_new, "lychee")).performClick()
+
+        composeRule.onNode(title(R.string.title_new_ingredient)).assertIsDisplayed()
+        assertEquals(NewIngredient("lychee"), navController.currentBackStackEntry?.toRoute<NewIngredient>())
+
+        // As if New ingredient saved it.
+        composeRule.runOnUiThread { navController.returnNewIngredient(id) }
+
+        composeRule.onNode(title(R.string.title_add_item)).assertIsDisplayed()
+        waitForNode(hasText("Dragon fruit"))
+        composeRule.onNodeWithText(string(R.string.add_item_change)).assertIsDisplayed()
     }
 
     @Test
