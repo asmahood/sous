@@ -2,6 +2,8 @@ package com.asmahood.sous
 
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.dao.IngredientDao
+import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.data.inventory.OfflineInventoryRepository
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -42,6 +44,12 @@ class HiltGraphTest {
     lateinit var sameSettingsRepository: SettingsRepository
 
     @Inject
+    lateinit var inventoryRepository: InventoryRepository
+
+    @Inject
+    lateinit var sameInventoryRepository: InventoryRepository
+
+    @Inject
     lateinit var database: SousDatabase
 
     @Inject
@@ -61,6 +69,12 @@ class HiltGraphTest {
     fun `settings repository is a datastore-backed singleton`() {
         assertTrue(settingsRepository is OfflineSettingsRepository)
         assertSame(settingsRepository, sameSettingsRepository)
+    }
+
+    @Test
+    fun `inventory repository is a room-backed singleton`() {
+        assertTrue(inventoryRepository is OfflineInventoryRepository)
+        assertSame(inventoryRepository, sameInventoryRepository)
     }
 
     @Test

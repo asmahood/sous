@@ -2,6 +2,8 @@ package com.asmahood.sous.di
 
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.catalog.OfflineCatalogRepository
+import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.data.inventory.OfflineInventoryRepository
 import com.asmahood.sous.data.recipe.FileRecipePhotos
 import com.asmahood.sous.data.recipe.OfflineRecipeRepository
 import com.asmahood.sous.data.recipe.RecipePhotos
@@ -34,4 +36,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindTagRepository(impl: OfflineTagRepository): TagRepository
+
+    @Binds
+    abstract fun bindInventoryRepository(impl: OfflineInventoryRepository): InventoryRepository
 }
