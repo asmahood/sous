@@ -11,7 +11,7 @@
         (preferencesDataStoreFile("settings") in DataStoreModule).
 
     Excluded:
-      - files/photos/ is reserved for recipe photos. Auto Backup caps each app's backup
+      - files/photos/ is reserved for recipe photos (RecipePhotos.DIRECTORY). Auto Backup caps each app's backup
         size, so photos are deliberately left out: a restore brings recipes back without
         their photos. Store recipe photos there, not anywhere else under files/.
 

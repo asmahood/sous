@@ -1,24 +1,169 @@
 package com.asmahood.sous.data.recipe
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import androidx.core.content.FileProvider
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.IOException
+import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Recipe photo files, by the path a recipe stores. */
+/**
+ * Recipe photo files, by the path a recipe stores.
+ *
+ * Photos live in [DIRECTORY] under the app's files directory, which the backup rules leave out
+ * (res/xml/data_extraction_rules.xml and backup_rules.xml).
+ */
 interface RecipePhotos {
+    /**
+     * Imports the image at [uri] (a photo picker result or a file) as a new photo, returning its
+     * path; null if it can't be read as an image. Nothing is left behind if it fails or the caller
+     * is cancelled.
+     */
+    suspend fun import(uri: Uri): String?
+
+    /**
+     * The uri the camera app writes a capture to (TakePicture). It's always the same file, so a
+     * capture still arrives if the app was stopped while the camera was open.
+     */
+    fun captureUri(): Uri
+
+    /**
+     * Imports the camera's capture like [import] and deletes the capture file, whether or not it
+     * imports. Returns null if there's no capture or it can't be read.
+     */
+    suspend fun importCapture(): String?
+
+    /** Deletes the camera's capture file, after a cancelled capture; nothing happens if there's none. */
+    suspend fun discardCapture()
+
     /** Copies the photo at [path] to a new file beside it; returns its path, or null if there's no file. */
     suspend fun copy(path: String): String?
 
     /** Deletes the photo at [path]; nothing happens if there's no file. */
     suspend fun delete(path: String)
+
+    /** Deletes the photo at [path] without waiting, for callers that can't suspend (ViewModel.onCleared). */
+    fun deleteInBackground(path: String)
+
+    /**
+     * Deletes photos not in [referenced] that were last written before [olderThan]: files left by a
+     * form that never saved, for example when the app was stopped while it was open.
+     */
+    suspend fun deleteUnreferenced(referenced: Set<String>, olderThan: Instant)
+
+    companion object {
+        /** The photos directory under the app's files directory. */
+        const val DIRECTORY = "photos"
+
+        /** The longest edge, in pixels, an imported photo is scaled down to. */
+        const val MAX_EDGE_PX = 2048
+
+        /** JPEG quality imported photos are saved at. */
+        const val JPEG_QUALITY = 85
+    }
 }
 
 /** [RecipePhotos] on the local file system. */
 @Singleton
-class FileRecipePhotos @Inject constructor() : RecipePhotos {
+class FileRecipePhotos @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+) : RecipePhotos {
+
+    /** Runs [deleteInBackground]; it outlives any screen. */
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val photosDir: File get() = File(context.filesDir, RecipePhotos.DIRECTORY)
+
+    private val captureFile: File get() = File(File(context.cacheDir, CAPTURE_DIRECTORY), CAPTURE_NAME)
+
+    override suspend fun import(uri: Uri): String? {
+        val source = if (uri.scheme == "file") {
+            ImageDecoder.createSource(File(requireNotNull(uri.path)))
+        } else {
+            ImageDecoder.createSource(context.contentResolver, uri)
+        }
+        return importFrom(source)
+    }
+
+    override fun captureUri(): Uri {
+        val file = captureFile
+        file.parentFile?.mkdirs()
+        return FileProvider.getUriForFile(context, "${context.packageName}$AUTHORITY_SUFFIX", file)
+    }
+
+    override suspend fun importCapture(): String? {
+        val file = captureFile
+        return try {
+            if (file.isFile && file.length() > 0) importFrom(ImageDecoder.createSource(file)) else null
+        } finally {
+            // Not suspending, so it runs even when the caller was cancelled as the import finished.
+            file.delete()
+        }
+    }
+
+    override suspend fun discardCapture() {
+        withContext(Dispatchers.IO) { captureFile.delete() }
+    }
+
+    /**
+     * Decodes [source] (applying its EXIF rotation), scales it down to [RecipePhotos.MAX_EDGE_PX]
+     * and saves it as a JPEG, which also drops its metadata.
+     */
+    private suspend fun importFrom(source: ImageDecoder.Source): String? {
+        val target = File(photosDir, "${UUID.randomUUID()}.jpg")
+        var imported = false
+        try {
+            withContext(Dispatchers.IO) {
+                val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val width = info.size.width
+                    val height = info.size.height
+                    val longest = max(width, height)
+                    if (longest > RecipePhotos.MAX_EDGE_PX) {
+                        val scale = RecipePhotos.MAX_EDGE_PX.toDouble() / longest
+                        decoder.setTargetSize(
+                            (width * scale).roundToInt().coerceAtLeast(1),
+                            (height * scale).roundToInt().coerceAtLeast(1),
+                        )
+                    }
+                }
+                try {
+                    target.parentFile?.mkdirs()
+                    target.outputStream().use { out ->
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, RecipePhotos.JPEG_QUALITY, out)) {
+                            throw IOException("Couldn't encode the photo")
+                        }
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            imported = true
+            return target.path
+        } catch (e: IOException) {
+            // Not an image, or unreadable: ImageDecoder.DecodeException is an IOException.
+            return null
+        } catch (e: SecurityException) {
+            // The picker's read grant is gone.
+            return null
+        } finally {
+            if (!imported) withContext(NonCancellable + Dispatchers.IO) { target.delete() }
+        }
+    }
 
     override suspend fun copy(path: String): String? = withContext(Dispatchers.IO) {
         val source = File(path)
@@ -29,5 +174,30 @@ class FileRecipePhotos @Inject constructor() : RecipePhotos {
 
     override suspend fun delete(path: String) {
         withContext(Dispatchers.IO) { File(path).delete() }
+    }
+
+    override fun deleteInBackground(path: String) {
+        backgroundScope.launch { File(path).delete() }
+    }
+
+    override suspend fun deleteUnreferenced(referenced: Set<String>, olderThan: Instant) {
+        withContext(Dispatchers.IO) {
+            val keep = referenced.mapTo(mutableSetOf()) { File(it).absolutePath }
+            photosDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.absolutePath !in keep && file.lastModified() < olderThan.toEpochMilli()) {
+                    file.delete()
+                }
+            }
+        }
+    }
+
+    companion object {
+        /** The FileProvider authority is the package name plus this; see AndroidManifest.xml. */
+        const val AUTHORITY_SUFFIX = ".photos"
+
+        /** The camera capture's directory under the cache directory; see res/xml/photo_paths.xml. */
+        const val CAPTURE_DIRECTORY = "camera"
+
+        private const val CAPTURE_NAME = "capture.jpg"
     }
 }

@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.recipe
 
+import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.tag.OfflineTagRepository
 import com.asmahood.sous.engine.model.DishRole
@@ -12,7 +13,7 @@ import java.time.LocalDate
 
 /** A repository over [db] with the real tag repository and photo files. */
 fun recipeRepository(db: SousDatabase, clock: Clock) =
-    OfflineRecipeRepository(db, clock, OfflineTagRepository(db), FileRecipePhotos())
+    OfflineRecipeRepository(db, clock, OfflineTagRepository(db), FileRecipePhotos(ApplicationProvider.getApplicationContext()))
 
 /**
  * Meals, dishes and plan slots, written with SQL: their DAOs belong to the planning tasks.

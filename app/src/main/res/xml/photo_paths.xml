@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    FileProvider paths (AndroidManifest.xml). Only the camera capture directory is shared, so the
+    camera app can write a capture (FileRecipePhotos.CAPTURE_DIRECTORY). Saved photos in
+    files/photos/ are never shared.
+-->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

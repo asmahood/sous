@@ -6,6 +6,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.recipe.RecipePhotos
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -56,7 +57,7 @@ class BackupRulesTest {
         val includes = rules.filter { it.tag == "include" }.map { it.domain to it.path }.toSet()
         assertEquals(expectedIncludes, includes)
         // Photos live under files/photos/; no include may cover that directory.
-        val photos = "photos/recipe.jpg"
+        val photos = "${RecipePhotos.DIRECTORY}/recipe.jpg"
         assertFalse(
             rules.any { it.tag == "include" && it.domain == "file" && covers(it.path, photos) },
         )

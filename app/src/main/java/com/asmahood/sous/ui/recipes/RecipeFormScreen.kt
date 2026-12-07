@@ -1,6 +1,11 @@
 package com.asmahood.sous.ui.recipes
 
+import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -78,6 +83,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -139,6 +145,22 @@ fun RecipeFormScreen(
         }
     }
     LaunchedEffect(viewModel) {
+        viewModel.photoFailures.collect {
+            launch { snackbarHostState.showSnackbar(resources.getString(R.string.recipe_msg_photo_failed)) }
+        }
+    }
+    // The photo picker needs no storage permission; the camera app needs no CAMERA permission
+    // from us, as the manifest doesn't declare it.
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        viewModel.onPhotoPicked(it)
+    }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) {
+        viewModel.onPhotoTaken(it)
+    }
+    val packageManager = LocalContext.current.packageManager
+    val canTakePhoto = remember(packageManager) { packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(viewModel) {
         viewModel.tagSaveFailures.collect {
             launch { snackbarHostState.showSnackbar(resources.getString(R.string.recipe_msg_tags_save_failed)) }
         }
@@ -182,12 +204,26 @@ fun RecipeFormScreen(
             onTagQueryChange = viewModel::onTagQueryChange,
             onAddTag = viewModel::onAddTag,
             onRemoveTag = viewModel::onRemoveTag,
+            onChooseFromGallery = {
+                pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onTakePhoto = {
+                try {
+                    takePhoto.launch(viewModel.photoCaptureUri())
+                } catch (e: ActivityNotFoundException) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(resources.getString(R.string.recipe_msg_camera_unavailable))
+                    }
+                }
+            },
+            onRemovePhoto = viewModel::onRemovePhoto,
             onAddNewIngredient = { name ->
                 viewModel.onAddNewIngredient()
                 onAddNewIngredient(name)
             },
         ),
         snackbarHostState = snackbarHostState,
+        canTakePhoto = canTakePhoto,
         modifier = modifier,
     )
 }
@@ -239,6 +275,11 @@ internal data class RecipeFormActions(
     val onTagQueryChange: (String) -> Unit = {},
     val onAddTag: (name: String) -> Unit = {},
     val onRemoveTag: (name: String) -> Unit = {},
+    /** Opens the photo picker. */
+    val onChooseFromGallery: () -> Unit = {},
+    /** Opens the camera app. */
+    val onTakePhoto: () -> Unit = {},
+    val onRemovePhoto: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -248,6 +289,8 @@ internal fun RecipeFormScreen(
     actions: RecipeFormActions,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    /** Whether the device has a camera, so the photo menu offers Take photo. */
+    canTakePhoto: Boolean = true,
 ) {
     var confirmingDiscard by rememberSaveable { mutableStateOf(false) }
     val askBeforeClosing = state.isDirty && state.savedId == null
@@ -305,8 +348,8 @@ internal fun RecipeFormScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // One section per part of the recipe; later tasks slot theirs in where marked.
-            // Photo (#104) goes here or beside the name once its position is designed.
+            // One section per part of the recipe.
+            PhotoSection(state, actions, canTakePhoto)
             BasicsSection(state, actions)
             TaggingSection(state, actions)
             IngredientsSection(state, actions)

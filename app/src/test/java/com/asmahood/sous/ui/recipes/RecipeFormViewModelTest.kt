@@ -48,7 +48,7 @@ class RecipeFormViewModelTest {
     private val catalog = FakeCatalogRepository()
     private val tags = FakeTagRepository()
 
-    private fun viewModel() = RecipeFormViewModel(repository, catalog, tags)
+    private fun viewModel() = RecipeFormViewModel(repository, catalog, tags, FakeRecipePhotos())
 
     @Test
     fun `opens as an untouched Main with the default leftovers days`() {

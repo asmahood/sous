@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.recipes
 
 import android.database.sqlite.SQLiteException
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +11,7 @@ import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
+import com.asmahood.sous.data.recipe.RecipePhotos
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.SaveRecipeResult
 import com.asmahood.sous.data.tag.TagRepository
@@ -60,6 +62,12 @@ import kotlinx.coroutines.launch
  * change, until the user picks one. Cuisines and tags are saved through [TagRepository] once the
  * recipe has saved, using its new id. If that fails the recipe is already saved: the form stays,
  * says so, and the next Save updates that recipe instead of creating another.
+ *
+ * A photo picked or taken is imported into app storage straight away ([RecipePhotos]). The form
+ * owns that file until a Save stores it: replacing or removing it deletes it, and so does closing
+ * the form without saving. A photo a saved recipe already stores ([savedPhoto]) is never deleted
+ * here; the repository deletes it when a Save replaces it. Files left by a form the system stopped
+ * are swept up by [RecipeRepository.deleteOrphanPhotos] when the form next opens.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
@@ -67,6 +75,7 @@ class RecipeFormViewModel @Inject constructor(
     private val repository: RecipeRepository,
     private val catalog: CatalogRepository,
     private val tagRepository: TagRepository,
+    private val photos: RecipePhotos,
 ) : ViewModel() {
 
     private val initialForm = RecipeFormFields()
@@ -116,7 +125,28 @@ class RecipeFormViewModel @Inject constructor(
     /** The Add a tag field's text, feeding [RecipeFormUiState.tagSuggestions]. */
     private val tagQuery = MutableStateFlow("")
 
+    /** The photo path the saved recipe stores, if any; the form leaves that file to the repository. */
+    private var savedPhoto: String? = null
+
+    /** The photo the Save in progress is storing. */
+    private var savingPhoto: String? = null
+
+    /** The photo import running, if any; a newer pick cancels it. */
+    private var photoJob: Job? = null
+
+    private val _photoFailures = Channel<Unit>(Channel.BUFFERED)
+
+    /** Emits when a picked or taken photo can't be read; the screen says so and the photo stays as it was. */
+    val photoFailures: Flow<Unit> = _photoFailures.receiveAsFlow()
+
     init {
+        viewModelScope.launch {
+            try {
+                repository.deleteOrphanPhotos()
+            } catch (e: SQLiteException) {
+                // Best effort: the files are swept the next time the form opens.
+            }
+        }
         viewModelScope.launch {
             tagRepository.observeCuisines().collect { uiState = uiState.copy(allCuisines = it) }
         }
@@ -473,6 +503,57 @@ class RecipeFormViewModel @Inject constructor(
     }
 
     /** Sets the answer to the unit prompt with [key], shared by every row asking it. */
+    /** The uri to hand the camera app (TakePicture). */
+    fun photoCaptureUri(): Uri = photos.captureUri()
+
+    /** The photo picker's result; null when the user backed out. */
+    fun onPhotoPicked(uri: Uri?) {
+        if (uri != null) importPhoto { photos.import(uri) }
+    }
+
+    /** The camera's result: true when it wrote a photo to [photoCaptureUri]. */
+    fun onPhotoTaken(success: Boolean) {
+        if (success) {
+            importPhoto { photos.importCapture() }
+        } else {
+            viewModelScope.launch { photos.discardCapture() }
+        }
+    }
+
+    fun onRemovePhoto() {
+        photoJob?.cancel()
+        uiState = uiState.copy(photoImporting = false)
+        setPhoto(null)
+    }
+
+    /** Imports a photo with [import] and shows it in place of the current one. */
+    private fun importPhoto(import: suspend () -> String?) {
+        // A newer pick wins; the one it cancels deletes its own file.
+        photoJob?.cancel()
+        uiState = uiState.copy(photoImporting = true)
+        photoJob = viewModelScope.launch {
+            val path = import()
+            uiState = uiState.copy(photoImporting = false)
+            if (path == null) _photoFailures.send(Unit) else setPhoto(path)
+        }
+    }
+
+    /** Shows [path] as the photo, deleting the one it replaces if only this form holds it. */
+    private fun setPhoto(path: String?) {
+        val old = uiState.form.photoPath
+        if (old == path) return
+        updateForm(uiState.form.copy(photoPath = path))
+        // A Save in progress may be storing the old photo; it deletes it afterwards if not.
+        val saving = uiState.isSaving && old == savingPhoto
+        if (old != null && old != savedPhoto && !saving) viewModelScope.launch { photos.delete(old) }
+    }
+
+    override fun onCleared() {
+        // Closed without saving this photo: nothing else will ever use the file.
+        val photo = uiState.form.photoPath
+        if (photo != null && photo != savedPhoto) photos.deleteInBackground(photo)
+    }
+
     fun onUnitAnswerChange(key: UnitKey, text: String) {
         uiState = uiState.copy(unitAnswers = uiState.unitAnswers + (key to UnitPrompt.answerText(text)))
     }
@@ -481,11 +562,13 @@ class RecipeFormViewModel @Inject constructor(
         val state = uiState
         if (state.isSaving || state.savedId != null) return
         uiState = state.copy(isSaving = true)
+        savingPhoto = state.form.photoPath
         viewModelScope.launch {
             try {
                 when (val result = saveRecipe(state.form.toDraft(state.suggestedProtein))) {
                     is SaveRecipeResult.Saved -> {
                         createdId = result.id
+                        savedPhoto = state.form.photoPath
                         if (saveCuisinesAndTags(result.id, state.form)) {
                             learnUnits(state)
                             learnAliases(state.form.lines)
@@ -500,6 +583,12 @@ class RecipeFormViewModel @Inject constructor(
                 _saveFailures.send(Unit)
             } finally {
                 uiState = uiState.copy(isSaving = false)
+                // Replaced while saving and not stored after all: only this form held it.
+                val stored = savingPhoto
+                savingPhoto = null
+                if (stored != null && stored != uiState.form.photoPath && stored != savedPhoto) {
+                    photos.deleteInBackground(stored)
+                }
             }
         }
     }

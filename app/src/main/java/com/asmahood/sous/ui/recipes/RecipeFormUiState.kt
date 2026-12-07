@@ -151,6 +151,8 @@ data class RecipeFormFields(
     val suits: Set<Protein> = emptySet(),
     /** The free-form tags, in the order added. */
     val tags: List<String> = emptyList(),
+    /** The photo file, imported into app storage ([com.asmahood.sous.data.recipe.RecipePhotos]); null for none. */
+    val photoPath: String? = null,
 ) {
     /** Whether the leftovers row shows: Main and Side have leftovers, rubs and marinades don't. */
     val hasLeftovers: Boolean get() = RecipeDefaults.hasLeftovers(type)
@@ -177,6 +179,7 @@ data class RecipeFormFields(
         steps = steps.map(StepRow::text),
         mainProtein = if (hasMainProtein) mainProtein ?: suggestedProtein else null,
         suits = if (hasMainProtein) emptySet() else suits,
+        photoPath = photoPath,
     )
 
     /**
@@ -243,6 +246,8 @@ data class RecipeFormUiState(
     val tagQuery: String = "",
     /** Tags already used elsewhere matching [tagQuery], not yet on this recipe. */
     val tagSuggestions: List<String> = emptyList(),
+    /** True while a picked or taken photo is being imported. */
+    val photoImporting: Boolean = false,
     val isSaving: Boolean = false,
     /** The saved recipe's id; set once, after which the screen closes. */
     val savedId: Long? = null,
