@@ -4,28 +4,75 @@ import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
+import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.recipes.IngredientLineParser
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
+import com.asmahood.sous.engine.search.IngredientName
+import com.asmahood.sous.ui.ingredient.IngredientPickerRow
+
+/** The catalog ingredient a row is linked to. */
+data class LineLink(val ingredientId: Long, val name: String)
 
 /**
- * One ingredient row of the form: the line as typed. [id] stays the same for the life of the
- * form, so the row keeps its place and focus while rows around it are added or removed.
+ * One ingredient row of the form: the line as typed and its catalog link. [id] stays the same
+ * for the life of the form, so the row keeps its place and focus while rows around it are added
+ * or removed.
  */
-data class IngredientLineRow(val id: Long, val text: String = "") {
+data class IngredientLineRow(
+    val id: Long,
+    val text: String = "",
+    /** The linked ingredient: the suggested match, or one the user picked. Null while unlinked. */
+    val link: LineLink? = null,
+    /**
+     * The ingredient text the link and suggestion are for. While the row's ingredient text stays
+     * the same as this (see [sameIngredientText]), they're kept; null until a match is looked up.
+     */
+    val matchedText: String? = null,
+    /** The ingredient suggested for [matchedText], or null when there was no best match. */
+    val suggestedId: Long? = null,
+    /** The suggestion's shortlist for [matchedText], best first; the picker lists them first. */
+    val candidates: List<Ingredient> = emptyList(),
+    /** Whether the user chose [link] in the picker, rather than keeping the suggestion. */
+    val userPicked: Boolean = false,
+) {
     /** The typed line split into amount, unit, ingredient and prep note; null while blank. */
     val parsed: ParsedIngredientLine? = if (text.isBlank()) null else IngredientLineParser.parse(text)
+
+    /** The ingredient part of the line ("scallions" in "2 scallions, sliced"); blank if none. */
+    val ingredientText: String get() = parsed?.ingredient?.trim().orEmpty()
+
+    /** Whether [text] names the same ingredient as this row's text, so its link still applies. */
+    fun sameIngredientText(text: String): Boolean = IngredientName.same(ingredientText, text)
+
+    /**
+     * Whether saving should teach the catalog this row's ingredient text: the user picked a
+     * different ingredient than the one suggested (or picked one when nothing was suggested).
+     */
+    val correctsSuggestion: Boolean
+        get() = userPicked && link != null && link.ingredientId != suggestedId && ingredientText.isNotEmpty()
 
     /** The row as saved. A blank row goes as an empty line, which the repository skips. */
     fun toDraft(): IngredientLineDraft = IngredientLineDraft(
         originalText = text,
-        // A range ("2-3 tbsp") saves its lower amount; the text keeps the range.
-        amount = parsed?.amount,
+        ingredientId = link?.ingredientId,
+        // A range ("2-3 tbsp") saves its higher amount; the text keeps the range.
+        amount = parsed?.let { it.amountMax ?: it.amount },
         unit = parsed?.unit,
         prepNote = parsed?.prepNote,
         optional = parsed?.optional ?: false,
     )
 }
+
+/**
+ * The open ingredient picker: which row it links, the search text, and the matches to list
+ * (the row's suggestion candidates first while [query] is still the row's own text).
+ */
+data class LinePickerState(
+    val lineId: Long,
+    val query: String,
+    val rows: List<IngredientPickerRow> = emptyList(),
+)
 
 /**
  * The New recipe form as entered. Number fields hold their text as typed (digits only, see
@@ -61,11 +108,12 @@ data class RecipeFormFields(
     )
 
     /**
-     * The form as far as unsaved changes go: blank rows don't count, and row ids don't either.
+     * The form as far as unsaved changes go: blank rows don't count, and neither do row ids or
+     * links, which follow from the text.
      * Two forms with the same [content] hold the same recipe.
      */
     fun content(): RecipeFormFields = copy(
-        lines = lines.filter { it.text.isNotBlank() }.mapIndexed { index, row -> row.copy(id = index.toLong()) },
+        lines = lines.filter { it.text.isNotBlank() }.mapIndexed { index, row -> IngredientLineRow(index.toLong(), row.text) },
     )
 
     companion object {
@@ -89,9 +137,11 @@ data class RecipeFormUiState(
     val missing: Set<RecipeField> = emptySet(),
     /**
      * Indexes into [RecipeFormFields.lines] of rows the last Save found unlinked; each clears
-     * once that row is edited.
+     * once that row is edited or linked.
      */
     val unlinkedLines: List<Int> = emptyList(),
+    /** The ingredient picker, while it's open. */
+    val picker: LinePickerState? = null,
     /** The row whose field should take focus, set when a row is added or Next moves on. */
     val focusLineId: Long? = null,
     val isSaving: Boolean = false,

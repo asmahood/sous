@@ -6,11 +6,24 @@ import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.data.recipe.SaveRecipeResult
+import com.asmahood.sous.data.catalog.CategoryWithIngredients
+import com.asmahood.sous.data.catalog.IngredientDetail
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Category
+import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.ShelfLifeSource
+import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.ui.catalog.FakeCatalogRepository
+import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.testing.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,8 +39,9 @@ class RecipeFormViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val repository = FakeRecipeRepository()
+    private val catalog = FakeCatalogRepository()
 
-    private fun viewModel() = RecipeFormViewModel(repository)
+    private fun viewModel() = RecipeFormViewModel(repository, catalog)
 
     @Test
     fun `opens as an untouched Main with the default leftovers days`() {
@@ -319,7 +333,7 @@ class RecipeFormViewModelTest {
                 IngredientLineDraft("2 cloves garlic, minced", amount = 2.0, unit = "clove", prepNote = "minced"),
                 IngredientLineDraft(""),
                 IngredientLineDraft("salt"),
-                IngredientLineDraft("2-3 tbsp butter (optional)", amount = 2.0, unit = "tbsp", optional = true),
+                IngredientLineDraft("2-3 tbsp butter (optional)", amount = 3.0, unit = "tbsp", optional = true),
             ),
             repository.createdDrafts.single().lines,
         )
@@ -367,5 +381,250 @@ class RecipeFormViewModelTest {
 
         assertEquals(listOf("garlic", "pepper", "oil"), vm.lineTexts())
         assertEquals(listOf(0, 2), vm.uiState.unlinkedLines)
+    }
+
+    // ---- Linking lines to the catalog -----------------------------------------------------
+
+    private val produce = category(1, "Produce")
+    private val pantry = category(2, "Pantry")
+    private val greenOnion = ingredient(1, "Green onion", produce)
+    private val redOnion = ingredient(2, "Red onion", produce)
+    private val garlic = ingredient(3, "Garlic", produce)
+    private val butter = ingredient(4, "Butter", pantry)
+
+    /** A catalog where "scallions" is Green onion and "onion" has no best match, only candidates. */
+    private fun stockCatalog() {
+        catalog.catalog.value = listOf(
+            CategoryWithIngredients(produce, listOf(garlic, greenOnion, redOnion)),
+            CategoryWithIngredients(pantry, listOf(butter)),
+        )
+        catalog.aliases.value = mapOf(greenOnion.id to listOf("scallion"))
+    }
+
+    /** A form over [stockCatalog] with one row per text, each looked up; returns the row ids. */
+    private fun TestScope.linkedForm(vararg texts: String): Pair<RecipeFormViewModel, List<Long>> {
+        stockCatalog()
+        val vm = viewModel()
+        val ids = texts.map { vm.addLine(it) }
+        advanceUntilIdle()
+        return vm to ids
+    }
+
+    private fun RecipeFormViewModel.row(id: Long) = uiState.form.lines.single { it.id == id }
+
+    @Test
+    fun `a line with a best match is linked to it`() = runTest {
+        val (vm, ids) = linkedForm("2 scallions, sliced")
+
+        val row = vm.row(ids.single())
+        assertEquals(LineLink(greenOnion.id, "Green onion"), row.link)
+        assertEquals(greenOnion.id, row.suggestedId)
+        assertFalse(row.userPicked)
+    }
+
+    @Test
+    fun `a line without a best match stays unlinked and keeps the candidates`() = runTest {
+        val (vm, ids) = linkedForm("1 onion")
+
+        val row = vm.row(ids.single())
+        assertNull(row.link)
+        assertNull(row.suggestedId)
+        assertEquals(listOf(greenOnion, redOnion), row.candidates)
+    }
+
+    @Test
+    fun `the match is looked up once typing pauses, for the text as it is then`() = runTest {
+        stockCatalog()
+        val vm = viewModel()
+        val id = vm.addLine("2 scallions")
+        advanceTimeBy(100)
+        vm.onLineChange(id, "2 cloves garlic")
+
+        advanceTimeBy(250)
+        assertNull(vm.row(id).link)
+
+        advanceUntilIdle()
+        assertEquals(LineLink(garlic.id, "Garlic"), vm.row(id).link)
+    }
+
+    @Test
+    fun `editing the amount or note keeps the link, editing the ingredient looks it up again`() = runTest {
+        val (vm, ids) = linkedForm("1 onion")
+        val id = ids.single()
+        vm.onOpenPicker(id)
+        vm.onPick(redOnion.id)
+
+        vm.onLineChange(id, "2 onions, diced")
+        advanceUntilIdle()
+        assertEquals(LineLink(redOnion.id, "Red onion"), vm.row(id).link)
+        assertTrue(vm.row(id).userPicked)
+
+        vm.onLineChange(id, "2 scallions, diced")
+        assertNull(vm.row(id).link)
+        assertFalse(vm.row(id).userPicked)
+        advanceUntilIdle()
+        assertEquals(LineLink(greenOnion.id, "Green onion"), vm.row(id).link)
+    }
+
+    @Test
+    fun `the picker lists the suggestion's candidates first, then search matches`() = runTest {
+        val (vm, ids) = linkedForm("1 onion")
+
+        vm.onOpenPicker(ids.single())
+        advanceUntilIdle()
+
+        val picker = vm.uiState.picker!!
+        assertEquals("onion", picker.query)
+        assertEquals(
+            listOf(
+                IngredientPickerRow(greenOnion.id, "Green onion", listOf("scallion"), "Produce"),
+                IngredientPickerRow(redOnion.id, "Red onion", emptyList(), "Produce"),
+            ),
+            picker.rows,
+        )
+
+        vm.onPickerQueryChange("gar")
+        advanceUntilIdle()
+        assertEquals("gar", vm.uiState.picker!!.query)
+        assertEquals(listOf(garlic.id), vm.uiState.picker!!.rows.map { it.id })
+    }
+
+    @Test
+    fun `picking links the row, closes the picker and clears the row's highlight`() = runTest {
+        val (vm, ids) = linkedForm("2 scallions", "1 onion")
+        repository.nextSaveResult = { SaveRecipeResult.Invalid(unlinkedLines = listOf(1)) }
+        vm.save()
+
+        vm.onOpenPicker(ids[1])
+        advanceUntilIdle()
+        vm.onPick(redOnion.id)
+
+        assertNull(vm.uiState.picker)
+        assertEquals(LineLink(redOnion.id, "Red onion"), vm.row(ids[1]).link)
+        assertTrue(vm.row(ids[1]).userPicked)
+        assertEquals(emptyList<Int>(), vm.uiState.unlinkedLines)
+    }
+
+    @Test
+    fun `dismissing the picker changes nothing`() = runTest {
+        val (vm, ids) = linkedForm("2 scallions")
+        val before = vm.row(ids.single())
+
+        vm.onOpenPicker(ids.single())
+        vm.onDismissPicker()
+
+        assertNull(vm.uiState.picker)
+        assertEquals(before, vm.row(ids.single()))
+    }
+
+    @Test
+    fun `a new ingredient added from the picker is linked to its row`() = runTest {
+        val (vm, ids) = linkedForm("2 scallions", "1 dragon fruit")
+        val dragonFruit = ingredient(9, "Dragon fruit", produce)
+        catalog.details.value = mapOf(dragonFruit.id to IngredientDetail(dragonFruit, produce, emptyList(), emptyList()))
+
+        vm.onOpenPicker(ids[1])
+        vm.onAddNewIngredient()
+        assertNull(vm.uiState.picker)
+        vm.onNewIngredient(dragonFruit.id)
+        advanceUntilIdle()
+
+        assertEquals(LineLink(dragonFruit.id, "Dragon fruit"), vm.row(ids[1]).link)
+        assertTrue(vm.row(ids[1]).userPicked)
+        assertEquals(LineLink(greenOnion.id, "Green onion"), vm.row(ids[0]).link)
+
+        // Delivered once: a second result has no row waiting for it.
+        vm.onNewIngredient(butter.id)
+        advanceUntilIdle()
+        assertEquals(dragonFruit.id, vm.row(ids[1]).link!!.ingredientId)
+    }
+
+    @Test
+    fun `the draft carries each row's ingredient and a range's higher amount`() = runTest {
+        val (vm, _) = linkedForm("2-3 tbsp butter", "1 onion")
+
+        vm.save()
+
+        assertEquals(
+            listOf(
+                IngredientLineDraft("2-3 tbsp butter", ingredientId = butter.id, amount = 3.0, unit = "tbsp"),
+                IngredientLineDraft("1 onion", amount = 1.0),
+            ),
+            repository.createdDrafts.single().lines,
+        )
+    }
+
+    @Test
+    fun `saving learns the text of rows whose match the user changed, and only those`() = runTest {
+        val (vm, ids) = linkedForm("2 scallions", "1 onion", "3 cloves garlic, minced", "2 tbsp butter")
+        // Picked when there was no best match.
+        vm.onOpenPicker(ids[1])
+        advanceUntilIdle()
+        vm.onPick(redOnion.id)
+        // Picked the suggested ingredient again: unchanged.
+        vm.onOpenPicker(ids[2])
+        advanceUntilIdle()
+        vm.onPick(garlic.id)
+        // Changed from the suggestion.
+        vm.onOpenPicker(ids[3])
+        vm.onPickerQueryChange("onion")
+        advanceUntilIdle()
+        vm.onPick(greenOnion.id)
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(listOf(redOnion.id to "onion", greenOnion.id to "butter"), catalog.learned)
+        assertEquals(1L, vm.uiState.savedId)
+    }
+
+    @Test
+    fun `nothing is learned when the save is refused`() = runTest {
+        val (vm, ids) = linkedForm("1 onion")
+        vm.onOpenPicker(ids.single())
+        advanceUntilIdle()
+        vm.onPick(redOnion.id)
+        repository.nextSaveResult = { SaveRecipeResult.Invalid(setOf(RecipeField.NAME)) }
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(catalog.learned.isEmpty())
+    }
+
+    @Test
+    fun `a failure learning an alias doesn't undo the save`() = runTest {
+        val (vm, ids) = linkedForm("1 onion")
+        vm.onOpenPicker(ids.single())
+        advanceUntilIdle()
+        vm.onPick(redOnion.id)
+        catalog.learnFailure = SQLiteException("disk I/O error")
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(1, catalog.learned.size)
+        assertEquals(1L, vm.uiState.savedId)
+    }
+
+    private companion object {
+        fun category(id: Long, name: String) = Category(
+            id = id,
+            name = name,
+            sortOrder = id.toInt(),
+            defaultTrackingMode = TrackingMode.EXACT,
+            defaultBaseUnit = BaseUnit.GRAM,
+            defaultLocation = Location.FRIDGE,
+        )
+
+        fun ingredient(id: Long, name: String, category: Category) = Ingredient(
+            id = id,
+            name = name,
+            categoryId = category.id,
+            trackingMode = TrackingMode.EXACT,
+            baseUnit = BaseUnit.GRAM,
+            usualLocation = Location.FRIDGE,
+            shelfLifeSource = ShelfLifeSource.CUSTOM,
+        )
     }
 }

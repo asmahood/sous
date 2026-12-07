@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavDeepLink
@@ -42,6 +43,7 @@ import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
 import com.asmahood.sous.ui.plan.PlanScreen
 import com.asmahood.sous.ui.recipes.RecipeFormScreen
+import com.asmahood.sous.ui.recipes.RecipeFormViewModel
 import com.asmahood.sous.ui.recipes.RecipesScreen
 import com.asmahood.sous.ui.tags.CuisinesAndTagsScreen
 import com.asmahood.sous.ui.theme.SousTheme
@@ -140,10 +142,18 @@ fun SousNavHost(
             newIngredientDestination(navController)
             composable<RecipeForm> { entry ->
                 if (entry.toRoute<RecipeForm>().recipeId == null) {
+                    val viewModel: RecipeFormViewModel = hiltViewModel()
+                    entry.NewIngredientResultEffect(viewModel::onNewIngredient)
                     RecipeFormScreen(
                         onClose = dropUnlessResumed { navController.popBackStack() },
                         // Back to the Recipes list, which shows the new recipe.
                         onSaved = { navController.popBackStack() },
+                        onAddNewIngredient = { name ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(NewIngredient(name))
+                            }
+                        },
+                        viewModel = viewModel,
                     )
                 } else {
                     // Stand-in until editing is built.

@@ -6,10 +6,12 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,10 +50,15 @@ fun LazyListScope.addAsNewIngredientItem(query: String, onAddNew: (String) -> Un
     }
 }
 
+/** Rows take the colour of what they sit on, a screen or a bottom sheet. */
+@Composable
+private fun pickerItemColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
+
 @Composable
 fun AddAsNewIngredientRow(query: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     ListItem(
         modifier = modifier.clickable(onClick = onClick),
+        colors = pickerItemColors(),
         leadingContent = {
             Icon(
                 painter = painterResource(R.drawable.ic_add),
@@ -87,6 +94,7 @@ fun IngredientPickerResults(
         items(results, key = { it.id }) { row ->
             ListItem(
                 modifier = Modifier.clickable { onPick(row.id) },
+                colors = pickerItemColors(),
                 headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = row.detail?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
             )

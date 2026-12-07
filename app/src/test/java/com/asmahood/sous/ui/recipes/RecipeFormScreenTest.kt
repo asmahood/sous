@@ -20,6 +20,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -44,6 +45,10 @@ class RecipeFormScreenTest {
     private var linesFocused = 0
     private val removedLines = mutableListOf<Long>()
     private val lineChanges = mutableListOf<Pair<Long, String>>()
+    private val pickersOpened = mutableListOf<Long>()
+    private val picks = mutableListOf<Long>()
+    private val addedAsNew = mutableListOf<String>()
+    private var pickerDismissals = 0
 
     private fun show(state: RecipeFormUiState) {
         composeRule.setContent {
@@ -58,6 +63,10 @@ class RecipeFormScreenTest {
                         onLineChange = { id, text -> lineChanges += id to text },
                         onRemoveLine = { removedLines += it },
                         onLineFocused = { linesFocused++ },
+                        onOpenPicker = { pickersOpened += it },
+                        onPick = { picks += it },
+                        onDismissPicker = { pickerDismissals++ },
+                        onAddNewIngredient = { addedAsNew += it },
                     ),
                 )
             }
@@ -192,6 +201,72 @@ class RecipeFormScreenTest {
         show(withLines("500 g shrimp", "salt", "pepper", unlinked = listOf(0, 2)))
 
         composeRule.onAllNodesWithText(string(R.string.recipe_line_unlinked)).assertCountEquals(2)
+    }
+
+    @Test
+    fun `a linked line shows its ingredient, which opens the picker`() {
+        val state = withLines("2 scallions", "salt")
+        show(
+            state.copy(
+                form = state.form.copy(
+                    lines = state.form.lines.mapIndexed { i, row ->
+                        if (i == 0) row.copy(link = LineLink(1, "Green onion")) else row
+                    },
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("Green onion").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Linked to Green onion. Change").performScrollTo().performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_line_choose)).performScrollTo().performClick()
+
+        assertEquals(listOf(0L, 1L), pickersOpened)
+    }
+
+    @Test
+    fun `an unlinked line offers to choose an ingredient, and a blank one doesn't`() {
+        show(withLines("salt", ""))
+
+        composeRule.onAllNodesWithText(string(R.string.recipe_line_choose)).assertCountEquals(1)
+        composeRule.onNodeWithContentDescription("salt isn’t linked to an ingredient. Choose one").assertExists()
+    }
+
+    private fun withPicker(query: String, rows: List<IngredientPickerRow>) = withLines("1 onion").copy(
+        picker = LinePickerState(lineId = 0, query = query, rows = rows),
+    )
+
+    @Test
+    fun `the picker lists matches, and picking one calls through`() {
+        show(
+            withPicker(
+                "onion",
+                listOf(
+                    IngredientPickerRow(1, "Green onion", detail = "Produce"),
+                    IngredientPickerRow(2, "Red onion", detail = "Produce"),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("Link “onion”").assertIsDisplayed()
+        composeRule.onNodeWithText("Red onion").performClick()
+
+        assertEquals(listOf(2L), picks)
+    }
+
+    @Test
+    fun `the picker offers the text as a new ingredient when nothing has that name`() {
+        show(withPicker("onion", listOf(IngredientPickerRow(1, "Green onion"))))
+
+        composeRule.onNodeWithText(context.getString(R.string.picker_add_as_new, "onion")).performClick()
+
+        assertEquals(listOf("onion"), addedAsNew)
+    }
+
+    @Test
+    fun `the picker doesn't offer a name an alias already has`() {
+        show(withPicker("scallions", listOf(IngredientPickerRow(1, "Green onion", aliases = listOf("scallion")))))
+
+        composeRule.onNodeWithText(context.getString(R.string.picker_add_as_new, "scallions")).assertDoesNotExist()
     }
 
     @Test
