@@ -18,7 +18,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
  * Serves the inventory list per location (the query is only recorded: the test emits the narrowed
  * list) and single items from flows the test emits into.
  * [addItem] records the add in [adds] and returns what [onAdd] gives (added as a new batch by
- * default); [setUseBy] and [markOpened] record their calls and return [onSetUseBy] / [onMarkOpened].
+ * default); [addItems] records the list in [batches] and returns what [onAddItems] gives;
+ * [setUseBy] and [markOpened] record their calls and return [onSetUseBy] / [onMarkOpened].
  */
 class FakeInventoryRepository : InventoryRepository {
 
@@ -50,7 +51,18 @@ class FakeInventoryRepository : InventoryRepository {
         return onAdd(add)
     }
 
-    override suspend fun addItems(adds: List<InventoryAdd>): AddItemsResult = throw NotImplementedError()
+    /** Calls to [addItems], in order. */
+    val batches = mutableListOf<List<InventoryAdd>>()
+
+    /** The result of each [addItems]; throw from it to fail the save. */
+    var onAddItems: (List<InventoryAdd>) -> AddItemsResult = { list ->
+        AddItemsResult.Added(list.indices.map { AddOutcome.NewBatch(it + 1L) })
+    }
+
+    override suspend fun addItems(adds: List<InventoryAdd>): AddItemsResult {
+        batches += adds
+        return onAddItems(adds)
+    }
 
     private val items = mutableMapOf<Long, MutableSharedFlow<InventoryItemDetail?>>()
 

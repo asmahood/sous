@@ -325,6 +325,37 @@
     <string name="kitchen_no_matches_title">Nothing matches “%s”</string>
     <string name="kitchen_no_matches_body">Try another name, or check the other locations.</string>
     <string name="kitchen_no_matches_body_all">Try another name.</string>
+    <string name="kitchen_action_bulk_add">Bulk add</string>
+    <plurals name="kitchen_msg_bulk_added">
+        <item quantity="one">Added %d item</item>
+        <item quantity="other">Added %d items</item>
+    </plurals>
+
+    <!-- Bulk add -->
+    <string name="title_bulk_add">Bulk add</string>
+    <string name="bulk_add_starter_staples">Starter staples</string>
+    <plurals name="bulk_add_ticked_in_section">
+        <item quantity="one">%d ticked</item>
+        <item quantity="other">%d ticked</item>
+    </plurals>
+    <string name="bulk_add_increase">More %s</string>
+    <string name="bulk_add_decrease">Less %s</string>
+    <string name="bulk_add_add_none">Tick what you have</string>
+    <plurals name="bulk_add_add">
+        <item quantity="one">Add %d item</item>
+        <item quantity="other">Add %d items</item>
+    </plurals>
+    <plurals name="bulk_add_msg_staples_ticked">
+        <item quantity="one">Ticked %d staple</item>
+        <item quantity="other">Ticked %d staples</item>
+    </plurals>
+    <string name="bulk_add_msg_staples_already_ticked">The starter staples are already ticked</string>
+    <string name="bulk_add_msg_cant_add">Couldn’t add %s: no use-by estimate where it’s usually kept. Untick it and add it with Add item.</string>
+    <string name="bulk_add_msg_save_failed">Couldn’t add the items. Try again.</string>
+    <plurals name="bulk_add_discard_text">
+        <item quantity="one">The %d ticked item will be lost.</item>
+        <item quantity="other">The %d ticked items will be lost.</item>
+    </plurals>
 
     <!-- Add item -->
     <string name="add_item_search_prompt">Search for what you’re adding, or add a new ingredient.</string>

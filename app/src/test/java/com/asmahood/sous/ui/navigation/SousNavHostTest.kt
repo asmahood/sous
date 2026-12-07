@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
@@ -325,6 +326,49 @@ class SousNavHostTest {
         waitForNode(title(R.string.tab_kitchen))
         assertEquals(true, navController.currentDestination?.hasRoute<KitchenHome>())
         waitForNode(hasText("Garlic"))
+    }
+
+    private fun bulkAddAction() = composeRule.onNodeWithContentDescription(string(R.string.kitchen_action_bulk_add))
+
+    @Test
+    fun `bulk add opens from the kitchen without the bottom bar and closing returns to the kitchen`() {
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        bulkAddAction().performClick()
+
+        composeRule.onNode(title(R.string.title_bulk_add)).assertIsDisplayed()
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+        assertEquals(true, navController.currentDestination?.hasRoute<BulkAdd>())
+
+        // Nothing ticked, so it closes without asking.
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+
+        composeRule.onNode(title(R.string.tab_kitchen)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).assertIsSelected()
+    }
+
+    @Test
+    fun `bulk adding ticked items returns to the kitchen, which lists them and says how many`() {
+        runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            ingredientDao.insert(ingredient(produce, name = "Onion"))
+        }
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        bulkAddAction().performClick()
+
+        val garlic = hasText("Garlic") and isToggleable()
+        waitForNode(garlic)
+        composeRule.onNode(garlic).performClick()
+        composeRule.onNode(hasText("Onion") and isToggleable()).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.bulk_add_increase, "Onion")).performClick()
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.bulk_add_add, 2, 2)).performClick()
+
+        // The save runs on the database's thread before the screen closes.
+        waitForNode(title(R.string.tab_kitchen))
+        assertEquals(true, navController.currentDestination?.hasRoute<KitchenHome>())
+        waitForNode(hasText(context.resources.getQuantityString(R.plurals.kitchen_msg_bulk_added, 2, 2)))
+        waitForNode(hasText("Garlic"))
+        waitForNode(hasText("Onion") and hasText("2 bulb", substring = true))
     }
 
     @Test

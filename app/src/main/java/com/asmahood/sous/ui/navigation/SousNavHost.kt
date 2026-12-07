@@ -13,7 +13,12 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalResources
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -36,6 +41,7 @@ import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
 import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
+import com.asmahood.sous.ui.bulkadd.BulkAddScreen
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.components.PlaceholderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
@@ -117,8 +123,20 @@ fun SousNavHost(
             }
             navigation<KitchenGraph>(startDestination = KitchenHome) {
                 composable<KitchenHome> { entry ->
+                    val snackbarHostState = remember { SnackbarHostState() }
+                    val scope = rememberCoroutineScope()
+                    val resources = LocalResources.current
+                    entry.BulkAddedResultEffect { count ->
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                resources.getQuantityString(R.plurals.kitchen_msg_bulk_added, count, count),
+                            )
+                        }
+                    }
                     KitchenScreen(
                         onAddItem = dropUnlessResumed { navController.navigate(AddItem) },
+                        onBulkAdd = dropUnlessResumed { navController.navigate(BulkAdd) },
+                        snackbarHostState = snackbarHostState,
                         onOpenItem = { id ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 navController.navigate(ItemDetail(id))
@@ -188,6 +206,13 @@ fun SousNavHost(
                         }
                     },
                     viewModel = viewModel,
+                )
+            }
+            composable<BulkAdd> {
+                BulkAddScreen(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
+                    // Back to the Kitchen tab, which lists the new items and says how many.
+                    onAdded = { count -> navController.returnBulkAdded(count) },
                 )
             }
             composable<ItemDetail> {
