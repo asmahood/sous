@@ -226,6 +226,16 @@
     <string name="recipe_line_amount_description">Amount %1$s</string>
     <string name="recipe_line_ingredient_description">ingredient %1$s</string>
     <string name="recipe_line_note_description">note %1$s</string>
+    <string name="recipe_line_unit_prompt_hint">%1$s is tracked in %2$s. Save an equivalent for future recipes:</string>
+    <string name="recipe_line_unit_prompt_hint_counted">%1$s is tracked by count. Save an equivalent for future recipes:</string>
+    <string name="recipe_line_unit_prompt">1 %1$s ≈</string>
+    <string name="recipe_line_unit_prompt_description">How many %1$s is 1 %2$s of %3$s?</string>
+    <string name="recipe_line_unit_g">g</string>
+    <string name="recipe_line_unit_ml">ml</string>
+    <string name="recipe_line_unit_each">each</string>
+    <string name="recipe_line_unit_grams">grams</string>
+    <string name="recipe_line_unit_millilitres">millilitres</string>
+    <string name="recipe_line_unit_items">items</string>
     <string name="recipe_form_required">Required</string>
     <string name="recipe_form_ingredients_missing">Add at least one ingredient</string>
     <string name="recipe_form_discard_text">What you’ve entered will be lost.</string>

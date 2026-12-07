@@ -4,12 +4,44 @@ import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
+import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.recipes.IngredientLineParser
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
 import com.asmahood.sous.engine.search.IngredientName
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
+
+/** An ingredient and one of its units, by the name the unit converter reads ("cup", "tbsp"). */
+data class UnitKey(val ingredientId: Long, val unit: String)
+
+/**
+ * The "1 cup ≈ ___ g" question for a row whose unit doesn't convert to its ingredient's base unit.
+ *
+ * @property unit the row's unit, normalised as the converter reads it
+ * @property eachUnitName the ingredient's each unit ("egg") when [baseUnit] is each
+ */
+data class UnitPrompt(
+    val ingredientId: Long,
+    val ingredientName: String,
+    val unit: String,
+    val baseUnit: BaseUnit,
+    val eachUnitName: String? = null,
+) {
+    val key: UnitKey get() = UnitKey(ingredientId, unit)
+
+    companion object {
+        /** Longest answer the field takes. */
+        const val MAX_ANSWER_LENGTH = 8
+
+        /** [text] reduced to what the answer field holds: digits and decimal separators, at most [MAX_ANSWER_LENGTH]. */
+        fun answerText(text: String): String = text.filter { it in '0'..'9' || it == '.' || it == ',' }.take(MAX_ANSWER_LENGTH)
+
+        /** The equivalent [text] gives, accepting a comma as the decimal separator; null unless positive. */
+        fun parseAnswer(text: String?): Double? =
+            text?.trim()?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+    }
+}
 
 /** The catalog ingredient a row is linked to. */
 data class LineLink(val ingredientId: Long, val name: String)
@@ -35,6 +67,8 @@ data class IngredientLineRow(
     val candidates: List<Ingredient> = emptyList(),
     /** Whether the user chose [link] in the picker, rather than keeping the suggestion. */
     val userPicked: Boolean = false,
+    /** The equivalent to ask for, while the line's unit doesn't convert to its ingredient's base unit. */
+    val unitPrompt: UnitPrompt? = null,
 ) {
     /** The typed line split into amount, unit, ingredient and prep note; null while blank. */
     val parsed: ParsedIngredientLine? = if (text.isBlank()) null else IngredientLineParser.parse(text)
@@ -142,6 +176,11 @@ data class RecipeFormUiState(
     val unlinkedLines: List<Int> = emptyList(),
     /** The ingredient picker, while it's open. */
     val picker: LinePickerState? = null,
+    /**
+     * The answers typed into rows' [UnitPrompt]s, as typed. Rows asking the same question share
+     * one answer; valid ones are saved to the catalog once the recipe saves.
+     */
+    val unitAnswers: Map<UnitKey, String> = emptyMap(),
     /** The row whose field should take focus, set when a row is added or Next moves on. */
     val focusLineId: Long? = null,
     val isSaving: Boolean = false,

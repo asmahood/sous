@@ -417,6 +417,20 @@ class OfflineCatalogRepository @Inject constructor(
         }
     }
 
+    override suspend fun learnUnit(ingredientId: Long, unit: String, factor: Double): LearnUnitResult {
+        val name = normaliseUnit(unit)
+        val key = UnitNames.normalise(name)
+        require(key != null) { "unit name is blank" }
+        require(factor.isFinite() && factor > 0) { "factor must be positive and finite, was $factor" }
+        return db.withTransaction {
+            if (ingredientDao.getById(ingredientId) == null) return@withTransaction LearnUnitResult.NotFound
+            val known = unitDao.getForIngredient(ingredientId).any { UnitNames.normalise(it.unit) == key }
+            if (known) return@withTransaction LearnUnitResult.AlreadyKnown
+            val id = unitDao.insert(IngredientUnitEntity(ingredientId = ingredientId, unit = name, factor = factor, isSeeded = false))
+            LearnUnitResult.Learned(id)
+        }
+    }
+
     override suspend fun removeAlias(aliasId: Long) = db.withTransaction {
         val alias = aliasDao.getById(aliasId) ?: return@withTransaction
         aliasDao.delete(alias)

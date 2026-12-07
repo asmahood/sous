@@ -76,6 +76,36 @@ sealed interface AddItemsResult {
     data class Invalid(val problems: Map<Int, AddProblem>) : AddItemsResult
 }
 
+sealed interface SetUseByResult {
+    /** The item now has the use-by, marked as set by the user. */
+    data object Updated : SetUseByResult
+
+    /** The item no longer exists; nothing was saved. */
+    data object ItemNotFound : SetUseByResult
+}
+
+sealed interface MarkOpenedResult {
+
+    /**
+     * The opened item is [itemId], to use by [useBy]. [movedTo] is where it now is, or null if it
+     * stayed where it was. [itemId] differs from the requested item when part of a batch was
+     * opened (a new batch) or a level item was merged into the one already at [movedTo].
+     */
+    data class Opened(val itemId: Long, val useBy: LocalDate, val movedTo: Location?) : MarkOpenedResult
+
+    /**
+     * Opening doesn't change this item: its ingredient has no after-opening shelf life or never
+     * expires, or it is a leftover. Nothing was saved.
+     */
+    data object Unaffected : MarkOpenedResult
+
+    /** The item was already opened. Nothing was saved. */
+    data object AlreadyOpened : MarkOpenedResult
+
+    /** The item no longer exists. Nothing was saved. */
+    data object ItemNotFound : MarkOpenedResult
+}
+
 /** The single entry point for inventory reads and writes. */
 interface InventoryRepository {
 
@@ -117,4 +147,37 @@ interface InventoryRepository {
      *   tracking mode
      */
     suspend fun addItems(adds: List<InventoryAdd>): AddItemsResult
+
+    /**
+     * Sets the use-by of the item with [itemId] (an ingredient batch, level item or leftover) to
+     * [useBy], marked as set by the user so later estimates leave it alone (opening or moving the
+     * item still recalculates it). Writes an ADJUST event with the item as it was. Setting the
+     * user-set date the item already has saves nothing.
+     */
+    suspend fun setUseBy(itemId: Long, useBy: LocalDate): SetUseByResult
+
+    /**
+     * Marks the item with [itemId] opened now. Its use-by becomes today plus the ingredient's
+     * after-opening shelf life, never later than its current use-by (a user-set date is replaced
+     * and no longer counts as user-set), and it moves to the ingredient's after-opening location
+     * if it isn't there already. Writes the events of the change under one action id, each with
+     * the item as it was (or none for an item the change created), so it can be undone together.
+     *
+     * - [amount], in the ingredient's base unit, opens only part of an exact batch: when it is
+     *   less than the batch, the opened part becomes a new batch (same added time) and the rest
+     *   stays unopened with its use-by and location (an ADJUST event for the rest, an OPEN event
+     *   for the new batch). Null, or at least the whole batch, opens the whole batch. The item
+     *   screen passes 1 for counted ("each") ingredients and null for grams and millilitres.
+     *   Level items and leftovers ignore it.
+     * - A level item that moves to a location where its ingredient already has a level item is
+     *   merged into that item, keeping one per location: the existing item takes the opened
+     *   item's level, the earlier of the two use-bys and is marked opened (ADJUST event), and the
+     *   moved item is deleted (OPEN event).
+     * - Leftovers and items whose ingredient has no after-opening shelf life or never expires are
+     *   [MarkOpenedResult.Unaffected]; an already opened item is
+     *   [MarkOpenedResult.AlreadyOpened]. Neither saves anything.
+     *
+     * @throws IllegalArgumentException if [amount] isn't positive and finite
+     */
+    suspend fun markOpened(itemId: Long, amount: Double? = null): MarkOpenedResult
 }

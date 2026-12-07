@@ -7,10 +7,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.data.catalog.CatalogRepository
+import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.SaveRecipeResult
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.units.ConversionResult
+import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.recipes.RecipeFormFields.Companion.digitsOnly
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,6 +42,11 @@ import kotlinx.coroutines.launch
  * ([CatalogRepository.suggestMatch]) is linked straight away, and the user can change it, or pick
  * one when there's no best match, in the picker. Once the recipe saves, the ingredient text of
  * each row whose match the user changed is learned as an alias of the chosen ingredient.
+ *
+ * A linked row whose unit doesn't convert to its ingredient's base unit ("1 cup broccoli" with
+ * broccoli tracked in grams) asks for the equivalent ([IngredientLineRow.unitPrompt]). The answer
+ * doesn't hold up Save: once the recipe saves, each valid answer is learned as a unit of the
+ * ingredient ([CatalogRepository.learnUnit]), so the question isn't asked again.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -61,6 +70,12 @@ class RecipeFormViewModel @Inject constructor(
     /** The picker's search text, feeding [pickerJob]. */
     private val pickerQuery = MutableStateFlow("")
     private var pickerJob: Job? = null
+
+    /** Linked ingredients with their units, by id, for working out rows' unit prompts. */
+    private val linkedDetails = mutableMapOf<Long, IngredientDetail>()
+
+    /** Ingredient ids whose detail has been asked for, so each is loaded once. */
+    private val detailLoads = mutableSetOf<Long>()
 
     /** The row "Add as a new ingredient" was chosen for, until New ingredient returns. */
     private var newIngredientLineId: Long? = null
@@ -262,6 +277,11 @@ class RecipeFormViewModel @Inject constructor(
         uiState = uiState.copy(focusLineId = null)
     }
 
+    /** Sets the answer to the unit prompt with [key], shared by every row asking it. */
+    fun onUnitAnswerChange(key: UnitKey, text: String) {
+        uiState = uiState.copy(unitAnswers = uiState.unitAnswers + (key to UnitPrompt.answerText(text)))
+    }
+
     fun save() {
         val state = uiState
         if (state.isSaving || state.savedId != null) return
@@ -270,6 +290,7 @@ class RecipeFormViewModel @Inject constructor(
             try {
                 uiState = when (val result = repository.createRecipe(state.form.toDraft())) {
                     is SaveRecipeResult.Saved -> {
+                        learnUnits(state)
                         learnAliases(state.form.lines)
                         uiState.copy(savedId = result.id)
                     }
@@ -300,17 +321,75 @@ class RecipeFormViewModel @Inject constructor(
         }
     }
 
-    /** Sets the form and, when [edited] is given, clears that field's highlight. */
-    private fun updateForm(form: RecipeFormFields, edited: RecipeField? = null) {
-        uiState = uiState.copy(
-            form = form,
-            isDirty = form.content() != initialForm.content(),
-            missing = if (edited == null) uiState.missing else uiState.missing - edited,
-        )
+    /**
+     * Teaches the catalog the equivalent answered for each unit prompt still showing, once per
+     * ingredient and unit. Like [learnAliases], a failure is skipped: the prompt simply shows again
+     * the next time that unit is used.
+     */
+    private suspend fun learnUnits(state: RecipeFormUiState) {
+        state.form.lines.mapNotNull { it.unitPrompt }.distinctBy { it.key }.forEach { prompt ->
+            val factor = UnitPrompt.parseAnswer(state.unitAnswers[prompt.key]) ?: return@forEach
+            try {
+                catalog.learnUnit(prompt.ingredientId, prompt.unit, factor)
+            } catch (e: SQLiteException) {
+                // Skipped; see above.
+            }
+        }
     }
 
-    private companion object {
+    /**
+     * Sets the form, with each row's unit prompt worked out afresh, and, when [edited] is given,
+     * clears that field's highlight.
+     */
+    private fun updateForm(form: RecipeFormFields, edited: RecipeField? = null) {
+        val prompted = form.copy(lines = form.lines.map { it.copy(unitPrompt = unitPrompt(it)) })
+        uiState = uiState.copy(
+            form = prompted,
+            isDirty = prompted.content() != initialForm.content(),
+            missing = if (edited == null) uiState.missing else uiState.missing - edited,
+        )
+        loadDetails(prompted.lines)
+    }
+
+    /** Loads the detail of each newly linked ingredient, then works out the rows' prompts again. */
+    private fun loadDetails(lines: List<IngredientLineRow>) {
+        lines.mapNotNull { it.link?.ingredientId }.filter { detailLoads.add(it) }.forEach { id ->
+            viewModelScope.launch {
+                val detail = catalog.observeIngredient(id).first() ?: return@launch
+                linkedDetails[id] = detail
+                updateForm(uiState.form)
+            }
+        }
+    }
+
+    /** The row's unit prompt: see [unitPromptFor]. Null until its ingredient's detail has loaded. */
+    private fun unitPrompt(row: IngredientLineRow): UnitPrompt? {
+        val detail = row.link?.let { linkedDetails[it.ingredientId] } ?: return null
+        return unitPromptFor(row.parsed?.unit, detail)
+    }
+
+    internal companion object {
         /** How long typing pauses before a row's match is looked up. */
-        const val SUGGEST_DELAY_MS = 300L
+        private const val SUGGEST_DELAY_MS = 300L
+
+        /**
+         * What to ask about a line in [unit] of the ingredient in [detail]: null when the unit
+         * converts to its base unit, and also when there is nothing worth asking. A level-tracked
+         * ingredient has no amounts to convert to, and a plain count (no unit) on a gram or
+         * millilitre ingredient can't be saved as a named unit.
+         */
+        fun unitPromptFor(unit: String?, detail: IngredientDetail): UnitPrompt? {
+            val ingredient = detail.ingredient
+            if (unit.isNullOrBlank() || ingredient.trackingMode == TrackingMode.LEVEL) return null
+            val result = UnitConverter.toBase(1.0, unit, ingredient, detail.units)
+            if (result !is ConversionResult.NeedsConversion) return null
+            return UnitPrompt(
+                ingredientId = ingredient.id,
+                ingredientName = ingredient.name,
+                unit = result.unit ?: return null,
+                baseUnit = ingredient.baseUnit,
+                eachUnitName = ingredient.eachUnitName,
+            )
+        }
     }
 }

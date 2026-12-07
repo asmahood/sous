@@ -11,6 +11,7 @@ import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.ShelfLifeSource
@@ -605,6 +606,162 @@ class RecipeFormViewModelTest {
 
         assertEquals(1, catalog.learned.size)
         assertEquals(1L, vm.uiState.savedId)
+    }
+
+    // ---- Unit prompts ---------------------------------------------------------------------
+
+    private val broccoli = ingredient(5, "Broccoli", produce)
+    private val egg = ingredient(6, "Egg", produce).copy(baseUnit = BaseUnit.EACH, eachUnitName = "egg")
+    private val paprika = ingredient(7, "Paprika", pantry).copy(trackingMode = TrackingMode.LEVEL)
+
+    private fun detail(ingredient: Ingredient, vararg units: Pair<String, Double>) = IngredientDetail(
+        ingredient = ingredient,
+        category = produce,
+        aliases = emptyList(),
+        units = units.mapIndexed { i, (unit, factor) ->
+            IngredientUnit(id = ingredient.id * 10 + i, ingredientId = ingredient.id, unit = unit, factor = factor)
+        },
+    )
+
+    private val broccoliDetail = detail(broccoli, "head" to 300.0)
+    private val cupOfBroccoli = UnitPrompt(broccoli.id, "Broccoli", "cup", BaseUnit.GRAM)
+
+    /** [stockCatalog] plus Broccoli (grams, with a head unit), with their details; one row per text. */
+    private fun TestScope.unitForm(vararg texts: String): Pair<RecipeFormViewModel, List<Long>> {
+        stockCatalog()
+        catalog.catalog.value = catalog.catalog.value.map {
+            if (it.category == produce) it.copy(ingredients = it.ingredients + broccoli) else it
+        }
+        catalog.details.value = mapOf(broccoli.id to broccoliDetail, butter.id to detail(butter, "tbsp" to 14.0))
+        val vm = viewModel()
+        val ids = texts.map { vm.addLine(it) }
+        advanceUntilIdle()
+        return vm to ids
+    }
+
+    @Test
+    fun `a linked line whose unit doesn't convert asks for its equivalent`() = runTest {
+        val (vm, ids) = unitForm("1 cup broccoli, chopped", "1 head broccoli", "200 g broccoli", "2 tbsp butter")
+
+        assertEquals(LineLink(broccoli.id, "Broccoli"), vm.row(ids[0]).link)
+        assertEquals(cupOfBroccoli, vm.row(ids[0]).unitPrompt)
+        assertEquals(listOf(null, null, null), ids.drop(1).map { vm.row(it).unitPrompt })
+    }
+
+    @Test
+    fun `the prompt follows the line's unit as it's edited`() = runTest {
+        val (vm, ids) = unitForm("1 cup broccoli")
+        val id = ids.single()
+
+        vm.onLineChange(id, "250 g broccoli")
+        assertNull(vm.row(id).unitPrompt)
+
+        vm.onLineChange(id, "2 cups broccoli")
+        assertEquals(cupOfBroccoli, vm.row(id).unitPrompt)
+    }
+
+    @Test
+    fun `picking an ingredient asks about the line's unit`() = runTest {
+        val (vm, ids) = unitForm("1 cup florets")
+        assertNull(vm.row(ids.single()).link)
+        assertNull(vm.row(ids.single()).unitPrompt)
+
+        vm.onOpenPicker(ids.single())
+        vm.onPickerQueryChange("broc")
+        advanceUntilIdle()
+        vm.onPick(broccoli.id)
+        advanceUntilIdle()
+
+        assertEquals(cupOfBroccoli, vm.row(ids.single()).unitPrompt)
+    }
+
+    @Test
+    fun `there's nothing to ask for a count, a level-tracked ingredient or a unit that converts`() {
+        val promptFor = RecipeFormViewModel::unitPromptFor
+        assertNull(promptFor(null, broccoliDetail))
+        assertNull(promptFor("kg", broccoliDetail))
+        assertNull(promptFor("heads", broccoliDetail))
+        assertNull(promptFor("tbsp", detail(paprika)))
+        assertNull(promptFor(null, detail(egg)))
+        assertNull(promptFor("eggs", detail(egg)))
+        assertEquals(cupOfBroccoli, promptFor("cups", broccoliDetail))
+        assertEquals(UnitPrompt(broccoli.id, "Broccoli", "ml", BaseUnit.GRAM), promptFor("mL", broccoliDetail))
+        assertEquals(UnitPrompt(egg.id, "Egg", "dozen", BaseUnit.EACH, "egg"), promptFor("dozen", detail(egg)))
+    }
+
+    @Test
+    fun `rows asking the same question share an answer, learned once when the recipe saves`() = runTest {
+        val (vm, _) = unitForm("1 cup broccoli", "½ cup broccoli, chopped")
+
+        vm.onUnitAnswerChange(cupOfBroccoli.key, "1,5 g")
+        assertEquals(mapOf(cupOfBroccoli.key to "1,5"), vm.uiState.unitAnswers)
+        assertTrue(catalog.learnedUnits.isEmpty())
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(listOf(FakeCatalogRepository.LearnedUnit(broccoli.id, "cup", 1.5)), catalog.learnedUnits)
+        assertEquals(1L, vm.uiState.savedId)
+    }
+
+    @Test
+    fun `answering doesn't change whether the form is dirty`() = runTest {
+        val (vm, ids) = unitForm("1 cup broccoli")
+        vm.onRemoveLine(ids.single())
+        vm.onUnitAnswerChange(cupOfBroccoli.key, "90")
+
+        assertFalse(vm.uiState.isDirty)
+    }
+
+    @Test
+    fun `Save doesn't wait for an answer, and an empty or invalid one is not learned`() = runTest {
+        val (vm, _) = unitForm("1 cup broccoli", "1 tsp broccoli")
+        vm.onUnitAnswerChange(UnitKey(broccoli.id, "tsp"), "0")
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(1L, vm.uiState.savedId)
+        assertTrue(catalog.learnedUnits.isEmpty())
+    }
+
+    @Test
+    fun `an answer for a prompt that no longer shows is not learned`() = runTest {
+        val (vm, ids) = unitForm("1 cup broccoli")
+        vm.onUnitAnswerChange(cupOfBroccoli.key, "90")
+        vm.onLineChange(ids.single(), "200 g broccoli")
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(catalog.learnedUnits.isEmpty())
+    }
+
+    @Test
+    fun `nothing is learned when the save is refused, and a failure learning doesn't undo the save`() = runTest {
+        val (vm, _) = unitForm("1 cup broccoli")
+        vm.onUnitAnswerChange(cupOfBroccoli.key, "90")
+        repository.nextSaveResult = { SaveRecipeResult.Invalid(setOf(RecipeField.NAME)) }
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(catalog.learnedUnits.isEmpty())
+
+        repository.nextSaveResult = { SaveRecipeResult.Saved(1) }
+        catalog.learnUnitFailure = SQLiteException("disk I/O error")
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(1, catalog.learnedUnits.size)
+        assertEquals(1L, vm.uiState.savedId)
+    }
+
+    @Test
+    fun `answer text keeps digits and decimal separators and parses only a positive number`() {
+        assertEquals("1.5", UnitPrompt.answerText("about 1.5 g"))
+        assertEquals("12345678", UnitPrompt.answerText("1234567890"))
+        assertEquals(1.5, UnitPrompt.parseAnswer("1,5")!!, 0.0)
+        assertEquals(90.0, UnitPrompt.parseAnswer(" 90 ")!!, 0.0)
+        listOf(null, "", "0", "0.0", ".", "1.2.3").forEach { assertNull(it, UnitPrompt.parseAnswer(it)) }
     }
 
     private companion object {
