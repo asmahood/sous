@@ -41,7 +41,7 @@ class CreateRecipeTest {
     @Before
     fun setUp() = runTest {
         db = inMemoryDatabase()
-        repository = OfflineRecipeRepository(db, Clock.fixed(now, ZoneOffset.UTC))
+        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC))
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
         garlic = db.ingredientDao().insert(ingredient(categoryId, "Garlic"))
         chicken = db.ingredientDao().insert(ingredient(categoryId, "Chicken thigh"))

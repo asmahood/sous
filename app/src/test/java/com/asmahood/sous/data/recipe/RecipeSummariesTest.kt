@@ -29,7 +29,7 @@ class RecipeSummariesTest {
     @Before
     fun setUp() = runTest {
         db = inMemoryDatabase()
-        repository = OfflineRecipeRepository(db, Clock.fixed(Instant.parse("2026-12-02T18:00:00Z"), ZoneOffset.UTC))
+        repository = recipeRepository(db, Clock.fixed(Instant.parse("2026-12-02T18:00:00Z"), ZoneOffset.UTC))
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
         garlic = db.ingredientDao().insert(ingredient(categoryId, "Garlic"))
     }

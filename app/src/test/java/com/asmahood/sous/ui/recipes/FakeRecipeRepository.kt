@@ -1,9 +1,11 @@
 package com.asmahood.sous.ui.recipes
 
+import com.asmahood.sous.data.recipe.DeleteRecipeResult
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.data.recipe.SaveRecipeResult
+import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -32,4 +34,14 @@ class FakeRecipeRepository : RecipeRepository {
         saveGate?.await()
         return nextSaveResult()
     }
+
+    override suspend fun getRecipeDraft(id: Long): RecipeDraft? = error("not used by these tests")
+
+    override suspend fun updateRecipe(id: Long, draft: RecipeDraft): SaveRecipeResult? = error("not used by these tests")
+
+    override suspend fun duplicateRecipe(id: Long): Long? = error("not used by these tests")
+
+    override suspend fun upcomingPlannedDays(id: Long): List<LocalDate> = error("not used by these tests")
+
+    override suspend fun deleteRecipe(id: Long): DeleteRecipeResult = error("not used by these tests")
 }

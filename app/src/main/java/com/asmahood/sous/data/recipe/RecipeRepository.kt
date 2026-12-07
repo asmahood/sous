@@ -1,11 +1,12 @@
 package com.asmahood.sous.data.recipe
 
 import com.asmahood.sous.engine.model.RecipeType
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 
 /**
- * A recipe as the New-recipe form holds it. Nothing is checked until it is saved;
- * see [RecipeRepository.createRecipe].
+ * A recipe as the recipe form holds it. Nothing is checked until it is saved;
+ * see [RecipeRepository.createRecipe] and [RecipeRepository.updateRecipe].
  */
 data class RecipeDraft(
     val name: String = "",
@@ -36,6 +37,8 @@ data class IngredientLineDraft(
     val unit: String? = null,
     val prepNote: String? = null,
     val optional: Boolean = false,
+    /** The saved line this row edits; null for a new row. Ignored by [RecipeRepository.createRecipe]. */
+    val id: Long? = null,
 ) {
     /** A row the user left empty: no text and no ingredient. Skipped on save. */
     val isEmpty: Boolean
@@ -62,6 +65,17 @@ sealed interface SaveRecipeResult {
         val missing: Set<RecipeField> = emptySet(),
         val unlinkedLines: List<Int> = emptyList(),
     ) : SaveRecipeResult
+}
+
+sealed interface DeleteRecipeResult {
+    /**
+     * The recipe is gone.
+     *
+     * @property affectedDays the days, today or later, whose plan changed, in order
+     */
+    data class Deleted(val affectedDays: List<LocalDate>) : DeleteRecipeResult
+
+    data object NotFound : DeleteRecipeResult
 }
 
 /** Defaults for new recipes. */
@@ -106,4 +120,46 @@ interface RecipeRepository {
      *   unit on a "to taste" line
      */
     suspend fun createRecipe(draft: RecipeDraft): SaveRecipeResult
+
+    /**
+     * The saved recipe as the form edits it, its lines carrying their ids; null if it doesn't
+     * exist. Cuisines and tags come from the tag repository.
+     */
+    suspend fun getRecipeDraft(id: Long): RecipeDraft?
+
+    /**
+     * Saves [draft] over recipe [id] in one transaction, validating and normalising exactly as
+     * [createRecipe] does and throwing for the same values. Returns null if the recipe doesn't
+     * exist.
+     *
+     * - Rows whose [IngredientLineDraft.id] is one of the recipe's lines update that line in
+     *   place, keeping its id; other rows are added, and saved lines not in the draft deleted.
+     *   Steps are replaced.
+     * - Main protein, seasoning, marinating hours, source and creation time are kept; cuisines
+     *   and tags are left to the tag repository.
+     * - Cook history and ratings are unchanged: cooked meals keep the name they were cooked
+     *   under. Meals still planned show the new name.
+     * - A replaced or removed photo's file is deleted.
+     */
+    suspend fun updateRecipe(id: Long, draft: RecipeDraft): SaveRecipeResult?
+
+    /**
+     * Copies recipe [id] as "<name> (copy)" with its lines, steps, cuisines, tags and a copy of
+     * its photo file, and returns the copy's id; null if it doesn't exist. Cook history and
+     * notes aren't copied.
+     */
+    suspend fun duplicateRecipe(id: Long): Long?
+
+    /** The days, today or later, whose plan [deleteRecipe] would change, in order. */
+    suspend fun upcomingPlannedDays(id: Long): List<LocalDate>
+
+    /**
+     * Deletes recipe [id] in one transaction.
+     *
+     * Upcoming planned meals (cook day today or later) lose the recipe: a meal it is the main of
+     * is removed with its leftovers days; a side or seasoning dish is removed and the meal stays.
+     * Past meals, cooked or not, keep the recipe's name and their ratings, so history and pairing
+     * ratings stay. Tags no other recipe uses are deleted, and so is the photo file.
+     */
+    suspend fun deleteRecipe(id: Long): DeleteRecipeResult
 }
