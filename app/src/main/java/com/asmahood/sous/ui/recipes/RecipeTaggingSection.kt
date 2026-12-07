@@ -1,14 +1,19 @@
 package com.asmahood.sous.ui.recipes
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,11 +38,14 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -193,11 +201,23 @@ private fun SuitsChoice(suits: Set<Protein>, onToggle: (Protein) -> Unit) {
     }
 }
 
-/** The recipe's tags, a field to add one, and tags used before that match what's typed. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * The recipe's tags, a field to add one, and tags used before that match what's typed. While the
+ * field is focused the suggestions under it are kept in view, above the keyboard.
+ */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun TagsField(state: RecipeFormUiState, actions: RecipeFormActions) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(focused, state.tagSuggestions, state.form.tags.size, imeVisible) {
+        if (focused) bringIntoViewRequester.bringIntoView()
+    }
+    Column(
+        modifier = Modifier.bringIntoViewRequester(bringIntoViewRequester),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         FieldLabel(stringResource(R.string.recipe_form_tags))
         if (state.form.tags.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -207,7 +227,9 @@ private fun TagsField(state: RecipeFormUiState, actions: RecipeFormActions) {
         OutlinedTextField(
             value = state.tagQuery,
             onValueChange = actions.onTagQueryChange,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused },
             placeholder = { Text(stringResource(R.string.recipe_form_add_tag)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
