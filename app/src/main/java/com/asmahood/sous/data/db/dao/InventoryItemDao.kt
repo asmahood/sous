@@ -1,6 +1,7 @@
 package com.asmahood.sous.data.db.dao
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.RawQuery
@@ -84,9 +85,15 @@ interface InventoryItemDao {
     )
     fun observeInStockRaw(query: SupportSQLiteQuery): Flow<List<InventoryListRow>>
 
+    @Query("SELECT * FROM inventory_item WHERE id = :id")
+    suspend fun getById(id: Long): InventoryItemEntity?
+
     @Insert
     suspend fun insert(item: InventoryItemEntity): Long
 
     @Update
     suspend fun update(item: InventoryItemEntity)
+
+    @Delete
+    suspend fun delete(item: InventoryItemEntity)
 }

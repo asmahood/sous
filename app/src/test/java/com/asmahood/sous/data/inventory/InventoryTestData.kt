@@ -8,6 +8,7 @@ import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
 import java.time.Clock
@@ -35,6 +36,12 @@ class InventoryFixture(val now: Instant = Instant.parse("2026-12-02T18:00:00Z"))
 
     /** Level; never expires. */
     var salt = 0L
+
+    /** Level, ml; pantry 365, fridge 365, 30 days once opened, then kept in the fridge. */
+    var soySauce = 0L
+
+    /** Exact, each ("can"); pantry 730, not a fridge item, 5 days once opened, then kept in the fridge. */
+    var cannedTomatoes = 0L
 
     suspend fun seed() {
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
@@ -89,7 +96,57 @@ class InventoryFixture(val now: Instant = Instant.parse("2026-12-02T18:00:00Z"))
                 keepStockedMin = null,
             ),
         )
+        soySauce = db.ingredientDao().insert(
+            base.copy(
+                name = "Soy sauce",
+                trackingMode = TrackingMode.LEVEL,
+                baseUnit = BaseUnit.MILLILITRE,
+                eachUnitName = null,
+                pantryDays = 365,
+                fridgeDays = 365,
+                freezerDays = null,
+                openedDays = 30,
+                openedLocation = Location.FRIDGE,
+                keepStockedMin = null,
+            ),
+        )
+        cannedTomatoes = db.ingredientDao().insert(
+            base.copy(
+                name = "Canned tomatoes",
+                eachUnitName = "can",
+                pantryDays = 730,
+                fridgeDays = null,
+                freezerDays = null,
+                openedDays = 5,
+                openedLocation = Location.FRIDGE,
+            ),
+        )
     }
+
+    /** Inserts a leftover of [portions] at [location], to use in 3 days. */
+    suspend fun leftover(name: String = "Chili", portions: Double = 2.0, location: Location = Location.FRIDGE): Long =
+        db.inventoryItemDao().insert(
+            InventoryItemEntity(
+                kind = InventoryKind.LEFTOVER,
+                ingredientId = null,
+                mealId = null,
+                recipeId = null,
+                name = name,
+                location = location,
+                amount = portions,
+                level = null,
+                useBy = today.plusDays(3),
+                useByUserSet = false,
+                addedAt = now,
+                openedAt = null,
+                frozenAt = null,
+            ),
+        )
+
+    suspend fun item(id: Long): InventoryItemEntity? = db.inventoryItemDao().getById(id)
+
+    /** The events of one action, in the order they were written. */
+    suspend fun actionEvents(actionId: String): List<InventoryEventEntity> = db.inventoryEventDao().getForAction(actionId)
 
     suspend fun items(ingredientId: Long): List<InventoryItemEntity> = db.inventoryItemDao().getForIngredient(ingredientId)
 
