@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.recipes
 
+import androidx.lifecycle.SavedStateHandle
 import android.database.sqlite.SQLiteException
 import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDefaults
@@ -48,7 +49,13 @@ class RecipeFormViewModelTest {
     private val catalog = FakeCatalogRepository()
     private val tags = FakeTagRepository()
 
-    private fun viewModel() = RecipeFormViewModel(repository, catalog, tags, FakeRecipePhotos())
+    private fun viewModel(recipeId: Long? = null) = RecipeFormViewModel(
+        SavedStateHandle(if (recipeId == null) emptyMap() else mapOf("recipeId" to recipeId)),
+        repository,
+        catalog,
+        tags,
+        FakeRecipePhotos(),
+    )
 
     @Test
     fun `opens as an untouched Main with the default leftovers days`() {

@@ -43,7 +43,6 @@ import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
 import com.asmahood.sous.ui.bulkadd.BulkAddScreen
 import com.asmahood.sous.ui.catalog.CatalogScreen
-import com.asmahood.sous.ui.components.PlaceholderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.kitchen.AddItemScreen
@@ -171,27 +170,27 @@ fun SousNavHost(
             }
             newIngredientDestination(navController)
             composable<RecipeForm> { entry ->
-                if (entry.toRoute<RecipeForm>().recipeId == null) {
-                    val viewModel: RecipeFormViewModel = hiltViewModel()
-                    entry.NewIngredientResultEffect(viewModel::onNewIngredient)
-                    RecipeFormScreen(
-                        onClose = dropUnlessResumed { navController.popBackStack() },
-                        // Back to the Recipes list, which shows the new recipe.
-                        onSaved = { navController.popBackStack() },
-                        onAddNewIngredient = { name ->
-                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                navController.navigate(NewIngredient(name))
-                            }
-                        },
-                        viewModel = viewModel,
-                    )
-                } else {
-                    // Stand-in until editing is built.
-                    PlaceholderScreen(
-                        title = stringResource(R.string.title_edit_recipe),
-                        onBack = dropUnlessResumed { navController.popBackStack() },
-                    )
-                }
+                val viewModel: RecipeFormViewModel = hiltViewModel()
+                entry.NewIngredientResultEffect(viewModel::onNewIngredient)
+                RecipeFormScreen(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
+                    // Back to the Recipes list, which shows the new or edited recipe.
+                    onSaved = { navController.popBackStack() },
+                    onAddNewIngredient = { name ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(NewIngredient(name))
+                        }
+                    },
+                    // The copy opens in place of the original, so Back goes to the list.
+                    onDuplicated = { copyId ->
+                        navController.navigate(RecipeForm(copyId)) {
+                            popUpTo<RecipeForm> { inclusive = true }
+                        }
+                    },
+                    // Deleted, or found missing: back to the list.
+                    onGone = { navController.popBackStack() },
+                    viewModel = viewModel,
+                )
             }
             composable<AddItem> { entry ->
                 val viewModel: AddItemViewModel = hiltViewModel()
