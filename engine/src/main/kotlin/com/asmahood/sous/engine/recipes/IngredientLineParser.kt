@@ -30,7 +30,7 @@ object IngredientLineParser {
 
     /** Units that only mean something per ingredient; [GlobalUnit]s are recognised too. */
     private val countUnits = setOf(
-        "clove", "can", "tin", "jar", "bottle", "package", "pkg", "packet", "bag", "box",
+        "clove", "bulb", "can", "tin", "jar", "bottle", "package", "pkg", "packet", "bag", "box",
         "bunch", "head", "stalk", "rib", "sprig", "slice", "piece", "pinch", "dash",
         "handful", "sheet", "fillet", "stick", "cube", "drop", "knob", "ear", "container",
     )

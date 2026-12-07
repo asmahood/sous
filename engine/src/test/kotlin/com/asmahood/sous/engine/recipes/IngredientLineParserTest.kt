@@ -63,6 +63,8 @@ class IngredientLineParserTest {
             "1 onion, peeled, diced                  | 1      |     |       | onion               | peeled, diced          | false",
             "0.25 lb. bacon                          | 0.25   |     | lb    | bacon               |                        | false",
             "3 Cloves Garlic                         | 3      |     | clove | Garlic              |                        | false",
+            "1 bulb garlic                           | 1      |     | bulb  | garlic              |                        | false",
+            "2 bulbs fennel, sliced                  | 2      |     | bulb  | fennel              | sliced                 | false",
             "2 sprigs thyme                          | 2      |     | sprig | thyme               |                        | false",
             "   4    slices   bread   ,  toasted     | 4      |     | slice | bread               | toasted                | false",
             "2                                       | 2      |     |       | ''                  |                        | false",
@@ -124,7 +126,7 @@ class IngredientLineParserTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(
         strings = [
-            "clove", "can", "tin", "jar", "bottle", "package", "pkg", "packet", "bag", "box",
+            "clove", "bulb", "can", "tin", "jar", "bottle", "package", "pkg", "packet", "bag", "box",
             "bunch", "head", "stalk", "rib", "sprig", "slice", "piece", "pinch", "dash",
             "handful", "sheet", "fillet", "stick", "cube", "drop", "knob", "ear", "container",
         ],
