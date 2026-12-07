@@ -5,19 +5,27 @@ import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
+import com.asmahood.sous.data.tag.TagRepository
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SlotKind
 import java.time.Clock
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 /** [RecipeRepository] backed by the Room database. */
 @Singleton
 class OfflineRecipeRepository @Inject constructor(
     private val db: SousDatabase,
     private val clock: Clock,
+    private val tagRepository: TagRepository,
+    private val photos: RecipePhotos,
 ) : RecipeRepository {
 
     private val recipeDao = db.recipeDao()
@@ -26,6 +34,204 @@ class OfflineRecipeRepository @Inject constructor(
 
     override suspend fun createRecipe(draft: RecipeDraft): SaveRecipeResult {
         checkValues(draft)
+        return db.withTransaction {
+            val valid = when (val checked = validate(draft)) {
+                is Checked.Invalid -> return@withTransaction checked.result
+                is Checked.Valid -> checked
+            }
+            val now = clock.instant()
+            val id = recipeDao.insert(
+                RecipeEntity(
+                    name = valid.name,
+                    type = valid.type,
+                    servings = valid.servings,
+                    prepMinutes = draft.prepMinutes,
+                    cookMinutes = draft.cookMinutes,
+                    photoPath = draft.photoPath?.takeIf { it.isNotBlank() },
+                    mainProtein = null,
+                    leftoversKeepDays = leftoversKeepDays(draft, valid.type),
+                    freezesWell = RecipeDefaults.hasLeftovers(valid.type) && draft.freezesWell,
+                    seasoning = Seasoning.NONE,
+                    marinateMinHours = null,
+                    marinateMaxHours = null,
+                    source = RecipeSource.MANUAL,
+                    sourceUrl = null,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+            recipeDao.insertIngredients(valid.lines.mapIndexed { position, line -> valid.lineEntity(id, position, line) })
+            insertSteps(id, valid.steps)
+            SaveRecipeResult.Saved(id)
+        }
+    }
+
+    override suspend fun getRecipeDraft(id: Long): RecipeDraft? = db.withTransaction {
+        val recipe = recipeDao.getById(id) ?: return@withTransaction null
+        RecipeDraft(
+            name = recipe.name,
+            type = recipe.type,
+            servings = recipe.servings,
+            prepMinutes = recipe.prepMinutes,
+            cookMinutes = recipe.cookMinutes,
+            photoPath = recipe.photoPath,
+            leftoversKeepDays = recipe.leftoversKeepDays,
+            freezesWell = recipe.freezesWell,
+            lines = recipeDao.getIngredients(id).map {
+                IngredientLineDraft(
+                    originalText = it.originalText,
+                    ingredientId = it.ingredientId,
+                    amount = it.amount,
+                    unit = it.unit,
+                    prepNote = it.prepNote,
+                    optional = it.optional,
+                    id = it.id,
+                )
+            },
+            steps = recipeDao.getSteps(id).map { it.text },
+        )
+    }
+
+    override suspend fun updateRecipe(id: Long, draft: RecipeDraft): SaveRecipeResult? {
+        checkValues(draft)
+        var replacedPhoto: String? = null
+        val result = db.withTransaction {
+            val saved = recipeDao.getById(id) ?: return@withTransaction null
+            val valid = when (val checked = validate(draft)) {
+                is Checked.Invalid -> return@withTransaction checked.result
+                is Checked.Valid -> checked
+            }
+            val photoPath = draft.photoPath?.takeIf { it.isNotBlank() }
+            recipeDao.update(
+                saved.copy(
+                    name = valid.name,
+                    type = valid.type,
+                    servings = valid.servings,
+                    prepMinutes = draft.prepMinutes,
+                    cookMinutes = draft.cookMinutes,
+                    photoPath = photoPath,
+                    leftoversKeepDays = leftoversKeepDays(draft, valid.type),
+                    freezesWell = RecipeDefaults.hasLeftovers(valid.type) && draft.freezesWell,
+                    updatedAt = clock.instant(),
+                ),
+            )
+            replaceLines(id, valid)
+            recipeDao.deleteSteps(id)
+            insertSteps(id, valid.steps)
+            recipeDao.renamePlannedDishes(id, valid.name, MealStatus.PLANNED)
+            replacedPhoto = saved.photoPath?.takeIf { it != photoPath }
+            SaveRecipeResult.Saved(id)
+        }
+        replacedPhoto?.let { photos.delete(it) }
+        return result
+    }
+
+    /** Updates rows that name one of the recipe's lines in place, adds the rest and deletes the leftovers. */
+    private suspend fun replaceLines(recipeId: Long, valid: Checked.Valid) {
+        val unclaimed = recipeDao.getIngredients(recipeId).mapTo(mutableSetOf()) { it.id }
+        val entities = valid.lines.mapIndexed { position, line ->
+            val id = line.id?.takeIf { unclaimed.remove(it) } ?: 0L
+            valid.lineEntity(recipeId, position, line).copy(id = id)
+        }
+        val (kept, added) = entities.partition { it.id != 0L }
+        recipeDao.deleteIngredientsExcept(recipeId, kept.map { it.id })
+        recipeDao.updateIngredients(kept)
+        recipeDao.insertIngredients(added)
+    }
+
+    override suspend fun duplicateRecipe(id: Long): Long? {
+        val original = recipeDao.getById(id) ?: return null
+        val cuisineIds = tagRepository.observeRecipeCuisines(id).first().mapTo(mutableSetOf()) { it.id }
+        val tagNames = tagRepository.observeRecipeTags(id).first().map { it.name }
+        val photoCopy = original.photoPath?.let { photos.copy(it) }
+        val copyId = try {
+            db.withTransaction {
+                val recipe = recipeDao.getById(id) ?: return@withTransaction null
+                val now = clock.instant()
+                val copyId = recipeDao.insert(
+                    recipe.copy(id = 0, name = "${recipe.name} (copy)", photoPath = photoCopy, createdAt = now, updatedAt = now),
+                )
+                recipeDao.insertIngredients(recipeDao.getIngredients(id).map { it.copy(id = 0, recipeId = copyId) })
+                recipeDao.insertSteps(recipeDao.getSteps(id).map { it.copy(id = 0, recipeId = copyId) })
+                recipeDao.insertSuits(recipeDao.getSuits(id).map { it.copy(recipeId = copyId) })
+                tagRepository.setRecipeCuisines(copyId, cuisineIds)
+                tagRepository.setRecipeTags(copyId, tagNames)
+                copyId
+            }
+        } catch (e: Throwable) {
+            photoCopy?.let { photos.delete(it) }
+            throw e
+        }
+        if (copyId == null) photoCopy?.let { photos.delete(it) }
+        return copyId
+    }
+
+    override suspend fun upcomingPlannedDays(id: Long): List<LocalDate> = db.withTransaction {
+        val today = LocalDate.now(clock)
+        recipeDao.getSlotDays(upcomingDishes(id, today).map { it.mealId }.distinct(), today)
+    }
+
+    override suspend fun deleteRecipe(id: Long): DeleteRecipeResult {
+        var photoPath: String? = null
+        val result = db.withTransaction {
+            val recipe = recipeDao.getById(id) ?: return@withTransaction DeleteRecipeResult.NotFound
+            val today = LocalDate.now(clock)
+            val dishes = upcomingDishes(id, today)
+            val mealIds = dishes.map { it.mealId }.distinct()
+            val affectedDays = recipeDao.getSlotDays(mealIds, today)
+            val (mains, others) = dishes.partition { it.role == DishRole.MAIN }
+            recipeDao.deleteMeals(mains.map { it.mealId })
+            recipeDao.deleteDishes(others.map { it.dishId })
+            recipeDao.deleteMealsWithoutDishes(mealIds)
+            // Clears the recipe's tags through the tag repository so tags nothing uses any more go too.
+            tagRepository.setRecipeTags(id, emptyList())
+            recipeDao.delete(id)
+            photoPath = recipe.photoPath
+            DeleteRecipeResult.Deleted(affectedDays)
+        }
+        photoPath?.let { photos.delete(it) }
+        return result
+    }
+
+    private suspend fun upcomingDishes(recipeId: Long, today: LocalDate) =
+        recipeDao.getUpcomingDishes(recipeId, today, MealStatus.PLANNED, SlotKind.COOK)
+
+    private suspend fun insertSteps(recipeId: Long, steps: List<String>) {
+        recipeDao.insertSteps(
+            steps.mapIndexed { position, text -> RecipeStepEntity(recipeId = recipeId, position = position, text = text) },
+        )
+    }
+
+    /** A draft that passed [validate]: trimmed name, the non-empty rows, all linked, and non-blank steps. */
+    private sealed interface Checked {
+        data class Invalid(val result: SaveRecipeResult.Invalid) : Checked
+
+        data class Valid(
+            val name: String,
+            val type: RecipeType,
+            val servings: Int,
+            val lines: List<IngredientLineDraft>,
+            val ingredientNames: Map<Long, String>,
+            val steps: List<String>,
+        ) : Checked {
+            fun lineEntity(recipeId: Long, position: Int, line: IngredientLineDraft): RecipeIngredientEntity {
+                val ingredientId = checkNotNull(line.ingredientId)
+                return RecipeIngredientEntity(
+                    recipeId = recipeId,
+                    position = position,
+                    originalText = line.originalText.ifBlank { ingredientNames.getValue(ingredientId) },
+                    ingredientId = ingredientId,
+                    amount = line.amount,
+                    unit = line.unit.trimToNull(),
+                    prepNote = line.prepNote.trimToNull(),
+                    optional = line.optional,
+                )
+            }
+        }
+    }
+
+    /** Checks the required fields and line links; must run in the saving transaction. */
+    private suspend fun validate(draft: RecipeDraft): Checked {
         val name = draft.name.trim()
         val type = draft.type
         val servings = draft.servings?.takeIf { it > 0 }
@@ -36,61 +242,25 @@ class OfflineRecipeRepository @Inject constructor(
             if (servings == null) add(RecipeField.SERVINGS)
             if (rows.isEmpty()) add(RecipeField.INGREDIENTS)
         }
-        val steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() }
-
-        return db.withTransaction {
-            // Looked up in the transaction: a linked ingredient may have been deleted since.
-            val linked = recipeDao.getLinkedIngredients(rows.mapNotNull { it.value.ingredientId }.distinct())
-                .associate { it.id to it.name }
-            val unlinked = rows.filter { it.value.ingredientId !in linked }.map { it.index }
-            if (missing.isNotEmpty() || unlinked.isNotEmpty()) {
-                return@withTransaction SaveRecipeResult.Invalid(missing, unlinked)
-            }
-            val id = recipeDao.insert(newRecipe(draft, name, checkNotNull(type), checkNotNull(servings)))
-            recipeDao.insertIngredients(
-                rows.mapIndexed { position, (_, line) ->
-                    val ingredientId = checkNotNull(line.ingredientId)
-                    RecipeIngredientEntity(
-                        recipeId = id,
-                        position = position,
-                        originalText = line.originalText.ifBlank { linked.getValue(ingredientId) },
-                        ingredientId = ingredientId,
-                        amount = line.amount,
-                        unit = line.unit.trimToNull(),
-                        prepNote = line.prepNote.trimToNull(),
-                        optional = line.optional,
-                    )
-                },
-            )
-            recipeDao.insertSteps(
-                steps.mapIndexed { position, text -> RecipeStepEntity(recipeId = id, position = position, text = text) },
-            )
-            SaveRecipeResult.Saved(id)
+        // Looked up in the transaction: a linked ingredient may have been deleted since.
+        val linked = recipeDao.getLinkedIngredients(rows.mapNotNull { it.value.ingredientId }.distinct())
+            .associate { it.id to it.name }
+        val unlinked = rows.filter { it.value.ingredientId !in linked }.map { it.index }
+        if (missing.isNotEmpty() || unlinked.isNotEmpty()) {
+            return Checked.Invalid(SaveRecipeResult.Invalid(missing, unlinked))
         }
-    }
-
-    private fun newRecipe(draft: RecipeDraft, name: String, type: RecipeType, servings: Int): RecipeEntity {
-        val hasLeftovers = RecipeDefaults.hasLeftovers(type)
-        val now = clock.instant()
-        return RecipeEntity(
+        return Checked.Valid(
             name = name,
-            type = type,
-            servings = servings,
-            prepMinutes = draft.prepMinutes,
-            cookMinutes = draft.cookMinutes,
-            photoPath = draft.photoPath?.takeIf { it.isNotBlank() },
-            mainProtein = null,
-            leftoversKeepDays = if (hasLeftovers) draft.leftoversKeepDays ?: RecipeDefaults.LEFTOVERS_KEEP_DAYS else null,
-            freezesWell = hasLeftovers && draft.freezesWell,
-            seasoning = Seasoning.NONE,
-            marinateMinHours = null,
-            marinateMaxHours = null,
-            source = RecipeSource.MANUAL,
-            sourceUrl = null,
-            createdAt = now,
-            updatedAt = now,
+            type = checkNotNull(type),
+            servings = checkNotNull(servings),
+            lines = rows.map { it.value },
+            ingredientNames = linked,
+            steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
         )
     }
+
+    private fun leftoversKeepDays(draft: RecipeDraft, type: RecipeType): Int? =
+        if (RecipeDefaults.hasLeftovers(type)) draft.leftoversKeepDays ?: RecipeDefaults.LEFTOVERS_KEEP_DAYS else null
 
     /** Values the form never sends; a bug, not a user mistake. */
     private fun checkValues(draft: RecipeDraft) {
@@ -102,6 +272,6 @@ class OfflineRecipeRepository @Inject constructor(
             require(line.amount != null || line.unit.isNullOrBlank()) { "line $index: a \"to taste\" line has no unit" }
         }
     }
-
-    private fun String?.trimToNull(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
 }
+
+private fun String?.trimToNull(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
