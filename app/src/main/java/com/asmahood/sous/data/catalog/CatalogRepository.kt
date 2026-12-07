@@ -86,6 +86,18 @@ sealed interface LearnAliasResult {
     data object Blank : LearnAliasResult
 }
 
+/** What [CatalogRepository.learnUnit] did with the equivalent the user gave for a recipe line's unit. */
+sealed interface LearnUnitResult {
+    /** The unit is now one of the ingredient's units, with id [unitId]. */
+    data class Learned(val unitId: Long) : LearnUnitResult
+
+    /** Nothing was saved: the ingredient already has a unit by that name, as the unit converter reads names. */
+    data object AlreadyKnown : LearnUnitResult
+
+    /** Nothing was saved: there is no ingredient with that id. */
+    data object NotFound : LearnUnitResult
+}
+
 /** A recipe, by id and name, for showing where an ingredient is used. */
 data class RecipeRef(val id: Long, val name: String)
 
@@ -308,6 +320,21 @@ interface CatalogRepository {
      * Never throws for any of these, so a recipe save can call it for every corrected line.
      */
     suspend fun learnAlias(ingredientId: Long, text: String): LearnAliasResult
+
+    /**
+     * Saves [unit] as the user's own unit of the ingredient with [ingredientId], worth [factor] of its
+     * base unit ("cup" = 90 g of broccoli), so recipe lines in that unit convert. This is the answer to
+     * the recipe form's "1 cup ≈ ___ g". Stored trimmed and lowercase, not seeded: it survives seed
+     * updates and Reset to default (unless the reset changes the base unit), and doesn't mark a seeded
+     * ingredient user-modified.
+     *
+     * Nothing is saved if the ingredient already has a unit with the same name as
+     * [com.asmahood.sous.engine.units.UnitNames.normalise] reads it ("cups" is "cup", "tablespoon" is
+     * "tbsp"); the existing factor is kept.
+     *
+     * @throws IllegalArgumentException if [unit] is blank or [factor] isn't positive and finite
+     */
+    suspend fun learnUnit(ingredientId: Long, unit: String, factor: Double): LearnUnitResult
 
     /**
      * Removes the alias with [aliasId]. Does nothing if there is none. Removing a seeded alias

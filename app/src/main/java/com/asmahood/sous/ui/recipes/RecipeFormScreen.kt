@@ -79,6 +79,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
 import com.asmahood.sous.data.recipe.RecipeField
+import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
 import com.asmahood.sous.ui.components.DiscardChangesDialog
@@ -138,6 +139,7 @@ fun RecipeFormScreen(
             onPickerQueryChange = viewModel::onPickerQueryChange,
             onPick = viewModel::onPick,
             onDismissPicker = viewModel::onDismissPicker,
+            onUnitAnswerChange = viewModel::onUnitAnswerChange,
             onAddNewIngredient = { name ->
                 viewModel.onAddNewIngredient()
                 onAddNewIngredient(name)
@@ -170,6 +172,8 @@ internal data class RecipeFormActions(
     /** Links the picker's row to the ingredient with this id. */
     val onPick: (ingredientId: Long) -> Unit = {},
     val onDismissPicker: () -> Unit = {},
+    /** The answer typed into a row's "1 cup ≈ ___ g" prompt. */
+    val onUnitAnswerChange: (UnitKey, String) -> Unit = { _, _ -> },
     /** The picker's "Add as a new ingredient", with the text to add. */
     val onAddNewIngredient: (String) -> Unit = {},
 )
@@ -390,6 +394,7 @@ private fun IngredientsSection(state: RecipeFormUiState, actions: RecipeFormActi
                     isLast = index == lines.lastIndex,
                     unlinked = index in state.unlinkedLines,
                     requestFocus = row.id == state.focusLineId,
+                    unitAnswer = row.unitPrompt?.let { state.unitAnswers[it.key] }.orEmpty(),
                     actions = actions,
                 )
             }
@@ -409,6 +414,7 @@ private fun IngredientLine(
     isLast: Boolean,
     unlinked: Boolean,
     requestFocus: Boolean,
+    unitAnswer: String,
     actions: RecipeFormActions,
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -425,7 +431,7 @@ private fun IngredientLine(
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
-    LaunchedEffect(focused, row.parsed != null, unlinked, imeVisible) {
+    LaunchedEffect(focused, row.parsed != null, unlinked, row.unitPrompt != null, imeVisible) {
         if (focused) bringIntoViewRequester.bringIntoView()
     }
     // The field's options and decoration stay the same whatever the text: changing them while
@@ -468,7 +474,63 @@ private fun IngredientLine(
                     LinkChip(row = row, unlinked = unlinked, onClick = { actions.onOpenPicker(row.id) })
                 }
                 if (unlinked) ErrorText(stringResource(R.string.recipe_line_unlinked))
+                row.unitPrompt?.let { prompt ->
+                    UnitPromptRow(
+                        prompt = prompt,
+                        answer = unitAnswer,
+                        onAnswerChange = { actions.onUnitAnswerChange(prompt.key, it) },
+                    )
+                }
             }
+        }
+    }
+}
+
+/**
+ * "1 cup ≈ [   ] g": asks once for the equivalent of a unit the row's ingredient can't convert,
+ * which is saved to the ingredient with the recipe. Answering is optional.
+ */
+@Composable
+private fun UnitPromptRow(prompt: UnitPrompt, answer: String, onAnswerChange: (String) -> Unit) {
+    val focusManager = LocalFocusManager.current
+    val baseLabel = when (prompt.baseUnit) {
+        BaseUnit.GRAM -> stringResource(R.string.recipe_line_unit_g)
+        BaseUnit.MILLILITRE -> stringResource(R.string.recipe_line_unit_ml)
+        BaseUnit.EACH -> prompt.eachUnitName ?: stringResource(R.string.recipe_line_unit_each)
+    }
+    val baseName = when (prompt.baseUnit) {
+        BaseUnit.GRAM -> stringResource(R.string.recipe_line_unit_grams)
+        BaseUnit.MILLILITRE -> stringResource(R.string.recipe_line_unit_millilitres)
+        BaseUnit.EACH -> prompt.eachUnitName ?: stringResource(R.string.recipe_line_unit_items)
+    }
+    val hint = if (prompt.baseUnit == BaseUnit.EACH) {
+        stringResource(R.string.recipe_line_unit_prompt_hint_counted, prompt.ingredientName)
+    } else {
+        stringResource(R.string.recipe_line_unit_prompt_hint, prompt.ingredientName, baseName)
+    }
+    val description = stringResource(R.string.recipe_line_unit_prompt_description, baseName, prompt.unit, prompt.ingredientName)
+    Column(Modifier.padding(top = 4.dp)) {
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(R.string.recipe_line_unit_prompt, prompt.unit),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            OutlinedTextField(
+                value = answer,
+                onValueChange = onAnswerChange,
+                modifier = Modifier
+                    .width(104.dp)
+                    .semantics { contentDescription = description },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            )
+            Text(text = baseLabel, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
@@ -650,6 +712,26 @@ private fun RecipeFormLinesPreview() {
                     },
             ),
             isDirty = true,
+        ),
+    )
+}
+
+@PreviewLightDark
+@Composable
+private fun RecipeFormUnitPromptPreview() {
+    val prompt = UnitPrompt(ingredientId = 7, ingredientName = "Broccoli", unit = "cup", baseUnit = BaseUnit.GRAM)
+    Preview(
+        RecipeFormUiState(
+            form = RecipeFormFields(
+                name = "Broccoli stir-fry",
+                servings = "2",
+                lines = listOf(
+                    IngredientLineRow(0, "1 cup chopped broccoli", link = LineLink(7, "Broccoli"), unitPrompt = prompt),
+                    IngredientLineRow(1, "2 cloves garlic", link = LineLink(3, "Garlic")),
+                ),
+            ),
+            isDirty = true,
+            unitAnswers = mapOf(prompt.key to "90"),
         ),
     )
 }

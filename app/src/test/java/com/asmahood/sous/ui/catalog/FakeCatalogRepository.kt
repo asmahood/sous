@@ -8,12 +8,14 @@ import com.asmahood.sous.data.catalog.DuplicateIngredient
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.catalog.IngredientUsage
 import com.asmahood.sous.data.catalog.LearnAliasResult
+import com.asmahood.sous.data.catalog.LearnUnitResult
 import com.asmahood.sous.data.catalog.MatchSuggestion
 import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
 import com.asmahood.sous.data.catalog.UnitEdit
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.search.CatalogEntry
 import com.asmahood.sous.engine.search.IngredientMatcher
@@ -32,7 +34,8 @@ import kotlinx.coroutines.flow.map
  * [duplicates], else an ingredient in [catalog] or [aliases] with the same name; [addIngredient]
  * adds to [catalog] unless the name is a duplicate. [getUsage] reads [usage]; [deleteIngredient]
  * removes from [details]. [suggestMatch] runs the real matcher over [catalog] and [aliases].
- * [learnAlias] is recorded in [learned]. Other writes are not supported.
+ * [learnAlias] is recorded in [learned]; [learnUnit] in [learnedUnits], and the unit is added to
+ * the ingredient's [details]. Other writes are not supported.
  */
 class FakeCatalogRepository : CatalogRepository {
 
@@ -190,6 +193,23 @@ class FakeCatalogRepository : CatalogRepository {
         learned += ingredientId to text
         learnFailure?.let { throw it }
         return LearnAliasResult.Learned(learned.size.toLong())
+    }
+
+    data class LearnedUnit(val ingredientId: Long, val unit: String, val factor: Double)
+
+    /** Calls to [learnUnit], in order. */
+    val learnedUnits = mutableListOf<LearnedUnit>()
+
+    /** Thrown by [learnUnit] after it's recorded, when set. */
+    var learnUnitFailure: Exception? = null
+
+    override suspend fun learnUnit(ingredientId: Long, unit: String, factor: Double): LearnUnitResult {
+        learnedUnits += LearnedUnit(ingredientId, unit, factor)
+        learnUnitFailure?.let { throw it }
+        val detail = details.value[ingredientId] ?: return LearnUnitResult.NotFound
+        val added = IngredientUnit(id = learnedUnits.size.toLong(), ingredientId = ingredientId, unit = unit, factor = factor)
+        details.value += ingredientId to detail.copy(units = detail.units + added)
+        return LearnUnitResult.Learned(added.id)
     }
 
     override suspend fun removeAlias(aliasId: Long) = throw UnsupportedOperationException()

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.recipe.RecipeField
+import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.theme.SousTheme
@@ -49,6 +51,7 @@ class RecipeFormScreenTest {
     private val picks = mutableListOf<Long>()
     private val addedAsNew = mutableListOf<String>()
     private var pickerDismissals = 0
+    private val unitAnswers = mutableListOf<Pair<UnitKey, String>>()
 
     private fun show(state: RecipeFormUiState) {
         composeRule.setContent {
@@ -67,6 +70,7 @@ class RecipeFormScreenTest {
                         onPick = { picks += it },
                         onDismissPicker = { pickerDismissals++ },
                         onAddNewIngredient = { addedAsNew += it },
+                        onUnitAnswerChange = { key, text -> unitAnswers += key to text },
                     ),
                 )
             }
@@ -267,6 +271,55 @@ class RecipeFormScreenTest {
         show(withPicker("scallions", listOf(IngredientPickerRow(1, "Green onion", aliases = listOf("scallion")))))
 
         composeRule.onNodeWithText(context.getString(R.string.picker_add_as_new, "scallions")).assertDoesNotExist()
+    }
+
+    private val cupOfBroccoli = UnitPrompt(ingredientId = 5, ingredientName = "Broccoli", unit = "cup", baseUnit = BaseUnit.GRAM)
+
+    private fun broccoliForm(prompt: UnitPrompt?, answers: Map<UnitKey, String> = emptyMap()) = RecipeFormUiState(
+        form = RecipeFormFields(
+            lines = listOf(IngredientLineRow(0, "1 cup broccoli", link = LineLink(5, "Broccoli"), unitPrompt = prompt)),
+        ),
+        isDirty = true,
+        unitAnswers = answers,
+    )
+
+    private fun unitField(prompt: String = "How many grams is 1 cup of Broccoli?") =
+        composeRule.onNodeWithContentDescription(prompt)
+
+    @Test
+    fun `a row that can't convert its unit asks for the equivalent, with the answer so far`() {
+        show(broccoliForm(cupOfBroccoli, mapOf(cupOfBroccoli.key to "90")))
+
+        composeRule.onNodeWithText("Broccoli is tracked in grams. Save an equivalent for future recipes:").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 cup ≈").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("g").performScrollTo().assertIsDisplayed()
+        unitField().assertTextContains("90")
+    }
+
+    @Test
+    fun `typing an answer calls through with the prompt's key`() {
+        show(broccoliForm(cupOfBroccoli))
+
+        unitField().performTextReplacement("120")
+
+        assertEquals(listOf(cupOfBroccoli.key to "120"), unitAnswers)
+    }
+
+    @Test
+    fun `a counted ingredient's prompt names its each unit`() {
+        val dozen = UnitPrompt(ingredientId = 6, ingredientName = "Egg", unit = "dozen", baseUnit = BaseUnit.EACH, eachUnitName = "egg")
+        show(broccoliForm(dozen))
+
+        composeRule.onNodeWithText("Egg is tracked by count. Save an equivalent for future recipes:").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 dozen ≈").performScrollTo().assertIsDisplayed()
+        unitField("How many egg is 1 dozen of Egg?").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a row whose unit converts asks nothing`() {
+        show(broccoliForm(prompt = null))
+
+        composeRule.onNodeWithText("1 cup ≈").assertDoesNotExist()
     }
 
     @Test
