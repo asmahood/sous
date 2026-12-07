@@ -1,7 +1,11 @@
 package com.asmahood.sous.ui.recipes
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +16,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
@@ -46,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -365,6 +372,7 @@ private fun IngredientsSection(state: RecipeFormUiState, actions: RecipeFormActi
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun IngredientLine(
     row: IngredientLineRow,
@@ -382,16 +390,25 @@ private fun IngredientLine(
         actions.onLineFocused()
     }
     val focusManager = LocalFocusManager.current
+    // The field only scrolls itself into view; while it's focused, keep its parsed parts and
+    // error in view too, as they appear and as the keyboard opens.
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(focused, row.parsed != null, unlinked, imeVisible) {
+        if (focused) bringIntoViewRequester.bringIntoView()
+    }
     // The field's options and decoration stay the same whatever the text: changing them while
     // typing restarts the keyboard's connection, which drops the keys typed meanwhile.
-    Column {
+    Column(Modifier.bringIntoViewRequester(bringIntoViewRequester)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = row.text,
                 onValueChange = { actions.onLineChange(row.id, it) },
                 modifier = Modifier
                     .weight(1f)
-                    .focusRequester(focusRequester),
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { focused = it.isFocused },
                 placeholder = { Text(stringResource(R.string.recipe_line_placeholder)) },
                 singleLine = true,
                 isError = unlinked,
