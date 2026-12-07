@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -119,6 +120,16 @@ class CuisinesAndTagsScreenTest {
         composeRule.onNodeWithText(string(R.string.action_save)).assertIsEnabled().performClick()
 
         assertEquals(listOf("text Pinoy food", "save"), events)
+    }
+
+    @Test
+    fun `rename field keeps what's typed before the state catches up`() {
+        // The state still holds the old text, as it does for a moment after each keystroke.
+        show(loaded.copy(dialog = TagDialog.Rename(TagKind.TAG, weeknight, "weeknight")))
+
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("Batch cook")
+
+        composeRule.onNode(hasSetTextAction()).assertTextEquals("Name", "Batch cook")
     }
 
     @Test

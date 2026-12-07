@@ -240,12 +240,13 @@ private fun RenameDialog(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // Starts with the whole name selected so typing replaces it. Keyed by the row so a different
-    // row starts fresh; text coming back from the ViewModel otherwise keeps the cursor where it is.
+    // The field owns the text while the dialog is open; the ViewModel only hears about changes.
+    // Copying its (slightly later) text back would drop keystrokes typed in between. Starts with the
+    // whole name selected so typing replaces it; reopening (e.g. after cancelling a merge) starts
+    // again from the ViewModel's text.
     var field by remember(dialog.kind, dialog.row.id) {
         mutableStateOf(TextFieldValue(dialog.text, TextRange(0, dialog.text.length)))
     }
-    if (field.text != dialog.text) field = field.copy(text = dialog.text)
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
