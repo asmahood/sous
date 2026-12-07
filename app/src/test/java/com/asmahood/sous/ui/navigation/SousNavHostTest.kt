@@ -17,8 +17,8 @@ import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
-import androidx.activity.compose.setContent
-import com.asmahood.sous.MainActivity
+import com.asmahood.sous.testing.HiltTestActivity
+import com.asmahood.sous.testing.registerHiltTestActivity
 import com.asmahood.sous.R
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.db.category
@@ -55,9 +55,13 @@ class SousNavHostTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
-    // MainActivity is the app's Hilt entry point, so the screens' Hilt ViewModels resolve.
+    // An empty Hilt entry point, so the screens' Hilt ViewModels resolve and the test's nav host
+    // is the only content.
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val registerActivity = registerHiltTestActivity()
+
+    @get:Rule(order = 2)
+    val composeRule = createAndroidComposeRule<HiltTestActivity>()
 
     @Inject
     lateinit var categoryDao: CategoryDao
@@ -84,7 +88,7 @@ class SousNavHostTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        composeRule.activity.setContent {
+        composeRule.setContent {
             navController = rememberNavController()
             SousTheme { SousNavHost(navController = navController) }
         }
@@ -242,7 +246,6 @@ class SousNavHostTest {
 
     @Test
     fun `cuisines and tags opens without the bottom bar and back returns`() {
-        composeRule.waitForIdle()
         composeRule.runOnUiThread { navController.navigate(CuisinesAndTags) }
 
         composeRule.onNode(title(R.string.title_cuisines_and_tags)).assertIsDisplayed()
@@ -254,7 +257,6 @@ class SousNavHostTest {
 
     @Test
     fun `debug builds open cuisines and tags by deep link`() {
-        composeRule.waitForIdle()
         composeRule.runOnUiThread { navController.navigate(android.net.Uri.parse(CUISINES_AND_TAGS_DEEP_LINK)) }
 
         composeRule.onNode(title(R.string.title_cuisines_and_tags)).assertIsDisplayed()
