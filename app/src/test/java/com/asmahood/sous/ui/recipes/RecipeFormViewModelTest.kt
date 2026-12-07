@@ -468,6 +468,45 @@ class RecipeFormViewModelTest {
     }
 
     @Test
+    fun `toggling optional edits the line's text and keeps its link`() = runTest {
+        val (vm, ids) = linkedForm("2 scallions, sliced")
+        val id = ids.single()
+        val matched = vm.row(id).matchedText
+
+        vm.onLineOptionalChange(id, true)
+        assertEquals("2 scallions, sliced (optional)", vm.row(id).text)
+        // Kept rather than reset, so no new lookup is needed.
+        assertEquals(matched, vm.row(id).matchedText)
+        assertTrue(vm.row(id).toDraft().optional)
+        assertTrue(vm.uiState.isDirty)
+
+        vm.onLineOptionalChange(id, false)
+        advanceUntilIdle()
+        assertEquals("2 scallions, sliced", vm.row(id).text)
+        assertFalse(vm.row(id).toDraft().optional)
+        assertEquals(LineLink(greenOnion.id, "Green onion"), vm.row(id).link)
+        assertEquals(matched, vm.row(id).matchedText)
+    }
+
+    @Test
+    fun `typing (optional) marks the line optional, and an optional line saves as one`() = runTest {
+        val (vm, ids) = linkedForm("2 scallions")
+        val id = ids.single()
+
+        vm.onLineChange(id, "2 scallions (optional)")
+        assertTrue(vm.row(id).parsed!!.optional)
+        vm.onLineOptionalChange(id, true)
+        assertEquals("2 scallions (optional)", vm.row(id).text)
+
+        vm.onNameChange("Salad")
+        vm.save()
+        advanceUntilIdle()
+        val line = repository.createdDrafts.single().lines.single()
+        assertTrue(line.optional)
+        assertEquals(greenOnion.id, line.ingredientId)
+    }
+
+    @Test
     fun `the picker lists the suggestion's candidates first, then search matches`() = runTest {
         val (vm, ids) = linkedForm("1 onion")
 

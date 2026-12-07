@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -132,6 +135,7 @@ fun RecipeFormScreen(
             onFreezesWellChange = viewModel::onFreezesWellChange,
             onAddLine = viewModel::onAddLine,
             onLineChange = viewModel::onLineChange,
+            onLineOptionalChange = viewModel::onLineOptionalChange,
             onRemoveLine = viewModel::onRemoveLine,
             onLineNext = viewModel::onLineNext,
             onLineFocused = viewModel::onLineFocused,
@@ -163,6 +167,7 @@ internal data class RecipeFormActions(
     val onFreezesWellChange: (Boolean) -> Unit = {},
     val onAddLine: () -> Unit = {},
     val onLineChange: (id: Long, text: String) -> Unit = { _, _ -> },
+    val onLineOptionalChange: (id: Long, optional: Boolean) -> Unit = { _, _ -> },
     val onRemoveLine: (id: Long) -> Unit = {},
     val onLineNext: (id: Long) -> Unit = {},
     val onLineFocused: () -> Unit = {},
@@ -377,7 +382,7 @@ private fun FreezesWellSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Un
 
 /**
  * The ingredient lines: one text field per line, with its parsed parts and catalog link
- * underneath. Marking a line optional (#111) slots into [IngredientLine].
+ * underneath.
  */
 @Composable
 private fun IngredientsSection(state: RecipeFormUiState, actions: RecipeFormActions) {
@@ -470,8 +475,15 @@ private fun IngredientLine(
         if (row.parsed != null || unlinked) {
             Column(Modifier.padding(start = 16.dp, top = 4.dp, end = 64.dp)) {
                 row.parsed?.let { ParsedParts(it) }
-                if (row.parsed != null) {
-                    LinkChip(row = row, unlinked = unlinked, onClick = { actions.onOpenPicker(row.id) })
+                row.parsed?.let { parsed ->
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LinkChip(row = row, unlinked = unlinked, onClick = { actions.onOpenPicker(row.id) })
+                        OptionalChip(
+                            optional = parsed.optional,
+                            lineText = row.text.trim(),
+                            onOptionalChange = { actions.onLineOptionalChange(row.id, it) },
+                        )
+                    }
                 }
                 if (unlinked) ErrorText(stringResource(R.string.recipe_line_unlinked))
                 row.unitPrompt?.let { prompt ->
@@ -535,17 +547,22 @@ private fun UnitPromptRow(prompt: UnitPrompt, answer: String, onAnswerChange: (S
     }
 }
 
-/** "2 clove · garlic · minced", or "To taste · salt" for a line without an amount. */
+/**
+ * "2 clove · garlic · minced", or "To taste · salt" for a line without an amount; an optional
+ * line ends "· (optional)".
+ */
 @Composable
 private fun ParsedParts(line: ParsedIngredientLine) {
     val amount = IngredientLineText.amount(line)
     val shownAmount = amount ?: stringResource(R.string.recipe_line_to_taste)
     val ingredient = line.ingredient.takeIf { it.isNotBlank() }
-    val parts = listOfNotNull(shownAmount, ingredient, line.prepNote)
+    val optionalLabel = stringResource(R.string.recipe_line_optional_label).takeIf { line.optional }
+    val parts = listOfNotNull(shownAmount, ingredient, line.prepNote, optionalLabel)
     val description = listOfNotNull(
         amount?.let { stringResource(R.string.recipe_line_amount_description, it) } ?: shownAmount,
         ingredient?.let { stringResource(R.string.recipe_line_ingredient_description, it) },
         line.prepNote?.let { stringResource(R.string.recipe_line_note_description, it) },
+        if (line.optional) stringResource(R.string.recipe_line_optional_spoken) else null,
     ).joinToString(", ")
     Text(
         text = parts.joinToString(" · "),
@@ -554,6 +571,29 @@ private fun ParsedParts(line: ParsedIngredientLine) {
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.semantics { contentDescription = description },
+    )
+}
+
+/** Marks the line optional or not; on, it shows a check. */
+@Composable
+private fun OptionalChip(optional: Boolean, lineText: String, onOptionalChange: (Boolean) -> Unit) {
+    val description = stringResource(R.string.recipe_line_optional_description, lineText)
+    FilterChip(
+        selected = optional,
+        onClick = { onOptionalChange(!optional) },
+        label = { Text(stringResource(R.string.recipe_line_optional)) },
+        modifier = Modifier.semantics { contentDescription = description },
+        leadingIcon = if (optional) {
+            {
+                Icon(
+                    painter = painterResource(R.drawable.ic_check),
+                    contentDescription = null,
+                    modifier = Modifier.size(FilterChipDefaults.IconSize),
+                )
+            }
+        } else {
+            null
+        },
     )
 }
 

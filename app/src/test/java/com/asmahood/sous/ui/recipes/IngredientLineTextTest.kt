@@ -2,7 +2,9 @@ package com.asmahood.sous.ui.recipes
 
 import com.asmahood.sous.engine.recipes.IngredientLineParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IngredientLineTextTest {
@@ -36,5 +38,54 @@ class IngredientLineTextTest {
     fun `a line without an amount has none, which is to taste`() {
         assertNull(amount("salt to taste"))
         assertNull(amount("pepper"))
+    }
+
+    private fun optional(text: String) = IngredientLineParser.parse(text).optional
+
+    @Test
+    fun `marking a line optional appends the marker the parser reads`() {
+        val text = IngredientLineText.withOptional("2 tbsp cilantro, chopped ", optional = true)
+
+        assertEquals("2 tbsp cilantro, chopped (optional)", text)
+        val parsed = IngredientLineParser.parse(text)
+        assertTrue(parsed.optional)
+        assertEquals("cilantro", parsed.ingredient)
+        assertEquals("chopped", parsed.prepNote)
+    }
+
+    @Test
+    fun `unmarking removes the optional note wherever it was written`() {
+        val cases = mapOf(
+            "2 tbsp cilantro (optional)" to "2 tbsp cilantro",
+            "2 tbsp cilantro, optional" to "2 tbsp cilantro",
+            "2 tbsp cilantro, Optional, chopped" to "2 tbsp cilantro, chopped",
+            "2 tbsp cilantro, chopped, optional" to "2 tbsp cilantro, chopped",
+            "2 tbsp cilantro (optional, chopped)" to "2 tbsp cilantro (chopped)",
+            "2 tbsp cilantro (chopped, OPTIONAL)" to "2 tbsp cilantro (chopped)",
+            "2 tbsp cilantro (Optional) (chopped)" to "2 tbsp cilantro (chopped)",
+            "2 tbsp (optional) cilantro" to "2 tbsp cilantro",
+        )
+        for ((text, expected) in cases) {
+            val unmarked = IngredientLineText.withOptional(text, optional = false)
+            assertEquals(text, expected, unmarked)
+            assertFalse(text, optional(unmarked))
+            assertEquals(text, IngredientLineParser.parse(text).ingredient, IngredientLineParser.parse(unmarked).ingredient)
+            assertEquals(text, IngredientLineParser.parse(text).prepNote, IngredientLineParser.parse(unmarked).prepNote)
+        }
+    }
+
+    @Test
+    fun `a line already in the asked-for state, or blank, is left as it is`() {
+        assertEquals("salt", IngredientLineText.withOptional("salt", optional = false))
+        assertEquals("salt (optional)", IngredientLineText.withOptional("salt (optional)", optional = true))
+        assertEquals("salt, optional", IngredientLineText.withOptional("salt, optional", optional = true))
+        assertEquals("", IngredientLineText.withOptional("", optional = true))
+        assertEquals("  ", IngredientLineText.withOptional("  ", optional = true))
+    }
+
+    @Test
+    fun `marking and unmarking gives the line back`() {
+        val text = "1 cup peas, thawed"
+        assertEquals(text, IngredientLineText.withOptional(IngredientLineText.withOptional(text, true), false))
     }
 }

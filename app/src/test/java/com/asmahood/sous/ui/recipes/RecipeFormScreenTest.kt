@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.isDialog
@@ -47,6 +49,7 @@ class RecipeFormScreenTest {
     private var linesFocused = 0
     private val removedLines = mutableListOf<Long>()
     private val lineChanges = mutableListOf<Pair<Long, String>>()
+    private val optionalChanges = mutableListOf<Pair<Long, Boolean>>()
     private val pickersOpened = mutableListOf<Long>()
     private val picks = mutableListOf<Long>()
     private val addedAsNew = mutableListOf<String>()
@@ -64,6 +67,7 @@ class RecipeFormScreenTest {
                         onTypeChange = { typeChanges += it },
                         onAddLine = { addedLines++ },
                         onLineChange = { id, text -> lineChanges += id to text },
+                        onLineOptionalChange = { id, optional -> optionalChanges += id to optional },
                         onRemoveLine = { removedLines += it },
                         onLineFocused = { linesFocused++ },
                         onOpenPicker = { pickersOpened += it },
@@ -175,6 +179,29 @@ class RecipeFormScreenTest {
 
         composeRule.onNodeWithText(string(R.string.recipe_line_to_taste), substring = true).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(string(R.string.recipe_line_remove_blank)).assertExists()
+    }
+
+    @Test
+    fun `an optional line is labelled (optional)`() {
+        show(withLines("2 tbsp cilantro, chopped (optional)", "salt"))
+
+        composeRule.onNodeWithText("2 tbsp · cilantro · chopped · (optional)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Amount 2 tbsp, ingredient cilantro, note chopped, optional")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("${string(R.string.recipe_line_to_taste)} · salt").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `each line's Optional chip shows its state and toggles it`() {
+        show(withLines("2 tbsp cilantro (optional)", "salt", ""))
+
+        composeRule.onAllNodesWithText(string(R.string.recipe_line_optional)).assertCountEquals(2)
+        composeRule.onNodeWithContentDescription("Optional: 2 tbsp cilantro (optional)").performScrollTo().assertIsSelected()
+        composeRule.onNodeWithContentDescription("Optional: salt").performScrollTo().assertIsNotSelected().performClick()
+        composeRule.onNodeWithContentDescription("Optional: 2 tbsp cilantro (optional)").performClick()
+
+        assertEquals(listOf(1L to true, 0L to false), optionalChanges)
     }
 
     @Test

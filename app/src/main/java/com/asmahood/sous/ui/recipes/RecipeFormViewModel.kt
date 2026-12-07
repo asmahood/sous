@@ -128,6 +128,17 @@ class RecipeFormViewModel @Inject constructor(
     }
 
     /**
+     * Marks the row optional or not by editing its text (see [IngredientLineText.withOptional]),
+     * so the text stays the one place the flag lives. The ingredient words don't change, so the
+     * link is kept.
+     */
+    fun onLineOptionalChange(id: Long, optional: Boolean) {
+        val row = uiState.form.lines.firstOrNull { it.id == id } ?: return
+        val text = IngredientLineText.withOptional(row.text, optional)
+        if (text != row.text) onLineChange(id, text)
+    }
+
+    /**
      * Looks up [row]'s match after a short pause, so typing doesn't run one lookup per key. The
      * answer is dropped if the row's ingredient text has changed by then.
      */
