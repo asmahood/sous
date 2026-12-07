@@ -35,6 +35,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -56,10 +57,12 @@ import java.time.format.DateTimeFormatter
 /**
  * Kitchen tab home: what is in the pantry, fridge and freezer, with use-by dates.
  * [onAddItem] shows the Add item button; null hides it until the add screen exists.
+ * [onOpenItem] opens one item: a row with a single item, a leftover, or a batch of an expanded row.
  */
 @Composable
 fun KitchenScreen(
     onAddItem: (() -> Unit)?,
+    onOpenItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: KitchenViewModel = hiltViewModel(),
 ) {
@@ -69,6 +72,7 @@ fun KitchenScreen(
         onSelectTab = viewModel::onSelectTab,
         onToggleExpanded = viewModel::onToggleExpanded,
         onAddItem = onAddItem,
+        onOpenItem = onOpenItem,
         modifier = modifier,
     )
 }
@@ -80,6 +84,7 @@ internal fun KitchenScreen(
     onSelectTab: (KitchenTab) -> Unit,
     onToggleExpanded: (String) -> Unit,
     onAddItem: (() -> Unit)?,
+    onOpenItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -127,12 +132,18 @@ internal fun KitchenScreen(
                 state.rows.forEach { row ->
                     item(key = row.key) {
                         when (row) {
-                            is KitchenRow.Ingredient -> IngredientRow(row, onToggle = { onToggleExpanded(row.key) })
-                            is KitchenRow.Leftover -> LeftoverRow(row)
+                            is KitchenRow.Ingredient -> IngredientRow(
+                                row = row,
+                                onToggle = { onToggleExpanded(row.key) },
+                                onOpen = { row.itemId?.let(onOpenItem) },
+                            )
+                            is KitchenRow.Leftover -> LeftoverRow(row, onOpen = { onOpenItem(row.itemId) })
                         }
                     }
                     if (row is KitchenRow.Ingredient && row.expanded) {
-                        items(row.batches, key = { "${row.key}-batch-${it.itemId}" }) { batch -> BatchItem(batch) }
+                        items(row.batches, key = { "${row.key}-batch-${it.itemId}" }) { batch ->
+                            BatchItem(batch, onOpen = { onOpenItem(batch.itemId) })
+                        }
                     }
                 }
             }
@@ -141,15 +152,20 @@ internal fun KitchenScreen(
 }
 
 @Composable
-private fun IngredientRow(row: KitchenRow.Ingredient, onToggle: () -> Unit) {
+private fun IngredientRow(row: KitchenRow.Ingredient, onToggle: () -> Unit, onOpen: () -> Unit) {
     val details = buildList {
         add(quantityText(row.quantity))
+        if (row.opened) add(stringResource(R.string.kitchen_batch_opened))
         if (row.expandable) add(pluralStringResource(R.plurals.kitchen_batches, row.batches.size, row.batches.size))
         row.location?.let { add(locationLabel(it)) }
     }
     val toggleLabel = stringResource(if (row.expanded) R.string.kitchen_hide_batches else R.string.kitchen_show_batches)
     ListItem(
-        modifier = if (row.expandable) Modifier.clickable(onClickLabel = toggleLabel, onClick = onToggle) else Modifier,
+        modifier = when {
+            row.expandable -> Modifier.clickable(onClickLabel = toggleLabel, onClick = onToggle)
+            row.itemId != null -> Modifier.clickable(onClick = onOpen)
+            else -> Modifier
+        },
         headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Details(details.joinToString(" · "), row.useBy) },
         trailingContent = if (row.expandable) {
@@ -166,13 +182,14 @@ private fun IngredientRow(row: KitchenRow.Ingredient, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun LeftoverRow(row: KitchenRow.Leftover) {
+private fun LeftoverRow(row: KitchenRow.Leftover, onOpen: () -> Unit) {
     val portions = stringResource(
         if (row.singlePortion) R.string.kitchen_portion_one else R.string.kitchen_portions,
         row.portions,
     )
     val details = listOfNotNull(portions, row.location?.let { locationLabel(it) })
     ListItem(
+        modifier = Modifier.clickable(onClick = onOpen),
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -188,13 +205,13 @@ private fun LeftoverRow(row: KitchenRow.Leftover) {
 }
 
 @Composable
-private fun BatchItem(batch: BatchRow) {
+private fun BatchItem(batch: BatchRow, onOpen: () -> Unit) {
     val text = listOfNotNull(
         quantityText(batch.quantity),
         if (batch.opened) stringResource(R.string.kitchen_batch_opened) else null,
     ).joinToString(" · ")
     ListItem(
-        modifier = Modifier.padding(start = 24.dp),
+        modifier = Modifier.clickable(onClick = onOpen).padding(start = 24.dp),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         headlineContent = { Text(text, style = MaterialTheme.typography.bodyMedium) },
         supportingContent = batch.useBy?.let { useBy -> @Composable { UseByLine(useBy) } },
@@ -212,7 +229,7 @@ private fun Details(text: String, useBy: UseByDisplay?) {
 
 /** The relative use-by, coloured by status; use soon and expired also get an icon so colour isn't the only cue. */
 @Composable
-private fun UseByLine(useBy: UseByDisplay) {
+internal fun UseByLine(useBy: UseByDisplay, style: TextStyle = MaterialTheme.typography.bodyMedium) {
     val (color, icon) = when (useBy.status) {
         UseByStatus.FINE -> MaterialTheme.colorScheme.onSurfaceVariant to null
         UseByStatus.USE_SOON -> MaterialTheme.extendedColors.warning.color to
@@ -221,7 +238,7 @@ private fun UseByLine(useBy: UseByDisplay) {
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         icon?.let { (drawable, description) -> StatusIcon(drawable, description, color) }
-        Text(useByText(useBy.label), color = color, style = MaterialTheme.typography.bodyMedium)
+        Text(useByText(useBy.label), color = color, style = style)
     }
 }
 
@@ -328,6 +345,7 @@ private val previewRows = listOf(
         location = Location.FRIDGE,
         portions = "2",
         useBy = previewUseBy(2),
+        itemId = 3,
     ),
     KitchenRow.Ingredient(
         key = "ingredient-4-PANTRY",
@@ -337,6 +355,8 @@ private val previewRows = listOf(
         useBy = previewUseBy(4),
         batches = emptyList(),
         expanded = false,
+        itemId = 4,
+        opened = true,
     ),
     KitchenRow.Ingredient(
         key = "ingredient-5-PANTRY",
@@ -353,7 +373,7 @@ private val previewRows = listOf(
 @Composable
 private fun KitchenScreenPreview() {
     SousTheme {
-        KitchenScreen(KitchenUiState(isLoaded = true, rows = previewRows), {}, {}, onAddItem = {})
+        KitchenScreen(KitchenUiState(isLoaded = true, rows = previewRows), {}, {}, onAddItem = {}, onOpenItem = {})
     }
 }
 
@@ -370,6 +390,7 @@ private fun KitchenScreenFridgePreview() {
             {},
             {},
             onAddItem = null,
+            onOpenItem = {},
         )
     }
 }
@@ -378,6 +399,6 @@ private fun KitchenScreenFridgePreview() {
 @Composable
 private fun KitchenScreenEmptyPreview() {
     SousTheme {
-        KitchenScreen(KitchenUiState(isLoaded = true, selected = KitchenTab.FREEZER), {}, {}, onAddItem = null)
+        KitchenScreen(KitchenUiState(isLoaded = true, selected = KitchenTab.FREEZER), {}, {}, onAddItem = null, onOpenItem = {})
     }
 }

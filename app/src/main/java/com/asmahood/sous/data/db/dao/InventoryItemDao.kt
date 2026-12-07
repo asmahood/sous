@@ -85,6 +85,10 @@ interface InventoryItemDao {
     )
     fun observeInStockRaw(query: SupportSQLiteQuery): Flow<List<InventoryListRow>>
 
+    /** The item with [id]; null once it is deleted. */
+    @Query("SELECT * FROM inventory_item WHERE id = :id")
+    fun observeById(id: Long): Flow<InventoryItemEntity?>
+
     @Query("SELECT * FROM inventory_item WHERE id = :id")
     suspend fun getById(id: Long): InventoryItemEntity?
 

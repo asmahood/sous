@@ -130,6 +130,24 @@ class KitchenViewModelTest {
     }
 
     @Test
+    fun `a single-batch row carries its item and whether it is opened, a grouped row doesn't`() = runWithState {
+        emitAll(
+            ingredient(1, "Chicken", listOf(batch(10, amount = 400.0, opened = true), batch(11, amount = 800.0))),
+            ingredient(2, "Ketchup", listOf(batch(20, level = Level.LOW, opened = true))),
+            ingredient(3, "Salsa", listOf(batch(30, amount = 400.0))),
+            leftover(40, "Chili", 2.0, null),
+        )
+
+        assertNull(row(0).itemId)
+        assertFalse(row(0).opened)
+        assertEquals(20L, row(1).itemId)
+        assertTrue(row(1).opened)
+        assertEquals(30L, row(2).itemId)
+        assertFalse(row(2).opened)
+        assertEquals(40L, (state.rows[3] as KitchenRow.Leftover).itemId)
+    }
+
+    @Test
     fun `the selected tab is saved and restored`() {
         runWithState { viewModel.onSelectTab(KitchenTab.FREEZER) }
 

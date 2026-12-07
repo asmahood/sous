@@ -42,6 +42,7 @@ import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.kitchen.AddItemScreen
 import com.asmahood.sous.ui.kitchen.AddItemViewModel
+import com.asmahood.sous.ui.kitchen.ItemDetailScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
 import com.asmahood.sous.ui.plan.PlanScreen
 import com.asmahood.sous.ui.recipes.RecipeFormScreen
@@ -115,8 +116,15 @@ fun SousNavHost(
                 }
             }
             navigation<KitchenGraph>(startDestination = KitchenHome) {
-                composable<KitchenHome> {
-                    KitchenScreen(onAddItem = dropUnlessResumed { navController.navigate(AddItem) })
+                composable<KitchenHome> { entry ->
+                    KitchenScreen(
+                        onAddItem = dropUnlessResumed { navController.navigate(AddItem) },
+                        onOpenItem = { id ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(ItemDetail(id))
+                            }
+                        },
+                    )
                 }
             }
             navigation<GroceryGraph>(startDestination = GroceryHome) {
@@ -181,6 +189,9 @@ fun SousNavHost(
                     },
                     viewModel = viewModel,
                 )
+            }
+            composable<ItemDetail> {
+                ItemDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })

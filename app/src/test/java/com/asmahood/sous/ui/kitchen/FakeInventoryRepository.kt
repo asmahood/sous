@@ -5,6 +5,7 @@ import com.asmahood.sous.data.inventory.AddItemsResult
 import com.asmahood.sous.data.inventory.AddOutcome
 import com.asmahood.sous.data.inventory.InventoryAdd
 import com.asmahood.sous.data.inventory.InventoryEntry
+import com.asmahood.sous.data.inventory.InventoryItemDetail
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.SetUseByResult
@@ -14,8 +15,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
- * Serves the inventory list per location from flows the test emits into. [addItem] records the
- * add in [adds] and returns what [onAdd] gives (added as a new batch by default).
+ * Serves the inventory list per location and single items from flows the test emits into.
+ * [addItem] records the add in [adds] and returns what [onAdd] gives (added as a new batch by
+ * default); [setUseBy] and [markOpened] record their calls and return [onSetUseBy] / [onMarkOpened].
  */
 class FakeInventoryRepository : InventoryRepository {
 
@@ -45,7 +47,30 @@ class FakeInventoryRepository : InventoryRepository {
 
     override suspend fun addItems(adds: List<InventoryAdd>): AddItemsResult = throw NotImplementedError()
 
-    override suspend fun setUseBy(itemId: Long, useBy: LocalDate): SetUseByResult = throw NotImplementedError()
+    private val items = mutableMapOf<Long, MutableSharedFlow<InventoryItemDetail?>>()
 
-    override suspend fun markOpened(itemId: Long, amount: Double?): MarkOpenedResult = throw NotImplementedError()
+    /** The item with [itemId]; emit into it (null: the item is gone). Nothing is emitted until the test does. */
+    fun item(itemId: Long): MutableSharedFlow<InventoryItemDetail?> = items.getOrPut(itemId) { MutableSharedFlow(replay = 1) }
+
+    override fun observeItem(itemId: Long): Flow<InventoryItemDetail?> = item(itemId)
+
+    /** Calls to [setUseBy], in order. */
+    val useBys = mutableListOf<Pair<Long, LocalDate>>()
+
+    var onSetUseBy: (Long, LocalDate) -> SetUseByResult = { _, _ -> SetUseByResult.Updated }
+
+    override suspend fun setUseBy(itemId: Long, useBy: LocalDate): SetUseByResult {
+        useBys += itemId to useBy
+        return onSetUseBy(itemId, useBy)
+    }
+
+    /** Calls to [markOpened] as item id and amount, in order. */
+    val opens = mutableListOf<Pair<Long, Double?>>()
+
+    var onMarkOpened: (Long, Double?) -> MarkOpenedResult = { _, _ -> MarkOpenedResult.Unaffected }
+
+    override suspend fun markOpened(itemId: Long, amount: Double?): MarkOpenedResult {
+        opens += itemId to amount
+        return onMarkOpened(itemId, amount)
+    }
 }

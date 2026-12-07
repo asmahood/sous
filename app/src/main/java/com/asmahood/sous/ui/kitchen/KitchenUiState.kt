@@ -47,6 +47,10 @@ sealed interface KitchenRow {
         /** Only listed when there is more than one. */
         val batches: List<BatchRow>,
         val expanded: Boolean,
+        /** The one item, which opens its detail; null when there are several [batches], which expand instead. */
+        val itemId: Long? = null,
+        /** True when the one item is opened. */
+        val opened: Boolean = false,
     ) : KitchenRow {
         val expandable: Boolean get() = batches.size > 1
     }
@@ -59,6 +63,7 @@ sealed interface KitchenRow {
         /** Formatted like a count: "2", "1½". */
         val portions: String,
         override val useBy: UseByDisplay?,
+        val itemId: Long,
     ) : KitchenRow {
         /** Whether [portions] reads as one portion, for the singular wording. */
         val singlePortion: Boolean get() = portions == "1"

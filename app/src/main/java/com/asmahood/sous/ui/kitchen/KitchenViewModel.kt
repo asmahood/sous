@@ -104,9 +104,12 @@ internal fun InventoryEntry.toRow(tab: KitchenTab, today: LocalDate, useSoonWind
                 useBy = if (out) null else useByDisplay(earliestUseBy, today, useSoonWindowDays),
                 batches = batchRows,
                 expanded = batchRows.isNotEmpty() && key in expanded,
+                itemId = batches.singleOrNull()?.itemId,
+                opened = batches.singleOrNull()?.openedAt != null,
             )
         }
         is InventoryEntry.Leftover -> KitchenRow.Leftover(
+            itemId = itemId,
             key = "leftover-$itemId",
             name = name,
             location = shownLocation,
@@ -133,7 +136,7 @@ internal fun formatAmount(amount: Double, baseUnit: BaseUnit, eachUnitName: Stri
     BaseUnit.EACH -> UnitFormatter.format(amount, eachUnitName)
 }
 
-private fun useByDisplay(useBy: LocalDate?, today: LocalDate, useSoonWindowDays: Int): UseByDisplay? {
+internal fun useByDisplay(useBy: LocalDate?, today: LocalDate, useSoonWindowDays: Int): UseByDisplay? {
     val label = UseByLabel.of(useBy, today) ?: return null
     return UseByDisplay(UseByStatus.of(useBy, today, useSoonWindowDays), label)
 }

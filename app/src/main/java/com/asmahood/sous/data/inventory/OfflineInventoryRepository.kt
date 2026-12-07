@@ -24,10 +24,15 @@ import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /** [InventoryRepository] backed by the Room database. */
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class OfflineInventoryRepository @Inject constructor(
     private val db: SousDatabase,
@@ -52,6 +57,19 @@ class OfflineInventoryRepository @Inject constructor(
             (ingredients + leftovers).sortedWith(ENTRY_ORDER)
         }
     }
+
+    override fun observeItem(itemId: Long): Flow<InventoryItemDetail?> =
+        itemDao.observeById(itemId).distinctUntilChanged().flatMapLatest { item ->
+            val ingredientId = item?.ingredientId
+            when {
+                item == null -> flowOf(null)
+                ingredientId == null -> flowOf(InventoryItemDetail(item.toModel(), ingredient = null))
+                // The ingredient can't be deleted while it is in stock; null only in a race with the item's deletion.
+                else -> ingredientDao.observeById(ingredientId).map { ingredient ->
+                    ingredient?.let { InventoryItemDetail(item.toModel(), it.toModel()) }
+                }
+            }
+        }.distinctUntilChanged()
 
     override suspend fun addItem(add: InventoryAdd): AddItemResult =
         when (val result = addItems(listOf(add))) {

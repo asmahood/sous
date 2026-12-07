@@ -41,6 +41,7 @@ class KitchenScreenTest {
     private val selectedTabs = mutableListOf<KitchenTab>()
     private val toggled = mutableListOf<String>()
     private var addTaps = 0
+    private val opened = mutableListOf<Long>()
 
     private fun show(state: KitchenUiState, addItem: Boolean = false) {
         composeRule.setContent {
@@ -50,6 +51,7 @@ class KitchenScreenTest {
                     onSelectTab = { selectedTabs += it },
                     onToggleExpanded = { toggled += it },
                     onAddItem = if (addItem) ({ addTaps++ }) else null,
+                    onOpenItem = { opened += it },
                 )
             }
         }
@@ -67,7 +69,9 @@ class KitchenScreenTest {
         location: Location? = null,
         batches: List<BatchRow> = emptyList(),
         expanded: Boolean = false,
-    ) = KitchenRow.Ingredient("ingredient-$name", name, location, quantity, useBy, batches, expanded)
+        itemId: Long? = if (batches.size > 1) null else 1,
+        opened: Boolean = false,
+    ) = KitchenRow.Ingredient("ingredient-$name", name, location, quantity, useBy, batches, expanded, itemId, opened)
 
     private fun loaded(vararg rows: KitchenRow, tab: KitchenTab = KitchenTab.ALL) =
         KitchenUiState(isLoaded = true, selected = tab, rows = rows.toList())
@@ -138,8 +142,8 @@ class KitchenScreenTest {
     fun `leftovers show a badge and their portions`() {
         show(
             loaded(
-                KitchenRow.Leftover("leftover-1", "Chili", null, "2", useBy(2)),
-                KitchenRow.Leftover("leftover-2", "Soup", null, "1", null),
+                KitchenRow.Leftover("leftover-1", "Chili", null, "2", useBy(2), itemId = 1),
+                KitchenRow.Leftover("leftover-2", "Soup", null, "1", null, itemId = 2),
             ),
         )
 
@@ -176,6 +180,54 @@ class KitchenScreenTest {
         composeRule.onNodeWithText("800 g").assertIsDisplayed()
         composeRule.onNodeWithText("Use by Thu · 3 days").assertIsDisplayed()
         composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_hide_batches)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a single-item row opens its item and a grouped row expands instead`() {
+        val batches = listOf(
+            BatchRow(21, Quantity.Amount("400 g"), useBy(-1), opened = true),
+            BatchRow(22, Quantity.Amount("800 g"), useBy(3), opened = false),
+        )
+        show(
+            loaded(
+                ingredient("Flour", itemId = 11),
+                ingredient("Chicken", Quantity.Amount("1.2 kg"), batches = batches),
+                KitchenRow.Leftover("leftover-12", "Chili", null, "2", null, itemId = 12),
+            ),
+        )
+
+        composeRule.onNodeWithText("Flour").performClick()
+        composeRule.onNodeWithText("Chili").performClick()
+        composeRule.onNodeWithText("Chicken").performClick()
+
+        assertEquals(listOf(11L, 12L), opened)
+        assertEquals(listOf("ingredient-Chicken"), toggled)
+    }
+
+    @Test
+    fun `a batch of an expanded row opens that batch`() {
+        val batches = listOf(
+            BatchRow(21, Quantity.Amount("400 g"), useBy(-1), opened = true),
+            BatchRow(22, Quantity.Amount("800 g"), useBy(3), opened = false),
+        )
+        show(loaded(ingredient("Chicken", Quantity.Amount("1.2 kg"), batches = batches, expanded = true)))
+
+        composeRule.onNodeWithText("800 g").performClick()
+
+        assertEquals(listOf(22L), opened)
+    }
+
+    @Test
+    fun `an opened single item says so`() {
+        show(
+            loaded(
+                ingredient("Ketchup", Quantity.AtLevel(Level.LOW), location = Location.FRIDGE, opened = true),
+                ingredient("Salsa", Quantity.Amount("400 ml"), opened = false),
+            ),
+        )
+
+        composeRule.onNodeWithText("Low · Opened · Fridge").assertIsDisplayed()
+        composeRule.onNodeWithText("400 ml").assertIsDisplayed()
     }
 
     @Test

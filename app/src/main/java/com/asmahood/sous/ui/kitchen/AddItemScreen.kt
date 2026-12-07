@@ -13,8 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -30,7 +28,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,7 +35,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,9 +75,7 @@ import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.ingredient.SectionLabel
 import com.asmahood.sous.ui.ingredient.locationLabel
 import com.asmahood.sous.ui.theme.SousTheme
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.launch
@@ -426,7 +420,6 @@ private fun OpenedSwitch(checked: Boolean, openedDays: Int, onCheckedChange: (Bo
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UseByField(useBy: LocalDate?, today: LocalDate, onPick: (LocalDate) -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -442,37 +435,18 @@ private fun UseByField(useBy: LocalDate?, today: LocalDate, onPick: (LocalDate) 
         }
     }
     if (picking) {
-        val todayMillis = today.toUtcMillis()
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = (useBy ?: today).toUtcMillis(),
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= todayMillis
-                override fun isSelectableYear(year: Int) = year >= today.year
+        UseByDatePickerDialog(
+            initial = useBy ?: today,
+            today = today,
+            allowPast = false,
+            onPick = {
+                onPick(it)
+                picking = false
             },
+            onDismiss = { picking = false },
         )
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pickerState.selectedDateMillis?.let {
-                            onPick(Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate())
-                        }
-                        picking = false
-                    },
-                    enabled = pickerState.selectedDateMillis != null,
-                ) { Text(stringResource(R.string.action_ok)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { picking = false }) { Text(stringResource(R.string.action_cancel)) }
-            },
-        ) {
-            DatePicker(state = pickerState)
-        }
     }
 }
-
-private fun LocalDate.toUtcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
 private val previewChicken = Ingredient(
     id = 1,

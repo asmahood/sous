@@ -122,6 +122,12 @@ interface InventoryRepository {
      */
     fun observeInventory(location: Location?, query: String = ""): Flow<List<InventoryEntry>>
 
+    /**
+     * The item with [itemId] (any kind, at any amount) with its ingredient. Re-emits when the item
+     * or its ingredient changes; emits null once the item no longer exists.
+     */
+    fun observeItem(itemId: Long): Flow<InventoryItemDetail?>
+
     /** Adds one item; see [addItems]. */
     suspend fun addItem(add: InventoryAdd): AddItemResult
 

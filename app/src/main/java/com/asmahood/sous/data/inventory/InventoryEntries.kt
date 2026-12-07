@@ -1,6 +1,8 @@
 package com.asmahood.sous.data.inventory
 
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import java.time.Instant
@@ -77,3 +79,6 @@ data class InventoryBatch(
 
 /** The category an ingredient belongs to, with its store-section [sortOrder] for sorting. */
 data class CategoryRef(val id: Long, val name: String, val sortOrder: Int)
+
+/** One inventory item with its catalog [ingredient]; [ingredient] is null for leftovers and prepared items. */
+data class InventoryItemDetail(val item: InventoryItem, val ingredient: Ingredient?)
