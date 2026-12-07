@@ -1,0 +1,196 @@
+package com.asmahood.sous.ui.kitchen
+
+import android.content.Context
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.R
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.shelflife.UseByLabel
+import com.asmahood.sous.engine.shelflife.UseByStatus
+import com.asmahood.sous.ui.theme.SousTheme
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en")
+class KitchenScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    // A Monday.
+    private val today = LocalDate.of(2026, 12, 7)
+
+    private val selectedTabs = mutableListOf<KitchenTab>()
+    private val toggled = mutableListOf<String>()
+    private var addTaps = 0
+
+    private fun show(state: KitchenUiState, addItem: Boolean = false) {
+        composeRule.setContent {
+            SousTheme {
+                KitchenScreen(
+                    state = state,
+                    onSelectTab = { selectedTabs += it },
+                    onToggleExpanded = { toggled += it },
+                    onAddItem = if (addItem) ({ addTaps++ }) else null,
+                )
+            }
+        }
+    }
+
+    private fun useBy(daysLeft: Long): UseByDisplay {
+        val date = today.plusDays(daysLeft)
+        return UseByDisplay(UseByStatus.of(date, today, 2), UseByLabel.of(date, today)!!)
+    }
+
+    private fun ingredient(
+        name: String,
+        quantity: Quantity = Quantity.Amount("500 g"),
+        useBy: UseByDisplay? = null,
+        location: Location? = null,
+        batches: List<BatchRow> = emptyList(),
+        expanded: Boolean = false,
+    ) = KitchenRow.Ingredient("ingredient-$name", name, location, quantity, useBy, batches, expanded)
+
+    private fun loaded(vararg rows: KitchenRow, tab: KitchenTab = KitchenTab.ALL) =
+        KitchenUiState(isLoaded = true, selected = tab, rows = rows.toList())
+
+    @Test
+    fun `tabs switch location`() {
+        show(loaded(tab = KitchenTab.FRIDGE))
+
+        composeRule.onNode(hasText(context.getString(R.string.location_fridge)) and hasClickAction()).assertIsSelected()
+        composeRule.onNodeWithText(context.getString(R.string.location_pantry)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_tab_all)).performClick()
+
+        assertEquals(listOf(KitchenTab.PANTRY, KitchenTab.ALL), selectedTabs)
+    }
+
+    @Test
+    fun `each tab has its own empty state`() {
+        assertEquals(KitchenTab.entries.size, KitchenTab.entries.map { it.emptyTitle }.toSet().size)
+        show(loaded(tab = KitchenTab.FREEZER))
+
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_empty_freezer_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_empty_body)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `use-by labels are worded relative to today`() {
+        val wording = mutableListOf<String>()
+        composeRule.setContent {
+            listOf(0L, 1, 3, 9, -1, -3).forEach { wording += useByText(useBy(it).label) }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(
+            listOf(
+                "Use by today",
+                "Use by tomorrow",
+                "Use by Thu · 3 days",
+                "Use by 16 Dec · 9 days",
+                "Expired yesterday",
+                "Expired 3 days ago",
+            ),
+            wording,
+        )
+    }
+
+    @Test
+    fun `use soon and expired have a status icon`() {
+        show(loaded(ingredient("A", useBy = useBy(1)), ingredient("B", useBy = useBy(-1))))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_use_soon)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_expired)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `rows show the amount or level, and the location on All`() {
+        show(
+            loaded(
+                ingredient("Flour", Quantity.Amount("1.5 kg"), location = Location.PANTRY),
+                ingredient("Salt", Quantity.AtLevel(Level.OUT), location = Location.PANTRY),
+            ),
+        )
+
+        composeRule.onNodeWithText("1.5 kg · Pantry").assertIsDisplayed()
+        composeRule.onNodeWithText("Out · Pantry").assertIsDisplayed()
+    }
+
+    @Test
+    fun `leftovers show a badge and their portions`() {
+        show(
+            loaded(
+                KitchenRow.Leftover("leftover-1", "Chili", null, "2", useBy(2)),
+                KitchenRow.Leftover("leftover-2", "Soup", null, "1", null),
+            ),
+        )
+
+        composeRule.onNodeWithText("Chili").assertIsDisplayed()
+        composeRule.onNodeWithText("2 portions").assertIsDisplayed()
+        composeRule.onNodeWithText("1 portion").assertIsDisplayed()
+        composeRule.onAllNodesWithText(context.getString(R.string.kitchen_leftovers_badge)).assertCountEquals(2)
+    }
+
+    @Test
+    fun `several batches show their count and expand on tap`() {
+        val batches = listOf(
+            BatchRow(1, Quantity.Amount("400 g"), useBy(-1), opened = true),
+            BatchRow(2, Quantity.Amount("800 g"), useBy(3), opened = false),
+        )
+        show(loaded(ingredient("Chicken", Quantity.Amount("1.2 kg"), useBy(-1), batches = batches)))
+
+        composeRule.onNodeWithText("1.2 kg · 2 batches").assertIsDisplayed()
+        composeRule.onNodeWithText("400 g · Opened").assertDoesNotExist()
+        composeRule.onNodeWithText("Chicken").performClick()
+
+        assertEquals(listOf("ingredient-Chicken"), toggled)
+    }
+
+    @Test
+    fun `an expanded row lists each batch`() {
+        val batches = listOf(
+            BatchRow(1, Quantity.Amount("400 g"), useBy(-1), opened = true),
+            BatchRow(2, Quantity.Amount("800 g"), useBy(3), opened = false),
+        )
+        show(loaded(ingredient("Chicken", Quantity.Amount("1.2 kg"), useBy(-1), batches = batches, expanded = true)))
+
+        composeRule.onNodeWithText("400 g · Opened").assertIsDisplayed()
+        composeRule.onNodeWithText("800 g").assertIsDisplayed()
+        composeRule.onNodeWithText("Use by Thu · 3 days").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_hide_batches)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `add item is hidden without a destination`() {
+        show(loaded())
+
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_action_add_item), useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `add item shows when wired`() {
+        show(loaded(), addItem = true)
+
+        // The extended FAB keeps its label out of the merged tree, so click the label itself.
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_action_add_item), useUnmergedTree = true).performClick()
+        assertEquals(1, addTaps)
+    }
+}

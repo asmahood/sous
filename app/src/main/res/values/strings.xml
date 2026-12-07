@@ -236,4 +236,34 @@
     <string name="action_keep_editing">Keep editing</string>
 
     <string name="placeholder_coming_soon">Coming soon</string>
+
+    <!-- Kitchen tab -->
+    <string name="kitchen_tab_all">All</string>
+    <string name="kitchen_action_add_item">Add item</string>
+    <string name="kitchen_use_by_today">Use by today</string>
+    <string name="kitchen_use_by_tomorrow">Use by tomorrow</string>
+    <!-- %1$s is a short weekday ("Thu") or date ("14 Dec"); %2$d is at least 2. -->
+    <string name="kitchen_use_by_days">Use by %1$s · %2$d days</string>
+    <string name="kitchen_expired_yesterday">Expired yesterday</string>
+    <plurals name="kitchen_expired_days_ago">
+        <item quantity="one">Expired %d day ago</item>
+        <item quantity="other">Expired %d days ago</item>
+    </plurals>
+    <string name="kitchen_use_soon">Use soon</string>
+    <string name="kitchen_expired">Expired</string>
+    <plurals name="kitchen_batches">
+        <item quantity="one">%d batch</item>
+        <item quantity="other">%d batches</item>
+    </plurals>
+    <string name="kitchen_batch_opened">Opened</string>
+    <string name="kitchen_leftovers_badge">Leftovers</string>
+    <string name="kitchen_portion_one">%s portion</string>
+    <string name="kitchen_portions">%s portions</string>
+    <string name="kitchen_show_batches">Show batches</string>
+    <string name="kitchen_hide_batches">Hide batches</string>
+    <string name="kitchen_empty_pantry_title">Nothing in the pantry yet</string>
+    <string name="kitchen_empty_fridge_title">Nothing in the fridge yet</string>
+    <string name="kitchen_empty_freezer_title">Nothing in the freezer yet</string>
+    <string name="kitchen_empty_all_title">Your kitchen is empty</string>
+    <string name="kitchen_empty_body">Items you add show up here with their use-by dates.</string>
 </resources>

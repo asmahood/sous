@@ -1,0 +1,101 @@
+package com.asmahood.sous.ui.kitchen
+
+import androidx.annotation.StringRes
+import com.asmahood.sous.R
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.shelflife.UseByLabel
+import com.asmahood.sous.engine.shelflife.UseByStatus
+
+/** What the Kitchen tab shows. */
+data class KitchenUiState(
+    /** False until the selected tab's inventory has loaded. */
+    val isLoaded: Boolean = false,
+    val selected: KitchenTab = KitchenTab.ALL,
+    /** One row per ingredient and location, and one per leftover, in the repository's order. */
+    val rows: List<KitchenRow> = emptyList(),
+)
+
+/** The location switch: one tab per location, and All. */
+enum class KitchenTab(val location: Location?) {
+    PANTRY(Location.PANTRY),
+    FRIDGE(Location.FRIDGE),
+    FREEZER(Location.FREEZER),
+    ALL(null),
+}
+
+/** One row of the inventory list. */
+sealed interface KitchenRow {
+    /** Stable across emissions and tabs, for list keys and expanding. */
+    val key: String
+    val name: String
+
+    /** Shown under the name on the All tab; null on a single location's tab. */
+    val location: Location?
+
+    /** The (earliest) use-by; null when nothing expires or the item is Out. */
+    val useBy: UseByDisplay?
+
+    /** An ingredient at one location; with several [batches] it expands to list them. */
+    data class Ingredient(
+        override val key: String,
+        override val name: String,
+        override val location: Location?,
+        /** The batches' total, or the level. */
+        val quantity: Quantity,
+        override val useBy: UseByDisplay?,
+        /** Only listed when there is more than one. */
+        val batches: List<BatchRow>,
+        val expanded: Boolean,
+    ) : KitchenRow {
+        val expandable: Boolean get() = batches.size > 1
+    }
+
+    /** Portions left over from a meal. */
+    data class Leftover(
+        override val key: String,
+        override val name: String,
+        override val location: Location?,
+        /** Formatted like a count: "2", "1½". */
+        val portions: String,
+        override val useBy: UseByDisplay?,
+    ) : KitchenRow {
+        /** Whether [portions] reads as one portion, for the singular wording. */
+        val singlePortion: Boolean get() = portions == "1"
+    }
+}
+
+/** One batch inside an expanded ingredient row. */
+data class BatchRow(
+    val itemId: Long,
+    val quantity: Quantity,
+    val useBy: UseByDisplay?,
+    val opened: Boolean,
+)
+
+/** How much there is: a formatted amount ("1.5 kg", "6 egg") or a level. */
+sealed interface Quantity {
+    data class Amount(val text: String) : Quantity
+
+    data class AtLevel(val level: Level) : Quantity
+}
+
+/** A use-by as the list shows it: its status colour and relative label. */
+data class UseByDisplay(val status: UseByStatus, val label: UseByLabel)
+
+@get:StringRes
+internal val KitchenTab.label: Int
+    get() = when (this) {
+        KitchenTab.PANTRY -> R.string.location_pantry
+        KitchenTab.FRIDGE -> R.string.location_fridge
+        KitchenTab.FREEZER -> R.string.location_freezer
+        KitchenTab.ALL -> R.string.kitchen_tab_all
+    }
+
+@get:StringRes
+internal val Level.label: Int
+    get() = when (this) {
+        Level.FULL -> R.string.level_full
+        Level.LOW -> R.string.level_low
+        Level.OUT -> R.string.level_out
+    }

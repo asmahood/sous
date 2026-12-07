@@ -1,0 +1,31 @@
+package com.asmahood.sous.ui.kitchen
+
+import com.asmahood.sous.data.inventory.AddItemResult
+import com.asmahood.sous.data.inventory.AddItemsResult
+import com.asmahood.sous.data.inventory.InventoryAdd
+import com.asmahood.sous.data.inventory.InventoryEntry
+import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.engine.model.Location
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+
+/** Serves the inventory list per location from flows the test emits into. */
+class FakeInventoryRepository : InventoryRepository {
+
+    /** The locations asked for, in order; null is everywhere. */
+    val requested = mutableListOf<Location?>()
+
+    private val flows = mutableMapOf<Location?, MutableSharedFlow<List<InventoryEntry>>>()
+
+    fun inventory(location: Location?): MutableSharedFlow<List<InventoryEntry>> =
+        flows.getOrPut(location) { MutableSharedFlow(replay = 1) }
+
+    override fun observeInventory(location: Location?, query: String): Flow<List<InventoryEntry>> {
+        requested += location
+        return inventory(location)
+    }
+
+    override suspend fun addItem(add: InventoryAdd): AddItemResult = throw NotImplementedError()
+
+    override suspend fun addItems(adds: List<InventoryAdd>): AddItemsResult = throw NotImplementedError()
+}
