@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -157,6 +159,16 @@ internal fun KitchenScreen(
         },
     ) { innerPadding ->
         val contentModifier = Modifier.fillMaxSize().padding(innerPadding)
+        val listState = rememberLazyListState()
+        // A new search, sort or tab starts at the top; coming back from an item keeps the position.
+        val arrangement = "${state.selected}|${state.sort}|${state.query}"
+        var shownArrangement by rememberSaveable { mutableStateOf(arrangement) }
+        LaunchedEffect(arrangement, state.isLoaded) {
+            if (state.isLoaded && arrangement != shownArrangement) {
+                shownArrangement = arrangement
+                listState.scrollToItem(0)
+            }
+        }
         when {
             !state.isLoaded -> Box(contentModifier, contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
@@ -165,6 +177,7 @@ internal fun KitchenScreen(
             state.sections.isEmpty() -> EmptyKitchen(state.selected, contentModifier)
             else -> LazyColumn(
                 modifier = contentModifier,
+                state = listState,
                 // Bottom padding keeps the last row clear of the FAB.
                 contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
             ) {

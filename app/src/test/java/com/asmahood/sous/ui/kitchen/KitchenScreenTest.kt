@@ -1,11 +1,15 @@
 package com.asmahood.sous.ui.kitchen
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -14,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
@@ -339,5 +344,21 @@ class KitchenScreenTest {
         composeRule.onNodeWithText(context.getString(R.string.kitchen_no_matches_title, "saffron")).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.kitchen_no_matches_body)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.kitchen_empty_fridge_title)).assertDoesNotExist()
+    }
+    @Test
+    fun `a new search starts the list at the top`() {
+        val rows = (1..30).map { ingredient("Item $it", itemId = it.toLong()) }
+        var state by mutableStateOf(loaded(*rows.toTypedArray()).copy(searching = true, query = "item"))
+        composeRule.setContent {
+            SousTheme {
+                KitchenScreen(state = state, onSelectTab = {}, onToggleExpanded = {}, onAddItem = null, onOpenItem = {})
+            }
+        }
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(25)
+        composeRule.onNodeWithText("Item 1").assertDoesNotExist()
+
+        state = state.copy(query = "")
+
+        composeRule.onNodeWithText("Item 1").assertIsDisplayed()
     }
 }
