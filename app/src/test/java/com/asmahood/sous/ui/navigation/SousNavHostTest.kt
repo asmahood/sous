@@ -27,7 +27,12 @@ import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.dao.CategoryDao
 import com.asmahood.sous.data.db.dao.IngredientDao
+import com.asmahood.sous.data.inventory.AddItemResult
+import com.asmahood.sous.data.inventory.AddQuantity
+import com.asmahood.sous.data.inventory.InventoryAdd
+import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.recipe.IngredientLineDraft
+import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.SaveRecipeResult
@@ -77,6 +82,9 @@ class SousNavHostTest {
 
     @Inject
     lateinit var recipes: RecipeRepository
+
+    @Inject
+    lateinit var inventory: InventoryRepository
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
@@ -266,6 +274,29 @@ class SousNavHostTest {
 
         // Nothing picked, so it closes without asking.
         composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+
+        composeRule.onNode(title(R.string.tab_kitchen)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).assertIsSelected()
+    }
+
+    @Test
+    fun `a kitchen row opens its item without the bottom bar and back returns to the kitchen`() {
+        val itemId = runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            val added = inventory.addItem(InventoryAdd(garlic, Location.PANTRY, AddQuantity.Exact(2.0, null)))
+            (added as AddItemResult.Added).outcome.itemId
+        }
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        val row = hasText("Garlic") and hasClickAction()
+        waitForNode(row)
+        composeRule.onNode(row).performClick()
+
+        assertEquals(ItemDetail(itemId), navController.currentBackStackEntry?.toRoute<ItemDetail>())
+        waitForNode(hasText("Garlic") and isHeading())
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
 
         composeRule.onNode(title(R.string.tab_kitchen)).assertIsDisplayed()
         composeRule.onNode(tab(TopLevelTab.KITCHEN)).assertIsSelected()
