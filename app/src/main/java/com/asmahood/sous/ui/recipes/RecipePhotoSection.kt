@@ -84,6 +84,8 @@ internal fun PhotoSection(
                     contentDescription = stringResource(R.string.recipe_form_photo),
                     contentScale = ContentScale.Crop,
                     modifier = boxModifier.clip(PhotoShape),
+                    // The box keeps its outline while the file decodes, instead of going blank.
+                    loading = { PhotoPlaceholder(Modifier.fillMaxSize()) {} },
                     error = {
                         // The file is gone (a restore brings recipes back without photos).
                         PhotoPlaceholder(Modifier.fillMaxSize()) {
