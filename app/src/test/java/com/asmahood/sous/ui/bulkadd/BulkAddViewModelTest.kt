@@ -2,10 +2,13 @@ package com.asmahood.sous.ui.bulkadd
 
 import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.inventory.AddItemsResult
+import com.asmahood.sous.data.inventory.AddOutcome
 import com.asmahood.sous.data.inventory.AddProblem
 import com.asmahood.sous.data.inventory.AddQuantity
 import com.asmahood.sous.data.inventory.InventoryAdd
+import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.MainDispatcherRule
@@ -20,6 +23,9 @@ import com.asmahood.sous.ui.bulkadd.BulkAddFixtures.salt
 import com.asmahood.sous.ui.catalog.CategoryFilter
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.kitchen.FakeInventoryRepository
+import java.time.Clock
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -43,6 +49,8 @@ class BulkAddViewModelTest {
     private val catalog = FakeCatalogRepository()
     private val inventory = FakeInventoryRepository()
     private val savedStateHandle = SavedStateHandle()
+    private val today = LocalDate.of(2026, 12, 7)
+    private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
 
     @Before
     fun setUp() {
@@ -52,10 +60,19 @@ class BulkAddViewModelTest {
 
     /** A view model whose ui state is collected for the rest of the test. */
     private fun TestScope.viewModel(handle: SavedStateHandle = savedStateHandle): BulkAddViewModel {
-        val viewModel = BulkAddViewModel(handle, catalog, inventory)
+        val viewModel = BulkAddViewModel(handle, catalog, inventory, clock)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.reviewState.collect {} }
         return viewModel
     }
+
+    private fun TestScope.reviewMessages(viewModel: BulkAddViewModel): List<BulkAddReviewMessage> {
+        val received = mutableListOf<BulkAddReviewMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.reviewMessages.toList(received) }
+        return received
+    }
+
+    private fun BulkAddViewModel.reviewRow(id: Long): BulkAddReviewRow = reviewState.value.rows.single { it.ingredientId == id }
 
     private fun TestScope.messages(viewModel: BulkAddViewModel): List<BulkAddMessage> {
         val received = mutableListOf<BulkAddMessage>()
@@ -84,7 +101,7 @@ class BulkAddViewModelTest {
         assertEquals(listOf("garlic bulb"), vm.row(garlic.id).aliases)
         assertTrue(vm.sections.flatMap { it.rows }.all { it.tick == null })
         assertEquals(0, state.tickedCount)
-        assertFalse(state.canAdd)
+        assertFalse(state.canReview)
     }
 
     @Test
@@ -128,7 +145,7 @@ class BulkAddViewModelTest {
         assertEquals(1, vm.uiState.value.tickedCount)
         assertEquals(1, vm.sections[1].tickedCount)
         assertEquals(0, vm.sections[0].tickedCount)
-        assertTrue(vm.uiState.value.canAdd)
+        assertTrue(vm.uiState.value.canReview)
     }
 
     @Test
@@ -268,70 +285,298 @@ class BulkAddViewModelTest {
         )
     }
 
+    // ---- Review --------------------------------------------------------------------------------
+
     @Test
-    fun `add saves every pick at its usual location in one call`() = runTest {
+    fun `review lists the ticks in catalog order at their usual locations with their browse amounts`() = runTest {
         val vm = viewModel()
+        vm.onToggle(salt.id)
         vm.onToggle(milk.id)
+        vm.onToggle(garlic.id)
+        vm.onIncrease(garlic.id)
+        vm.onToggle(lime.id)
+
+        val state = vm.reviewState.value
+        assertTrue(state.isLoaded)
+        assertEquals(listOf("Garlic", "Lime", "Milk", "Salt"), state.rows.map { it.name })
+        assertEquals(
+            BulkAddReviewRow(garlic.id, "Garlic", isExact = true, location = Location.PANTRY, amount = "2", unit = "bulb", units = listOf("bulb"), baseUnitName = "bulb"),
+            vm.reviewRow(garlic.id),
+        )
+        assertEquals(listOf<String?>(null), vm.reviewRow(lime.id).units)
+        assertEquals(Location.FRIDGE, vm.reviewRow(milk.id).location)
+        assertEquals("100", vm.reviewRow(milk.id).amount)
+        assertEquals("ml", vm.reviewRow(milk.id).unit)
+        assertTrue("l" in vm.reviewRow(milk.id).units)
+        assertEquals(BulkAddReviewRow(salt.id, "Salt", isExact = false, location = Location.PANTRY), vm.reviewRow(salt.id))
+        assertTrue(state.canSave)
+    }
+
+    @Test
+    fun `review offers the ingredient's own units`() = runTest {
+        catalog.details.value = mapOf(
+            rice.id to IngredientDetail(rice, pantry, emptyList(), listOf(IngredientUnit(ingredientId = rice.id, unit = "cup of rice", factor = 185.0))),
+        )
+        val vm = viewModel()
+        vm.onToggle(rice.id)
+
+        val units = vm.reviewRow(rice.id).units
+        assertEquals("g", units.first())
+        assertTrue("kg" in units)
+        assertTrue("cup of rice" in units)
+    }
+
+    @Test
+    fun `only one row's editor shows at a time`() = runTest {
+        val vm = viewModel()
+        vm.onToggle(salt.id)
+        vm.onToggle(rice.id)
+
+        vm.onExpand(salt.id)
+        assertTrue(vm.reviewRow(salt.id).expanded)
+        vm.onExpand(rice.id)
+        assertFalse(vm.reviewRow(salt.id).expanded)
+        assertTrue(vm.reviewRow(rice.id).expanded)
+        vm.onExpand(rice.id)
+        assertFalse(vm.reviewRow(rice.id).expanded)
+    }
+
+    @Test
+    fun `a location the ingredient isn't usually kept at needs a use-by date`() = runTest {
+        val vm = viewModel()
+        vm.onToggle(rice.id)
+
+        vm.onLocationChange(rice.id, Location.FREEZER)
+        assertTrue(vm.reviewRow(rice.id).needsUseBy)
+        assertEquals(ReviewProblem.NEEDS_USE_BY, vm.reviewRow(rice.id).problem)
+        assertFalse(vm.reviewState.value.canSave)
+
+        vm.onUseByChange(rice.id, today.plusDays(30))
+        assertNull(vm.reviewRow(rice.id).problem)
+        assertTrue(vm.reviewState.value.canSave)
+
+        vm.saveAll()
+        assertEquals(
+            listOf(listOf(InventoryAdd(rice.id, Location.FREEZER, AddQuantity.Exact(100.0, "g"), useBy = today.plusDays(30)))),
+            inventory.batches,
+        )
+    }
+
+    @Test
+    fun `moving back to a usual location forgets the use-by date`() = runTest {
+        val vm = viewModel()
+        vm.onToggle(rice.id)
+        vm.onLocationChange(rice.id, Location.FREEZER)
+        vm.onUseByChange(rice.id, today.plusDays(30))
+
+        vm.onLocationChange(rice.id, Location.FRIDGE)
+
+        val row = vm.reviewRow(rice.id)
+        assertFalse(row.needsUseBy)
+        assertNull(row.useBy)
+        assertEquals(InventoryAdd(rice.id, Location.FRIDGE, AddQuantity.Exact(100.0, "g")), row.toAdd())
+    }
+
+    @Test
+    fun `an edited amount and unit are saved and shown in browse until the stepper replaces them`() = runTest {
+        val vm = viewModel()
+        vm.onToggle(rice.id)
+
+        vm.onAmountChange(rice.id, "1,5x")
+        vm.onUnitChange(rice.id, "kg")
+        assertEquals("1,5", vm.reviewRow(rice.id).amount)
+        assertEquals(BulkAddTick.Amount("1.5 kg", canDecrease = false), vm.row(rice.id).tick)
+        assertEquals(AddQuantity.Exact(1.5, "kg"), vm.reviewRow(rice.id).toAdd().quantity)
+
+        vm.onIncrease(rice.id)
+        assertEquals(BulkAddTick.Amount("200 g", canDecrease = true), vm.row(rice.id).tick)
+        assertEquals("200", vm.reviewRow(rice.id).amount)
+        assertEquals("g", vm.reviewRow(rice.id).unit)
+    }
+
+    @Test
+    fun `an amount that isn't a positive number stops Save all`() = runTest {
+        val vm = viewModel()
+        vm.onToggle(rice.id)
+
+        vm.onAmountChange(rice.id, "")
+
+        assertEquals(ReviewProblem.AMOUNT, vm.reviewRow(rice.id).problem)
+        assertFalse(vm.reviewState.value.canSave)
+        vm.saveAll()
+        assertTrue(inventory.batches.isEmpty())
+
+        vm.onAmountChange(rice.id, "0")
+        assertEquals(ReviewProblem.AMOUNT, vm.reviewRow(rice.id).problem)
+    }
+
+    @Test
+    fun `a level can be changed`() = runTest {
+        val vm = viewModel()
         vm.onToggle(salt.id)
 
-        vm.add()
+        vm.onLevelChange(salt.id, Level.LOW)
+
+        assertEquals(Level.LOW, vm.reviewRow(salt.id).level)
+        assertEquals(AddQuantity.AtLevel(Level.LOW), vm.reviewRow(salt.id).toAdd().quantity)
+    }
+
+    @Test
+    fun `remove unticks the item, and unticking forgets its edits`() = runTest {
+        val vm = viewModel()
+        vm.onToggle(salt.id)
+        vm.onToggle(rice.id)
+        vm.onLevelChange(salt.id, Level.LOW)
+        vm.onLocationChange(rice.id, Location.FRIDGE)
+
+        vm.onRemove(salt.id)
+        assertEquals(listOf(rice.id), vm.reviewState.value.rows.map { it.ingredientId })
+        assertNull(vm.row(salt.id).tick)
+        assertEquals(1, vm.uiState.value.tickedCount)
+
+        vm.onToggle(rice.id)
+        vm.onToggle(rice.id)
+        vm.onToggle(salt.id)
+        assertEquals(Location.PANTRY, vm.reviewRow(rice.id).location)
+        assertEquals(Level.FULL, vm.reviewRow(salt.id).level)
+    }
+
+    @Test
+    fun `removing every item leaves nothing to save`() = runTest {
+        val vm = viewModel()
+        vm.onToggle(salt.id)
+
+        vm.onRemove(salt.id)
+
+        assertTrue(vm.reviewState.value.rows.isEmpty())
+        assertFalse(vm.reviewState.value.canSave)
+    }
+
+    @Test
+    fun `review edits survive process death`() = runTest {
+        val vm = viewModel()
+        vm.onToggle(rice.id)
+        vm.onToggle(salt.id)
+        vm.onAmountChange(rice.id, "2")
+        vm.onUnitChange(rice.id, "kg")
+        vm.onLocationChange(rice.id, Location.FREEZER)
+        vm.onUseByChange(rice.id, today.plusDays(60))
+        vm.onLevelChange(salt.id, Level.OUT)
+
+        val restored = viewModel(SavedStateHandle(savedStateHandle.keys().associateWith { savedStateHandle.get<Any>(it) }))
+
+        assertEquals(vm.reviewState.value.rows, restored.reviewState.value.rows)
+        assertEquals(today.plusDays(60), restored.reviewRow(rice.id).useBy)
+    }
+
+    // ---- Save all ------------------------------------------------------------------------------
+
+    @Test
+    fun `save all adds every row in one call`() = runTest {
+        val vm = viewModel()
+        vm.onToggle(salt.id)
+        vm.onToggle(milk.id)
+        vm.onLevelChange(salt.id, Level.LOW)
+
+        vm.saveAll()
 
         assertEquals(
             listOf(
                 listOf(
                     InventoryAdd(milk.id, Location.FRIDGE, AddQuantity.Exact(100.0, "ml")),
-                    InventoryAdd(salt.id, Location.PANTRY, AddQuantity.AtLevel(Level.FULL)),
+                    InventoryAdd(salt.id, Location.PANTRY, AddQuantity.AtLevel(Level.LOW)),
                 ),
             ),
             inventory.batches,
         )
-        assertEquals(2, vm.uiState.value.savedCount)
-        assertFalse(vm.uiState.value.canAdd)
+        assertEquals(2, vm.reviewState.value.savedCount)
+        assertFalse(vm.reviewState.value.canSave)
 
-        vm.add()
+        vm.saveAll()
         assertEquals(1, inventory.batches.size)
     }
 
     @Test
-    fun `add does nothing with nothing ticked`() = runTest {
+    fun `save all does nothing with nothing ticked`() = runTest {
         val vm = viewModel()
 
-        vm.add()
+        vm.saveAll()
 
         assertTrue(inventory.batches.isEmpty())
     }
 
     @Test
-    fun `a problem names the ingredients and keeps the ticks`() = runTest {
+    fun `a use-by the save asks for lands on its row`() = runTest {
         val vm = viewModel()
-        val messages = messages(vm)
-        vm.onToggle(garlic.id)
         vm.onToggle(milk.id)
         vm.onToggle(salt.id)
-        inventory.onAddItems = {
-            AddItemsResult.Invalid(mapOf(2 to AddProblem.NeedsUseBy(Location.PANTRY), 1 to AddProblem.NeedsUseBy(Location.FRIDGE)))
-        }
+        inventory.onAddItems = { AddItemsResult.Invalid(mapOf(1 to AddProblem.NeedsUseBy(Location.PANTRY))) }
 
-        vm.add()
+        vm.saveAll()
 
-        assertEquals(listOf<BulkAddMessage>(BulkAddMessage.CantAdd(listOf("Milk", "Salt"))), messages)
-        assertNull(vm.uiState.value.savedCount)
-        assertFalse(vm.uiState.value.isSaving)
-        assertEquals(3, vm.uiState.value.tickedCount)
-        assertTrue(vm.uiState.value.canAdd)
+        val row = vm.reviewRow(salt.id)
+        assertTrue(row.needsUseBy)
+        assertEquals(ReviewProblem.NEEDS_USE_BY, row.problem)
+        assertTrue(row.expanded)
+        assertNull(vm.reviewRow(milk.id).problem)
+        assertFalse(vm.reviewState.value.isSaving)
+        assertNull(vm.reviewState.value.savedCount)
+
+        vm.onUseByChange(salt.id, today.plusDays(10))
+        inventory.onAddItems = { AddItemsResult.Added(it.indices.map { i -> AddOutcome.NewBatch(i.toLong()) }) }
+        vm.saveAll()
+        assertEquals(today.plusDays(10), inventory.batches.last()[1].useBy)
+        assertEquals(2, vm.reviewState.value.savedCount)
     }
 
     @Test
-    fun `a failed save says so and keeps the ticks`() = runTest {
+    fun `a unit the save can't convert offers the ingredient's units now`() = runTest {
         val vm = viewModel()
-        val messages = messages(vm)
+        vm.onToggle(rice.id)
+        vm.onUnitChange(rice.id, "cup")
+        catalog.details.value = mapOf(rice.id to IngredientDetail(rice, pantry, emptyList(), emptyList()))
+        inventory.onAddItems = { AddItemsResult.Invalid(mapOf(0 to AddProblem.NeedsConversion("cup", rice.baseUnit))) }
+
+        vm.saveAll()
+
+        val row = vm.reviewRow(rice.id)
+        assertEquals(ReviewProblem.CONVERSION, row.problem)
+        assertEquals("g", row.unit)
+        assertEquals("cup", row.unconvertibleUnit)
+        assertTrue(row.expanded)
+
+        vm.onUnitChange(rice.id, "kg")
+        assertNull(vm.reviewRow(rice.id).problem)
+    }
+
+    @Test
+    fun `an ingredient gone from the catalog is taken off the review`() = runTest {
+        val vm = viewModel()
+        val messages = reviewMessages(vm)
+        vm.onToggle(rice.id)
         vm.onToggle(salt.id)
+        inventory.onAddItems = { AddItemsResult.Invalid(mapOf(0 to AddProblem.IngredientNotFound)) }
+
+        vm.saveAll()
+
+        assertEquals(listOf(rice.id), vm.reviewState.value.rows.map { it.ingredientId })
+        assertEquals(listOf<BulkAddReviewMessage>(BulkAddReviewMessage.IngredientGone("Salt")), messages)
+        assertTrue(vm.reviewState.value.canSave)
+    }
+
+    @Test
+    fun `a failed save says so and keeps everything`() = runTest {
+        val vm = viewModel()
+        val messages = reviewMessages(vm)
+        vm.onToggle(salt.id)
+        vm.onLevelChange(salt.id, Level.LOW)
         inventory.onAddItems = { throw SQLiteException("disk full") }
 
-        vm.add()
+        vm.saveAll()
 
-        assertEquals(listOf<BulkAddMessage>(BulkAddMessage.SaveFailed), messages)
-        assertNull(vm.uiState.value.savedCount)
-        assertEquals(1, vm.uiState.value.tickedCount)
+        assertEquals(listOf<BulkAddReviewMessage>(BulkAddReviewMessage.SaveFailed), messages)
+        assertNull(vm.reviewState.value.savedCount)
+        assertEquals(Level.LOW, vm.reviewRow(salt.id).level)
+        assertTrue(vm.reviewState.value.canSave)
     }
 }

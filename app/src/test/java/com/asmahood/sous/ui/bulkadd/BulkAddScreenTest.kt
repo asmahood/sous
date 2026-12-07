@@ -35,7 +35,7 @@ class BulkAddScreenTest {
     private val decreased = mutableListOf<Long>()
     private val queries = mutableListOf<String>()
     private var staples = 0
-    private var adds = 0
+    private var reviews = 0
     private var closes = 0
 
     private val state = BulkAddUiState(
@@ -75,7 +75,7 @@ class BulkAddScreenTest {
                         onToggle = { toggled += it },
                         onIncrease = { increased += it },
                         onDecrease = { decreased += it },
-                        onAdd = { adds++ },
+                        onReview = { reviews++ },
                     ),
                 )
             }
@@ -95,7 +95,7 @@ class BulkAddScreenTest {
         composeRule.onNodeWithText("Full").assertIsDisplayed()
         composeRule.onNodeWithText("2 bulb").assertIsDisplayed()
         composeRule.onNodeWithText("100 g").assertIsDisplayed()
-        composeRule.onNodeWithText("Add 3 items").assertIsEnabled()
+        composeRule.onNodeWithText("Review 3 items").assertIsEnabled()
     }
 
     @Test
@@ -123,20 +123,20 @@ class BulkAddScreenTest {
     }
 
     @Test
-    fun `starter staples, search and add call back`() {
+    fun `starter staples, search and review call back`() {
         show()
 
         composeRule.onNodeWithText("Starter staples").performClick()
         composeRule.onNodeWithText("Search ingredients or aliases").performTextInput("ri")
-        composeRule.onNodeWithText("Add 3 items").performClick()
+        composeRule.onNodeWithText("Review 3 items").performClick()
 
         assertEquals(1, staples)
         assertEquals(listOf("ri"), queries)
-        assertEquals(1, adds)
+        assertEquals(1, reviews)
     }
 
     @Test
-    fun `add is disabled with nothing ticked`() {
+    fun `review is disabled with nothing ticked`() {
         show(state.copy(tickedCount = 0))
 
         composeRule.onNodeWithText("Tick what you have").assertIsNotEnabled()

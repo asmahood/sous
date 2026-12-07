@@ -13,6 +13,8 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertIsOn
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -398,7 +400,7 @@ class SousNavHostTest {
 
         composeRule.onNode(title(R.string.title_bulk_add)).assertIsDisplayed()
         TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
-        assertEquals(true, navController.currentDestination?.hasRoute<BulkAdd>())
+        assertEquals(true, navController.currentDestination?.hasRoute<BulkAddBrowse>())
 
         // Nothing ticked, so it closes without asking.
         composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
@@ -408,7 +410,7 @@ class SousNavHostTest {
     }
 
     @Test
-    fun `bulk adding ticked items returns to the kitchen, which lists them and says how many`() {
+    fun `bulk add reviews the ticks, back keeps ticks and edits, and save all returns to the kitchen`() {
         runBlocking {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             ingredientDao.insert(ingredient(produce, name = "Garlic"))
@@ -422,14 +424,37 @@ class SousNavHostTest {
         composeRule.onNode(garlic).performClick()
         composeRule.onNode(hasText("Onion") and isToggleable()).performClick()
         composeRule.onNodeWithContentDescription(string(R.string.bulk_add_increase, "Onion")).performClick()
-        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.bulk_add_add, 2, 2)).performClick()
+        val review = hasText(context.resources.getQuantityString(R.plurals.bulk_add_review, 2, 2))
+        composeRule.onNode(review).performClick()
+
+        // Review: edit Garlic's amount, then go back to browse.
+        waitForNode(title(R.string.title_bulk_add_review))
+        assertEquals(true, navController.currentDestination?.hasRoute<BulkAddReview>())
+        composeRule.onNodeWithText("Garlic").performClick()
+        val amount = hasText(string(R.string.add_item_amount)) and hasSetTextAction()
+        waitForNode(amount)
+        composeRule.onNode(amount).performTextReplacement("3")
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+
+        // Browse still has both ticks, with the edited amount.
+        waitForNode(title(R.string.title_bulk_add))
+        composeRule.onNode(garlic).assertIsOn()
+        composeRule.onNode(hasText("Onion") and isToggleable()).assertIsOn()
+        composeRule.onNodeWithText("3 bulb").assertIsDisplayed()
+        composeRule.onNode(review).performClick()
+
+        waitForNode(title(R.string.title_bulk_add_review))
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.bulk_add_save_all, 2, 2)).performClick()
 
         // The save runs on the database's thread before the screen closes.
         waitForNode(title(R.string.tab_kitchen))
         assertEquals(true, navController.currentDestination?.hasRoute<KitchenHome>())
         waitForNode(hasText(context.resources.getQuantityString(R.plurals.kitchen_msg_bulk_added, 2, 2)))
-        waitForNode(hasText("Garlic"))
+        waitForNode(hasText("Garlic") and hasText("3 bulb", substring = true))
         waitForNode(hasText("Onion") and hasText("2 bulb", substring = true))
+
+        // Bulk add is off the back stack.
+        assertEquals(null, navController.currentBackStack.value.firstOrNull { it.destination.hasRoute<BulkAdd>() })
     }
 
     @Test
