@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -380,39 +381,44 @@ private fun IngredientLine(
         focusRequester.requestFocus()
         actions.onLineFocused()
     }
-    // Next from the last row adds another; a blank last row has nothing to follow, so it's Done.
-    val imeAction = if (isLast && row.text.isBlank()) ImeAction.Done else ImeAction.Next
-    Row(verticalAlignment = Alignment.Top) {
-        OutlinedTextField(
-            value = row.text,
-            onValueChange = { actions.onLineChange(row.id, it) },
-            modifier = Modifier
-                .weight(1f)
-                .focusRequester(focusRequester),
-            placeholder = { Text(stringResource(R.string.recipe_line_placeholder)) },
-            singleLine = true,
-            isError = unlinked,
-            supportingText = if (row.parsed != null || unlinked) {
-                {
-                    Column {
-                        row.parsed?.let { ParsedParts(it) }
-                        if (unlinked) ErrorText(stringResource(R.string.recipe_line_unlinked))
-                    }
-                }
+    val focusManager = LocalFocusManager.current
+    // The field's options and decoration stay the same whatever the text: changing them while
+    // typing restarts the keyboard's connection, which drops the keys typed meanwhile.
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = row.text,
+                onValueChange = { actions.onLineChange(row.id, it) },
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focusRequester),
+                placeholder = { Text(stringResource(R.string.recipe_line_placeholder)) },
+                singleLine = true,
+                isError = unlinked,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(
+                    onNext = {
+                        // A blank last row has nothing to follow, so Next just closes the keyboard.
+                        if (isLast && row.text.isBlank()) focusManager.clearFocus() else actions.onLineNext(row.id)
+                    },
+                ),
+            )
+            val removeLabel = if (row.text.isBlank()) {
+                stringResource(R.string.recipe_line_remove_blank)
             } else {
-                null
-            },
-            keyboardOptions = KeyboardOptions(imeAction = imeAction),
-            keyboardActions = KeyboardActions(onNext = { actions.onLineNext(row.id) }),
-        )
-        val removeLabel = if (row.text.isBlank()) {
-            stringResource(R.string.recipe_line_remove_blank)
-        } else {
-            stringResource(R.string.recipe_line_remove, row.text.trim())
+                stringResource(R.string.recipe_line_remove, row.text.trim())
+            }
+            IconButton(onClick = { actions.onRemoveLine(row.id) }) {
+                Icon(painter = painterResource(R.drawable.ic_close), contentDescription = removeLabel)
+            }
         }
-        // Lines up with the text field's 56dp box rather than the row with its supporting text.
-        IconButton(onClick = { actions.onRemoveLine(row.id) }, modifier = Modifier.padding(top = 4.dp)) {
-            Icon(painter = painterResource(R.drawable.ic_close), contentDescription = removeLabel)
+        // Under the field rather than its supportingText, for the reason above. Inset like
+        // supportingText, and short of the remove button.
+        if (row.parsed != null || unlinked) {
+            Column(Modifier.padding(start = 16.dp, top = 4.dp, end = 64.dp)) {
+                row.parsed?.let { ParsedParts(it) }
+                if (unlinked) ErrorText(stringResource(R.string.recipe_line_unlinked))
+            }
         }
     }
 }
