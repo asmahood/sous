@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import java.time.LocalDate
+import kotlinx.coroutines.flow.Flow
 
 /** How much of an ingredient is added. */
 sealed interface AddQuantity {
@@ -75,8 +76,21 @@ sealed interface AddItemsResult {
     data class Invalid(val problems: Map<Int, AddProblem>) : AddItemsResult
 }
 
-/** The single entry point for inventory writes. */
+/** The single entry point for inventory reads and writes. */
 interface InventoryRepository {
+
+    /**
+     * What is in stock at [location], or everywhere when null, narrowed by [query] unless it is
+     * blank. Re-emits when the inventory or the catalog changes.
+     *
+     * - Ingredient batches are grouped into one [InventoryEntry.Ingredient] per ingredient and
+     *   location, with their total; each leftover is its own [InventoryEntry.Leftover].
+     * - Exact batches and leftovers at zero are left out; level items stay listed when Out.
+     * - The search matches the start of words, ignoring accents and singular/plural, and every
+     *   typed word must match: ingredients by name or alias, leftovers by their label.
+     * - Entries are ordered by name, then location (pantry, fridge, freezer).
+     */
+    fun observeInventory(location: Location?, query: String = ""): Flow<List<InventoryEntry>>
 
     /** Adds one item; see [addItems]. */
     suspend fun addItem(add: InventoryAdd): AddItemResult

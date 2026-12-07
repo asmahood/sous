@@ -3,8 +3,16 @@ package com.asmahood.sous.data.db.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Update
+import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.sqlite.db.SupportSQLiteQuery
+import com.asmahood.sous.data.db.entity.CategoryEntity
+import com.asmahood.sous.data.db.entity.IngredientAliasEntity
+import com.asmahood.sous.data.db.entity.IngredientEntity
+import com.asmahood.sous.data.db.entity.IngredientFtsEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
+import com.asmahood.sous.data.db.relation.InventoryListRow
 import com.asmahood.sous.engine.model.Location
 import kotlinx.coroutines.flow.Flow
 
@@ -27,6 +35,54 @@ interface InventoryItemDao {
             "AND location = :location AND level IS NOT NULL ORDER BY added_at, id LIMIT 1",
     )
     suspend fun getLevelItem(ingredientId: Long, location: Location): InventoryItemEntity?
+
+    /**
+     * Ingredient batches and leftovers that are in stock, at [location] or anywhere when null, in
+     * no particular order. Exact batches and leftovers at zero are left out; level items are kept
+     * at any level, Out included. With [matchExpressions] (FTS4 MATCH syntax, one per typed word)
+     * only ingredient batches whose ingredient matches every expression by name or alias are
+     * kept; leftovers are always returned and narrowed by the caller. Re-emits when items,
+     * ingredients, categories, aliases or the search index change.
+     */
+    fun observeInStock(location: Location?, matchExpressions: List<String>): Flow<List<InventoryListRow>> {
+        val args = mutableListOf<Any>()
+        val sql = StringBuilder(
+            """
+            SELECT it.*, ing.name AS ingredient_name, ing.base_unit AS ingredient_base_unit,
+                ing.each_unit_name AS ingredient_each_unit_name, c.id AS category_id,
+                c.name AS category_name, c.sort_order AS category_sort_order
+            FROM inventory_item it
+            LEFT JOIN ingredient ing ON ing.id = it.ingredient_id
+            LEFT JOIN category c ON c.id = ing.category_id
+            WHERE it.kind IN ('INGREDIENT', 'LEFTOVER') AND (it.amount IS NULL OR it.amount > 0)
+            """.trimIndent(),
+        )
+        if (location != null) {
+            sql.append(" AND it.location = ?")
+            args += location.name
+        }
+        if (matchExpressions.isNotEmpty()) {
+            sql.append(" AND (it.kind = 'LEFTOVER'")
+            matchExpressions.forEachIndexed { index, expression ->
+                sql.append(if (index == 0) " OR (" else " AND ")
+                sql.append("it.ingredient_id IN (SELECT rowid FROM ingredient_fts WHERE ingredient_fts MATCH ?)")
+                args += expression
+            }
+            sql.append("))")
+        }
+        return observeInStockRaw(SimpleSQLiteQuery(sql.toString(), args.toTypedArray()))
+    }
+
+    @RawQuery(
+        observedEntities = [
+            InventoryItemEntity::class,
+            IngredientEntity::class,
+            CategoryEntity::class,
+            IngredientAliasEntity::class,
+            IngredientFtsEntity::class,
+        ],
+    )
+    fun observeInStockRaw(query: SupportSQLiteQuery): Flow<List<InventoryListRow>>
 
     @Insert
     suspend fun insert(item: InventoryItemEntity): Long

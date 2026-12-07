@@ -5,11 +5,14 @@ import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.InventoryEventEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.mapper.toModel
+import com.asmahood.sous.data.db.relation.InventoryListRow
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.search.IngredientQuery
 import com.asmahood.sous.engine.shelflife.OpenedEstimate
 import com.asmahood.sous.engine.shelflife.ShelfLife
 import com.asmahood.sous.engine.shelflife.UseByEstimate
@@ -21,6 +24,8 @@ import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 /** [InventoryRepository] backed by the Room database. */
 @Singleton
@@ -33,6 +38,20 @@ class OfflineInventoryRepository @Inject constructor(
     private val unitDao = db.ingredientUnitDao()
     private val itemDao = db.inventoryItemDao()
     private val eventDao = db.inventoryEventDao()
+
+    override fun observeInventory(location: Location?, query: String): Flow<List<InventoryEntry>> {
+        val parsed = IngredientQuery.parse(query)
+        return itemDao.observeInStock(location, parsed.matchExpressions()).map { rows ->
+            val leftovers = rows.filter { it.item.kind == InventoryKind.LEFTOVER }
+                .filter { parsed.isEmpty || parsed.nameRank(it.item.name.orEmpty()) < NAME_RANK_ALIAS }
+                .map { it.toLeftover() }
+            val ingredients = rows.filter { it.item.kind == InventoryKind.INGREDIENT }
+                .groupBy { it.item.ingredientId to it.item.location }
+                .values
+                .map { it.toIngredientEntry() }
+            (ingredients + leftovers).sortedWith(ENTRY_ORDER)
+        }
+    }
 
     override suspend fun addItem(add: InventoryAdd): AddItemResult =
         when (val result = addItems(listOf(add))) {
@@ -155,6 +174,51 @@ class OfflineInventoryRepository @Inject constructor(
         return Written(item, id, before = null)
     }
 
+    private fun InventoryListRow.toLeftover() = InventoryEntry.Leftover(
+        itemId = item.id,
+        mealId = item.mealId,
+        name = checkNotNull(item.name) { "leftover ${item.id} has no name" },
+        location = item.location,
+        portions = checkNotNull(item.amount) { "leftover ${item.id} has no portions" },
+        useBy = item.useBy,
+        useByUserSet = item.useByUserSet,
+        addedAt = item.addedAt,
+        openedAt = item.openedAt,
+    )
+
+    /** One ingredient's rows at one location. */
+    private fun List<InventoryListRow>.toIngredientEntry(): InventoryEntry.Ingredient {
+        val row = first()
+        val batches = map {
+            InventoryBatch(
+                itemId = it.item.id,
+                amount = it.item.amount,
+                level = it.item.level,
+                useBy = it.item.useBy,
+                useByUserSet = it.item.useByUserSet,
+                addedAt = it.item.addedAt,
+                openedAt = it.item.openedAt,
+                frozenAt = it.item.frozenAt,
+            )
+        }.sortedWith(BATCH_ORDER)
+        // Level ordinals run FULL, LOW, OUT: the lowest ordinal is the most stock.
+        val level = batches.mapNotNull { it.level }.minOrNull()
+        return InventoryEntry.Ingredient(
+            ingredientId = checkNotNull(row.item.ingredientId),
+            name = checkNotNull(row.ingredientName),
+            category = CategoryRef(
+                id = checkNotNull(row.categoryId),
+                name = checkNotNull(row.categoryName),
+                sortOrder = checkNotNull(row.categorySortOrder),
+            ),
+            location = row.item.location,
+            baseUnit = checkNotNull(row.baseUnit),
+            eachUnitName = row.eachUnitName,
+            stock = if (level != null) Stock.AtLevel(level) else Stock.Amount(batches.sumOf { it.amount ?: 0.0 }),
+            batches = batches,
+        )
+    }
+
     private data class NewItem(
         val add: InventoryAdd,
         val amount: Double?,
@@ -193,5 +257,23 @@ class OfflineInventoryRepository @Inject constructor(
             itemSnapshot = before?.toModel(),
             actionId = actionId,
         )
+    }
+
+    private companion object {
+        /** [IngredientQuery.nameRank] at or above this means only an alias matched. */
+        const val NAME_RANK_ALIAS = 2
+
+        val BATCH_ORDER = compareBy<InventoryBatch, LocalDate?>(nullsLast()) { it.useBy }
+            .thenBy { it.addedAt }
+            .thenBy { it.itemId }
+
+        val ENTRY_ORDER = compareBy<InventoryEntry, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
+            .thenBy { it.location }
+            .thenBy {
+                when (it) {
+                    is InventoryEntry.Ingredient -> it.ingredientId
+                    is InventoryEntry.Leftover -> it.itemId
+                }
+            }
     }
 }
