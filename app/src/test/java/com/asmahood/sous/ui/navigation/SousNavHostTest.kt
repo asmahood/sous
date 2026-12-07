@@ -239,4 +239,24 @@ class SousNavHostTest {
         composeRule.onNode(title(R.string.title_edit_recipe)).assertIsDisplayed()
         assertEquals(RecipeForm(id), navController.currentBackStackEntry?.toRoute<RecipeForm>())
     }
+
+    @Test
+    fun `cuisines and tags opens without the bottom bar and back returns`() {
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { navController.navigate(CuisinesAndTags) }
+
+        composeRule.onNode(title(R.string.title_cuisines_and_tags)).assertIsDisplayed()
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `debug builds open cuisines and tags by deep link`() {
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { navController.navigate(android.net.Uri.parse(CUISINES_AND_TAGS_DEEP_LINK)) }
+
+        composeRule.onNode(title(R.string.title_cuisines_and_tags)).assertIsDisplayed()
+    }
 }

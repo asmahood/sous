@@ -66,6 +66,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object Settings
 
+/** Renames and deletes custom cuisines and free-form tags; reached from Settings. */
+@Serializable data object CuisinesAndTags
+
 @Serializable data object Digest
 
 @Serializable data object PlanMyWeek
