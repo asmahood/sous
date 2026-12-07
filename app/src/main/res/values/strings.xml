@@ -168,6 +168,34 @@
     <string name="ingredient_units_cleared_item">item</string>
     <string name="ingredient_shelf_life_help">Tap a place to set how many days it keeps there.</string>
 
+    <string name="title_cuisines_and_tags">Cuisines &amp; tags</string>
+    <string name="tags_section_cuisines">Your cuisines</string>
+    <string name="tags_cuisines_seeded_note">Built-in cuisines like Italian can’t be changed.</string>
+    <string name="tags_cuisines_empty">No cuisines of your own yet. Add one on a recipe.</string>
+    <string name="tags_section_tags">Tags</string>
+    <string name="tags_tags_empty">No tags yet. Add one on a recipe.</string>
+    <string name="tags_action_rename">Rename %1$s</string>
+    <string name="tags_action_delete">Delete %1$s</string>
+    <string name="tags_rename_cuisine_title">Rename cuisine</string>
+    <string name="tags_rename_tag_title">Rename tag</string>
+    <string name="tags_rename_field">Name</string>
+    <string name="tags_merge_title">Merge “%1$s” into “%2$s”?</string>
+    <string name="tags_merge_body">Recipes with “%1$s” will have “%2$s” instead, and “%1$s” will be removed.</string>
+    <string name="action_merge">Merge</string>
+    <string name="action_delete">Delete</string>
+    <string name="tags_delete_title">Delete “%1$s”?</string>
+    <string name="tags_delete_body_none">No recipes use it.</string>
+    <plurals name="tags_delete_cuisine_body">
+        <item quantity="one">%d recipe uses it. The recipe stays; only the cuisine is removed from it.</item>
+        <item quantity="other">%d recipes use it. The recipes stay; only the cuisine is removed from them.</item>
+    </plurals>
+    <plurals name="tags_delete_tag_body">
+        <item quantity="one">%d recipe uses it. The recipe stays; only the tag is removed from it.</item>
+        <item quantity="other">%d recipes use it. The recipes stay; only the tag is removed from them.</item>
+    </plurals>
+    <string name="tags_msg_rename_failed">Couldn’t rename “%1$s”. It may have changed.</string>
+    <string name="tags_msg_delete_failed">Couldn’t delete “%1$s”. It may have changed.</string>
+
     <string name="recipes_empty_title">No recipes yet</string>
     <string name="recipes_empty_body">Tap New recipe to add your first one.</string>
     <string name="recipe_type_main">Main</string>

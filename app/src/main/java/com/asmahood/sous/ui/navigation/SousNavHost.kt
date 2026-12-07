@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.navigation.NavDeepLink
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -30,7 +31,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
+import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.components.PlaceholderScreen
@@ -40,6 +43,7 @@ import com.asmahood.sous.ui.kitchen.KitchenScreen
 import com.asmahood.sous.ui.plan.PlanScreen
 import com.asmahood.sous.ui.recipes.RecipeFormScreen
 import com.asmahood.sous.ui.recipes.RecipesScreen
+import com.asmahood.sous.ui.tags.CuisinesAndTagsScreen
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.TodayScreen
 
@@ -152,6 +156,10 @@ fun SousNavHost(
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
+            // Settings will link here; until it exists, debug builds open it by deep link.
+            composable<CuisinesAndTags>(deepLinks = debugDeepLinks<CuisinesAndTags>(CUISINES_AND_TAGS_DEEP_LINK)) {
+                CuisinesAndTagsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            }
         }
     }
 }
@@ -170,6 +178,16 @@ private fun SousBottomBar(currentDestination: NavDestination?, onSelect: (TopLev
         }
     }
 }
+
+/** Opens Cuisines & tags in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags`. */
+internal const val CUISINES_AND_TAGS_DEEP_LINK = "sous://cuisines-tags"
+
+/**
+ * [basePath] as a deep link in debug builds only. Release builds get none, so an intent sent to the
+ * exported launcher activity can't open the route. (The intent filter is in the debug manifest.)
+ */
+private inline fun <reified T : Any> debugDeepLinks(basePath: String): List<NavDeepLink> =
+    if (BuildConfig.DEBUG) listOf(navDeepLink<T>(basePath = basePath)) else emptyList()
 
 private fun NavDestination?.isIn(tab: TopLevelTab): Boolean =
     this?.hierarchy?.any { it.hasRoute(tab.graph::class) } == true
