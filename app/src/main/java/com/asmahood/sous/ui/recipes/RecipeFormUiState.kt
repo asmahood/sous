@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
 import com.asmahood.sous.engine.search.IngredientName
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
+import java.time.LocalDate
 
 /** An ingredient and one of its units, by the name the unit converter reads ("cup", "tbsp"). */
 data class UnitKey(val ingredientId: Long, val unit: String)
@@ -72,6 +73,8 @@ data class IngredientLineRow(
     val userPicked: Boolean = false,
     /** The equivalent to ask for, while the line's unit doesn't convert to its ingredient's base unit. */
     val unitPrompt: UnitPrompt? = null,
+    /** The saved line this row edits, when editing a recipe; null for a row added in this form. */
+    val savedLineId: Long? = null,
 ) {
     /** The typed line split into amount, unit, ingredient and prep note; null while blank. */
     val parsed: ParsedIngredientLine? = if (text.isBlank()) null else IngredientLineParser.parse(text)
@@ -98,6 +101,7 @@ data class IngredientLineRow(
         unit = parsed?.unit,
         prepNote = parsed?.prepNote,
         optional = parsed?.optional ?: false,
+        id = savedLineId,
     )
 }
 
@@ -213,8 +217,25 @@ data class RecipeFormFields(
     }
 }
 
-/** What the New recipe screen shows. */
+/** The confirmation the edit form is showing for one of its menu actions. */
+sealed interface RecipeFormDialog {
+    /** Duplicate copies the saved recipe, so unsaved changes would be lost. */
+    data object ConfirmDuplicate : RecipeFormDialog
+
+    /**
+     * Delete the recipe named [name] (as saved)?
+     *
+     * @property plannedDays the days, today or later, whose plan deleting it changes, in order
+     */
+    data class ConfirmDelete(val name: String, val plannedDays: List<LocalDate>) : RecipeFormDialog
+}
+
+/** What the New recipe and Edit recipe screens show. */
 data class RecipeFormUiState(
+    /** The saved recipe being edited; null on New recipe. */
+    val recipeId: Long? = null,
+    /** True while an edited recipe loads; the form shows nothing to edit until it has. */
+    val isLoading: Boolean = false,
     val form: RecipeFormFields = RecipeFormFields(),
     /** True once anything differs from how the form opened; closing then asks to discard. */
     val isDirty: Boolean = false,
@@ -251,7 +272,22 @@ data class RecipeFormUiState(
     val isSaving: Boolean = false,
     /** The saved recipe's id; set once, after which the screen closes. */
     val savedId: Long? = null,
+    /** True while Duplicate or Delete is working. */
+    val isBusy: Boolean = false,
+    /** The menu action confirmation showing, if any. */
+    val dialog: RecipeFormDialog? = null,
+    /** The copy Duplicate made; set once, after which the screen opens it in place of this one. */
+    val duplicatedId: Long? = null,
+    /** True once the edited recipe is deleted or found missing; the screen then closes. */
+    val recipeGone: Boolean = false,
 ) {
+    /** Whether this form edits a saved recipe rather than creating one. */
+    val isEdit: Boolean get() = recipeId != null
+
+    /** Whether Save and the menu can be used: loaded, and nothing else running or finished. */
+    val canAct: Boolean
+        get() = !isLoading && !isSaving && !isBusy && savedId == null && duplicatedId == null && !recipeGone
+
     /** The main protein shown and saved: the user's pick, or else the suggestion. */
     val mainProtein: Protein get() = form.mainProtein ?: suggestedProtein
 

@@ -279,6 +279,17 @@
     <string name="recipe_msg_camera_unavailable">Couldn’t open the camera.</string>
     <string name="recipe_msg_save_failed">Couldn’t save the recipe. Try again.</string>
     <string name="recipe_msg_tags_save_failed">The recipe saved, but its cuisines and tags didn’t. Tap Save to try again.</string>
+    <string name="recipe_form_discard_edit_text">Your changes will be lost.</string>
+    <string name="recipe_form_more">More options</string>
+    <string name="recipe_action_duplicate">Duplicate</string>
+    <string name="recipe_action_delete">Delete</string>
+    <string name="recipe_duplicate_title">Duplicate the saved recipe?</string>
+    <string name="recipe_duplicate_text">The copy is made from the recipe as last saved. Your unsaved changes will be lost.</string>
+    <string name="recipe_delete_title">Delete %1$s?</string>
+    <string name="recipe_delete_planned">It’s planned on these days. Those plans will change:</string>
+    <string name="recipe_delete_history">Past cooks stay in your history.</string>
+    <string name="recipe_msg_duplicate_failed">Couldn’t duplicate the recipe. Try again.</string>
+    <string name="recipe_msg_delete_failed">Couldn’t delete the recipe. Try again.</string>
 
     <string name="discard_changes_title">Discard changes?</string>
     <string name="action_discard">Discard</string>
