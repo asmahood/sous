@@ -48,6 +48,8 @@ import com.asmahood.sous.ui.theme.SousTheme
 import androidx.navigation.toRoute
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -253,6 +255,65 @@ class SousNavHostTest {
 
         composeRule.onNode(title(R.string.title_edit_recipe)).assertIsDisplayed()
         assertEquals(RecipeForm(id), navController.currentBackStackEntry?.toRoute<RecipeForm>())
+    }
+
+    /** Saves "Garlic chicken", opens it from the Recipes list and waits for it to load; returns its id. */
+    private fun openSavedRecipe(): Long {
+        val id = runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            val draft = RecipeDraft(
+                name = "Garlic chicken",
+                type = RecipeType.MAIN,
+                servings = 4,
+                lines = listOf(IngredientLineDraft("1 bulb garlic", garlic, 1.0, "bulb")),
+            )
+            (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
+        }
+        composeRule.onNode(tab(TopLevelTab.RECIPES)).performClick()
+        val row = hasText("Garlic chicken") and hasClickAction()
+        waitForNode(row)
+        composeRule.onNode(row).performClick()
+        waitForNode(hasText("1 bulb garlic"))
+        return id
+    }
+
+    private fun chooseFromMenu(@StringRes item: Int) {
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_more)).performClick()
+        composeRule.onNodeWithText(string(item)).performClick()
+    }
+
+    @Test
+    fun `deleting a recipe from its form returns to the list without it`() {
+        val id = openSavedRecipe()
+
+        chooseFromMenu(R.string.recipe_action_delete)
+        waitForNode(hasText(string(R.string.recipe_delete_history)))
+        composeRule.onNodeWithText(string(R.string.recipe_action_delete)).performClick()
+
+        waitForNode(title(R.string.tab_recipes))
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasText("Garlic chicken")).fetchSemanticsNodes().isEmpty()
+        }
+        assertNull(runBlocking { recipes.getRecipeDraft(id) })
+    }
+
+    @Test
+    fun `duplicating opens the copy in place of the original, and closing it returns to the list`() {
+        val id = openSavedRecipe()
+
+        chooseFromMenu(R.string.recipe_action_duplicate)
+
+        waitForNode(hasText("Garlic chicken (copy)"))
+        val copyId = navController.currentBackStackEntry?.toRoute<RecipeForm>()?.recipeId
+        assertNotEquals(id, copyId)
+        composeRule.onNode(title(R.string.title_edit_recipe)).assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+
+        waitForNode(title(R.string.tab_recipes))
+        waitForNode(hasText("Garlic chicken (copy)") and hasClickAction())
+        composeRule.onNode(hasText("Garlic chicken") and hasClickAction()).assertExists()
     }
 
     private fun addItemButton() =

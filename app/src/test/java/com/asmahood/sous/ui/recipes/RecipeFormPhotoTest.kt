@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.recipes
 
+import androidx.lifecycle.SavedStateHandle
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -44,7 +45,7 @@ class RecipeFormPhotoTest {
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                RecipeFormViewModel(repository, catalog, tags, photos) as T
+                RecipeFormViewModel(SavedStateHandle(), repository, catalog, tags, photos) as T
         }
         return ViewModelProvider(store, factory)[RecipeFormViewModel::class.java]
     }
