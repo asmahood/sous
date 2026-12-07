@@ -1,5 +1,8 @@
 package com.asmahood.sous.ui.kitchen
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -22,12 +25,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
-/** Lists what is in the kitchen on the Kitchen tab, one location (or all) at a time. */
+/** Lists what is in the kitchen on the Kitchen tab, one location (or all) at a time, sorted and searchable. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class KitchenViewModel @Inject constructor(
@@ -40,32 +44,83 @@ class KitchenViewModel @Inject constructor(
     private val selected = savedStateHandle.getStateFlow(KEY_TAB, KitchenTab.ALL.name)
         .map { name -> KitchenTab.entries.firstOrNull { it.name == name } ?: KitchenTab.ALL }
 
+    private val sort = savedStateHandle.getStateFlow(KEY_SORT, KitchenSort.CATEGORY.name)
+        .map { name -> KitchenSort.entries.firstOrNull { it.name == name } ?: KitchenSort.CATEGORY }
+
+    private val searching = savedStateHandle.getStateFlow(KEY_SEARCHING, false)
+
+    /**
+     * The search field's text. Held as Compose state so the field updates synchronously while
+     * typing; the saved-state copy feeds the search and survives process death.
+     */
+    var query by mutableStateOf(savedStateHandle.get<String>(KEY_QUERY).orEmpty())
+        private set
+
     private val expanded = MutableStateFlow<Set<String>>(emptySet())
 
-    /** The latest entries with the tab they were loaded for, so a tab switch shows loading until its list arrives. */
-    private val loaded = selected.flatMapLatest { tab ->
-        inventory.observeInventory(tab.location).map { entries -> tab to entries }
-    }
+    /**
+     * The latest entries with the tab and query they were loaded for, so a tab switch shows
+     * loading until its list arrives while a new query keeps the current rows until its results do.
+     */
+    private val loaded = combine(
+        selected,
+        savedStateHandle.getStateFlow(KEY_QUERY, "").map { it.trim() }.distinctUntilChanged(),
+    ) { tab, q -> tab to q }
+        .flatMapLatest { (tab, q) ->
+            inventory.observeInventory(tab.location, q).map { entries -> Loaded(tab, q, entries) }
+        }
+
+    private val options = combine(selected, sort, searching) { tab, order, open -> Options(tab, order, open) }
 
     val uiState: StateFlow<KitchenUiState> =
-        combine(selected, loaded, settings.settings, expanded) { tab, (loadedTab, entries), s, open ->
-            if (loadedTab != tab) {
-                KitchenUiState(isLoaded = false, selected = tab)
+        combine(options, loaded, settings.settings, expanded) { (tab, order, open), loadedList, s, expandedKeys ->
+            if (loadedList.tab != tab) {
+                KitchenUiState(isLoaded = false, selected = tab, sort = order, searching = open)
             } else {
+                val today = LocalDate.now(clock)
                 KitchenUiState(
                     isLoaded = true,
                     selected = tab,
-                    rows = entries.map { it.toRow(tab, LocalDate.now(clock), s.useSoonWindowDays, open) },
+                    sort = order,
+                    searching = open,
+                    query = loadedList.query,
+                    sections = arrange(loadedList.entries, order).map { group ->
+                        KitchenSection(
+                            key = group.key,
+                            header = group.header,
+                            rows = group.entries.map { it.toRow(tab, today, s.useSoonWindowDays, expandedKeys) },
+                        )
+                    },
                 )
             }
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            KitchenUiState(selected = currentTab()),
+            KitchenUiState(selected = currentTab(), sort = currentSort(), searching = savedStateHandle[KEY_SEARCHING] ?: false),
         )
 
     fun onSelectTab(tab: KitchenTab) {
         savedStateHandle[KEY_TAB] = tab.name
+    }
+
+    fun onSortChange(sort: KitchenSort) {
+        savedStateHandle[KEY_SORT] = sort.name
+    }
+
+    /** Shows the search field in the top bar. */
+    fun onOpenSearch() {
+        savedStateHandle[KEY_SEARCHING] = true
+    }
+
+    /** Hides the search field and clears the search, back to the full list. */
+    fun onCloseSearch() {
+        savedStateHandle[KEY_SEARCHING] = false
+        onQueryChange("")
+    }
+
+    fun onQueryChange(text: String) {
+        query = text
+        savedStateHandle[KEY_QUERY] = text
     }
 
     /** Expands or collapses an ingredient row with several batches. */
@@ -76,10 +131,63 @@ class KitchenViewModel @Inject constructor(
     private fun currentTab(): KitchenTab =
         KitchenTab.entries.firstOrNull { it.name == savedStateHandle.get<String>(KEY_TAB) } ?: KitchenTab.ALL
 
+    private fun currentSort(): KitchenSort =
+        KitchenSort.entries.firstOrNull { it.name == savedStateHandle.get<String>(KEY_SORT) } ?: KitchenSort.CATEGORY
+
+    private data class Loaded(val tab: KitchenTab, val query: String, val entries: List<InventoryEntry>)
+
+    private data class Options(val tab: KitchenTab, val sort: KitchenSort, val searching: Boolean)
+
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
         const val KEY_TAB = "kitchen_tab"
+        const val KEY_SORT = "kitchen_sort"
+        const val KEY_SEARCHING = "kitchen_searching"
+        const val KEY_QUERY = "kitchen_query"
     }
+}
+
+/** A run of entries for one [KitchenSection]. */
+internal data class EntryGroup(val key: String, val header: SectionHeader?, val entries: List<InventoryEntry>)
+
+/**
+ * Orders [entries] (in the repository's name, location order) for [sort]. Both sorts are stable,
+ * so the repository's order breaks ties.
+ *
+ * - [KitchenSort.CATEGORY]: leftovers first under their own header, then one group per category
+ *   by its sort order (then name).
+ * - [KitchenSort.USE_BY]: one headerless group; earliest use-by first, then entries that never
+ *   expire, then Out staples.
+ */
+internal fun arrange(entries: List<InventoryEntry>, sort: KitchenSort): List<EntryGroup> = when (sort) {
+    KitchenSort.CATEGORY -> {
+        val leftovers = entries.filterIsInstance<InventoryEntry.Leftover>()
+        val byCategory = entries.filterIsInstance<InventoryEntry.Ingredient>()
+            .groupBy { it.category }
+            .entries
+            .sortedWith(compareBy({ it.key.sortOrder }, { it.key.name }))
+            .map { (category, items) -> EntryGroup("section-category-${category.id}", SectionHeader.Category(category.name), items) }
+        listOfNotNull(leftovers.takeIf { it.isNotEmpty() }?.let { EntryGroup(SECTION_LEFTOVERS, SectionHeader.Leftovers, it) }) +
+            byCategory
+    }
+    KitchenSort.USE_BY -> if (entries.isEmpty()) {
+        emptyList()
+    } else {
+        listOf(EntryGroup(SECTION_ALL, null, entries.sortedWith(compareBy({ it.useByRank() }, { it.sortableUseBy() }))))
+    }
+}
+
+/** The use-by to order by; null (ties in repository order) for entries without one and Out staples. */
+private fun InventoryEntry.sortableUseBy(): LocalDate? = earliestUseBy.takeIf { useByRank() == 0 }
+
+private const val SECTION_LEFTOVERS = "section-leftovers"
+private const val SECTION_ALL = "section-all"
+
+/** 0: has a use-by; 1: never expires; 2: an Out staple, whatever its stored date. */
+private fun InventoryEntry.useByRank(): Int = when {
+    this is InventoryEntry.Ingredient && (stock as? Stock.AtLevel)?.level == Level.OUT -> 2
+    earliestUseBy == null -> 1
+    else -> 0
 }
 
 internal fun InventoryEntry.toRow(tab: KitchenTab, today: LocalDate, useSoonWindowDays: Int, expanded: Set<String>): KitchenRow {

@@ -1,6 +1,8 @@
 package com.asmahood.sous.ui.kitchen
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,34 +10,54 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -55,7 +77,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 /**
- * Kitchen tab home: what is in the pantry, fridge and freezer, with use-by dates.
+ * Kitchen tab home: what is in the pantry, fridge and freezer, with use-by dates, sorted by
+ * category or use-by and searchable from the top bar.
  * [onAddItem] shows the Add item button; null hides it until the add screen exists.
  * [onOpenItem] opens one item: a row with a single item, a leftover, or a batch of an expanded row.
  */
@@ -74,10 +97,14 @@ fun KitchenScreen(
         onAddItem = onAddItem,
         onOpenItem = onOpenItem,
         modifier = modifier,
+        query = viewModel.query,
+        onQueryChange = viewModel::onQueryChange,
+        onOpenSearch = viewModel::onOpenSearch,
+        onCloseSearch = viewModel::onCloseSearch,
+        onSortChange = viewModel::onSortChange,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun KitchenScreen(
     state: KitchenUiState,
@@ -86,16 +113,27 @@ internal fun KitchenScreen(
     onAddItem: (() -> Unit)?,
     onOpenItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** The search field's text; [KitchenUiState.query] is what the shown list was loaded for. */
+    query: String = state.query,
+    onQueryChange: (String) -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onCloseSearch: () -> Unit = {},
+    onSortChange: (KitchenSort) -> Unit = {},
 ) {
+    BackHandler(enabled = state.searching, onBack = onCloseSearch)
     Scaffold(
         modifier = modifier,
         topBar = {
             // No scroll behaviour: the bar would tint on scroll while the tabs under it don't.
             Column {
-                TopAppBar(
-                    title = {
-                        Text(stringResource(R.string.tab_kitchen), modifier = Modifier.semantics { heading() })
-                    },
+                KitchenTopBar(
+                    searching = state.searching,
+                    query = query,
+                    sort = state.sort,
+                    onQueryChange = onQueryChange,
+                    onOpenSearch = onOpenSearch,
+                    onCloseSearch = onCloseSearch,
+                    onSortChange = onSortChange,
                 )
                 PrimaryTabRow(selectedTabIndex = state.selected.ordinal) {
                     KitchenTab.entries.forEach { tab ->
@@ -123,30 +161,160 @@ internal fun KitchenScreen(
             !state.isLoaded -> Box(contentModifier, contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            state.rows.isEmpty() -> EmptyKitchen(state.selected, contentModifier)
+            state.sections.isEmpty() && state.query.isNotEmpty() -> NoMatches(state.query, state.selected, contentModifier)
+            state.sections.isEmpty() -> EmptyKitchen(state.selected, contentModifier)
             else -> LazyColumn(
                 modifier = contentModifier,
                 // Bottom padding keeps the last row clear of the FAB.
                 contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
             ) {
-                state.rows.forEach { row ->
-                    item(key = row.key) {
-                        when (row) {
-                            is KitchenRow.Ingredient -> IngredientRow(
-                                row = row,
-                                onToggle = { onToggleExpanded(row.key) },
-                                onOpen = { row.itemId?.let(onOpenItem) },
-                            )
-                            is KitchenRow.Leftover -> LeftoverRow(row, onOpen = { onOpenItem(row.itemId) })
-                        }
-                    }
-                    if (row is KitchenRow.Ingredient && row.expanded) {
-                        items(row.batches, key = { "${row.key}-batch-${it.itemId}" }) { batch ->
-                            BatchItem(batch, onOpen = { onOpenItem(batch.itemId) })
-                        }
-                    }
+                state.sections.forEach { section ->
+                    section.header?.let { sectionHeader(section.key, it) }
+                    section.rows.forEach { row -> kitchenRow(row, onToggleExpanded, onOpenItem) }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun KitchenTopBar(
+    searching: Boolean,
+    query: String,
+    sort: KitchenSort,
+    onQueryChange: (String) -> Unit,
+    onOpenSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onSortChange: (KitchenSort) -> Unit,
+) {
+    if (searching) {
+        TopAppBar(
+            navigationIcon = {
+                IconButton(onClick = onCloseSearch) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arrow_back),
+                        contentDescription = stringResource(R.string.kitchen_action_close_search),
+                    )
+                }
+            },
+            title = { SearchField(query, onQueryChange) },
+            actions = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = stringResource(R.string.action_clear_search),
+                        )
+                    }
+                }
+                SortAction(sort, onSortChange)
+            },
+        )
+    } else {
+        TopAppBar(
+            title = {
+                Text(stringResource(R.string.tab_kitchen), modifier = Modifier.semantics { heading() })
+            },
+            actions = {
+                IconButton(onClick = onOpenSearch) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_search),
+                        contentDescription = stringResource(R.string.kitchen_action_search),
+                    )
+                }
+                SortAction(sort, onSortChange)
+            },
+        )
+    }
+}
+
+/** The search text in the top bar; focused with the keyboard up when it appears. */
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    // Results update as you type, so the Search key only needs to put the keyboard away.
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+        placeholder = { Text(stringResource(R.string.kitchen_search_hint)) },
+        singleLine = true,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+        ),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+    )
+}
+
+/** The sort button and its menu; the current order is checked. */
+@Composable
+private fun SortAction(sort: KitchenSort, onSortChange: (KitchenSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(painterResource(R.drawable.ic_sort), contentDescription = stringResource(R.string.kitchen_action_sort))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            KitchenSort.entries.forEach { option ->
+                val selected = option == sort
+                DropdownMenuItem(
+                    text = { Text(stringResource(option.label)) },
+                    onClick = {
+                        open = false
+                        onSortChange(option)
+                    },
+                    trailingIcon = if (selected) {
+                        @Composable { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.semantics { this.selected = selected },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun LazyListScope.sectionHeader(key: String, header: SectionHeader) {
+    stickyHeader(key = key, contentType = "header") {
+        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = when (header) {
+                    is SectionHeader.Category -> header.name
+                    SectionHeader.Leftovers -> stringResource(R.string.kitchen_section_leftovers)
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .semantics { heading() },
+            )
+        }
+    }
+}
+
+private fun LazyListScope.kitchenRow(row: KitchenRow, onToggleExpanded: (String) -> Unit, onOpenItem: (Long) -> Unit) {
+    item(key = row.key, contentType = row::class) {
+        when (row) {
+            is KitchenRow.Ingredient -> IngredientRow(
+                row = row,
+                onToggle = { onToggleExpanded(row.key) },
+                onOpen = { row.itemId?.let(onOpenItem) },
+            )
+            is KitchenRow.Leftover -> LeftoverRow(row, onOpen = { onOpenItem(row.itemId) })
+        }
+    }
+    if (row is KitchenRow.Ingredient && row.expanded) {
+        items(row.batches, key = { "${row.key}-batch-${it.itemId}" }) { batch ->
+            BatchItem(batch, onOpen = { onOpenItem(batch.itemId) })
         }
     }
 }
@@ -301,6 +469,40 @@ private fun EmptyKitchen(tab: KitchenTab, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun NoMatches(query: String, tab: KitchenTab, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(horizontal = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_search),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(48.dp),
+        )
+        Text(
+            text = stringResource(R.string.kitchen_no_matches_title, query),
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(if (tab == KitchenTab.ALL) R.string.kitchen_no_matches_body_all else R.string.kitchen_no_matches_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@get:StringRes
+internal val KitchenSort.label: Int
+    get() = when (this) {
+        KitchenSort.CATEGORY -> R.string.kitchen_sort_category
+        KitchenSort.USE_BY -> R.string.kitchen_sort_use_by
+    }
+
 @get:StringRes
 internal val KitchenTab.emptyTitle: Int
     get() = when (this) {
@@ -317,79 +519,126 @@ private fun previewUseBy(daysLeft: Long, window: Int = 2): UseByDisplay {
     return UseByDisplay(UseByStatus.of(date, previewToday, window), UseByLabel.of(date, previewToday)!!)
 }
 
-private val previewRows = listOf(
-    KitchenRow.Ingredient(
-        key = "ingredient-1-FRIDGE",
-        name = "Chicken thigh",
-        location = Location.FRIDGE,
-        quantity = Quantity.Amount("1.2 kg"),
-        useBy = previewUseBy(-1),
-        batches = listOf(
-            BatchRow(10, Quantity.Amount("400 g"), previewUseBy(-1), opened = true),
-            BatchRow(11, Quantity.Amount("800 g"), previewUseBy(1), opened = false),
-        ),
-        expanded = true,
+private val previewChicken = KitchenRow.Ingredient(
+    key = "ingredient-1-FRIDGE",
+    name = "Chicken thigh",
+    location = Location.FRIDGE,
+    quantity = Quantity.Amount("1.2 kg"),
+    useBy = previewUseBy(-1),
+    batches = listOf(
+        BatchRow(10, Quantity.Amount("400 g"), previewUseBy(-1), opened = true),
+        BatchRow(11, Quantity.Amount("800 g"), previewUseBy(1), opened = false),
     ),
-    KitchenRow.Ingredient(
-        key = "ingredient-2-PANTRY",
-        name = "Eggs",
-        location = Location.PANTRY,
-        quantity = Quantity.Amount("6 egg"),
-        useBy = previewUseBy(9),
-        batches = emptyList(),
-        expanded = false,
-    ),
-    KitchenRow.Leftover(
-        key = "leftover-3",
-        name = "Garlic chicken thighs with lemon",
-        location = Location.FRIDGE,
-        portions = "2",
-        useBy = previewUseBy(2),
-        itemId = 3,
-    ),
-    KitchenRow.Ingredient(
-        key = "ingredient-4-PANTRY",
-        name = "Olive oil",
-        location = Location.PANTRY,
-        quantity = Quantity.AtLevel(Level.LOW),
-        useBy = previewUseBy(4),
-        batches = emptyList(),
-        expanded = false,
-        itemId = 4,
-        opened = true,
-    ),
-    KitchenRow.Ingredient(
-        key = "ingredient-5-PANTRY",
-        name = "Salt",
-        location = Location.PANTRY,
-        quantity = Quantity.AtLevel(Level.OUT),
-        useBy = null,
-        batches = emptyList(),
-        expanded = false,
-    ),
+    expanded = true,
+)
+
+private val previewEggs = KitchenRow.Ingredient(
+    key = "ingredient-2-PANTRY",
+    name = "Eggs",
+    location = Location.PANTRY,
+    quantity = Quantity.Amount("6 egg"),
+    useBy = previewUseBy(9),
+    batches = emptyList(),
+    expanded = false,
+)
+
+private val previewLeftover = KitchenRow.Leftover(
+    key = "leftover-3",
+    name = "Garlic chicken thighs with lemon",
+    location = Location.FRIDGE,
+    portions = "2",
+    useBy = previewUseBy(2),
+    itemId = 3,
+)
+
+private val previewOil = KitchenRow.Ingredient(
+    key = "ingredient-4-PANTRY",
+    name = "Olive oil",
+    location = Location.PANTRY,
+    quantity = Quantity.AtLevel(Level.LOW),
+    useBy = previewUseBy(4),
+    batches = emptyList(),
+    expanded = false,
+    itemId = 4,
+    opened = true,
+)
+
+private val previewSalt = KitchenRow.Ingredient(
+    key = "ingredient-5-PANTRY",
+    name = "Salt",
+    location = Location.PANTRY,
+    quantity = Quantity.AtLevel(Level.OUT),
+    useBy = null,
+    batches = emptyList(),
+    expanded = false,
+)
+
+private val previewSections = listOf(
+    KitchenSection("section-leftovers", SectionHeader.Leftovers, listOf(previewLeftover)),
+    KitchenSection("section-category-1", SectionHeader.Category("Meat & fish"), listOf(previewChicken)),
+    KitchenSection("section-category-2", SectionHeader.Category("Dairy & eggs"), listOf(previewEggs)),
+    KitchenSection("section-category-3", SectionHeader.Category("Oils, spices & condiments"), listOf(previewOil, previewSalt)),
 )
 
 @PreviewLightDark
 @Composable
 private fun KitchenScreenPreview() {
     SousTheme {
-        KitchenScreen(KitchenUiState(isLoaded = true, rows = previewRows), {}, {}, onAddItem = {}, onOpenItem = {})
+        KitchenScreen(KitchenUiState(isLoaded = true, sections = previewSections), {}, {}, onAddItem = {}, onOpenItem = {})
     }
 }
 
 @PreviewLightDark
 @Composable
-private fun KitchenScreenFridgePreview() {
+private fun KitchenScreenUseByPreview() {
     SousTheme {
         KitchenScreen(
             KitchenUiState(
                 isLoaded = true,
-                selected = KitchenTab.FRIDGE,
-                rows = previewRows.filterIsInstance<KitchenRow.Leftover>().map { it.copy(location = null) },
+                sort = KitchenSort.USE_BY,
+                sections = listOf(
+                    KitchenSection("section-all", null, listOf(previewChicken, previewLeftover, previewOil, previewEggs, previewSalt)),
+                ),
             ),
             {},
             {},
-            onAddItem = null,
+            onAddItem = {},
+            onOpenItem = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun KitchenScreenSearchPreview() {
+    SousTheme {
+        KitchenScreen(
+            KitchenUiState(
+                isLoaded = true,
+                searching = true,
+                query = "chi",
+                sections = listOf(
+                    KitchenSection("section-leftovers", SectionHeader.Leftovers, listOf(previewLeftover)),
+                    KitchenSection("section-category-1", SectionHeader.Category("Meat & fish"), listOf(previewChicken)),
+                ),
+            ),
+            {},
+            {},
+            onAddItem = {},
+            onOpenItem = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun KitchenScreenNoMatchesPreview() {
+    SousTheme {
+        KitchenScreen(
+            KitchenUiState(isLoaded = true, selected = KitchenTab.FRIDGE, searching = true, query = "saffron"),
+            {},
+            {},
+            onAddItem = {},
             onOpenItem = {},
         )
     }

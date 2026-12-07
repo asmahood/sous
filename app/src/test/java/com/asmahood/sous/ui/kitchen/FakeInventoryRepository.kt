@@ -15,7 +15,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
- * Serves the inventory list per location and single items from flows the test emits into.
+ * Serves the inventory list per location (the query is only recorded: the test emits the narrowed
+ * list) and single items from flows the test emits into.
  * [addItem] records the add in [adds] and returns what [onAdd] gives (added as a new batch by
  * default); [setUseBy] and [markOpened] record their calls and return [onSetUseBy] / [onMarkOpened].
  */
@@ -24,6 +25,9 @@ class FakeInventoryRepository : InventoryRepository {
     /** The locations asked for, in order; null is everywhere. */
     val requested = mutableListOf<Location?>()
 
+    /** The search queries asked for, in the same order as [requested]. */
+    val requestedQueries = mutableListOf<String>()
+
     private val flows = mutableMapOf<Location?, MutableSharedFlow<List<InventoryEntry>>>()
 
     fun inventory(location: Location?): MutableSharedFlow<List<InventoryEntry>> =
@@ -31,6 +35,7 @@ class FakeInventoryRepository : InventoryRepository {
 
     override fun observeInventory(location: Location?, query: String): Flow<List<InventoryEntry>> {
         requested += location
+        requestedQueries += query
         return inventory(location)
     }
 
