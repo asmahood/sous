@@ -311,4 +311,27 @@
     <string name="add_item_msg_save_failed">Couldn’t save the item. Try again.</string>
     <string name="add_item_msg_ingredient_gone">That ingredient no longer exists. Pick another.</string>
     <string name="add_item_discard_text">The item you’re adding will be lost.</string>
+
+    <!-- Item detail -->
+    <string name="item_detail_use_by">Use-by</string>
+    <string name="item_detail_no_use_by">No use-by</string>
+    <string name="item_detail_set_by_you">Set by you</string>
+    <string name="item_detail_edit_use_by">Edit use-by</string>
+    <string name="item_detail_set_use_by">Set use-by</string>
+    <string name="item_detail_location">Location</string>
+    <string name="item_detail_amount">Amount</string>
+    <string name="item_detail_level">Level</string>
+    <string name="item_detail_portions">Portions</string>
+    <string name="item_detail_added">Added</string>
+    <string name="item_detail_opened">Opened</string>
+    <string name="item_detail_mark_opened">Mark opened</string>
+    <string name="item_detail_open_one">Open one</string>
+    <string name="item_detail_open_one_hint">The others stay unopened where they are.</string>
+    <string name="item_detail_gone">This item is no longer in your kitchen.</string>
+    <!-- %s is the new use-by ("Thu 10 Dec"). -->
+    <string name="item_detail_msg_opened">Opened. Use by %s.</string>
+    <!-- %1$s is the new use-by ("Thu 10 Dec"), %2$s the location in lower case ("fridge"). -->
+    <string name="item_detail_msg_opened_moved">Opened and moved to the %2$s. Use by %1$s.</string>
+    <string name="item_detail_msg_gone">This item no longer exists.</string>
+    <string name="item_detail_msg_save_failed">Couldn’t save the change. Try again.</string>
 </resources>
