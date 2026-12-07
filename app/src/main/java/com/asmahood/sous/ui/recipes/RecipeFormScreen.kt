@@ -50,7 +50,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Job
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -144,6 +160,12 @@ fun RecipeFormScreen(
             onPick = viewModel::onPick,
             onDismissPicker = viewModel::onDismissPicker,
             onUnitAnswerChange = viewModel::onUnitAnswerChange,
+            onAddStep = viewModel::onAddStep,
+            onStepChange = viewModel::onStepChange,
+            onRemoveStep = viewModel::onRemoveStep,
+            onStepNext = viewModel::onStepNext,
+            onStepFocused = viewModel::onStepFocused,
+            onMoveStep = viewModel::onMoveStep,
             onAddNewIngredient = { name ->
                 viewModel.onAddNewIngredient()
                 onAddNewIngredient(name)
@@ -181,6 +203,13 @@ internal data class RecipeFormActions(
     val onUnitAnswerChange: (UnitKey, String) -> Unit = { _, _ -> },
     /** The picker's "Add as a new ingredient", with the text to add. */
     val onAddNewIngredient: (String) -> Unit = {},
+    val onAddStep: () -> Unit = {},
+    val onStepChange: (id: Long, text: String) -> Unit = { _, _ -> },
+    val onRemoveStep: (id: Long) -> Unit = {},
+    val onStepNext: (id: Long) -> Unit = {},
+    val onStepFocused: () -> Unit = {},
+    /** Moves a step to this index among the steps (drag, Move up, Move down). */
+    val onMoveStep: (id: Long, toIndex: Int) -> Unit = { _, _ -> },
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -252,7 +281,7 @@ internal fun RecipeFormScreen(
             BasicsSection(state, actions)
             // Cuisine, main protein and tags (#116) go here.
             IngredientsSection(state, actions)
-            // Steps (#103) go here.
+            StepsSection(state, actions)
         }
     }
 }
@@ -494,6 +523,199 @@ private fun IngredientLine(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * The method: one field per step, in order. A step moves by dragging its handle, or with the
+ * Move up / Move down accessibility actions on its handle and field.
+ */
+@Composable
+private fun StepsSection(state: RecipeFormUiState, actions: RecipeFormActions) {
+    val steps = state.form.steps
+    val currentSteps by rememberUpdatedState(steps)
+    val currentOnMoveStep by rememberUpdatedState(actions.onMoveStep)
+    val gap = 8.dp
+    val gapPx = with(LocalDensity.current) { gap.toPx() }
+    // The step being dragged and how far it is from its place in the list. As it passes halfway
+    // over a neighbour the two swap, and the offset is reduced by the distance its place moved,
+    // so the row stays under the finger.
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val heights = remember { mutableStateMapOf<Long, Int>() }
+    val scope = rememberCoroutineScope()
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+
+    fun onDrag(id: Long, delta: Float) {
+        dragOffset += delta
+        val list = currentSteps
+        val index = list.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val next = list.getOrNull(index + 1)
+        val previous = list.getOrNull(index - 1)
+        if (dragOffset > 0 && next != null) {
+            val distance = (heights[next.id] ?: return) + gapPx
+            if (dragOffset > distance / 2) {
+                dragOffset -= distance
+                currentOnMoveStep(id, index + 1)
+            }
+        } else if (dragOffset < 0 && previous != null) {
+            val distance = (heights[previous.id] ?: return) + gapPx
+            if (-dragOffset > distance / 2) {
+                dragOffset += distance
+                currentOnMoveStep(id, index - 1)
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+        SectionLabel(stringResource(R.string.recipe_form_steps))
+        steps.forEachIndexed { index, step ->
+            key(step.id) {
+                val dragging = step.id == draggingId
+                StepField(
+                    step = step,
+                    index = index,
+                    count = steps.size,
+                    dragging = dragging,
+                    requestFocus = step.id == state.focusStepId,
+                    actions = actions,
+                    modifier = Modifier
+                        .onSizeChanged { heights[step.id] = it.height }
+                        .zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragging) dragOffset else 0f },
+                    handleModifier = Modifier.pointerInput(step.id) {
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                settleJob?.cancel()
+                                draggingId = step.id
+                                dragOffset = 0f
+                            },
+                            onDragEnd = {
+                                settleJob = scope.launch {
+                                    animate(dragOffset, 0f) { value, _ -> dragOffset = value }
+                                    draggingId = null
+                                }
+                            },
+                            onDragCancel = {
+                                settleJob = scope.launch {
+                                    animate(dragOffset, 0f) { value, _ -> dragOffset = value }
+                                    draggingId = null
+                                }
+                            },
+                            onVerticalDrag = { change, delta ->
+                                change.consume()
+                                onDrag(step.id, delta)
+                            },
+                        )
+                    },
+                )
+            }
+        }
+        TextButton(onClick = actions.onAddStep) {
+            Icon(painter = painterResource(R.drawable.ic_add), contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.recipe_form_add_step))
+        }
+    }
+}
+
+/** One step: drag handle, the step's text, and remove. */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun StepField(
+    step: StepRow,
+    index: Int,
+    count: Int,
+    dragging: Boolean,
+    requestFocus: Boolean,
+    actions: RecipeFormActions,
+    modifier: Modifier = Modifier,
+    handleModifier: Modifier = Modifier,
+) {
+    val number = index + 1
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(requestFocus) {
+        if (!requestFocus) return@LaunchedEffect
+        // The step may only just have been added; wait a frame for its field to be placed.
+        withFrameNanos {}
+        focusRequester.requestFocus()
+        actions.onStepFocused()
+    }
+    val focusManager = LocalFocusManager.current
+    // Keep the whole field in view as it grows a line and as the keyboard opens.
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(focused, imeVisible) {
+        if (focused) bringIntoViewRequester.bringIntoView()
+    }
+    val moveUp = stringResource(R.string.recipe_step_move_up)
+    val moveDown = stringResource(R.string.recipe_step_move_down)
+    val moveActions = buildList {
+        if (index > 0) add(CustomAccessibilityAction(moveUp) { actions.onMoveStep(step.id, index - 1); true })
+        if (index < count - 1) add(CustomAccessibilityAction(moveDown) { actions.onMoveStep(step.id, index + 1); true })
+    }
+    val shape = MaterialTheme.shapes.medium
+    val lifted = if (dragging) {
+        Modifier
+            .shadow(6.dp, shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
+    } else {
+        Modifier
+    }
+    Row(
+        modifier = modifier
+            .then(lifted)
+            .bringIntoViewRequester(bringIntoViewRequester),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val reorderLabel = stringResource(R.string.recipe_step_reorder, number)
+        Box(
+            modifier = handleModifier
+                .size(48.dp)
+                .semantics {
+                    contentDescription = reorderLabel
+                    customActions = moveActions
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_drag_handle),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OutlinedTextField(
+            value = step.text,
+            onValueChange = { actions.onStepChange(step.id, it) },
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .onFocusChanged { focused = it.isFocused }
+                .semantics { customActions = moveActions },
+            label = { Text(stringResource(R.string.recipe_step_label, number)) },
+            placeholder = { Text(stringResource(R.string.recipe_step_placeholder)) },
+            // Wraps onto as many lines as it needs, but the keyboard's action key is Next and
+            // line breaks become spaces: a step is one paragraph.
+            singleLine = false,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Next,
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = {
+                    // A blank last step has nothing to follow, so Next just closes the keyboard.
+                    if (index == count - 1 && step.text.isBlank()) focusManager.clearFocus() else actions.onStepNext(step.id)
+                },
+            ),
+        )
+        IconButton(onClick = { actions.onRemoveStep(step.id) }) {
+            Icon(
+                painter = painterResource(R.drawable.ic_close),
+                contentDescription = stringResource(R.string.recipe_step_remove, number),
+            )
         }
     }
 }
@@ -750,6 +972,26 @@ private fun RecipeFormLinesPreview() {
                         val name = listOf("Garlic", "Rice", "Butter", "Salt").getOrNull(i)
                         name?.let { row.copy(link = LineLink(i.toLong(), it)) } ?: row
                     },
+            ),
+            isDirty = true,
+        ),
+    )
+}
+
+@PreviewLightDark
+@Composable
+private fun RecipeFormStepsPreview() {
+    Preview(
+        RecipeFormUiState(
+            form = RecipeFormFields(
+                name = "Garlic butter shrimp",
+                servings = "4",
+                lines = lines("500 g shrimp").map { it.copy(link = LineLink(0, "Shrimp")) },
+                steps = listOf(
+                    StepRow(0, "Pat the shrimp dry and season with salt and pepper."),
+                    StepRow(1, "Melt the butter in a large skillet over medium heat, then add the garlic and cook until fragrant, about a minute."),
+                    StepRow(2, ""),
+                ),
             ),
             isDirty = true,
         ),

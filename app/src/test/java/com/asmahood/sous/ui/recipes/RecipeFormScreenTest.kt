@@ -18,6 +18,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
@@ -55,6 +59,11 @@ class RecipeFormScreenTest {
     private val addedAsNew = mutableListOf<String>()
     private var pickerDismissals = 0
     private val unitAnswers = mutableListOf<Pair<UnitKey, String>>()
+    private var addedSteps = 0
+    private var stepsFocused = 0
+    private val stepChanges = mutableListOf<Pair<Long, String>>()
+    private val removedSteps = mutableListOf<Long>()
+    private val stepMoves = mutableListOf<Pair<Long, Int>>()
 
     private fun show(state: RecipeFormUiState) {
         composeRule.setContent {
@@ -75,6 +84,11 @@ class RecipeFormScreenTest {
                         onDismissPicker = { pickerDismissals++ },
                         onAddNewIngredient = { addedAsNew += it },
                         onUnitAnswerChange = { key, text -> unitAnswers += key to text },
+                        onAddStep = { addedSteps++ },
+                        onStepChange = { id, text -> stepChanges += id to text },
+                        onRemoveStep = { removedSteps += it },
+                        onStepFocused = { stepsFocused++ },
+                        onMoveStep = { id, to -> stepMoves += id to to },
                     ),
                 )
             }
@@ -347,6 +361,101 @@ class RecipeFormScreenTest {
         show(broccoliForm(prompt = null))
 
         composeRule.onNodeWithText("1 cup ≈").assertDoesNotExist()
+    }
+
+    // ---- Steps ---------------------------------------------------------------------------
+
+    private fun withSteps(vararg texts: String) = RecipeFormUiState(
+        form = RecipeFormFields(steps = texts.mapIndexed { i, text -> StepRow(i.toLong(), text) }),
+    )
+
+    private fun reorderHandle(number: Int) =
+        composeRule.onNodeWithContentDescription(context.getString(R.string.recipe_step_reorder, number))
+
+    private fun SemanticsNodeInteraction.actionLabels(): List<String?> =
+        fetchSemanticsNode().config.getOrElse(SemanticsActions.CustomActions) { emptyList() }.map { it.label }
+
+    private fun SemanticsNodeInteraction.performCustomAction(label: String) {
+        val action = fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == label }
+        composeRule.runOnUiThread { action.action() }
+    }
+
+    @Test
+    fun `an empty form shows the Steps section with Add step`() {
+        show(untouched)
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_steps).uppercase()).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_add_step)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `steps are numbered in order`() {
+        show(withSteps("Season", "Sear"))
+
+        composeRule.onNodeWithText("Season").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Step 1").assertExists()
+        composeRule.onNodeWithText("Step 2").assertExists()
+    }
+
+    @Test
+    fun `typing, adding and removing steps call through`() {
+        show(withSteps("Season", "Sear"))
+
+        composeRule.onNodeWithText("Sear").performScrollTo().performTextReplacement("Sear hard")
+        composeRule.onNodeWithContentDescription("Remove step 1").performScrollTo().performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_form_add_step)).performScrollTo().performClick()
+
+        assertEquals(listOf(1L to "Sear hard"), stepChanges)
+        assertEquals(listOf(0L), removedSteps)
+        assertEquals(1, addedSteps)
+    }
+
+    @Test
+    fun `the step asked for takes focus, once`() {
+        show(withSteps("Season", "Sear").copy(focusStepId = 1))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Sear").assertIsFocused()
+        composeRule.onNodeWithText("Season").assertIsNotFocused()
+        assertEquals(1, stepsFocused)
+    }
+
+    @Test
+    fun `each step offers Move up and Move down where it can move`() {
+        show(withSteps("Season", "Sear", "Rest"))
+        val up = string(R.string.recipe_step_move_up)
+        val down = string(R.string.recipe_step_move_down)
+
+        assertEquals(listOf(down), reorderHandle(1).actionLabels())
+        assertEquals(listOf(up, down), reorderHandle(2).actionLabels())
+        assertEquals(listOf(up), reorderHandle(3).actionLabels())
+        // The field offers them too, for whoever reaches the step there.
+        assertEquals(listOf(up, down), composeRule.onNodeWithText("Sear").actionLabels())
+    }
+
+    @Test
+    fun `Move up and Move down call through with the new index`() {
+        show(withSteps("Season", "Sear", "Rest"))
+
+        reorderHandle(2).performCustomAction(string(R.string.recipe_step_move_up))
+        reorderHandle(2).performCustomAction(string(R.string.recipe_step_move_down))
+
+        assertEquals(listOf(1L to 0, 1L to 2), stepMoves)
+    }
+
+    @Test
+    fun `dragging a step's handle down past the next step moves it there`() {
+        show(withSteps("Season", "Sear", "Rest"))
+        reorderHandle(1).performScrollTo()
+
+        reorderHandle(1).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, viewConfiguration.touchSlop + 1f))
+            repeat(10) { moveBy(Offset(0f, height * 0.2f)) }
+            up()
+        }
+
+        assertEquals(0L to 1, stepMoves.firstOrNull())
     }
 
     @Test

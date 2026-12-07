@@ -240,6 +240,14 @@
     <string name="recipe_line_unit_grams">grams</string>
     <string name="recipe_line_unit_millilitres">millilitres</string>
     <string name="recipe_line_unit_items">items</string>
+    <string name="recipe_form_steps">Steps</string>
+    <string name="recipe_form_add_step">Add step</string>
+    <string name="recipe_step_label">Step %1$d</string>
+    <string name="recipe_step_placeholder">Describe this step</string>
+    <string name="recipe_step_remove">Remove step %1$d</string>
+    <string name="recipe_step_reorder">Reorder step %1$d</string>
+    <string name="recipe_step_move_up">Move up</string>
+    <string name="recipe_step_move_down">Move down</string>
     <string name="recipe_form_required">Required</string>
     <string name="recipe_form_ingredients_missing">Add at least one ingredient</string>
     <string name="recipe_form_discard_text">What you’ve entered will be lost.</string>

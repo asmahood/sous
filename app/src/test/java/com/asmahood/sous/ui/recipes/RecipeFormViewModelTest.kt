@@ -207,6 +207,186 @@ class RecipeFormViewModelTest {
         assertFalse(vm.uiState.isSaving)
     }
 
+    // ---- Steps ---------------------------------------------------------------------------
+
+    private fun RecipeFormViewModel.stepTexts() = uiState.form.steps.map { it.text }
+
+    /** Adds a step and types [text] into it; returns the step's id. */
+    private fun RecipeFormViewModel.addStep(text: String): Long {
+        onAddStep()
+        val id = uiState.form.steps.last().id
+        onStepChange(id, text)
+        return id
+    }
+
+    @Test
+    fun `opens with no steps`() {
+        assertTrue(viewModel().uiState.form.steps.isEmpty())
+    }
+
+    @Test
+    fun `adding a step appends an empty one and asks for focus on it`() {
+        val vm = viewModel()
+
+        vm.onAddStep()
+        vm.onAddStep()
+
+        val steps = vm.uiState.form.steps
+        assertEquals(listOf("", ""), vm.stepTexts())
+        assertEquals(2, steps.map { it.id }.toSet().size)
+        assertEquals(steps.last().id, vm.uiState.focusStepId)
+
+        vm.onStepFocused()
+        assertNull(vm.uiState.focusStepId)
+    }
+
+    @Test
+    fun `editing and removing a step change only that step`() {
+        val vm = viewModel()
+        val first = vm.addStep("Season")
+        vm.addStep("Sear")
+        val last = vm.addStep("Rest")
+
+        vm.onStepChange(first, "Season well")
+        vm.onRemoveStep(last)
+
+        assertEquals(listOf("Season well", "Sear"), vm.stepTexts())
+    }
+
+    @Test
+    fun `line breaks in a step become single spaces`() {
+        val vm = viewModel()
+
+        vm.addStep("Mix together.\nRub all over.  \r\n\n Rest 10 minutes.")
+
+        assertEquals(listOf("Mix together. Rub all over. Rest 10 minutes."), vm.stepTexts())
+    }
+
+    @Test
+    fun `Next on the last step adds one, unless the last step is blank`() {
+        val vm = viewModel()
+        val sear = vm.addStep("Sear")
+        vm.onStepFocused()
+
+        vm.onStepNext(sear)
+        assertEquals(listOf("Sear", ""), vm.stepTexts())
+        val blank = vm.uiState.form.steps.last().id
+        assertEquals(blank, vm.uiState.focusStepId)
+
+        vm.onStepFocused()
+        vm.onStepNext(blank)
+        assertEquals(listOf("Sear", ""), vm.stepTexts())
+        assertNull(vm.uiState.focusStepId)
+    }
+
+    @Test
+    fun `Next on an earlier step moves to the next one`() {
+        val vm = viewModel()
+        val sear = vm.addStep("Sear")
+        val rest = vm.addStep("Rest")
+        vm.onStepFocused()
+
+        vm.onStepNext(sear)
+
+        assertEquals(listOf("Sear", "Rest"), vm.stepTexts())
+        assertEquals(rest, vm.uiState.focusStepId)
+    }
+
+    @Test
+    fun `moving a step shifts the steps between and keeps ids`() {
+        val vm = viewModel()
+        val a = vm.addStep("A")
+        val b = vm.addStep("B")
+        val c = vm.addStep("C")
+
+        vm.onMoveStep(a, 2)
+        assertEquals(listOf("B", "C", "A"), vm.stepTexts())
+        assertEquals(listOf(b, c, a), vm.uiState.form.steps.map { it.id })
+
+        vm.onMoveStep(a, 1) // Move up
+        assertEquals(listOf("B", "A", "C"), vm.stepTexts())
+
+        vm.onMoveStep(c, 0)
+        assertEquals(listOf("C", "B", "A"), vm.stepTexts())
+    }
+
+    @Test
+    fun `a move out of range is clamped, and one to the same place or of an unknown step does nothing`() {
+        val vm = viewModel()
+        val a = vm.addStep("A")
+        val b = vm.addStep("B")
+        vm.addStep("C")
+
+        vm.onMoveStep(a, 9)
+        assertEquals(listOf("B", "C", "A"), vm.stepTexts())
+
+        vm.onMoveStep(b, -3)
+        assertEquals(listOf("B", "C", "A"), vm.stepTexts())
+
+        val before = vm.uiState
+        vm.onMoveStep(b, 0)
+        vm.onMoveStep(99, 0)
+        assertEquals(before, vm.uiState)
+    }
+
+    @Test
+    fun `blank steps alone don't make the form dirty`() {
+        val vm = viewModel()
+
+        vm.onAddStep()
+        assertFalse(vm.uiState.isDirty)
+
+        val id = vm.uiState.form.steps.single().id
+        vm.onStepChange(id, "Mix together")
+        assertTrue(vm.uiState.isDirty)
+
+        vm.onRemoveStep(id)
+        assertFalse(vm.uiState.isDirty)
+    }
+
+    @Test
+    fun `reordering steps is a change, and putting them back is not`() {
+        val vm = viewModel()
+        val a = vm.addStep("A")
+        vm.addStep("B")
+        // Stand in for a form that opened with these steps.
+        val opened = vm.uiState.form.content()
+
+        vm.onMoveStep(a, 1)
+        assertTrue(vm.uiState.form.content() != opened)
+
+        vm.onMoveStep(a, 0)
+        assertEquals(opened, vm.uiState.form.content())
+    }
+
+    @Test
+    fun `saves the steps in their current order, blank ones left for the repository to drop`() = runTest {
+        val vm = viewModel()
+        vm.onNameChange("Smoky rub")
+        vm.onServingsChange("8")
+        vm.addLine("1 tbsp paprika")
+        val mix = vm.addStep("Mix together")
+        vm.addStep("")
+        vm.addStep("Store airtight")
+
+        vm.onMoveStep(mix, 2)
+        vm.save()
+
+        assertEquals(listOf("", "Store airtight", "Mix together"), repository.createdDrafts.single().steps)
+    }
+
+    @Test
+    fun `a recipe without steps saves with none`() = runTest {
+        val vm = viewModel()
+        vm.onNameChange("Smoky rub")
+        vm.onServingsChange("8")
+        vm.addLine("1 tbsp paprika")
+
+        vm.save()
+
+        assertEquals(emptyList<String>(), repository.createdDrafts.single().steps)
+    }
+
     // ---- Ingredient lines ----------------------------------------------------------------
 
     private fun RecipeFormViewModel.lineTexts() = uiState.form.lines.map { it.text }

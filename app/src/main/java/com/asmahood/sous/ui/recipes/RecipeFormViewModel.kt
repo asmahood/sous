@@ -60,6 +60,9 @@ class RecipeFormViewModel @Inject constructor(
     /** The id for the next ingredient row; ids are never reused within a form. */
     private var nextLineId = 0L
 
+    /** The id for the next step; ids are never reused within a form. */
+    private var nextStepId = 0L
+
     /** Compose state, so text fields update synchronously while typing. */
     var uiState by mutableStateOf(RecipeFormUiState(form = initialForm))
         private set
@@ -286,6 +289,62 @@ class RecipeFormViewModel @Inject constructor(
     /** The screen has moved focus to [RecipeFormUiState.focusLineId]. */
     fun onLineFocused() {
         uiState = uiState.copy(focusLineId = null)
+    }
+
+    // ---- Steps -------------------------------------------------------------------------------
+
+    /** Adds an empty step at the end and focuses it. */
+    fun onAddStep() {
+        val step = StepRow(id = nextStepId++)
+        updateForm(uiState.form.copy(steps = uiState.form.steps + step))
+        uiState = uiState.copy(focusStepId = step.id)
+    }
+
+    /** Updates the step's text, line breaks turned into spaces (see [StepRow.stepText]). */
+    fun onStepChange(id: Long, text: String) {
+        val steps = uiState.form.steps
+        if (steps.none { it.id == id }) return
+        val stepText = StepRow.stepText(text)
+        updateForm(uiState.form.copy(steps = steps.map { if (it.id == id) it.copy(text = stepText) else it }))
+    }
+
+    fun onRemoveStep(id: Long) {
+        val steps = uiState.form.steps
+        if (steps.none { it.id == id }) return
+        updateForm(uiState.form.copy(steps = steps.filterNot { it.id == id }))
+    }
+
+    /**
+     * The keyboard's Next on a step: from the last step, adds a new one unless the last is blank;
+     * from any other step, moves to the next.
+     */
+    fun onStepNext(id: Long) {
+        val steps = uiState.form.steps
+        val index = steps.indexOfFirst { it.id == id }
+        when {
+            index < 0 -> return
+            index < steps.lastIndex -> uiState = uiState.copy(focusStepId = steps[index + 1].id)
+            steps[index].text.isNotBlank() -> onAddStep()
+        }
+    }
+
+    /** The screen has moved focus to [RecipeFormUiState.focusStepId]. */
+    fun onStepFocused() {
+        uiState = uiState.copy(focusStepId = null)
+    }
+
+    /**
+     * Moves the step with [id] to [toIndex] among the steps, clamped to the list; the steps
+     * between shift over. Drag and the Move up / Move down accessibility actions both land here.
+     */
+    fun onMoveStep(id: Long, toIndex: Int) {
+        val steps = uiState.form.steps
+        val from = steps.indexOfFirst { it.id == id }
+        if (from < 0) return
+        val to = toIndex.coerceIn(0, steps.lastIndex)
+        if (to == from) return
+        val moved = steps.toMutableList().apply { add(to, removeAt(from)) }
+        updateForm(uiState.form.copy(steps = moved))
     }
 
     /** Sets the answer to the unit prompt with [key], shared by every row asking it. */

@@ -99,6 +99,17 @@ data class IngredientLineRow(
 }
 
 /**
+ * One step of the method. [id] stays the same for the life of the form, like
+ * [IngredientLineRow.id], so the row keeps its place and focus while steps move around it.
+ */
+data class StepRow(val id: Long, val text: String = "") {
+    companion object {
+        /** [text] as a step holds it: one paragraph, line breaks turned into single spaces. */
+        fun stepText(text: String): String = text.replace(Regex("\\s*[\\r\\n]+\\s*"), " ")
+    }
+}
+
+/**
  * The open ingredient picker: which row it links, the search text, and the matches to list
  * (the row's suggestion candidates first while [query] is still the row's own text).
  */
@@ -124,6 +135,8 @@ data class RecipeFormFields(
     val freezesWell: Boolean = false,
     /** The ingredient rows, in order, blank ones included. */
     val lines: List<IngredientLineRow> = emptyList(),
+    /** The method steps, in order, blank ones included. */
+    val steps: List<StepRow> = emptyList(),
 ) {
     /** Whether the leftovers row shows: Main and Side have leftovers, rubs and marinades don't. */
     val hasLeftovers: Boolean get() = RecipeDefaults.hasLeftovers(type)
@@ -139,15 +152,18 @@ data class RecipeFormFields(
         freezesWell = freezesWell,
         // Every row, so the indexes in SaveRecipeResult.Invalid.unlinkedLines are row indexes.
         lines = lines.map(IngredientLineRow::toDraft),
+        // Blank steps too; the repository drops them.
+        steps = steps.map(StepRow::text),
     )
 
     /**
-     * The form as far as unsaved changes go: blank rows don't count, and neither do row ids or
-     * links, which follow from the text.
+     * The form as far as unsaved changes go: blank rows and steps don't count, and neither do row
+     * and step ids or links, which follow from the text.
      * Two forms with the same [content] hold the same recipe.
      */
     fun content(): RecipeFormFields = copy(
         lines = lines.filter { it.text.isNotBlank() }.mapIndexed { index, row -> IngredientLineRow(index.toLong(), row.text) },
+        steps = steps.filter { it.text.isNotBlank() }.mapIndexed { index, step -> StepRow(index.toLong(), step.text) },
     )
 
     companion object {
@@ -183,6 +199,8 @@ data class RecipeFormUiState(
     val unitAnswers: Map<UnitKey, String> = emptyMap(),
     /** The row whose field should take focus, set when a row is added or Next moves on. */
     val focusLineId: Long? = null,
+    /** The step whose field should take focus, set when a step is added or Next moves on. */
+    val focusStepId: Long? = null,
     val isSaving: Boolean = false,
     /** The saved recipe's id; set once, after which the screen closes. */
     val savedId: Long? = null,
