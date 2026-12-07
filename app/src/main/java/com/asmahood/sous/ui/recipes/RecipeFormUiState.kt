@@ -1,9 +1,31 @@
 package com.asmahood.sous.ui.recipes
 
+import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.recipes.IngredientLineParser
+import com.asmahood.sous.engine.recipes.ParsedIngredientLine
+
+/**
+ * One ingredient row of the form: the line as typed. [id] stays the same for the life of the
+ * form, so the row keeps its place and focus while rows around it are added or removed.
+ */
+data class IngredientLineRow(val id: Long, val text: String = "") {
+    /** The typed line split into amount, unit, ingredient and prep note; null while blank. */
+    val parsed: ParsedIngredientLine? = if (text.isBlank()) null else IngredientLineParser.parse(text)
+
+    /** The row as saved. A blank row goes as an empty line, which the repository skips. */
+    fun toDraft(): IngredientLineDraft = IngredientLineDraft(
+        originalText = text,
+        // A range ("2-3 tbsp") saves its lower amount; the text keeps the range.
+        amount = parsed?.amount,
+        unit = parsed?.unit,
+        prepNote = parsed?.prepNote,
+        optional = parsed?.optional ?: false,
+    )
+}
 
 /**
  * The New recipe form as entered. Number fields hold their text as typed (digits only, see
@@ -19,6 +41,8 @@ data class RecipeFormFields(
     val leftoversKeepDays: String = RecipeDefaults.LEFTOVERS_KEEP_DAYS.toString(),
     /** Main and Side only; kept like [leftoversKeepDays]. */
     val freezesWell: Boolean = false,
+    /** The ingredient rows, in order, blank ones included. */
+    val lines: List<IngredientLineRow> = emptyList(),
 ) {
     /** Whether the leftovers row shows: Main and Side have leftovers, rubs and marinades don't. */
     val hasLeftovers: Boolean get() = RecipeDefaults.hasLeftovers(type)
@@ -32,6 +56,16 @@ data class RecipeFormFields(
         cookMinutes = cookMinutes.toIntOrNull(),
         leftoversKeepDays = leftoversKeepDays.toIntOrNull(),
         freezesWell = freezesWell,
+        // Every row, so the indexes in SaveRecipeResult.Invalid.unlinkedLines are row indexes.
+        lines = lines.map(IngredientLineRow::toDraft),
+    )
+
+    /**
+     * The form as far as unsaved changes go: blank rows don't count, and row ids don't either.
+     * Two forms with the same [content] hold the same recipe.
+     */
+    fun content(): RecipeFormFields = copy(
+        lines = lines.filter { it.text.isNotBlank() }.mapIndexed { index, row -> row.copy(id = index.toLong()) },
     )
 
     companion object {
@@ -53,8 +87,13 @@ data class RecipeFormUiState(
     val isDirty: Boolean = false,
     /** Required fields the last Save found empty; each clears once that field is edited. */
     val missing: Set<RecipeField> = emptySet(),
-    /** Ingredient rows the last Save found unlinked; shown by the ingredient lines section. */
+    /**
+     * Indexes into [RecipeFormFields.lines] of rows the last Save found unlinked; each clears
+     * once that row is edited.
+     */
     val unlinkedLines: List<Int> = emptyList(),
+    /** The row whose field should take focus, set when a row is added or Next moves on. */
+    val focusLineId: Long? = null,
     val isSaving: Boolean = false,
     /** The saved recipe's id; set once, after which the screen closes. */
     val savedId: Long? = null,
