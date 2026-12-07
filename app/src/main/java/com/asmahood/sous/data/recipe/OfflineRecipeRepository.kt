@@ -5,9 +5,11 @@ import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
+import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
 import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
@@ -48,7 +50,7 @@ class OfflineRecipeRepository @Inject constructor(
                     prepMinutes = draft.prepMinutes,
                     cookMinutes = draft.cookMinutes,
                     photoPath = draft.photoPath?.takeIf { it.isNotBlank() },
-                    mainProtein = null,
+                    mainProtein = valid.mainProtein,
                     leftoversKeepDays = leftoversKeepDays(draft, valid.type),
                     freezesWell = RecipeDefaults.hasLeftovers(valid.type) && draft.freezesWell,
                     seasoning = Seasoning.NONE,
@@ -62,6 +64,7 @@ class OfflineRecipeRepository @Inject constructor(
             )
             recipeDao.insertIngredients(valid.lines.mapIndexed { position, line -> valid.lineEntity(id, position, line) })
             insertSteps(id, valid.steps)
+            insertSuits(id, valid.suits)
             SaveRecipeResult.Saved(id)
         }
     }
@@ -89,6 +92,8 @@ class OfflineRecipeRepository @Inject constructor(
                 )
             },
             steps = recipeDao.getSteps(id).map { it.text },
+            mainProtein = recipe.mainProtein,
+            suits = recipeDao.getSuits(id).mapTo(mutableSetOf()) { it.protein },
         )
     }
 
@@ -112,12 +117,15 @@ class OfflineRecipeRepository @Inject constructor(
                     photoPath = photoPath,
                     leftoversKeepDays = leftoversKeepDays(draft, valid.type),
                     freezesWell = RecipeDefaults.hasLeftovers(valid.type) && draft.freezesWell,
+                    mainProtein = valid.mainProtein,
                     updatedAt = clock.instant(),
                 ),
             )
             replaceLines(id, valid)
             recipeDao.deleteSteps(id)
             insertSteps(id, valid.steps)
+            recipeDao.deleteSuits(id)
+            insertSuits(id, valid.suits)
             recipeDao.renamePlannedDishes(id, valid.name, MealStatus.PLANNED)
             replacedPhoto = saved.photoPath?.takeIf { it != photoPath }
             SaveRecipeResult.Saved(id)
@@ -202,6 +210,10 @@ class OfflineRecipeRepository @Inject constructor(
         )
     }
 
+    private suspend fun insertSuits(recipeId: Long, suits: Set<Protein>) {
+        recipeDao.insertSuits(suits.sorted().map { RecipeSuitsEntity(recipeId = recipeId, protein = it) })
+    }
+
     /** A draft that passed [validate]: trimmed name, the non-empty rows, all linked, and non-blank steps. */
     private sealed interface Checked {
         data class Invalid(val result: SaveRecipeResult.Invalid) : Checked
@@ -213,6 +225,10 @@ class OfflineRecipeRepository @Inject constructor(
             val lines: List<IngredientLineDraft>,
             val ingredientNames: Map<Long, String>,
             val steps: List<String>,
+            /** Null for rubs and marinades. */
+            val mainProtein: Protein?,
+            /** Empty for mains and sides. */
+            val suits: Set<Protein>,
         ) : Checked {
             fun lineEntity(recipeId: Long, position: Int, line: IngredientLineDraft): RecipeIngredientEntity {
                 val ingredientId = checkNotNull(line.ingredientId)
@@ -249,13 +265,16 @@ class OfflineRecipeRepository @Inject constructor(
         if (missing.isNotEmpty() || unlinked.isNotEmpty()) {
             return Checked.Invalid(SaveRecipeResult.Invalid(missing, unlinked))
         }
+        val hasMainProtein = RecipeDefaults.hasMainProtein(checkNotNull(type))
         return Checked.Valid(
             name = name,
-            type = checkNotNull(type),
+            type = type,
             servings = checkNotNull(servings),
             lines = rows.map { it.value },
             ingredientNames = linked,
             steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
+            mainProtein = draft.mainProtein.takeIf { hasMainProtein },
+            suits = if (hasMainProtein) emptySet() else draft.suits,
         )
     }
 
@@ -271,6 +290,8 @@ class OfflineRecipeRepository @Inject constructor(
             line.amount?.let { require(it > 0) { "line $index: amount must be positive, was $it" } }
             require(line.amount != null || line.unit.isNullOrBlank()) { "line $index: a \"to taste\" line has no unit" }
         }
+        require(draft.mainProtein != Protein.VEGETABLES) { "Vegetables is only for suits, not a main protein" }
+        require(Protein.NONE !in draft.suits) { "suits can't contain NONE" }
     }
 }
 

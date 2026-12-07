@@ -150,7 +150,7 @@ data class RecipeTagEntity(
     @ColumnInfo(name = "tag_id") val tagId: Long,
 )
 
-/** Used from release 1.1; created now so 1.1 needs no migration. */
+/** A protein, or Vegetables, a spice rub or marinade suits; the pairing engine uses it from 1.1. */
 @Entity(
     tableName = "recipe_suits",
     primaryKeys = ["recipe_id", "protein"],
