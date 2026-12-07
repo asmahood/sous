@@ -2,13 +2,17 @@ package com.asmahood.sous.ui.recipes
 
 import android.database.sqlite.SQLiteException
 import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.catalog.IngredientDetail
+import com.asmahood.sous.data.recipe.IngredientLineDraft
+import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.data.recipe.RecipePhotos
@@ -22,6 +26,7 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.UnitConverter
+import com.asmahood.sous.ui.navigation.RecipeForm
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.recipes.RecipeFormFields.Companion.digitsOnly
 import com.asmahood.sous.ui.recipes.RecipeFormFields.Companion.tagName
@@ -45,8 +50,9 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 /**
- * Creates a recipe. What's required is decided by [RecipeRepository.createRecipe]: Save sends the
- * form as it is, and the fields it reports missing are highlighted until they're edited.
+ * Creates a recipe, or edits a saved one when the [RecipeForm] route carries its id. What's
+ * required is decided by [RecipeRepository.createRecipe]: Save sends the form as it is, and the
+ * fields it reports missing are highlighted until they're edited.
  *
  * Each ingredient row is linked to the catalog as it's typed: the catalog's best match
  * ([CatalogRepository.suggestMatch]) is linked straight away, and the user can change it, or pick
@@ -68,17 +74,29 @@ import kotlinx.coroutines.launch
  * the form without saving. A photo a saved recipe already stores ([savedPhoto]) is never deleted
  * here; the repository deletes it when a Save replaces it. Files left by a form the system stopped
  * are swept up by [RecipeRepository.deleteOrphanPhotos] when the form next opens.
+ *
+ * Editing loads the saved recipe into the same form. Its rows come back linked as saved and keep
+ * their line ids ([IngredientLineRow.savedLineId]); they count as already matched, so no suggestion
+ * replaces a saved link until the row's ingredient words change, and the saved ingredient counts as
+ * the suggestion, so only picking a different one teaches an alias. A saved main protein is the
+ * user's pick. Save updates the recipe. The edit form also duplicates the recipe (opening the copy)
+ * and deletes it, after confirming.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
 class RecipeFormViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
     private val repository: RecipeRepository,
     private val catalog: CatalogRepository,
     private val tagRepository: TagRepository,
     private val photos: RecipePhotos,
 ) : ViewModel() {
 
-    private val initialForm = RecipeFormFields()
+    /** The saved recipe this form edits; null on New recipe. */
+    private val editedId: Long? = savedStateHandle.toRoute<RecipeForm>().recipeId
+
+    /** The form as it opened, for [RecipeFormUiState.isDirty]: empty, or the recipe as loaded. */
+    private var initialForm = RecipeFormFields()
 
     /** The id for the next ingredient row; ids are never reused within a form. */
     private var nextLineId = 0L
@@ -87,7 +105,7 @@ class RecipeFormViewModel @Inject constructor(
     private var nextStepId = 0L
 
     /** Compose state, so text fields update synchronously while typing. */
-    var uiState by mutableStateOf(RecipeFormUiState(form = initialForm))
+    var uiState by mutableStateOf(RecipeFormUiState(recipeId = editedId, isLoading = editedId != null, form = initialForm))
         private set
 
     /** The pending match lookup per row id, replaced as the row's ingredient text changes. */
@@ -119,8 +137,16 @@ class RecipeFormViewModel @Inject constructor(
      */
     val tagSaveFailures: Flow<Unit> = _tagSaveFailures.receiveAsFlow()
 
-    /** The recipe a save created whose cuisines and tags then failed; the next Save updates it. */
-    private var createdId: Long? = null
+    /**
+     * The recipe Save updates: the one being edited, or the one an earlier Save created whose
+     * cuisines and tags then failed. Null until then, and Save creates one.
+     */
+    private var createdId: Long? = editedId
+
+    private val _menuFailures = Channel<RecipeMenuAction>(Channel.BUFFERED)
+
+    /** Emits when Duplicate or Delete fails in the database; the screen says so and the form stays. */
+    val menuFailures: Flow<RecipeMenuAction> = _menuFailures.receiveAsFlow()
 
     /** The Add a tag field's text, feeding [RecipeFormUiState.tagSuggestions]. */
     private val tagQuery = MutableStateFlow("")
@@ -140,6 +166,7 @@ class RecipeFormViewModel @Inject constructor(
     val photoFailures: Flow<Unit> = _photoFailures.receiveAsFlow()
 
     init {
+        editedId?.let(::load)
         viewModelScope.launch {
             try {
                 repository.deleteOrphanPhotos()
@@ -158,6 +185,132 @@ class RecipeFormViewModel @Inject constructor(
             }
         }
     }
+
+    // ---- Loading a saved recipe ---------------------------------------------------------------
+
+    /** Fills the form with recipe [id] as saved, or closes it if the recipe doesn't exist. */
+    private fun load(id: Long) {
+        viewModelScope.launch {
+            val form = try {
+                loadForm(id)
+            } catch (e: SQLiteException) {
+                null
+            }
+            if (form == null) {
+                uiState = uiState.copy(isLoading = false, recipeGone = true)
+                return@launch
+            }
+            savedPhoto = form.photoPath
+            initialForm = form
+            uiState = uiState.copy(isLoading = false)
+            updateForm(form)
+            // Rows whose ingredient is gone load unlinked and get a suggestion like a typed row.
+            form.lines.filter { it.link == null }.forEach(::suggest)
+        }
+    }
+
+    private suspend fun loadForm(id: Long): RecipeFormFields? {
+        val draft = repository.getRecipeDraft(id) ?: return null
+        val cuisines = tagRepository.observeRecipeCuisines(id).first().map { it.name }
+        val tags = tagRepository.observeRecipeTags(id).first().map { it.name }
+        val type = draft.type ?: RecipeType.MAIN
+        return RecipeFormFields(
+            name = draft.name,
+            type = type,
+            servings = draft.servings.digits(),
+            prepMinutes = draft.prepMinutes.digits(),
+            cookMinutes = draft.cookMinutes.digits(),
+            leftoversKeepDays = draft.leftoversKeepDays?.let { digitsOnly(it.toString()) }
+                ?: RecipeFormFields().leftoversKeepDays,
+            freezesWell = draft.freezesWell,
+            lines = draft.lines.map { loadedRow(it) },
+            steps = draft.steps.map { StepRow(id = nextStepId++, text = StepRow.stepText(it)) },
+            cuisines = cuisines,
+            mainProtein = draft.mainProtein.takeIf { RecipeDefaults.hasMainProtein(type) },
+            suits = draft.suits,
+            tags = tags,
+            photoPath = draft.photoPath,
+        )
+    }
+
+    private fun Int?.digits(): String = this?.let { digitsOnly(it.toString()) }.orEmpty()
+
+    /**
+     * A saved line as a row: linked to its ingredient and matched to its ingredient text, with
+     * that ingredient as the suggestion, so it's neither looked up again nor learned as an alias
+     * unless the user changes it. The text carries the optional flag, as on a typed row.
+     */
+    private suspend fun loadedRow(line: IngredientLineDraft): IngredientLineRow {
+        val text = if (line.optional) IngredientLineText.withOptional(line.originalText, true) else line.originalText
+        val row = IngredientLineRow(id = nextLineId++, text = text, savedLineId = line.id)
+        val detail = line.ingredientId?.let { catalog.observeIngredient(it).first() } ?: return row
+        val ingredient = detail.ingredient
+        linkedDetails[ingredient.id] = detail
+        detailLoads += ingredient.id
+        return row.copy(
+            link = LineLink(ingredient.id, ingredient.name),
+            matchedText = row.ingredientText,
+            suggestedId = ingredient.id,
+        )
+    }
+
+    // ---- Duplicate and Delete -----------------------------------------------------------------
+
+    /** The menu's Duplicate: copies the saved recipe, first confirming if there are unsaved changes. */
+    fun onDuplicate() {
+        if (editedId == null || !uiState.canAct) return
+        if (uiState.isDirty) uiState = uiState.copy(dialog = RecipeFormDialog.ConfirmDuplicate) else duplicate(editedId)
+    }
+
+    fun onConfirmDuplicate() {
+        if (uiState.dialog != RecipeFormDialog.ConfirmDuplicate || editedId == null) return
+        uiState = uiState.copy(dialog = null)
+        duplicate(editedId)
+    }
+
+    private fun duplicate(id: Long) = runMenuAction(RecipeMenuAction.DUPLICATE) {
+        val copyId = repository.duplicateRecipe(id)
+        uiState = if (copyId == null) uiState.copy(recipeGone = true) else uiState.copy(duplicatedId = copyId)
+    }
+
+    /** The menu's Delete: finds the planned days it would change, then asks to confirm. */
+    fun onDelete() {
+        if (editedId == null || !uiState.canAct) return
+        runMenuAction(RecipeMenuAction.DELETE) {
+            val days = repository.upcomingPlannedDays(editedId)
+            uiState = uiState.copy(dialog = RecipeFormDialog.ConfirmDelete(initialForm.name.trim(), days))
+        }
+    }
+
+    fun onConfirmDelete() {
+        if (uiState.dialog !is RecipeFormDialog.ConfirmDelete || editedId == null) return
+        uiState = uiState.copy(dialog = null)
+        runMenuAction(RecipeMenuAction.DELETE) {
+            // Deleted, or already gone: either way the recipe no longer exists.
+            repository.deleteRecipe(editedId)
+            uiState = uiState.copy(recipeGone = true)
+        }
+    }
+
+    fun onDismissDialog() {
+        uiState = uiState.copy(dialog = null)
+    }
+
+    /** Runs [action] with the form busy, telling the screen if the database fails. */
+    private fun runMenuAction(which: RecipeMenuAction, action: suspend () -> Unit) {
+        uiState = uiState.copy(isBusy = true)
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: SQLiteException) {
+                _menuFailures.send(which)
+            } finally {
+                uiState = uiState.copy(isBusy = false)
+            }
+        }
+    }
+
+    // ---- Basics ------------------------------------------------------------------------------
 
     fun onNameChange(name: String) = updateForm(uiState.form.copy(name = name), RecipeField.NAME)
 
@@ -194,7 +347,8 @@ class RecipeFormViewModel @Inject constructor(
         var row = old.copy(text = text)
         val matched = old.matchedText
         if (matched == null || !row.sameIngredientText(matched)) {
-            row = IngredientLineRow(id = id, text = text)
+            // Still the same saved line, now for another ingredient.
+            row = IngredientLineRow(id = id, text = text, savedLineId = old.savedLineId)
             suggest(row)
         }
         updateForm(uiState.form.copy(lines = lines.map { if (it.id == id) row else it }), RecipeField.INGREDIENTS)
@@ -560,12 +714,14 @@ class RecipeFormViewModel @Inject constructor(
 
     fun save() {
         val state = uiState
-        if (state.isSaving || state.savedId != null) return
+        if (!state.canAct) return
         uiState = state.copy(isSaving = true)
         savingPhoto = state.form.photoPath
         viewModelScope.launch {
             try {
                 when (val result = saveRecipe(state.form.toDraft(state.suggestedProtein))) {
+                    // The edited recipe was deleted meanwhile.
+                    null -> uiState = uiState.copy(recipeGone = true)
                     is SaveRecipeResult.Saved -> {
                         createdId = result.id
                         savedPhoto = state.form.photoPath
@@ -593,9 +749,12 @@ class RecipeFormViewModel @Inject constructor(
         }
     }
 
-    /** Creates the recipe, or updates the one an earlier Save created if its tags then failed. */
-    private suspend fun saveRecipe(draft: RecipeDraft): SaveRecipeResult =
-        createdId?.let { repository.updateRecipe(it, draft) } ?: repository.createRecipe(draft)
+    /**
+     * Updates the edited recipe or the one an earlier Save created; otherwise creates one. Null when
+     * the recipe to update no longer exists.
+     */
+    private suspend fun saveRecipe(draft: RecipeDraft): SaveRecipeResult? =
+        createdId.let { id -> if (id != null) repository.updateRecipe(id, draft) else repository.createRecipe(draft) }
 
     /**
      * Saves the form's cuisines (adding the user's own to the list) and tags on recipe [id]. Returns
@@ -725,3 +884,6 @@ class RecipeFormViewModel @Inject constructor(
         }
     }
 }
+
+/** The edit form's menu actions, for saying which one failed. */
+enum class RecipeMenuAction { DUPLICATE, DELETE }

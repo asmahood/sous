@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.Tag
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /**
@@ -104,8 +105,12 @@ class FakeTagRepository : TagRepository {
         calls += "setRecipeTags($recipeId, $names)"
     }
 
-    override fun observeRecipeCuisines(recipeId: Long): Flow<List<Cuisine>> = unused()
-    override fun observeRecipeTags(recipeId: Long): Flow<List<Tag>> = unused()
+    /** What [observeRecipeCuisines] and [observeRecipeTags] return, by recipe id; none if unset. */
+    val recipeCuisines = mutableMapOf<Long, List<Cuisine>>()
+    val recipeTags = mutableMapOf<Long, List<Tag>>()
+
+    override fun observeRecipeCuisines(recipeId: Long): Flow<List<Cuisine>> = flowOf(recipeCuisines[recipeId].orEmpty())
+    override fun observeRecipeTags(recipeId: Long): Flow<List<Tag>> = flowOf(recipeTags[recipeId].orEmpty())
 
     private fun recipeWrite() {
         nextRecipeWriteError?.let {

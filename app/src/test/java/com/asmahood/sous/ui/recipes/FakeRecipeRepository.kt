@@ -13,7 +13,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 /**
  * A [RecipeRepository] a test drives by hand: nothing is listed until [summaries] emits, and
  * [createRecipe] records each draft and answers with [nextSaveResult]; [updateRecipe] records
- * each and answers Saved.
+ * each and answers [nextUpdateResult]. [getRecipeDraft] reads [drafts]; [duplicateRecipe],
+ * [upcomingPlannedDays] and [deleteRecipe] answer from their `next…` properties, recording calls.
  */
 class FakeRecipeRepository : RecipeRepository {
 
@@ -36,21 +37,48 @@ class FakeRecipeRepository : RecipeRepository {
         return nextSaveResult()
     }
 
-    override suspend fun getRecipeDraft(id: Long): RecipeDraft? = error("not used by these tests")
+    /** The saved recipes [getRecipeDraft] returns, by id. */
+    val drafts = mutableMapOf<Long, RecipeDraft>()
+
+    override suspend fun getRecipeDraft(id: Long): RecipeDraft? = drafts[id]
 
     /** Every recipe id and draft passed to [updateRecipe], in order. */
     val updatedDrafts = mutableListOf<Pair<Long, RecipeDraft>>()
 
     override suspend fun updateRecipe(id: Long, draft: RecipeDraft): SaveRecipeResult? {
         updatedDrafts += id to draft
-        return SaveRecipeResult.Saved(id)
+        return nextUpdateResult(id)
     }
 
-    override suspend fun duplicateRecipe(id: Long): Long? = error("not used by these tests")
+    /** What the next [updateRecipe] of an id returns, or throws. */
+    var nextUpdateResult: (Long) -> SaveRecipeResult? = { SaveRecipeResult.Saved(it) }
 
-    override suspend fun upcomingPlannedDays(id: Long): List<LocalDate> = error("not used by these tests")
+    /** Every id passed to [duplicateRecipe], [upcomingPlannedDays] and [deleteRecipe], as "call(id)". */
+    val calls = mutableListOf<String>()
 
-    override suspend fun deleteRecipe(id: Long): DeleteRecipeResult = error("not used by these tests")
+    /** What the next [duplicateRecipe] returns, or throws. */
+    var nextDuplicate: (Long) -> Long? = { null }
+
+    /** What [upcomingPlannedDays] returns, or throws. */
+    var plannedDays: (Long) -> List<LocalDate> = { emptyList() }
+
+    /** What the next [deleteRecipe] returns, or throws. */
+    var nextDelete: (Long) -> DeleteRecipeResult = { DeleteRecipeResult.Deleted(emptyList()) }
+
+    override suspend fun duplicateRecipe(id: Long): Long? {
+        calls += "duplicateRecipe($id)"
+        return nextDuplicate(id)
+    }
+
+    override suspend fun upcomingPlannedDays(id: Long): List<LocalDate> {
+        calls += "upcomingPlannedDays($id)"
+        return plannedDays(id)
+    }
+
+    override suspend fun deleteRecipe(id: Long): DeleteRecipeResult {
+        calls += "deleteRecipe($id)"
+        return nextDelete(id)
+    }
 
     /** How many times [deleteOrphanPhotos] has been called. */
     var orphanSweeps = 0
