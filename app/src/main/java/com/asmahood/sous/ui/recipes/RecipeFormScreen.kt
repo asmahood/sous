@@ -99,6 +99,7 @@ import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
 import com.asmahood.sous.ui.components.DiscardChangesDialog
@@ -137,6 +138,11 @@ fun RecipeFormScreen(
             launch { snackbarHostState.showSnackbar(resources.getString(R.string.recipe_msg_save_failed)) }
         }
     }
+    LaunchedEffect(viewModel) {
+        viewModel.tagSaveFailures.collect {
+            launch { snackbarHostState.showSnackbar(resources.getString(R.string.recipe_msg_tags_save_failed)) }
+        }
+    }
     RecipeFormScreen(
         state = state,
         actions = RecipeFormActions(
@@ -166,6 +172,16 @@ fun RecipeFormScreen(
             onStepNext = viewModel::onStepNext,
             onStepFocused = viewModel::onStepFocused,
             onMoveStep = viewModel::onMoveStep,
+            onOpenCuisineSheet = viewModel::onOpenCuisineSheet,
+            onDismissCuisineSheet = viewModel::onDismissCuisineSheet,
+            onToggleCuisine = viewModel::onToggleCuisine,
+            onAddCuisine = viewModel::onAddCuisine,
+            onRemoveCuisine = viewModel::onRemoveCuisine,
+            onMainProteinChange = viewModel::onMainProteinChange,
+            onToggleSuits = viewModel::onToggleSuits,
+            onTagQueryChange = viewModel::onTagQueryChange,
+            onAddTag = viewModel::onAddTag,
+            onRemoveTag = viewModel::onRemoveTag,
             onAddNewIngredient = { name ->
                 viewModel.onAddNewIngredient()
                 onAddNewIngredient(name)
@@ -210,6 +226,19 @@ internal data class RecipeFormActions(
     val onStepFocused: () -> Unit = {},
     /** Moves a step to this index among the steps (drag, Move up, Move down). */
     val onMoveStep: (id: Long, toIndex: Int) -> Unit = { _, _ -> },
+    val onOpenCuisineSheet: () -> Unit = {},
+    val onDismissCuisineSheet: () -> Unit = {},
+    /** Picks or un-picks a cuisine in the sheet. */
+    val onToggleCuisine: (name: String) -> Unit = {},
+    /** Picks a cuisine by name, the user's own if it isn't listed. */
+    val onAddCuisine: (name: String) -> Unit = {},
+    val onRemoveCuisine: (name: String) -> Unit = {},
+    /** Picks the main protein; null goes back to the suggestion. */
+    val onMainProteinChange: (Protein?) -> Unit = {},
+    val onToggleSuits: (Protein) -> Unit = {},
+    val onTagQueryChange: (String) -> Unit = {},
+    val onAddTag: (name: String) -> Unit = {},
+    val onRemoveTag: (name: String) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -279,7 +308,7 @@ internal fun RecipeFormScreen(
             // One section per part of the recipe; later tasks slot theirs in where marked.
             // Photo (#104) goes here or beside the name once its position is designed.
             BasicsSection(state, actions)
-            // Cuisine, main protein and tags (#116) go here.
+            TaggingSection(state, actions)
             IngredientsSection(state, actions)
             StepsSection(state, actions)
         }
@@ -951,7 +980,10 @@ private fun RecipeFormFilledPreview() {
                 cookMinutes = "12",
                 leftoversKeepDays = "2",
                 freezesWell = true,
+                cuisines = listOf("Japanese"),
+                tags = listOf("weeknight", "quick"),
             ),
+            suggestedProtein = Protein.FISH,
             isDirty = true,
         ),
     )
@@ -1035,7 +1067,12 @@ private fun RecipeFormUnlinkedPreview() {
 private fun RecipeFormRubPreview() {
     Preview(
         RecipeFormUiState(
-            form = RecipeFormFields(name = "Smoky paprika rub", type = RecipeType.SPICE_RUB, servings = "8"),
+            form = RecipeFormFields(
+                name = "Smoky paprika rub",
+                type = RecipeType.SPICE_RUB,
+                servings = "8",
+                suits = setOf(Protein.PORK, Protein.CHICKEN),
+            ),
             isDirty = true,
         ),
     )

@@ -12,16 +12,21 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.IngredientUnit
+import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.ShelfLifeSource
+import com.asmahood.sous.engine.model.Tag
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
+import com.asmahood.sous.ui.tags.FakeTagRepository
 import com.asmahood.sous.testing.MainDispatcherRule
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -41,8 +46,9 @@ class RecipeFormViewModelTest {
 
     private val repository = FakeRecipeRepository()
     private val catalog = FakeCatalogRepository()
+    private val tags = FakeTagRepository()
 
-    private fun viewModel() = RecipeFormViewModel(repository, catalog)
+    private fun viewModel() = RecipeFormViewModel(repository, catalog, tags)
 
     @Test
     fun `opens as an untouched Main with the default leftovers days`() {
@@ -110,6 +116,7 @@ class RecipeFormViewModelTest {
                     cookMinutes = 12,
                     leftoversKeepDays = null,
                     freezesWell = true,
+                    mainProtein = Protein.NONE,
                 ),
             ),
             repository.createdDrafts,
@@ -825,6 +832,255 @@ class RecipeFormViewModelTest {
 
         assertEquals(1, catalog.learned.size)
         assertEquals(1L, vm.uiState.savedId)
+    }
+
+    // ---- Main protein and suits -----------------------------------------------------------
+
+    private val beef = ingredient(20, "Ground beef", pantry).copy(protein = Protein.BEEF)
+    private val beans = ingredient(21, "Kidney beans", pantry).copy(protein = Protein.LEGUMES)
+    private val bacon = ingredient(22, "Bacon", pantry).copy(protein = Protein.PORK)
+
+    /** A catalog of [beef], [beans], [bacon] and [garlic], with their details; one row per text. */
+    private fun TestScope.proteinForm(vararg texts: String): Pair<RecipeFormViewModel, List<Long>> {
+        catalog.catalog.value = listOf(CategoryWithIngredients(pantry, listOf(beef, beans, bacon, garlic)))
+        catalog.details.value = listOf(beef, beans, bacon, garlic).associate { it.id to detail(it) }
+        val vm = viewModel()
+        val ids = texts.map { vm.addLine(it) }
+        advanceUntilIdle()
+        return vm to ids
+    }
+
+    @Test
+    fun `the main protein is suggested from the linked lines as they change`() = runTest {
+        val (vm, ids) = proteinForm("800 g kidney beans")
+        assertEquals(Protein.LEGUMES, vm.uiState.suggestedProtein)
+        assertEquals(Protein.LEGUMES, vm.uiState.mainProtein)
+        assertTrue(vm.uiState.followsSuggestion)
+
+        vm.addLine("500 g ground beef")
+        advanceUntilIdle()
+        assertEquals(Protein.BEEF, vm.uiState.mainProtein)
+
+        vm.onRemoveLine(ids.single())
+        vm.onRemoveLine(vm.uiState.form.lines.single().id)
+        assertEquals(Protein.NONE, vm.uiState.mainProtein)
+    }
+
+    @Test
+    fun `an optional line only counts when nothing else has a protein`() = runTest {
+        val (vm, _) = proteinForm("400 g kidney beans", "100 g bacon (optional)")
+
+        assertEquals(Protein.LEGUMES, vm.uiState.mainProtein)
+    }
+
+    @Test
+    fun `following the suggestion doesn't make the form dirty`() = runTest {
+        val (vm, ids) = proteinForm("500 g ground beef")
+        ids.forEach { vm.onRemoveLine(it) }
+
+        assertFalse(vm.uiState.isDirty)
+    }
+
+    @Test
+    fun `a picked main protein sticks until the user goes back to the suggestion`() = runTest {
+        val (vm, _) = proteinForm("500 g ground beef")
+
+        vm.onMainProteinChange(Protein.LAMB)
+        assertTrue(vm.uiState.isDirty)
+        assertFalse(vm.uiState.followsSuggestion)
+        vm.addLine("800 g kidney beans")
+        advanceUntilIdle()
+        assertEquals(Protein.LAMB, vm.uiState.mainProtein)
+        assertEquals(Protein.BEEF, vm.uiState.suggestedProtein)
+
+        vm.onMainProteinChange(null)
+        assertEquals(Protein.BEEF, vm.uiState.mainProtein)
+        assertTrue(vm.uiState.followsSuggestion)
+    }
+
+    @Test
+    fun `saving sends the main protein shown`() = runTest {
+        val (vm, _) = proteinForm("500 g ground beef")
+        vm.fillRequired()
+
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(Protein.BEEF, repository.createdDrafts.single().mainProtein)
+        assertEquals(emptySet<Protein>(), repository.createdDrafts.single().suits)
+    }
+
+    @Test
+    fun `a rub sends its suits and no main protein, and switching type keeps both`() = runTest {
+        val (vm, _) = proteinForm("500 g ground beef")
+        vm.fillRequired()
+        vm.onMainProteinChange(Protein.PORK)
+        vm.onTypeChange(RecipeType.MARINADE)
+        assertFalse(vm.uiState.form.hasMainProtein)
+
+        vm.onToggleSuits(Protein.CHICKEN)
+        vm.onToggleSuits(Protein.VEGETABLES)
+        vm.onToggleSuits(Protein.FISH)
+        vm.onToggleSuits(Protein.FISH)
+        assertEquals(setOf(Protein.CHICKEN, Protein.VEGETABLES), vm.uiState.form.suits)
+
+        vm.save()
+        advanceUntilIdle()
+        val draft = repository.createdDrafts.single()
+        assertNull(draft.mainProtein)
+        assertEquals(setOf(Protein.CHICKEN, Protein.VEGETABLES), draft.suits)
+
+        vm.onTypeChange(RecipeType.MAIN)
+        assertEquals(Protein.PORK, vm.uiState.mainProtein)
+    }
+
+    @Test
+    fun `main protein choices leave out Vegetables and suits leave out None`() {
+        assertFalse(Protein.VEGETABLES in RecipeFormFields.MAIN_PROTEINS)
+        assertTrue(Protein.NONE in RecipeFormFields.MAIN_PROTEINS)
+        assertFalse(Protein.NONE in RecipeFormFields.SUITS)
+        assertTrue(Protein.VEGETABLES in RecipeFormFields.SUITS)
+    }
+
+    // ---- Cuisines and tags -----------------------------------------------------------------
+
+    private val italian = Cuisine(1, "Italian", isSeeded = true)
+    private val thai = Cuisine(2, "Thai", isSeeded = true)
+    private val nonna = Cuisine(3, "Nonna's", isSeeded = false)
+
+    private fun RecipeFormViewModel.fillRequired() {
+        onNameChange("Chili")
+        onServingsChange("4")
+        if (uiState.form.lines.isEmpty()) addLine("garlic")
+    }
+
+    @Test
+    fun `lists every cuisine for the sheet`() = runTest {
+        val vm = viewModel()
+        tags.cuisines.emit(listOf(italian, nonna, thai))
+
+        assertEquals(listOf(italian, nonna, thai), vm.uiState.allCuisines)
+        vm.onOpenCuisineSheet()
+        assertTrue(vm.uiState.cuisineSheetOpen)
+        vm.onDismissCuisineSheet()
+        assertFalse(vm.uiState.cuisineSheetOpen)
+    }
+
+    @Test
+    fun `cuisines toggle, keep a listed one's spelling and add the user's own once`() = runTest {
+        val vm = viewModel()
+        tags.cuisines.emit(listOf(italian, thai))
+
+        vm.onToggleCuisine("Thai")
+        vm.onAddCuisine("  italian ")
+        vm.onAddCuisine("Sichuan   street")
+        vm.onAddCuisine("SICHUAN street")
+        vm.onAddCuisine("  ")
+        assertEquals(listOf("Thai", "Italian", "Sichuan street"), vm.uiState.form.cuisines)
+        assertTrue(vm.uiState.isDirty)
+
+        vm.onToggleCuisine("thai")
+        vm.onRemoveCuisine("Sichuan street")
+        assertEquals(listOf("Italian"), vm.uiState.form.cuisines)
+        assertTrue(tags.calls.isEmpty())
+    }
+
+    @Test
+    fun `tags are added from the field, by comma or a suggestion, once each`() = runTest {
+        val vm = viewModel()
+
+        vm.onTagQueryChange("weeknight, ")
+        assertEquals(listOf("weeknight"), vm.uiState.form.tags)
+        assertEquals(" ", vm.uiState.tagQuery)
+        vm.onAddTag("  Date   night ")
+        vm.onAddTag("WEEKNIGHT")
+        vm.onAddTag("")
+        assertEquals(listOf("weeknight", "Date night"), vm.uiState.form.tags)
+        assertEquals("", vm.uiState.tagQuery)
+
+        vm.onRemoveTag("date night")
+        assertEquals(listOf("weeknight"), vm.uiState.form.tags)
+    }
+
+    @Test
+    fun `tag suggestions match what's typed, leaving out tags already on the recipe`() = runTest {
+        val vm = viewModel()
+        tags.tags.emit(listOf("Spicy", "Weeknight", "Weekend", "Kid friendly").mapIndexed { i, name -> Tag(i.toLong(), name) })
+
+        vm.onTagQueryChange("wee")
+        assertEquals(emptyList<String>(), vm.uiState.tagSuggestions)
+        advanceTimeBy(301)
+        assertEquals(listOf("Weeknight", "Weekend"), vm.uiState.tagSuggestions)
+
+        vm.onAddTag("Weeknight")
+        assertEquals(emptyList<String>(), vm.uiState.tagSuggestions)
+        vm.onTagQueryChange("WEE")
+        advanceTimeBy(301)
+        assertEquals(listOf("Weekend"), vm.uiState.tagSuggestions)
+
+        vm.onTagQueryChange("  ")
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), vm.uiState.tagSuggestions)
+    }
+
+    @Test
+    fun `saving writes the recipe, then its cuisines, then its tags with the new id`() = runTest {
+        val vm = viewModel()
+        tags.cuisines.emit(listOf(italian, thai))
+        repository.nextSaveResult = { SaveRecipeResult.Saved(42) }
+        vm.fillRequired()
+        vm.onAddCuisine("Thai")
+        vm.onAddCuisine("Sichuan")
+        vm.onAddTag("spicy")
+        advanceUntilIdle()
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("addCuisine(Thai)", "addCuisine(Sichuan)", "setRecipeCuisines(42, [2, 1000])", "setRecipeTags(42, [spicy])"),
+            tags.calls,
+        )
+        assertEquals(42L, vm.uiState.savedId)
+    }
+
+    @Test
+    fun `nothing is written to tags when the recipe is invalid`() = runTest {
+        val vm = viewModel()
+        repository.nextSaveResult = { SaveRecipeResult.Invalid(setOf(RecipeField.NAME)) }
+        vm.onAddTag("spicy")
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(tags.calls.isEmpty())
+    }
+
+    @Test
+    fun `if the tags fail the form stays, says so, and Save again updates the same recipe`() = runTest {
+        val vm = viewModel()
+        repository.nextSaveResult = { SaveRecipeResult.Saved(42) }
+        vm.fillRequired()
+        vm.onAddTag("spicy")
+        tags.nextRecipeWriteError = SQLiteException("disk full")
+        val failure = CompletableDeferred<Unit>()
+        backgroundScope.launch { failure.complete(vm.tagSaveFailures.first()) }
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(failure.isCompleted)
+        assertNull(vm.uiState.savedId)
+        assertFalse(vm.uiState.isSaving)
+        assertEquals(1, repository.createdDrafts.size)
+
+        vm.onAddTag("smoky")
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.createdDrafts.size)
+        assertEquals(42L, repository.updatedDrafts.single().first)
+        assertEquals("setRecipeTags(42, [spicy, smoky])", tags.calls.last())
+        assertEquals(42L, vm.uiState.savedId)
     }
 
     // ---- Unit prompts ---------------------------------------------------------------------

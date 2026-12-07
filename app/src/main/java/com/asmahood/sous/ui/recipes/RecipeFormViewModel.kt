@@ -8,24 +8,32 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.catalog.IngredientDetail
+import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.SaveRecipeResult
+import com.asmahood.sous.data.tag.TagRepository
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.recipes.RecipeFormFields.Companion.digitsOnly
+import com.asmahood.sous.ui.recipes.RecipeFormFields.Companion.tagName
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -47,12 +55,18 @@ import kotlinx.coroutines.launch
  * broccoli tracked in grams) asks for the equivalent ([IngredientLineRow.unitPrompt]). The answer
  * doesn't hold up Save: once the recipe saves, each valid answer is learned as a unit of the
  * ingredient ([CatalogRepository.learnUnit]), so the question isn't asked again.
+ *
+ * A Main or Side's main protein follows [MainProteinSuggestion] over the linked rows as they
+ * change, until the user picks one. Cuisines and tags are saved through [TagRepository] once the
+ * recipe has saved, using its new id. If that fails the recipe is already saved: the form stays,
+ * says so, and the next Save updates that recipe instead of creating another.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
 class RecipeFormViewModel @Inject constructor(
     private val repository: RecipeRepository,
     private val catalog: CatalogRepository,
+    private val tagRepository: TagRepository,
 ) : ViewModel() {
 
     private val initialForm = RecipeFormFields()
@@ -87,6 +101,33 @@ class RecipeFormViewModel @Inject constructor(
 
     /** Emits when a save fails in the database; the screen says so and the form stays as it was. */
     val saveFailures: Flow<Unit> = _saveFailures.receiveAsFlow()
+
+    private val _tagSaveFailures = Channel<Unit>(Channel.BUFFERED)
+
+    /**
+     * Emits when the recipe saved but its cuisines and tags didn't; the screen says so and the form
+     * stays, so Save can try them again.
+     */
+    val tagSaveFailures: Flow<Unit> = _tagSaveFailures.receiveAsFlow()
+
+    /** The recipe a save created whose cuisines and tags then failed; the next Save updates it. */
+    private var createdId: Long? = null
+
+    /** The Add a tag field's text, feeding [RecipeFormUiState.tagSuggestions]. */
+    private val tagQuery = MutableStateFlow("")
+
+    init {
+        viewModelScope.launch {
+            tagRepository.observeCuisines().collect { uiState = uiState.copy(allCuisines = it) }
+        }
+        viewModelScope.launch {
+            tagQuery.map { tagName(it) }.distinctUntilChanged().debounce(SUGGEST_DELAY_MS).flatMapLatest { q ->
+                if (q.isEmpty()) flowOf(emptyList()) else tagRepository.suggestTags(q, TAG_SUGGESTIONS * 2).map { found -> found.map { it.name } }
+            }.collect { names ->
+                uiState = uiState.copy(tagSuggestions = names.notChosen(uiState.form.tags))
+            }
+        }
+    }
 
     fun onNameChange(name: String) = updateForm(uiState.form.copy(name = name), RecipeField.NAME)
 
@@ -291,6 +332,90 @@ class RecipeFormViewModel @Inject constructor(
         uiState = uiState.copy(focusLineId = null)
     }
 
+    // ---- Cuisines, main protein and tags ------------------------------------------------------
+
+    fun onOpenCuisineSheet() {
+        uiState = uiState.copy(cuisineSheetOpen = true)
+    }
+
+    fun onDismissCuisineSheet() {
+        uiState = uiState.copy(cuisineSheetOpen = false)
+    }
+
+    /** Picks the cuisine named [name], or un-picks it if it's picked (ignoring case). */
+    fun onToggleCuisine(name: String) {
+        val cuisines = uiState.form.cuisines
+        if (cuisines.any { it.equals(name, ignoreCase = true) }) onRemoveCuisine(name) else onAddCuisine(name)
+    }
+
+    /**
+     * Picks the cuisine named [name]: an existing one by its own spelling, or the user's own,
+     * which is added to the cuisine list when the recipe saves. Blank or already picked does nothing.
+     */
+    fun onAddCuisine(name: String) {
+        val trimmed = tagName(name)
+        if (trimmed.isEmpty()) return
+        val cuisines = uiState.form.cuisines
+        if (cuisines.any { it.equals(trimmed, ignoreCase = true) }) return
+        val spelled = uiState.allCuisines.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }?.name ?: trimmed
+        updateForm(uiState.form.copy(cuisines = cuisines + spelled))
+    }
+
+    fun onRemoveCuisine(name: String) {
+        updateForm(uiState.form.copy(cuisines = uiState.form.cuisines.filterNot { it.equals(name, ignoreCase = true) }))
+    }
+
+    /** Picks the main protein; null goes back to following the suggestion. */
+    fun onMainProteinChange(protein: Protein?) {
+        require(protein != Protein.VEGETABLES) { "Vegetables is only for suits" }
+        updateForm(uiState.form.copy(mainProtein = protein))
+    }
+
+    /** Adds [protein] to what the rub or marinade suits, or takes it off. */
+    fun onToggleSuits(protein: Protein) {
+        require(protein != Protein.NONE) { "suits can't contain NONE" }
+        val suits = uiState.form.suits
+        updateForm(uiState.form.copy(suits = if (protein in suits) suits - protein else suits + protein))
+    }
+
+    /** The Add a tag field's text. A comma adds what's before it as a tag. */
+    fun onTagQueryChange(text: String) {
+        if (',' in text) {
+            val parts = text.split(',')
+            parts.dropLast(1).forEach { addTag(it) }
+            setTagQuery(parts.last())
+        } else {
+            setTagQuery(text)
+        }
+    }
+
+    /** Adds [name] as a tag (a suggestion, or the field's text on Done) and clears the field. */
+    fun onAddTag(name: String) {
+        addTag(name)
+        setTagQuery("")
+    }
+
+    fun onRemoveTag(name: String) {
+        updateForm(uiState.form.copy(tags = uiState.form.tags.filterNot { it.equals(name, ignoreCase = true) }))
+    }
+
+    private fun addTag(name: String) {
+        val trimmed = tagName(name)
+        val chosen = uiState.form.tags
+        if (trimmed.isEmpty() || chosen.any { it.equals(trimmed, ignoreCase = true) }) return
+        updateForm(uiState.form.copy(tags = chosen + trimmed))
+        uiState = uiState.copy(tagSuggestions = uiState.tagSuggestions.notChosen(uiState.form.tags))
+    }
+
+    private fun setTagQuery(text: String) {
+        uiState = uiState.copy(tagQuery = text, tagSuggestions = if (tagName(text).isEmpty()) emptyList() else uiState.tagSuggestions)
+        tagQuery.value = text
+    }
+
+    /** Up to [TAG_SUGGESTIONS] of these names that aren't among [chosen] (ignoring case). */
+    private fun List<String>.notChosen(chosen: List<String>): List<String> =
+        filter { name -> chosen.none { it.equals(name, ignoreCase = true) } }.take(TAG_SUGGESTIONS)
+
     // ---- Steps -------------------------------------------------------------------------------
 
     /** Adds an empty step at the end and focuses it. */
@@ -358,14 +483,17 @@ class RecipeFormViewModel @Inject constructor(
         uiState = state.copy(isSaving = true)
         viewModelScope.launch {
             try {
-                uiState = when (val result = repository.createRecipe(state.form.toDraft())) {
+                when (val result = saveRecipe(state.form.toDraft(state.suggestedProtein))) {
                     is SaveRecipeResult.Saved -> {
-                        learnUnits(state)
-                        learnAliases(state.form.lines)
-                        uiState.copy(savedId = result.id)
+                        createdId = result.id
+                        if (saveCuisinesAndTags(result.id, state.form)) {
+                            learnUnits(state)
+                            learnAliases(state.form.lines)
+                            uiState = uiState.copy(savedId = result.id)
+                        }
                     }
                     is SaveRecipeResult.Invalid ->
-                        uiState.copy(missing = result.missing, unlinkedLines = result.unlinkedLines)
+                        uiState = uiState.copy(missing = result.missing, unlinkedLines = result.unlinkedLines)
                 }
             } catch (e: SQLiteException) {
                 // Nothing was saved; the form stays as entered so the user can try again.
@@ -374,6 +502,24 @@ class RecipeFormViewModel @Inject constructor(
                 uiState = uiState.copy(isSaving = false)
             }
         }
+    }
+
+    /** Creates the recipe, or updates the one an earlier Save created if its tags then failed. */
+    private suspend fun saveRecipe(draft: RecipeDraft): SaveRecipeResult =
+        createdId?.let { repository.updateRecipe(it, draft) } ?: repository.createRecipe(draft)
+
+    /**
+     * Saves the form's cuisines (adding the user's own to the list) and tags on recipe [id]. Returns
+     * false, after telling the screen, if the database fails: the recipe itself is already saved.
+     */
+    private suspend fun saveCuisinesAndTags(id: Long, form: RecipeFormFields): Boolean = try {
+        val cuisineIds = form.cuisines.mapTo(mutableSetOf()) { tagRepository.addCuisine(it) }
+        tagRepository.setRecipeCuisines(id, cuisineIds)
+        tagRepository.setRecipeTags(id, form.tags)
+        true
+    } catch (e: SQLiteException) {
+        _tagSaveFailures.send(Unit)
+        false
     }
 
     /**
@@ -417,8 +563,32 @@ class RecipeFormViewModel @Inject constructor(
             form = prompted,
             isDirty = prompted.content() != initialForm.content(),
             missing = if (edited == null) uiState.missing else uiState.missing - edited,
+            suggestedProtein = suggestProtein(prompted.lines),
         )
         loadDetails(prompted.lines)
+    }
+
+    /** The main protein [MainProteinSuggestion] picks from the rows whose ingredient detail has loaded. */
+    private fun suggestProtein(lines: List<IngredientLineRow>): Protein {
+        val linked = lines.mapNotNull { row -> row.link?.let { linkedDetails[it.ingredientId] }?.let { row to it } }
+        val recipeLines = linked.mapIndexed { position, (row, detail) ->
+            val draft = row.toDraft()
+            RecipeIngredient(
+                recipeId = 0,
+                position = position,
+                originalText = row.text,
+                ingredientId = detail.ingredient.id,
+                amount = draft.amount,
+                unit = draft.unit.takeIf { draft.amount != null },
+                optional = draft.optional,
+            )
+        }
+        val details = linked.associate { (_, detail) -> detail.ingredient.id to detail }
+        return MainProteinSuggestion.suggest(
+            recipeLines,
+            details.mapValues { it.value.ingredient },
+            details.mapValues { it.value.units },
+        )
     }
 
     /** Loads the detail of each newly linked ingredient, then works out the rows' prompts again. */
@@ -441,6 +611,9 @@ class RecipeFormViewModel @Inject constructor(
     internal companion object {
         /** How long typing pauses before a row's match is looked up. */
         private const val SUGGEST_DELAY_MS = 300L
+
+        /** Most tag suggestions shown under the Add a tag field. */
+        const val TAG_SUGGESTIONS = 5
 
         /**
          * What to ask about a line in [unit] of the ingredient in [detail]: null when the unit
