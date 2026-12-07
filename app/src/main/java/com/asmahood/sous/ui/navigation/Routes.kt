@@ -43,7 +43,12 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object AddItem
 
+/** Bulk add's navigation graph: browse, then review. Its screens share one view model. */
 @Serializable data object BulkAdd
+
+@Serializable data object BulkAddBrowse
+
+@Serializable data object BulkAddReview
 
 @Serializable data object UseSoon
 

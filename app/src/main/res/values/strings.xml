@@ -352,21 +352,36 @@
     <string name="bulk_add_increase">More %s</string>
     <string name="bulk_add_decrease">Less %s</string>
     <string name="bulk_add_add_none">Tick what you have</string>
-    <plurals name="bulk_add_add">
-        <item quantity="one">Add %d item</item>
-        <item quantity="other">Add %d items</item>
+    <plurals name="bulk_add_review">
+        <item quantity="one">Review %d item</item>
+        <item quantity="other">Review %d items</item>
     </plurals>
     <plurals name="bulk_add_msg_staples_ticked">
         <item quantity="one">Ticked %d staple</item>
         <item quantity="other">Ticked %d staples</item>
     </plurals>
     <string name="bulk_add_msg_staples_already_ticked">The starter staples are already ticked</string>
-    <string name="bulk_add_msg_cant_add">Couldn’t add %s: no use-by estimate where it’s usually kept. Untick it and add it with Add item.</string>
     <string name="bulk_add_msg_save_failed">Couldn’t add the items. Try again.</string>
     <plurals name="bulk_add_discard_text">
         <item quantity="one">The %d ticked item will be lost.</item>
         <item quantity="other">The %d ticked items will be lost.</item>
     </plurals>
+    <string name="title_bulk_add_review">Review</string>
+    <plurals name="bulk_add_save_all">
+        <item quantity="one">Save %d item</item>
+        <item quantity="other">Save all %d items</item>
+    </plurals>
+    <string name="bulk_add_save_none">Nothing to save</string>
+    <string name="bulk_add_review_empty">Nothing left to add</string>
+    <string name="bulk_add_review_back_to_browse">Back to browse</string>
+    <string name="bulk_add_review_remove">Remove %s</string>
+    <string name="bulk_add_review_expanded">Editing</string>
+    <string name="bulk_add_review_collapsed">Tap to edit</string>
+    <string name="bulk_add_review_summary">%1$s · %2$s</string>
+    <string name="bulk_add_review_needs_use_by">Not usually kept in the %s: needs a use-by date</string>
+    <string name="bulk_add_review_needs_amount">Amount needed</string>
+    <string name="bulk_add_review_unconvertible">Can’t convert %1$s to %2$s: pick another unit</string>
+    <string name="bulk_add_review_msg_gone">%s is no longer in the catalog, so it was taken off</string>
 
     <!-- Add item -->
     <string name="add_item_search_prompt">Search for what you’re adding, or add a new ingredient.</string>

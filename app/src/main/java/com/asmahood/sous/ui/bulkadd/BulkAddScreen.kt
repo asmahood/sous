@@ -44,7 +44,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,10 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CategoryFilter
 import com.asmahood.sous.ui.components.DiscardChangesDialog
@@ -75,25 +71,17 @@ import com.asmahood.sous.ui.theme.SousTheme
 import kotlinx.coroutines.launch
 
 /**
- * Bulk add (full-screen route): tick many ingredients from the catalog, by category or search, and
- * add them all at once. [onAdded] gets how many items were added, once.
+ * Bulk add's browse step (full-screen route): tick many ingredients from the catalog, by category
+ * or search; [onReview] opens the review of what's ticked, which saves them all.
  */
 @Composable
 fun BulkAddScreen(
+    viewModel: BulkAddViewModel,
     onClose: () -> Unit,
-    onAdded: (Int) -> Unit,
+    onReview: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: BulkAddViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val currentOnAdded by rememberUpdatedState(onAdded)
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(state.savedCount) {
-        val count = state.savedCount ?: return@LaunchedEffect
-        // Delivered once, and not dropped if it arrives while the screen is still animating in.
-        lifecycle.withResumed {}
-        currentOnAdded(count)
-    }
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
     LaunchedEffect(viewModel) {
@@ -104,8 +92,6 @@ fun BulkAddScreen(
                 } else {
                     resources.getQuantityString(R.plurals.bulk_add_msg_staples_ticked, message.count, message.count)
                 }
-                is BulkAddMessage.CantAdd -> resources.getString(R.string.bulk_add_msg_cant_add, message.names.joinToString(", "))
-                BulkAddMessage.SaveFailed -> resources.getString(R.string.bulk_add_msg_save_failed)
             }
             // A new message replaces the one showing, so a quick second tap doesn't queue.
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -123,7 +109,7 @@ fun BulkAddScreen(
             onToggle = viewModel::onToggle,
             onIncrease = viewModel::onIncrease,
             onDecrease = viewModel::onDecrease,
-            onAdd = viewModel::add,
+            onReview = onReview,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -139,7 +125,7 @@ internal data class BulkAddActions(
     val onToggle: (Long) -> Unit = {},
     val onIncrease: (Long) -> Unit = {},
     val onDecrease: (Long) -> Unit = {},
-    val onAdd: () -> Unit = {},
+    val onReview: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,7 +138,7 @@ internal fun BulkAddScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var confirmingDiscard by rememberSaveable { mutableStateOf(false) }
-    val hasTicks = state.tickedCount > 0 && state.savedCount == null
+    val hasTicks = state.tickedCount > 0
     val close = { if (hasTicks) confirmingDiscard = true else actions.onClose() }
     // System back and the back swipe; the close button goes through `close` too.
     BackHandler(enabled = hasTicks) { close() }
@@ -186,7 +172,7 @@ internal fun BulkAddScreen(
                 scrollBehavior = scrollBehavior,
             )
         },
-        bottomBar = { AddBar(state, actions.onAdd) },
+        bottomBar = { ReviewBar(state, actions.onReview) },
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             SearchField(query = query, onQueryChange = actions.onQueryChange)
@@ -210,20 +196,20 @@ internal fun BulkAddScreen(
 }
 
 @Composable
-private fun AddBar(state: BulkAddUiState, onAdd: () -> Unit) {
+private fun ReviewBar(state: BulkAddUiState, onReview: () -> Unit) {
     Surface(tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             HorizontalDivider()
             Button(
-                onClick = onAdd,
-                enabled = state.canAdd,
+                onClick = onReview,
+                enabled = state.canReview,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
                     if (state.tickedCount == 0) {
                         stringResource(R.string.bulk_add_add_none)
                     } else {
-                        pluralStringResource(R.plurals.bulk_add_add, state.tickedCount, state.tickedCount)
+                        pluralStringResource(R.plurals.bulk_add_review, state.tickedCount, state.tickedCount)
                     },
                 )
             }

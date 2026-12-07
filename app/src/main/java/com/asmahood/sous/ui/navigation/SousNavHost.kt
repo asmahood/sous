@@ -41,7 +41,6 @@ import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
 import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
-import com.asmahood.sous.ui.bulkadd.BulkAddScreen
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
@@ -207,13 +206,7 @@ fun SousNavHost(
                     viewModel = viewModel,
                 )
             }
-            composable<BulkAdd> {
-                BulkAddScreen(
-                    onClose = dropUnlessResumed { navController.popBackStack() },
-                    // Back to the Kitchen tab, which lists the new items and says how many.
-                    onAdded = { count -> navController.returnBulkAdded(count) },
-                )
-            }
+            bulkAddGraph(navController)
             composable<ItemDetail> {
                 ItemDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
