@@ -792,9 +792,9 @@ class RecipeFormViewModel @Inject constructor(
      */
     private suspend fun learnUnits(state: RecipeFormUiState) {
         state.form.lines.mapNotNull { it.unitPrompt }.distinctBy { it.key }.forEach { prompt ->
-            val factor = UnitPrompt.parseAnswer(state.unitAnswers[prompt.key]) ?: return@forEach
+            val answer = UnitPrompt.parseAnswer(state.unitAnswers[prompt.key]) ?: return@forEach
             try {
-                catalog.learnUnit(prompt.ingredientId, prompt.unit, factor)
+                catalog.learnUnit(prompt.ingredientId, prompt.unit, prompt.factorFor(answer))
             } catch (e: SQLiteException) {
                 // Skipped; see above.
             }

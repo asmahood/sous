@@ -469,6 +469,28 @@ class RecipeFormScreenTest {
     }
 
     @Test
+    fun `a weight of a counted ingredient asks how much one item weighs`() {
+        val grams = UnitPrompt(ingredientId = 8, ingredientName = "Canned kidney beans", unit = "g", baseUnit = BaseUnit.EACH, eachUnitName = "can")
+        show(broccoliForm(grams, mapOf(grams.key to "400")))
+
+        composeRule.onNodeWithText("Canned kidney beans is tracked by count. Save an equivalent for future recipes:")
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 can ≈").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("g").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 g ≈").assertDoesNotExist()
+        unitField("How many g is 1 can of Canned kidney beans?").performScrollTo().assertTextContains("400")
+    }
+
+    @Test
+    fun `a counted ingredient without an each unit asks per item`() {
+        val grams = UnitPrompt(ingredientId = 9, ingredientName = "Dumplings", unit = "g", baseUnit = BaseUnit.EACH)
+        show(broccoliForm(grams))
+
+        composeRule.onNodeWithText("1 item ≈").performScrollTo().assertIsDisplayed()
+        unitField("How many g is 1 item of Dumplings?").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun `a row whose unit converts asks nothing`() {
         show(broccoliForm(prompt = null))
 

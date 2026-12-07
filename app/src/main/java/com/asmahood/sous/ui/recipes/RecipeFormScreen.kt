@@ -927,7 +927,8 @@ private fun StepField(
 
 /**
  * "1 cup ≈ [   ] g": asks once for the equivalent of a unit the row's ingredient can't convert,
- * which is saved to the ingredient with the recipe. Answering is optional.
+ * which is saved to the ingredient with the recipe. Answering is optional. A weight or volume of a
+ * counted ingredient is asked per item instead: "1 can ≈ [   ] g" ([UnitPrompt.perEach]).
  */
 @Composable
 private fun UnitPromptRow(prompt: UnitPrompt, answer: String, onAnswerChange: (String) -> Unit) {
@@ -947,7 +948,12 @@ private fun UnitPromptRow(prompt: UnitPrompt, answer: String, onAnswerChange: (S
     } else {
         stringResource(R.string.recipe_line_unit_prompt_hint, prompt.ingredientName, baseName)
     }
-    val description = stringResource(R.string.recipe_line_unit_prompt_description, baseName, prompt.unit, prompt.ingredientName)
+    // Per item, the sides swap: "1 can ≈ [ ] g" asks how many g one can is.
+    val itemLabel = prompt.eachUnitName ?: stringResource(R.string.recipe_line_unit_item)
+    val askedUnit = if (prompt.perEach) itemLabel else prompt.unit
+    val answerLabel = if (prompt.perEach) prompt.unit else baseLabel
+    val answerName = if (prompt.perEach) prompt.unit else baseName
+    val description = stringResource(R.string.recipe_line_unit_prompt_description, answerName, askedUnit, prompt.ingredientName)
     Column(Modifier.padding(top = 4.dp)) {
         Text(
             text = hint,
@@ -956,7 +962,7 @@ private fun UnitPromptRow(prompt: UnitPrompt, answer: String, onAnswerChange: (S
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = stringResource(R.string.recipe_line_unit_prompt, prompt.unit),
+                text = stringResource(R.string.recipe_line_unit_prompt, askedUnit),
                 style = MaterialTheme.typography.bodyLarge,
             )
             OutlinedTextField(
@@ -969,7 +975,7 @@ private fun UnitPromptRow(prompt: UnitPrompt, answer: String, onAnswerChange: (S
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
             )
-            Text(text = baseLabel, style = MaterialTheme.typography.bodyLarge)
+            Text(text = answerLabel, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
@@ -1222,6 +1228,25 @@ private fun RecipeFormUnitPromptPreview() {
             ),
             isDirty = true,
             unitAnswers = mapOf(prompt.key to "90"),
+        ),
+    )
+}
+
+@PreviewLightDark
+@Composable
+private fun RecipeFormPerEachUnitPromptPreview() {
+    val prompt = UnitPrompt(ingredientId = 8, ingredientName = "Canned kidney beans", unit = "g", baseUnit = BaseUnit.EACH, eachUnitName = "can")
+    Preview(
+        RecipeFormUiState(
+            form = RecipeFormFields(
+                name = "Chili",
+                servings = "4",
+                lines = listOf(
+                    IngredientLineRow(0, "800 g canned kidney beans", link = LineLink(8, "Canned kidney beans"), unitPrompt = prompt),
+                ),
+            ),
+            isDirty = true,
+            unitAnswers = mapOf(prompt.key to "400"),
         ),
     )
 }

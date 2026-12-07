@@ -245,6 +245,7 @@
     <string name="recipe_line_unit_g">g</string>
     <string name="recipe_line_unit_ml">ml</string>
     <string name="recipe_line_unit_each">each</string>
+    <string name="recipe_line_unit_item">item</string>
     <string name="recipe_line_unit_grams">grams</string>
     <string name="recipe_line_unit_millilitres">millilitres</string>
     <string name="recipe_line_unit_items">items</string>

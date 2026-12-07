@@ -20,6 +20,8 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.Tag
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.units.ConversionResult
+import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.tags.FakeTagRepository
@@ -1095,6 +1097,7 @@ class RecipeFormViewModelTest {
     private val broccoli = ingredient(5, "Broccoli", produce)
     private val egg = ingredient(6, "Egg", produce).copy(baseUnit = BaseUnit.EACH, eachUnitName = "egg")
     private val paprika = ingredient(7, "Paprika", pantry).copy(trackingMode = TrackingMode.LEVEL)
+    private val cannedBeans = ingredient(8, "Canned kidney beans", pantry).copy(baseUnit = BaseUnit.EACH, eachUnitName = "can")
 
     private fun detail(ingredient: Ingredient, vararg units: Pair<String, Double>) = IngredientDetail(
         ingredient = ingredient,
@@ -1108,13 +1111,29 @@ class RecipeFormViewModelTest {
     private val broccoliDetail = detail(broccoli, "head" to 300.0)
     private val cupOfBroccoli = UnitPrompt(broccoli.id, "Broccoli", "cup", BaseUnit.GRAM)
 
-    /** [stockCatalog] plus Broccoli (grams, with a head unit), with their details; one row per text. */
+    /**
+     * [stockCatalog] plus Broccoli (grams, with a head unit) and Canned kidney beans (by the can),
+     * with their details; one row per text.
+     */
     private fun TestScope.unitForm(vararg texts: String): Pair<RecipeFormViewModel, List<Long>> {
         stockCatalog()
         catalog.catalog.value = catalog.catalog.value.map {
-            if (it.category == produce) it.copy(ingredients = it.ingredients + broccoli) else it
+            when (it.category) {
+                produce -> it.copy(ingredients = it.ingredients + broccoli)
+                pantry -> it.copy(ingredients = it.ingredients + cannedBeans)
+                else -> it
+            }
         }
-        catalog.details.value = mapOf(broccoli.id to broccoliDetail, butter.id to detail(butter, "tbsp" to 14.0))
+        catalog.details.value = mapOf(
+            broccoli.id to broccoliDetail,
+            butter.id to detail(butter, "tbsp" to 14.0),
+            cannedBeans.id to detail(cannedBeans),
+        )
+        return unitFormRows(*texts)
+    }
+
+    /** A new form over the current catalog, one row per text. */
+    private fun TestScope.unitFormRows(vararg texts: String): Pair<RecipeFormViewModel, List<Long>> {
         val vm = viewModel()
         val ids = texts.map { vm.addLine(it) }
         advanceUntilIdle()
@@ -1169,6 +1188,46 @@ class RecipeFormViewModelTest {
         assertEquals(cupOfBroccoli, promptFor("cups", broccoliDetail))
         assertEquals(UnitPrompt(broccoli.id, "Broccoli", "ml", BaseUnit.GRAM), promptFor("mL", broccoliDetail))
         assertEquals(UnitPrompt(egg.id, "Egg", "dozen", BaseUnit.EACH, "egg"), promptFor("dozen", detail(egg)))
+    }
+
+    @Test
+    fun `a weight or volume of a counted ingredient asks per item, other prompts ask per line unit`() {
+        val promptFor = RecipeFormViewModel::unitPromptFor
+        val grams = promptFor("g", detail(cannedBeans))!!
+        assertEquals(UnitPrompt(cannedBeans.id, "Canned kidney beans", "g", BaseUnit.EACH, "can"), grams)
+        assertTrue(grams.perEach)
+        assertTrue(promptFor("cups", detail(cannedBeans))!!.perEach)
+        assertFalse(promptFor("dozen", detail(egg))!!.perEach)
+        assertFalse(cupOfBroccoli.perEach)
+    }
+
+    @Test
+    fun `a per item answer is saved as the fraction of an item one line unit is`() {
+        val grams = UnitPrompt(cannedBeans.id, "Canned kidney beans", "g", BaseUnit.EACH, "can")
+        assertEquals(0.0025, grams.factorFor(400.0), 1e-15)
+        assertEquals(90.0, cupOfBroccoli.factorFor(90.0), 0.0)
+        assertEquals(12.0, UnitPrompt(egg.id, "Egg", "dozen", BaseUnit.EACH, "egg").factorFor(12.0), 0.0)
+    }
+
+    @Test
+    fun `a counted ingredient's answer converts the line and isn't asked again`() = runTest {
+        val (vm, ids) = unitForm("800 g canned kidney beans")
+        val prompt = vm.row(ids.single()).unitPrompt!!
+        assertEquals(LineLink(cannedBeans.id, "Canned kidney beans"), vm.row(ids.single()).link)
+        assertTrue(prompt.perEach)
+
+        vm.onUnitAnswerChange(prompt.key, "400")
+        vm.save()
+        advanceUntilIdle()
+
+        val learned = catalog.learnedUnits.single()
+        assertEquals(cannedBeans.id to "g", learned.ingredientId to learned.unit)
+        assertEquals(0.0025, learned.factor, 1e-15)
+        val units = catalog.details.value.getValue(cannedBeans.id).units
+        assertEquals(2.0, (UnitConverter.toBase(800.0, "g", cannedBeans, units) as ConversionResult.Converted).amount, 1e-12)
+
+        val (next, nextIds) = unitFormRows("800 g canned kidney beans", "1 kg canned kidney beans")
+        assertEquals(listOf(null, null), nextIds.map { next.row(it).unitPrompt })
     }
 
     @Test
