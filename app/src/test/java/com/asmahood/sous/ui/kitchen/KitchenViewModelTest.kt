@@ -39,6 +39,10 @@ class KitchenViewModelTest {
         KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
     }
 
+    private val meat = CategoryRef(1, "Meat", 1)
+    private val produce = CategoryRef(2, "Produce", 0)
+    private val pantry = CategoryRef(3, "Pantry staples", 5)
+
     private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
         val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
         block()
@@ -73,10 +77,11 @@ class KitchenViewModelTest {
         location: Location = Location.FRIDGE,
         baseUnit: BaseUnit = BaseUnit.GRAM,
         eachUnitName: String? = null,
+        category: CategoryRef = meat,
     ) = InventoryEntry.Ingredient(
         ingredientId = id,
         name = name,
-        category = CategoryRef(1, "Meat", 1),
+        category = category,
         location = location,
         baseUnit = baseUnit,
         eachUnitName = eachUnitName,
@@ -138,13 +143,13 @@ class KitchenViewModelTest {
             leftover(40, "Chili", 2.0, null),
         )
 
-        assertNull(row(0).itemId)
-        assertFalse(row(0).opened)
-        assertEquals(20L, row(1).itemId)
-        assertTrue(row(1).opened)
-        assertEquals(30L, row(2).itemId)
-        assertFalse(row(2).opened)
-        assertEquals(40L, (state.rows[3] as KitchenRow.Leftover).itemId)
+        assertEquals(40L, (state.rows[0] as KitchenRow.Leftover).itemId)
+        assertNull(row(1).itemId)
+        assertFalse(row(1).opened)
+        assertEquals(20L, row(2).itemId)
+        assertTrue(row(2).opened)
+        assertEquals(30L, row(3).itemId)
+        assertFalse(row(3).opened)
     }
 
     @Test
@@ -300,5 +305,164 @@ class KitchenViewModelTest {
         assertEquals(UseByStatus.USE_SOON, rows[0].useBy?.status)
         assertNull(rows[1].useBy)
         assertEquals(Location.FRIDGE, rows[0].location)
+    }
+    private fun names() = state.rows.map { it.name }
+
+    @Test
+    fun `sorts by category by default, Leftovers first, then categories in store order`() = runWithState {
+        emitAll(
+            ingredient(1, "Apples", listOf(batch(1, amount = 500.0)), category = produce),
+            leftover(2, "Chili", 2.0, today.plusDays(2)),
+            ingredient(3, "Chicken", listOf(batch(3, amount = 500.0, useBy = today))),
+            ingredient(4, "Rice", listOf(batch(4, amount = 1000.0)), category = pantry),
+            ingredient(5, "Salt", listOf(batch(5, level = Level.OUT)), Location.PANTRY, category = pantry),
+            ingredient(6, "Spinach", listOf(batch(6, amount = 100.0)), category = produce),
+        )
+
+        assertEquals(KitchenSort.CATEGORY, state.sort)
+        assertEquals(
+            listOf(SectionHeader.Leftovers, SectionHeader.Category("Produce"), SectionHeader.Category("Meat"), SectionHeader.Category("Pantry staples")),
+            state.sections.map { it.header },
+        )
+        assertEquals(
+            listOf(listOf("Chili"), listOf("Apples", "Spinach"), listOf("Chicken"), listOf("Rice", "Salt")),
+            state.sections.map { section -> section.rows.map { it.name } },
+        )
+        assertEquals(state.sections.size, state.sections.map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun `categories with the same sort order are ordered by name`() = runWithState {
+        emitAll(
+            ingredient(1, "Tofu", listOf(batch(1, amount = 1.0)), category = CategoryRef(9, "Vegan", 3)),
+            ingredient(2, "Bread", listOf(batch(2, amount = 1.0)), category = CategoryRef(8, "Bakery", 3)),
+        )
+
+        assertEquals(listOf(SectionHeader.Category("Bakery"), SectionHeader.Category("Vegan")), state.sections.map { it.header })
+    }
+
+    @Test
+    fun `sorting by use-by puts the soonest first, then never-expiring, then Out staples`() = runWithState {
+        emitAll(
+            ingredient(1, "Apples", listOf(batch(1, amount = 500.0, useBy = today.plusDays(10))), category = produce),
+            leftover(2, "Chili", 2.0, today.plusDays(2)),
+            ingredient(3, "Honey", listOf(batch(3, amount = 500.0, useBy = null)), category = pantry),
+            ingredient(4, "Mustard", listOf(batch(4, level = Level.OUT, useBy = today.minusDays(9))), category = pantry),
+            ingredient(5, "Rice", listOf(batch(5, amount = 1000.0, useBy = null)), category = pantry),
+            ingredient(6, "Salt", listOf(batch(6, level = Level.OUT, useBy = null)), category = pantry),
+            ingredient(7, "Spinach", listOf(batch(7, amount = 100.0, useBy = today.minusDays(1))), category = produce),
+            ingredient(8, "Yogurt", listOf(batch(8, amount = 500.0, useBy = today.plusDays(2)))),
+        )
+
+        viewModel.onSortChange(KitchenSort.USE_BY)
+
+        assertEquals(KitchenSort.USE_BY, state.sort)
+        assertEquals(1, state.sections.size)
+        assertNull(state.sections.single().header)
+        assertEquals(listOf("Spinach", "Chili", "Yogurt", "Apples", "Honey", "Rice", "Mustard", "Salt"), names())
+    }
+
+    @Test
+    fun `use-by sort uses an ingredient's earliest batch`() = runWithState {
+        emitAll(
+            ingredient(1, "Chicken", listOf(batch(1, amount = 400.0, useBy = today.plusDays(1)), batch(2, amount = 1.0, useBy = today.plusDays(9)))),
+            ingredient(2, "Beef", listOf(batch(3, amount = 400.0, useBy = today.plusDays(3)))),
+        )
+
+        viewModel.onSortChange(KitchenSort.USE_BY)
+
+        assertEquals(listOf("Chicken", "Beef"), names())
+    }
+
+    @Test
+    fun `an empty kitchen has no sections in either sort`() = runWithState {
+        emitAll()
+        assertEquals(emptyList<KitchenSection>(), state.sections)
+
+        viewModel.onSortChange(KitchenSort.USE_BY)
+        assertEquals(emptyList<KitchenSection>(), state.sections)
+    }
+
+    @Test
+    fun `the sort stays when switching tabs and is saved and restored`() {
+        runWithState {
+            viewModel.onSortChange(KitchenSort.USE_BY)
+            viewModel.onSelectTab(KitchenTab.PANTRY)
+            inventory.inventory(Location.PANTRY).emit(emptyList())
+            assertEquals(KitchenSort.USE_BY, state.sort)
+        }
+
+        val restored = KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
+        assertEquals(KitchenSort.USE_BY, restored.uiState.value.sort)
+    }
+
+    @Test
+    fun `searching passes the trimmed query for the selected location`() = runWithState {
+        emitAll()
+        assertEquals(listOf(""), inventory.requestedQueries)
+
+        viewModel.onOpenSearch()
+        assertTrue(state.searching)
+        viewModel.onQueryChange(" chi ")
+
+        assertEquals(" chi ", viewModel.query)
+        assertEquals(null to "chi", inventory.requested.last() to inventory.requestedQueries.last())
+
+        viewModel.onSelectTab(KitchenTab.FRIDGE)
+        assertEquals(Location.FRIDGE to "chi", inventory.requested.last() to inventory.requestedQueries.last())
+    }
+
+    @Test
+    fun `typing keeps the current rows until the results arrive, and results keep the sort`() = runWithState {
+        val chili = leftover(2, "Chili", 2.0, null)
+        val chicken = ingredient(1, "Chicken", listOf(batch(1, amount = 500.0)))
+        emitAll(chicken, chili, ingredient(3, "Apples", listOf(batch(3, amount = 1.0)), category = produce))
+
+        viewModel.onOpenSearch()
+        viewModel.onQueryChange("chi")
+        assertTrue("no loading for a new query", state.isLoaded)
+
+        emitAll(chicken, chili)
+        assertEquals("chi", state.query)
+        assertEquals(listOf(SectionHeader.Leftovers, SectionHeader.Category("Meat")), state.sections.map { it.header })
+    }
+
+    @Test
+    fun `no matches is an empty list carrying the query`() = runWithState {
+        emitAll(ingredient(1, "Chicken", listOf(batch(1, amount = 500.0))))
+
+        viewModel.onOpenSearch()
+        viewModel.onQueryChange("saffron ")
+        emitAll()
+
+        assertTrue(state.isLoaded)
+        assertEquals("saffron", state.query)
+        assertEquals(emptyList<KitchenSection>(), state.sections)
+    }
+
+    @Test
+    fun `closing search clears the query and shows the full list`() = runWithState {
+        emitAll()
+        viewModel.onOpenSearch()
+        viewModel.onQueryChange("chi")
+
+        viewModel.onCloseSearch()
+
+        assertFalse(state.searching)
+        assertEquals("", viewModel.query)
+        assertEquals("", inventory.requestedQueries.last())
+        assertEquals("", state.query)
+    }
+
+    @Test
+    fun `an open search is saved and restored`() {
+        runWithState {
+            viewModel.onOpenSearch()
+            viewModel.onQueryChange("chi")
+        }
+
+        val restored = KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
+        assertTrue(restored.uiState.value.searching)
+        assertEquals("chi", restored.query)
     }
 }

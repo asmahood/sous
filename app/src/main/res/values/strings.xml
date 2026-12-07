@@ -315,6 +315,16 @@
     <string name="kitchen_empty_freezer_title">Nothing in the freezer yet</string>
     <string name="kitchen_empty_all_title">Your kitchen is empty</string>
     <string name="kitchen_empty_body">Items you add show up here with their use-by dates.</string>
+    <string name="kitchen_action_search">Search</string>
+    <string name="kitchen_action_close_search">Close search</string>
+    <string name="kitchen_search_hint">Search your kitchen</string>
+    <string name="kitchen_action_sort">Sort</string>
+    <string name="kitchen_sort_category">Category</string>
+    <string name="kitchen_sort_use_by">Use-by date</string>
+    <string name="kitchen_section_leftovers">Leftovers</string>
+    <string name="kitchen_no_matches_title">Nothing matches “%s”</string>
+    <string name="kitchen_no_matches_body">Try another name, or check the other locations.</string>
+    <string name="kitchen_no_matches_body_all">Try another name.</string>
 
     <!-- Add item -->
     <string name="add_item_search_prompt">Search for what you’re adding, or add a new ingredient.</string>

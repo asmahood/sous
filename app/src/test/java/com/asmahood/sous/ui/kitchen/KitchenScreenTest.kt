@@ -1,16 +1,25 @@
 package com.asmahood.sous.ui.kitchen
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Level
@@ -42,8 +51,12 @@ class KitchenScreenTest {
     private val toggled = mutableListOf<String>()
     private var addTaps = 0
     private val opened = mutableListOf<Long>()
+    private val sorts = mutableListOf<KitchenSort>()
+    private val queries = mutableListOf<String>()
+    private var searchOpens = 0
+    private var searchCloses = 0
 
-    private fun show(state: KitchenUiState, addItem: Boolean = false) {
+    private fun show(state: KitchenUiState, addItem: Boolean = false, query: String = state.query) {
         composeRule.setContent {
             SousTheme {
                 KitchenScreen(
@@ -52,6 +65,11 @@ class KitchenScreenTest {
                     onToggleExpanded = { toggled += it },
                     onAddItem = if (addItem) ({ addTaps++ }) else null,
                     onOpenItem = { opened += it },
+                    query = query,
+                    onQueryChange = { queries += it },
+                    onOpenSearch = { searchOpens++ },
+                    onCloseSearch = { searchCloses++ },
+                    onSortChange = { sorts += it },
                 )
             }
         }
@@ -73,8 +91,11 @@ class KitchenScreenTest {
         opened: Boolean = false,
     ) = KitchenRow.Ingredient("ingredient-$name", name, location, quantity, useBy, batches, expanded, itemId, opened)
 
-    private fun loaded(vararg rows: KitchenRow, tab: KitchenTab = KitchenTab.ALL) =
-        KitchenUiState(isLoaded = true, selected = tab, rows = rows.toList())
+    private fun loaded(vararg rows: KitchenRow, tab: KitchenTab = KitchenTab.ALL) = KitchenUiState(
+        isLoaded = true,
+        selected = tab,
+        sections = if (rows.isEmpty()) emptyList() else listOf(KitchenSection("section-all", null, rows.toList())),
+    )
 
     @Test
     fun `tabs switch location`() {
@@ -244,5 +265,100 @@ class KitchenScreenTest {
         // The extended FAB keeps its label out of the merged tree, so click the label itself.
         composeRule.onNodeWithText(context.getString(R.string.kitchen_action_add_item), useUnmergedTree = true).performClick()
         assertEquals(1, addTaps)
+    }
+    @Test
+    @Config(qualifiers = "+w411dp-h891dp")
+    fun `category sort shows section headers in order`() {
+        show(
+            KitchenUiState(
+                isLoaded = true,
+                sections = listOf(
+                    KitchenSection("section-leftovers", SectionHeader.Leftovers, listOf(KitchenRow.Leftover("leftover-1", "Chili", null, "2", null, 1))),
+                    KitchenSection("section-category-2", SectionHeader.Category("Produce"), listOf(ingredient("Apples"))),
+                    KitchenSection("section-category-1", SectionHeader.Category("Meat"), listOf(ingredient("Chicken"))),
+                ),
+            ),
+        )
+
+        fun header(text: String) = hasText(text) and isHeading()
+        val nodes = listOf(
+            header(context.getString(R.string.kitchen_section_leftovers)),
+            hasText("Chili") and hasClickAction(),
+            header("Produce"),
+            hasText("Apples"),
+            header("Meat"),
+            hasText("Chicken"),
+        )
+        val tops = nodes.map { composeRule.onNode(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops.sorted(), tops)
+    }
+
+    @Test
+    fun `the sort menu marks the current order and picks another`() {
+        show(loaded(ingredient("Apples")).copy(sort = KitchenSort.CATEGORY))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_sort)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_sort_category)).assertIsSelected()
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_sort_use_by)).assertIsNotSelected().performClick()
+
+        assertEquals(listOf(KitchenSort.USE_BY), sorts)
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_sort_use_by)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the search action opens search`() {
+        show(loaded(ingredient("Apples")))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_search)).performClick()
+
+        assertEquals(1, searchOpens)
+    }
+
+    @Test
+    fun `while searching, typing, clearing and back reach the view model`() {
+        show(loaded(ingredient("Chicken")).copy(searching = true, query = "chi"), query = "chi")
+
+        composeRule.onNodeWithText(context.getString(R.string.tab_kitchen)).assertDoesNotExist()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("chick")
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_clear_search)).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_close_search)).performClick()
+
+        assertEquals(listOf("chick", ""), queries)
+        assertEquals(1, searchCloses)
+    }
+
+    @Test
+    fun `search results still open items and keep add item`() {
+        show(loaded(ingredient("Chicken", itemId = 7)).copy(searching = true, query = "chi"), addItem = true, query = "chi")
+
+        composeRule.onNodeWithText("Chicken").performClick()
+
+        assertEquals(listOf(7L), opened)
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_action_add_item), useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `no matches names the search instead of the empty kitchen`() {
+        show(loaded(tab = KitchenTab.FRIDGE).copy(searching = true, query = "saffron"), query = "saffron")
+
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_no_matches_title, "saffron")).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_no_matches_body)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_empty_fridge_title)).assertDoesNotExist()
+    }
+    @Test
+    fun `a new search starts the list at the top`() {
+        val rows = (1..30).map { ingredient("Item $it", itemId = it.toLong()) }
+        var state by mutableStateOf(loaded(*rows.toTypedArray()).copy(searching = true, query = "item"))
+        composeRule.setContent {
+            SousTheme {
+                KitchenScreen(state = state, onSelectTab = {}, onToggleExpanded = {}, onAddItem = null, onOpenItem = {})
+            }
+        }
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(25)
+        composeRule.onNodeWithText("Item 1").assertDoesNotExist()
+
+        state = state.copy(query = "")
+
+        composeRule.onNodeWithText("Item 1").assertIsDisplayed()
     }
 }

@@ -12,9 +12,35 @@ data class KitchenUiState(
     /** False until the selected tab's inventory has loaded. */
     val isLoaded: Boolean = false,
     val selected: KitchenTab = KitchenTab.ALL,
-    /** One row per ingredient and location, and one per leftover, in the repository's order. */
-    val rows: List<KitchenRow> = emptyList(),
-)
+    val sort: KitchenSort = KitchenSort.CATEGORY,
+    /** True while the top bar shows the search field. */
+    val searching: Boolean = false,
+    /** The trimmed search the shown list was loaded for; blank when not narrowed. */
+    val query: String = "",
+    /** The list in [sort] order: one section per category (Leftovers first), or a single headerless one. */
+    val sections: List<KitchenSection> = emptyList(),
+) {
+    /** Every row in display order. */
+    val rows: List<KitchenRow> get() = sections.flatMap { it.rows }
+}
+
+/** How the list is ordered. */
+enum class KitchenSort {
+    /** Grouped under category headers in store-section order, Leftovers first. */
+    CATEGORY,
+
+    /** Soonest use-by first, then items that never expire, then Out staples. */
+    USE_BY,
+}
+
+/** A run of rows, under [header] unless it is null. */
+data class KitchenSection(val key: String, val header: SectionHeader?, val rows: List<KitchenRow>)
+
+sealed interface SectionHeader {
+    data class Category(val name: String) : SectionHeader
+
+    data object Leftovers : SectionHeader
+}
 
 /** The location switch: one tab per location, and All. */
 enum class KitchenTab(val location: Location?) {
