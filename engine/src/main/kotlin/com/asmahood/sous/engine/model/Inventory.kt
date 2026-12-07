@@ -93,7 +93,7 @@ data class InventoryEvent(
     val discardReason: DiscardReason? = null,
     /** True if the item was flagged "use soon" when this happened. */
     val wasUseSoon: Boolean = false,
-    /** The item as it was before the change, for undo; null for [EventType.ADD]. */
+    /** The item as it was before the change, for undo; null when the event created the item. */
     val itemSnapshot: InventoryItem? = null,
     val actionId: String,
 )
