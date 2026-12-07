@@ -1177,9 +1177,9 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `there's nothing to ask for a count, a level-tracked ingredient or a unit that converts`() {
+    fun `there's nothing to ask for a level-tracked ingredient, a count of a counted one or a unit that converts`() {
         val promptFor = RecipeFormViewModel::unitPromptFor
-        assertNull(promptFor(null, broccoliDetail))
+        assertNull(promptFor(null, detail(paprika)))
         assertNull(promptFor("kg", broccoliDetail))
         assertNull(promptFor("heads", broccoliDetail))
         assertNull(promptFor("tbsp", detail(paprika)))
@@ -1188,6 +1188,64 @@ class RecipeFormViewModelTest {
         assertEquals(cupOfBroccoli, promptFor("cups", broccoliDetail))
         assertEquals(UnitPrompt(broccoli.id, "Broccoli", "ml", BaseUnit.GRAM), promptFor("mL", broccoliDetail))
         assertEquals(UnitPrompt(egg.id, "Egg", "dozen", BaseUnit.EACH, "egg"), promptFor("dozen", detail(egg)))
+    }
+
+    private val wholeBroccoli = UnitPrompt(broccoli.id, "Broccoli", UnitConverter.PLAIN_COUNT_UNIT, BaseUnit.GRAM)
+
+    @Test
+    fun `a line without a unit on a gram or millilitre ingredient asks for one whole item`() {
+        val promptFor = RecipeFormViewModel::unitPromptFor
+        assertEquals(wholeBroccoli, promptFor(null, broccoliDetail))
+        assertEquals(wholeBroccoli, promptFor(" ", broccoliDetail))
+        assertTrue(wholeBroccoli.plainCount)
+        assertFalse(wholeBroccoli.perEach)
+        assertEquals(300.0, wholeBroccoli.factorFor(300.0), 0.0)
+        assertFalse(cupOfBroccoli.plainCount)
+        assertFalse(promptFor("dozen", detail(egg))!!.plainCount)
+
+        val milk = ingredient(9, "Lemon juice", produce).copy(baseUnit = BaseUnit.MILLILITRE)
+        assertEquals(UnitPrompt(milk.id, "Lemon juice", "each", BaseUnit.MILLILITRE), promptFor(null, detail(milk)))
+    }
+
+    @Test
+    fun `a line without a unit isn't asked once the ingredient has an each unit or one named after it`() {
+        val promptFor = RecipeFormViewModel::unitPromptFor
+        assertNull(promptFor(null, detail(broccoli, "head" to 300.0, "Each" to 350.0)))
+        val chickenBreast = ingredient(9, "Chicken breast", produce)
+        assertNull(promptFor(null, detail(chickenBreast, "breast" to 250.0)))
+        assertEquals(
+            UnitPrompt(chickenBreast.id, "Chicken breast", "each", BaseUnit.GRAM),
+            promptFor(null, detail(chickenBreast, "fillet" to 150.0)),
+        )
+    }
+
+    @Test
+    fun `lines without a unit share one answer, learned as the each unit when the recipe saves`() = runTest {
+        val (vm, ids) = unitForm("1 broccoli", "2 broccoli, in florets", "1 head broccoli")
+        assertEquals(LineLink(broccoli.id, "Broccoli"), vm.row(ids[0]).link)
+        assertEquals(listOf(wholeBroccoli, wholeBroccoli, null), ids.map { vm.row(it).unitPrompt })
+
+        vm.onUnitAnswerChange(wholeBroccoli.key, "350")
+        assertTrue(catalog.learnedUnits.isEmpty())
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(listOf(FakeCatalogRepository.LearnedUnit(broccoli.id, "each", 350.0)), catalog.learnedUnits)
+        val units = catalog.details.value.getValue(broccoli.id).units
+        assertEquals(700.0, (UnitConverter.toBase(2.0, null, broccoli, units) as ConversionResult.Converted).amount, 0.0)
+
+        val (next, nextIds) = unitFormRows("3 broccoli")
+        assertNull(next.row(nextIds.single()).unitPrompt)
+    }
+
+    @Test
+    fun `an unanswered whole item prompt learns nothing`() = runTest {
+        val (vm, _) = unitForm("1 broccoli")
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(1L, vm.uiState.savedId)
+        assertTrue(catalog.learnedUnits.isEmpty())
     }
 
     @Test

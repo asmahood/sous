@@ -7,6 +7,7 @@ import com.asmahood.sous.data.seed.SeedDatabase
 import com.asmahood.sous.data.seed.SeedMerger
 import com.asmahood.sous.data.seed.TestSeed
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
+import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.UnitConverter
 import java.io.File
@@ -45,7 +46,7 @@ class UnitLearningTest {
         suspend fun units(id: Long): List<Triple<String, Double, Boolean>> =
             db.ingredientUnitDao().getForIngredient(id).map { Triple(it.unit, it.factor, it.isSeeded) }
 
-        suspend fun convert(id: Long, amount: Double, unit: String): ConversionResult {
+        suspend fun convert(id: Long, amount: Double, unit: String?): ConversionResult {
             val detail = repository.observeIngredient(id).first()!!
             return UnitConverter.toBase(amount, unit, detail.ingredient, detail.units)
         }
@@ -81,6 +82,19 @@ class UnitLearningTest {
         assertTrue(result is LearnUnitResult.Learned)
         val converted = catalog.convert(id, 2.0, "cups") as ConversionResult.Converted
         assertEquals(180.0, converted.amount, 1e-9)
+    }
+
+    @Test
+    fun `a learned each unit converts lines without a unit`() = withCatalog { catalog ->
+        val id = catalog.idOf("broccoli")
+        assertEquals(ConversionResult.NeedsConversion(null, BaseUnit.GRAM), catalog.convert(id, 2.0, null))
+
+        val result = catalog.repository.learnUnit(id, UnitConverter.PLAIN_COUNT_UNIT, 350.0)
+
+        assertTrue(result is LearnUnitResult.Learned)
+        assertEquals(ConversionResult.Converted(700.0, BaseUnit.GRAM), catalog.convert(id, 2.0, null))
+        assertEquals(ConversionResult.Converted(350.0, BaseUnit.GRAM), catalog.convert(id, 1.0, "each"))
+        assertEquals(LearnUnitResult.AlreadyKnown, catalog.repository.learnUnit(id, UnitConverter.PLAIN_COUNT_UNIT, 400.0))
     }
 
     @Test

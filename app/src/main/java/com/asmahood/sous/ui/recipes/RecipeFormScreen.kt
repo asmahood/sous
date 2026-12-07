@@ -115,6 +115,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
+import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.ui.components.DiscardChangesDialog
 import com.asmahood.sous.ui.ingredient.IngredientPickerResults
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
@@ -928,7 +929,8 @@ private fun StepField(
 /**
  * "1 cup ≈ [   ] g": asks once for the equivalent of a unit the row's ingredient can't convert,
  * which is saved to the ingredient with the recipe. Answering is optional. A weight or volume of a
- * counted ingredient is asked per item instead: "1 can ≈ [   ] g" ([UnitPrompt.perEach]).
+ * counted ingredient is asked per item instead: "1 can ≈ [   ] g" ([UnitPrompt.perEach]), and a
+ * row with no unit asks for one whole item: "1 broccoli ≈ [   ] g" ([UnitPrompt.plainCount]).
  */
 @Composable
 private fun UnitPromptRow(prompt: UnitPrompt, answer: String, onAnswerChange: (String) -> Unit) {
@@ -950,10 +952,19 @@ private fun UnitPromptRow(prompt: UnitPrompt, answer: String, onAnswerChange: (S
     }
     // Per item, the sides swap: "1 can ≈ [ ] g" asks how many g one can is.
     val itemLabel = prompt.eachUnitName ?: stringResource(R.string.recipe_line_unit_item)
-    val askedUnit = if (prompt.perEach) itemLabel else prompt.unit
+    // With no unit, the item is the ingredient itself: "1 broccoli ≈ [ ] g".
+    val askedUnit = when {
+        prompt.perEach -> itemLabel
+        prompt.plainCount -> prompt.ingredientName.lowercase()
+        else -> prompt.unit
+    }
     val answerLabel = if (prompt.perEach) prompt.unit else baseLabel
     val answerName = if (prompt.perEach) prompt.unit else baseName
-    val description = stringResource(R.string.recipe_line_unit_prompt_description, answerName, askedUnit, prompt.ingredientName)
+    val description = if (prompt.plainCount) {
+        stringResource(R.string.recipe_line_unit_prompt_description_whole, answerName, askedUnit)
+    } else {
+        stringResource(R.string.recipe_line_unit_prompt_description, answerName, askedUnit, prompt.ingredientName)
+    }
     Column(Modifier.padding(top = 4.dp)) {
         Text(
             text = hint,
@@ -1247,6 +1258,23 @@ private fun RecipeFormPerEachUnitPromptPreview() {
             ),
             isDirty = true,
             unitAnswers = mapOf(prompt.key to "400"),
+        ),
+    )
+}
+
+@PreviewLightDark
+@Composable
+private fun RecipeFormPlainCountUnitPromptPreview() {
+    val prompt = UnitPrompt(ingredientId = 7, ingredientName = "Broccoli", unit = UnitConverter.PLAIN_COUNT_UNIT, baseUnit = BaseUnit.GRAM)
+    Preview(
+        RecipeFormUiState(
+            form = RecipeFormFields(
+                name = "Roast broccoli",
+                servings = "2",
+                lines = listOf(IngredientLineRow(0, "1 broccoli", link = LineLink(7, "Broccoli"), unitPrompt = prompt)),
+            ),
+            isDirty = true,
+            unitAnswers = mapOf(prompt.key to "300"),
         ),
     )
 }

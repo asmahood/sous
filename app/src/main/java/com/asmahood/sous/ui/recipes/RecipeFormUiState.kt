@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
 import com.asmahood.sous.engine.search.IngredientName
 import com.asmahood.sous.engine.units.GlobalUnit
+import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import java.time.LocalDate
 
@@ -23,9 +24,11 @@ data class UnitKey(val ingredientId: Long, val unit: String)
 /**
  * The "1 cup ≈ ___ g" question for a row whose unit doesn't convert to its ingredient's base unit.
  * When the ingredient is counted and the row's unit is a weight or volume ([perEach]), the
- * question is asked the other way round: "1 can ≈ ___ g".
+ * question is asked the other way round: "1 can ≈ ___ g". A row with no unit on a gram or
+ * millilitre ingredient ([plainCount]) asks what one whole item is: "1 broccoli ≈ ___ g".
  *
- * @property unit the row's unit, normalised as the converter reads it
+ * @property unit the row's unit, normalised as the converter reads it; for a [plainCount],
+ *   [UnitConverter.PLAIN_COUNT_UNIT]
  * @property eachUnitName the ingredient's each unit ("egg") when [baseUnit] is each
  */
 data class UnitPrompt(
@@ -43,6 +46,13 @@ data class UnitPrompt(
      * ("1 cup ≈ 90 g", "1 dozen ≈ 12 egg").
      */
     val perEach: Boolean get() = baseUnit == BaseUnit.EACH && GlobalUnit.of(unit) != null
+
+    /**
+     * Whether the row has no unit and the ingredient is tracked by weight or volume: the answer is
+     * how many base units one whole item is ("1 broccoli ≈ 300 g"), saved as the
+     * [UnitConverter.PLAIN_COUNT_UNIT] unit.
+     */
+    val plainCount: Boolean get() = baseUnit != BaseUnit.EACH && unit == UnitConverter.PLAIN_COUNT_UNIT
 
     /**
      * The factor to the base unit that [answer] gives [unit]: the answer itself, or for a

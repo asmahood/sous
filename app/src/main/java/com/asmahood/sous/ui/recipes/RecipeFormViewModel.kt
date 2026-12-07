@@ -865,19 +865,20 @@ class RecipeFormViewModel @Inject constructor(
 
         /**
          * What to ask about a line in [unit] of the ingredient in [detail]: null when the unit
-         * converts to its base unit, and also when there is nothing worth asking. A level-tracked
-         * ingredient has no amounts to convert to, and a plain count (no unit) on a gram or
-         * millilitre ingredient can't be saved as a named unit.
+         * converts to its base unit, and also when there is nothing worth asking, as for a
+         * level-tracked ingredient, which has no amounts to convert to. A plain count (no unit) on a
+         * gram or millilitre ingredient asks for one whole item, saved as
+         * [UnitConverter.PLAIN_COUNT_UNIT].
          */
         fun unitPromptFor(unit: String?, detail: IngredientDetail): UnitPrompt? {
             val ingredient = detail.ingredient
-            if (unit.isNullOrBlank() || ingredient.trackingMode == TrackingMode.LEVEL) return null
+            if (ingredient.trackingMode == TrackingMode.LEVEL) return null
             val result = UnitConverter.toBase(1.0, unit, ingredient, detail.units)
             if (result !is ConversionResult.NeedsConversion) return null
             return UnitPrompt(
                 ingredientId = ingredient.id,
                 ingredientName = ingredient.name,
-                unit = result.unit ?: return null,
+                unit = result.unit ?: UnitConverter.PLAIN_COUNT_UNIT,
                 baseUnit = ingredient.baseUnit,
                 eachUnitName = ingredient.eachUnitName,
             )
