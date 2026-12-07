@@ -205,6 +205,13 @@
     <string name="recipe_type_marinade">Marinade</string>
     <string name="recipe_type_spice_rub_short">Rub</string>
 
+    <string name="recipe_form_add_photo">Add photo</string>
+    <string name="recipe_form_photo">Recipe photo</string>
+    <string name="recipe_form_photo_loading">Adding photo</string>
+    <string name="recipe_form_photo_gallery">Choose from gallery</string>
+    <string name="recipe_form_photo_camera">Take photo</string>
+    <string name="recipe_form_photo_replace">Replace</string>
+    <string name="recipe_form_photo_remove">Remove</string>
     <string name="recipe_form_name">Name</string>
     <string name="recipe_form_type">Type</string>
     <string name="recipe_form_servings">Makes</string>
@@ -268,6 +275,8 @@
     <string name="recipe_form_required">Required</string>
     <string name="recipe_form_ingredients_missing">Add at least one ingredient</string>
     <string name="recipe_form_discard_text">What you’ve entered will be lost.</string>
+    <string name="recipe_msg_photo_failed">Couldn’t add that photo.</string>
+    <string name="recipe_msg_camera_unavailable">Couldn’t open the camera.</string>
     <string name="recipe_msg_save_failed">Couldn’t save the recipe. Try again.</string>
     <string name="recipe_msg_tags_save_failed">The recipe saved, but its cuisines and tags didn’t. Tap Save to try again.</string>
 

@@ -36,6 +36,10 @@ interface RecipeDao {
     @Query("SELECT id, name, type FROM recipe ORDER BY name COLLATE NOCASE, id")
     fun observeSummaries(): Flow<List<RecipeSummary>>
 
+    /** Every photo path a recipe stores. */
+    @Query("SELECT photo_path FROM recipe WHERE photo_path IS NOT NULL")
+    suspend fun getPhotoPaths(): List<String>
+
     @Query("SELECT * FROM recipe WHERE id = :id")
     suspend fun getById(id: Long): RecipeEntity?
 

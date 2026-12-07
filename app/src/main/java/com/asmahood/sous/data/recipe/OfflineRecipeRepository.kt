@@ -201,6 +201,11 @@ class OfflineRecipeRepository @Inject constructor(
         return result
     }
 
+    override suspend fun deleteOrphanPhotos() {
+        val referenced = recipeDao.getPhotoPaths().toSet()
+        photos.deleteUnreferenced(referenced, olderThan = clock.instant() - RecipeRepository.ORPHAN_PHOTO_AGE)
+    }
+
     private suspend fun upcomingDishes(recipeId: Long, today: LocalDate) =
         recipeDao.getUpcomingDishes(recipeId, today, MealStatus.PLANNED, SlotKind.COOK)
 

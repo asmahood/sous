@@ -51,4 +51,11 @@ class FakeRecipeRepository : RecipeRepository {
     override suspend fun upcomingPlannedDays(id: Long): List<LocalDate> = error("not used by these tests")
 
     override suspend fun deleteRecipe(id: Long): DeleteRecipeResult = error("not used by these tests")
+
+    /** How many times [deleteOrphanPhotos] has been called. */
+    var orphanSweeps = 0
+
+    override suspend fun deleteOrphanPhotos() {
+        orphanSweeps++
+    }
 }

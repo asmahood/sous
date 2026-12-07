@@ -2,6 +2,7 @@ package com.asmahood.sous.data.recipe
 
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 
@@ -175,4 +176,16 @@ interface RecipeRepository {
      * ratings stay. Tags no other recipe uses are deleted, and so is the photo file.
      */
     suspend fun deleteRecipe(id: Long): DeleteRecipeResult
+
+    /**
+     * Deletes photo files no recipe stores that are more than [ORPHAN_PHOTO_AGE] old: photos a
+     * form imported but never saved because the app was stopped while it was open. Newer ones are
+     * kept, as a form that's open may still save them.
+     */
+    suspend fun deleteOrphanPhotos()
+
+    companion object {
+        /** How old an unused photo file must be before [deleteOrphanPhotos] deletes it. */
+        val ORPHAN_PHOTO_AGE: Duration = Duration.ofDays(1)
+    }
 }

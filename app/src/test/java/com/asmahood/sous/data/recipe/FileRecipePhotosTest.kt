@@ -1,0 +1,162 @@
+package com.asmahood.sous.data.recipe
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import java.io.File
+import java.time.Instant
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class FileRecipePhotosTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val photos = FileRecipePhotos(context)
+    private val photosDir = File(context.filesDir, RecipePhotos.DIRECTORY)
+    private val captureFile = File(File(context.cacheDir, FileRecipePhotos.CAPTURE_DIRECTORY), "capture.jpg")
+
+    @After
+    fun tearDown() {
+        photosDir.deleteRecursively()
+        captureFile.delete()
+    }
+
+    /** A PNG of [width] x [height] in the cache directory. */
+    private fun image(width: Int, height: Int, name: String = "source.png"): File {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.RED)
+        val file = File(context.cacheDir, name)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return file
+    }
+
+    private fun bounds(path: String): Pair<Int, Int> {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, options)
+        return options.outWidth to options.outHeight
+    }
+
+    private fun photoFiles(): List<File> = photosDir.listFiles()?.toList().orEmpty()
+
+    @Test
+    fun `import saves a JPEG in the photos directory`() = runTest {
+        val path = photos.import(Uri.fromFile(image(400, 300)))
+
+        assertNotNull(path)
+        val file = File(path!!)
+        assertEquals(photosDir, file.parentFile)
+        assertEquals("jpg", file.extension)
+        assertEquals(400 to 300, bounds(path))
+        val header = file.readBytes().take(2)
+        assertEquals(listOf(0xFF.toByte(), 0xD8.toByte()), header)
+    }
+
+    @Test
+    fun `import scales a large photo down to the longest edge allowed`() = runTest {
+        val path = photos.import(Uri.fromFile(image(3000, 1500)))!!
+
+        assertEquals(RecipePhotos.MAX_EDGE_PX to RecipePhotos.MAX_EDGE_PX / 2, bounds(path))
+    }
+
+    @Test
+    fun `import of something that isn't an image returns null and leaves nothing`() = runTest {
+        val notImage = File(context.cacheDir, "notes.txt").apply { writeText("not a photo") }
+
+        assertNull(photos.import(Uri.fromFile(notImage)))
+        assertTrue(photoFiles().isEmpty())
+    }
+
+    @Test
+    fun `each import is a new file`() = runTest {
+        val source = Uri.fromFile(image(10, 10))
+
+        val first = photos.import(source)
+        val second = photos.import(source)
+
+        assertFalse(first == second)
+        assertEquals(2, photoFiles().size)
+    }
+
+    @Test
+    fun `the capture uri is a content uri for the capture file`() {
+        val uri = photos.captureUri()
+
+        assertEquals("content", uri.scheme)
+        assertEquals("${context.packageName}${FileRecipePhotos.AUTHORITY_SUFFIX}", uri.authority)
+        assertTrue(captureFile.parentFile!!.isDirectory)
+    }
+
+    @Test
+    fun `importing the capture imports it and deletes the capture file`() = runTest {
+        captureFile.parentFile!!.mkdirs()
+        image(200, 100).copyTo(captureFile)
+
+        val path = photos.importCapture()
+
+        assertNotNull(path)
+        assertEquals(200 to 100, bounds(path!!))
+        assertFalse(captureFile.exists())
+    }
+
+    @Test
+    fun `a capture that can't be read is deleted too`() = runTest {
+        captureFile.parentFile!!.mkdirs()
+        captureFile.writeText("half a photo")
+
+        assertNull(photos.importCapture())
+        assertFalse(captureFile.exists())
+        assertTrue(photoFiles().isEmpty())
+    }
+
+    @Test
+    fun `importing when there's no capture returns null`() = runTest {
+        assertNull(photos.importCapture())
+    }
+
+    @Test
+    fun `discarding the capture deletes it`() = runTest {
+        captureFile.parentFile!!.mkdirs()
+        captureFile.writeText("cancelled")
+
+        photos.discardCapture()
+
+        assertFalse(captureFile.exists())
+    }
+
+    @Test
+    fun `deleting unreferenced photos keeps referenced and recent ones`() = runTest {
+        photosDir.mkdirs()
+        val now = Instant.parse("2026-12-07T12:00:00Z")
+        val old = now.minusSeconds(3 * 86_400).toEpochMilli()
+        val referenced = File(photosDir, "saved.jpg").apply { writeText("x"); setLastModified(old) }
+        val orphan = File(photosDir, "orphan.jpg").apply { writeText("x"); setLastModified(old) }
+        val recent = File(photosDir, "recent.jpg").apply { writeText("x"); setLastModified(now.toEpochMilli()) }
+
+        photos.deleteUnreferenced(setOf(referenced.path), olderThan = now.minusSeconds(86_400))
+
+        assertTrue(referenced.exists())
+        assertFalse(orphan.exists())
+        assertTrue(recent.exists())
+    }
+
+    @Test
+    fun `deleting unreferenced photos with no photos directory does nothing`() = runTest {
+        photos.deleteUnreferenced(emptySet(), olderThan = Instant.now())
+
+        assertFalse(photosDir.exists())
+    }
+}

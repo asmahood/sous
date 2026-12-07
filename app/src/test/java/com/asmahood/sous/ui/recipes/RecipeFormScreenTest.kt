@@ -74,8 +74,11 @@ class RecipeFormScreenTest {
     private val toggledSuits = mutableListOf<Protein>()
     private val addedTags = mutableListOf<String>()
     private val removedTags = mutableListOf<String>()
+    private var galleryOpens = 0
+    private var cameraOpens = 0
+    private var photoRemovals = 0
 
-    private fun show(state: RecipeFormUiState) {
+    private fun show(state: RecipeFormUiState, canTakePhoto: Boolean = true) {
         composeRule.setContent {
             SousTheme {
                 RecipeFormScreen(
@@ -107,7 +110,11 @@ class RecipeFormScreenTest {
                         onToggleSuits = { toggledSuits += it },
                         onAddTag = { addedTags += it },
                         onRemoveTag = { removedTags += it },
+                        onChooseFromGallery = { galleryOpens++ },
+                        onTakePhoto = { cameraOpens++ },
+                        onRemovePhoto = { photoRemovals++ },
                     ),
+                    canTakePhoto = canTakePhoto,
                 )
             }
         }
@@ -650,5 +657,49 @@ class RecipeFormScreenTest {
 
         composeRule.onNodeWithText(string(R.string.recipe_form_add_cuisine)).performScrollTo().performClick()
         assertEquals(1, cuisineSheetsOpened)
+    }
+
+    @Test
+    fun `Add photo offers the gallery and the camera`() {
+        show(untouched)
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_add_photo)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_form_photo_camera)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_photo_gallery)).performClick()
+        assertEquals(1, galleryOpens)
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_add_photo)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_form_photo_camera)).performClick()
+        assertEquals(1, cameraOpens)
+    }
+
+    @Test
+    fun `without a camera only the gallery is offered`() {
+        show(untouched, canTakePhoto = false)
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_add_photo)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_form_photo_gallery)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(string(R.string.recipe_form_photo_camera)).assertCountEquals(0)
+    }
+
+    @Test
+    fun `with a photo, Replace opens the menu and Remove removes it`() {
+        show(RecipeFormUiState(form = RecipeFormFields(photoPath = "/missing/photo.jpg"), isDirty = true))
+
+        composeRule.onAllNodesWithText(string(R.string.recipe_form_add_photo)).assertCountEquals(0)
+        composeRule.onNodeWithText(string(R.string.recipe_form_photo_replace)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_form_photo_gallery)).performClick()
+        assertEquals(1, galleryOpens)
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_photo_remove)).performClick()
+        assertEquals(1, photoRemovals)
+    }
+
+    @Test
+    fun `an import in progress shows instead of the photo`() {
+        show(RecipeFormUiState(photoImporting = true))
+
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_photo_loading)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(string(R.string.recipe_form_add_photo)).assertCountEquals(0)
     }
 }
