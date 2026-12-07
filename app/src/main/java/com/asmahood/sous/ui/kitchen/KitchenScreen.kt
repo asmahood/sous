@@ -1,13 +1,383 @@
 package com.asmahood.sous.ui.kitchen
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
-import com.asmahood.sous.ui.components.PlaceholderScreen
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.shelflife.UseByLabel
+import com.asmahood.sous.engine.shelflife.UseByStatus
+import com.asmahood.sous.ui.components.Badge
+import com.asmahood.sous.ui.ingredient.locationLabel
+import com.asmahood.sous.ui.theme.SousTheme
+import com.asmahood.sous.ui.theme.extendedColors
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
-/** Kitchen tab home. Placeholder until its screen is built. */
+/**
+ * Kitchen tab home: what is in the pantry, fridge and freezer, with use-by dates.
+ * [onAddItem] shows the Add item button; null hides it until the add screen exists.
+ */
 @Composable
-fun KitchenScreen(modifier: Modifier = Modifier) {
-    PlaceholderScreen(title = stringResource(R.string.tab_kitchen), modifier = modifier)
+fun KitchenScreen(
+    onAddItem: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    viewModel: KitchenViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    KitchenScreen(
+        state = state,
+        onSelectTab = viewModel::onSelectTab,
+        onToggleExpanded = viewModel::onToggleExpanded,
+        onAddItem = onAddItem,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun KitchenScreen(
+    state: KitchenUiState,
+    onSelectTab: (KitchenTab) -> Unit,
+    onToggleExpanded: (String) -> Unit,
+    onAddItem: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            // No scroll behaviour: the bar would tint on scroll while the tabs under it don't.
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(stringResource(R.string.tab_kitchen), modifier = Modifier.semantics { heading() })
+                    },
+                )
+                PrimaryTabRow(selectedTabIndex = state.selected.ordinal) {
+                    KitchenTab.entries.forEach { tab ->
+                        Tab(
+                            selected = tab == state.selected,
+                            onClick = { onSelectTab(tab) },
+                            text = { Text(stringResource(tab.label)) },
+                        )
+                    }
+                }
+            }
+        },
+        floatingActionButton = {
+            if (onAddItem != null) {
+                ExtendedFloatingActionButton(
+                    onClick = onAddItem,
+                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                    text = { Text(stringResource(R.string.kitchen_action_add_item)) },
+                )
+            }
+        },
+    ) { innerPadding ->
+        val contentModifier = Modifier.fillMaxSize().padding(innerPadding)
+        when {
+            !state.isLoaded -> Box(contentModifier, contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            state.rows.isEmpty() -> EmptyKitchen(state.selected, contentModifier)
+            else -> LazyColumn(
+                modifier = contentModifier,
+                // Bottom padding keeps the last row clear of the FAB.
+                contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+            ) {
+                state.rows.forEach { row ->
+                    item(key = row.key) {
+                        when (row) {
+                            is KitchenRow.Ingredient -> IngredientRow(row, onToggle = { onToggleExpanded(row.key) })
+                            is KitchenRow.Leftover -> LeftoverRow(row)
+                        }
+                    }
+                    if (row is KitchenRow.Ingredient && row.expanded) {
+                        items(row.batches, key = { "${row.key}-batch-${it.itemId}" }) { batch -> BatchItem(batch) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IngredientRow(row: KitchenRow.Ingredient, onToggle: () -> Unit) {
+    val details = buildList {
+        add(quantityText(row.quantity))
+        if (row.expandable) add(pluralStringResource(R.plurals.kitchen_batches, row.batches.size, row.batches.size))
+        row.location?.let { add(locationLabel(it)) }
+    }
+    val toggleLabel = stringResource(if (row.expanded) R.string.kitchen_hide_batches else R.string.kitchen_show_batches)
+    ListItem(
+        modifier = if (row.expandable) Modifier.clickable(onClickLabel = toggleLabel, onClick = onToggle) else Modifier,
+        headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Details(details.joinToString(" · "), row.useBy) },
+        trailingContent = if (row.expandable) {
+            @Composable {
+                Icon(
+                    painter = painterResource(if (row.expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
+                    contentDescription = toggleLabel,
+                )
+            }
+        } else {
+            null
+        },
+    )
+}
+
+@Composable
+private fun LeftoverRow(row: KitchenRow.Leftover) {
+    val portions = stringResource(
+        if (row.singlePortion) R.string.kitchen_portion_one else R.string.kitchen_portions,
+        row.portions,
+    )
+    val details = listOfNotNull(portions, row.location?.let { locationLabel(it) })
+    ListItem(
+        headlineContent = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Badge(
+                    text = stringResource(R.string.kitchen_leftovers_badge),
+                    container = MaterialTheme.colorScheme.tertiaryContainer,
+                    content = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+            }
+        },
+        supportingContent = { Details(details.joinToString(" · "), row.useBy) },
+    )
+}
+
+@Composable
+private fun BatchItem(batch: BatchRow) {
+    val text = listOfNotNull(
+        quantityText(batch.quantity),
+        if (batch.opened) stringResource(R.string.kitchen_batch_opened) else null,
+    ).joinToString(" · ")
+    ListItem(
+        modifier = Modifier.padding(start = 24.dp),
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        headlineContent = { Text(text, style = MaterialTheme.typography.bodyMedium) },
+        supportingContent = batch.useBy?.let { useBy -> @Composable { UseByLine(useBy) } },
+    )
+}
+
+/** The amount or level line, and the use-by under it. */
+@Composable
+private fun Details(text: String, useBy: UseByDisplay?) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        useBy?.let { UseByLine(it) }
+    }
+}
+
+/** The relative use-by, coloured by status; use soon and expired also get an icon so colour isn't the only cue. */
+@Composable
+private fun UseByLine(useBy: UseByDisplay) {
+    val (color, icon) = when (useBy.status) {
+        UseByStatus.FINE -> MaterialTheme.colorScheme.onSurfaceVariant to null
+        UseByStatus.USE_SOON -> MaterialTheme.extendedColors.warning.color to
+            (R.drawable.ic_schedule to R.string.kitchen_use_soon)
+        UseByStatus.EXPIRED -> MaterialTheme.colorScheme.error to (R.drawable.ic_error to R.string.kitchen_expired)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        icon?.let { (drawable, description) -> StatusIcon(drawable, description, color) }
+        Text(useByText(useBy.label), color = color, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun StatusIcon(drawable: Int, @StringRes description: Int, tint: Color) {
+    Icon(
+        painter = painterResource(drawable),
+        contentDescription = stringResource(description),
+        tint = tint,
+        modifier = Modifier.size(16.dp),
+    )
+}
+
+@Composable
+private fun quantityText(quantity: Quantity): String = when (quantity) {
+    is Quantity.Amount -> quantity.text
+    is Quantity.AtLevel -> stringResource(quantity.level.label)
+}
+
+/** "Use by today", "Use by Thu · 2 days", "Use by 14 Dec · 9 days", "Expired 3 days ago". */
+@Composable
+internal fun useByText(label: UseByLabel): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return when (label.kind) {
+        UseByLabel.Kind.TODAY -> stringResource(R.string.kitchen_use_by_today)
+        UseByLabel.Kind.TOMORROW -> stringResource(R.string.kitchen_use_by_tomorrow)
+        UseByLabel.Kind.WEEKDAY ->
+            stringResource(R.string.kitchen_use_by_days, label.date.format(DateTimeFormatter.ofPattern("EEE", locale)), label.days)
+        UseByLabel.Kind.DATE ->
+            stringResource(R.string.kitchen_use_by_days, label.date.format(DateTimeFormatter.ofPattern("d MMM", locale)), label.days)
+        UseByLabel.Kind.EXPIRED_YESTERDAY -> stringResource(R.string.kitchen_expired_yesterday)
+        UseByLabel.Kind.EXPIRED_DAYS_AGO -> pluralStringResource(R.plurals.kitchen_expired_days_ago, label.days, label.days)
+    }
+}
+
+@Composable
+private fun EmptyKitchen(tab: KitchenTab, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(horizontal = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_kitchen),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(48.dp),
+        )
+        Text(
+            text = stringResource(tab.emptyTitle),
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(R.string.kitchen_empty_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@get:StringRes
+internal val KitchenTab.emptyTitle: Int
+    get() = when (this) {
+        KitchenTab.PANTRY -> R.string.kitchen_empty_pantry_title
+        KitchenTab.FRIDGE -> R.string.kitchen_empty_fridge_title
+        KitchenTab.FREEZER -> R.string.kitchen_empty_freezer_title
+        KitchenTab.ALL -> R.string.kitchen_empty_all_title
+    }
+
+private val previewToday = LocalDate.of(2026, 12, 7)
+
+private fun previewUseBy(daysLeft: Long, window: Int = 2): UseByDisplay {
+    val date = previewToday.plusDays(daysLeft)
+    return UseByDisplay(UseByStatus.of(date, previewToday, window), UseByLabel.of(date, previewToday)!!)
+}
+
+private val previewRows = listOf(
+    KitchenRow.Ingredient(
+        key = "ingredient-1-FRIDGE",
+        name = "Chicken thigh",
+        location = Location.FRIDGE,
+        quantity = Quantity.Amount("1.2 kg"),
+        useBy = previewUseBy(-1),
+        batches = listOf(
+            BatchRow(10, Quantity.Amount("400 g"), previewUseBy(-1), opened = true),
+            BatchRow(11, Quantity.Amount("800 g"), previewUseBy(1), opened = false),
+        ),
+        expanded = true,
+    ),
+    KitchenRow.Ingredient(
+        key = "ingredient-2-PANTRY",
+        name = "Eggs",
+        location = Location.PANTRY,
+        quantity = Quantity.Amount("6 egg"),
+        useBy = previewUseBy(9),
+        batches = emptyList(),
+        expanded = false,
+    ),
+    KitchenRow.Leftover(
+        key = "leftover-3",
+        name = "Garlic chicken thighs with lemon",
+        location = Location.FRIDGE,
+        portions = "2",
+        useBy = previewUseBy(2),
+    ),
+    KitchenRow.Ingredient(
+        key = "ingredient-4-PANTRY",
+        name = "Olive oil",
+        location = Location.PANTRY,
+        quantity = Quantity.AtLevel(Level.LOW),
+        useBy = previewUseBy(4),
+        batches = emptyList(),
+        expanded = false,
+    ),
+    KitchenRow.Ingredient(
+        key = "ingredient-5-PANTRY",
+        name = "Salt",
+        location = Location.PANTRY,
+        quantity = Quantity.AtLevel(Level.OUT),
+        useBy = null,
+        batches = emptyList(),
+        expanded = false,
+    ),
+)
+
+@PreviewLightDark
+@Composable
+private fun KitchenScreenPreview() {
+    SousTheme {
+        KitchenScreen(KitchenUiState(isLoaded = true, rows = previewRows), {}, {}, onAddItem = {})
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun KitchenScreenFridgePreview() {
+    SousTheme {
+        KitchenScreen(
+            KitchenUiState(
+                isLoaded = true,
+                selected = KitchenTab.FRIDGE,
+                rows = previewRows.filterIsInstance<KitchenRow.Leftover>().map { it.copy(location = null) },
+            ),
+            {},
+            {},
+            onAddItem = null,
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun KitchenScreenEmptyPreview() {
+    SousTheme {
+        KitchenScreen(KitchenUiState(isLoaded = true, selected = KitchenTab.FREEZER), {}, {}, onAddItem = null)
+    }
 }

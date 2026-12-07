@@ -113,7 +113,8 @@ fun SousNavHost(
                 }
             }
             navigation<KitchenGraph>(startDestination = KitchenHome) {
-                composable<KitchenHome> { KitchenScreen() }
+                // Add item (#126) wires onAddItem; the button stays hidden until then.
+                composable<KitchenHome> { KitchenScreen(onAddItem = null) }
             }
             navigation<GroceryGraph>(startDestination = GroceryHome) {
                 composable<GroceryHome> { GroceryScreen() }
