@@ -40,6 +40,8 @@ import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.components.PlaceholderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
+import com.asmahood.sous.ui.kitchen.AddItemScreen
+import com.asmahood.sous.ui.kitchen.AddItemViewModel
 import com.asmahood.sous.ui.kitchen.KitchenScreen
 import com.asmahood.sous.ui.plan.PlanScreen
 import com.asmahood.sous.ui.recipes.RecipeFormScreen
@@ -113,8 +115,9 @@ fun SousNavHost(
                 }
             }
             navigation<KitchenGraph>(startDestination = KitchenHome) {
-                // Add item (#126) wires onAddItem; the button stays hidden until then.
-                composable<KitchenHome> { KitchenScreen(onAddItem = null) }
+                composable<KitchenHome> {
+                    KitchenScreen(onAddItem = dropUnlessResumed { navController.navigate(AddItem) })
+                }
             }
             navigation<GroceryGraph>(startDestination = GroceryHome) {
                 composable<GroceryHome> { GroceryScreen() }
@@ -163,6 +166,21 @@ fun SousNavHost(
                         onBack = dropUnlessResumed { navController.popBackStack() },
                     )
                 }
+            }
+            composable<AddItem> { entry ->
+                val viewModel: AddItemViewModel = hiltViewModel()
+                entry.NewIngredientResultEffect(viewModel::onNewIngredient)
+                AddItemScreen(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
+                    // Back to the Kitchen tab, which lists the new item.
+                    onSaved = { navController.popBackStack() },
+                    onAddNewIngredient = { name ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(NewIngredient(name))
+                        }
+                    },
+                    viewModel = viewModel,
+                )
             }
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
