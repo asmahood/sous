@@ -5,7 +5,10 @@ import com.asmahood.sous.data.inventory.AddItemsResult
 import com.asmahood.sous.data.inventory.InventoryAdd
 import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.data.inventory.MarkOpenedResult
+import com.asmahood.sous.data.inventory.SetUseByResult
 import com.asmahood.sous.engine.model.Location
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -28,4 +31,8 @@ class FakeInventoryRepository : InventoryRepository {
     override suspend fun addItem(add: InventoryAdd): AddItemResult = throw NotImplementedError()
 
     override suspend fun addItems(adds: List<InventoryAdd>): AddItemsResult = throw NotImplementedError()
+
+    override suspend fun setUseBy(itemId: Long, useBy: LocalDate): SetUseByResult = throw NotImplementedError()
+
+    override suspend fun markOpened(itemId: Long, amount: Double?): MarkOpenedResult = throw NotImplementedError()
 }
