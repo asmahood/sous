@@ -171,6 +171,7 @@ class UpdateRecipeTest {
     fun update_badValues_throw() = runTest {
         val id = create()
         assertThrowsIllegalArgument { repository.updateRecipe(id, draft().copy(cookMinutes = -1)) }
+        assertThrowsIllegalArgument { repository.updateRecipe(id, draft().copy(mainProtein = Protein.VEGETABLES)) }
     }
 
     @Test
@@ -255,13 +256,45 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_keepsSuits() = runTest {
-        val id = create()
-        db.recipeDao().insertSuits(listOf(RecipeSuitsEntity(id, Protein.FISH)))
+    fun update_savesMainProteinFromTheDraft() = runTest {
+        val id = create(draft().copy(mainProtein = Protein.CHICKEN))
 
-        repository.updateRecipe(id, draft())
+        repository.updateRecipe(id, draft().copy(mainProtein = Protein.PORK))
 
-        assertEquals(listOf(RecipeSuitsEntity(id, Protein.FISH)), db.recipeDao().getSuits(id))
+        assertEquals(Protein.PORK, db.recipeDao().getById(id)!!.mainProtein)
+    }
+
+    @Test
+    fun update_replacesSuits() = runTest {
+        val rub = draft().copy(type = RecipeType.SPICE_RUB, suits = setOf(Protein.FISH, Protein.CHICKEN))
+        val id = create(rub)
+
+        repository.updateRecipe(id, rub.copy(suits = setOf(Protein.VEGETABLES, Protein.CHICKEN)))
+
+        assertEquals(setOf(Protein.VEGETABLES, Protein.CHICKEN), db.recipeDao().getSuits(id).map { it.protein }.toSet())
+        assertEquals(setOf(Protein.VEGETABLES, Protein.CHICKEN), repository.getRecipeDraft(id)!!.suits)
+    }
+
+    @Test
+    fun update_rubToMain_dropsSuitsAndSavesTheMainProtein() = runTest {
+        val id = create(draft().copy(type = RecipeType.MARINADE, suits = setOf(Protein.FISH), mainProtein = Protein.BEEF))
+        assertNull(db.recipeDao().getById(id)!!.mainProtein)
+
+        repository.updateRecipe(id, draft().copy(type = RecipeType.MAIN, suits = setOf(Protein.FISH), mainProtein = Protein.BEEF))
+
+        assertTrue(db.recipeDao().getSuits(id).isEmpty())
+        assertEquals(Protein.BEEF, db.recipeDao().getById(id)!!.mainProtein)
+    }
+
+    @Test
+    fun getRecipeDraft_returnsMainProteinAndSuits() = runTest {
+        val main = create(draft().copy(mainProtein = Protein.LEGUMES))
+        val rub = create(draft().copy(type = RecipeType.SPICE_RUB, suits = setOf(Protein.LAMB)))
+
+        assertEquals(Protein.LEGUMES, repository.getRecipeDraft(main)!!.mainProtein)
+        assertEquals(emptySet<Protein>(), repository.getRecipeDraft(main)!!.suits)
+        assertNull(repository.getRecipeDraft(rub)!!.mainProtein)
+        assertEquals(setOf(Protein.LAMB), repository.getRecipeDraft(rub)!!.suits)
     }
 
     @Test

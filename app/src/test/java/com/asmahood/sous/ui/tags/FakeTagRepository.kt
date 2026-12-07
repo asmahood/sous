@@ -9,11 +9,14 @@ import com.asmahood.sous.engine.model.Tag
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.map
 
 /**
  * A [TagRepository] a test drives by hand: nothing is listed until [cuisines] and [tags] emit.
  * Renames, merges and deletes are recorded and answered with the `next…` results; counts come from
- * [recipeCounts]. Recipe-editing calls aren't used by the screen and throw.
+ * [recipeCounts]. For the recipe form: [addCuisine] returns the listed cuisine's id or a new one,
+ * [suggestTags] filters [tags] by name, and the recipe writes are recorded in [calls], throwing
+ * [nextRecipeWriteError] once if set. Reading a recipe's cuisines or tags isn't supported.
  */
 class FakeTagRepository : TagRepository {
 
@@ -76,12 +79,40 @@ class FakeTagRepository : TagRepository {
 
     override suspend fun countRecipesWithTag(id: Long): Int = count(id)
 
-    override suspend fun addCuisine(name: String): Long = unused()
+    /** Thrown, then cleared, by the next [setRecipeCuisines] or [setRecipeTags]. */
+    var nextRecipeWriteError: Throwable? = null
+
+    /** Ids handed out by [addCuisine] for names it hasn't seen. */
+    private val addedCuisines = mutableMapOf<String, Long>()
+
+    override suspend fun addCuisine(name: String): Long {
+        calls += "addCuisine($name)"
+        cuisines.replayCache.lastOrNull()?.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { return it.id }
+        return addedCuisines.getOrPut(name.lowercase()) { 1000L + addedCuisines.size }
+    }
+
+    override suspend fun setRecipeCuisines(recipeId: Long, cuisineIds: Set<Long>) {
+        recipeWrite()
+        calls += "setRecipeCuisines($recipeId, ${cuisineIds.sorted()})"
+    }
+
+    override fun suggestTags(query: String, limit: Int): Flow<List<Tag>> =
+        tags.map { all -> all.filter { it.name.contains(query, ignoreCase = true) }.take(limit) }
+
+    override suspend fun setRecipeTags(recipeId: Long, names: List<String>) {
+        recipeWrite()
+        calls += "setRecipeTags($recipeId, $names)"
+    }
+
     override fun observeRecipeCuisines(recipeId: Long): Flow<List<Cuisine>> = unused()
-    override suspend fun setRecipeCuisines(recipeId: Long, cuisineIds: Set<Long>) = unused()
-    override fun suggestTags(query: String, limit: Int): Flow<List<Tag>> = unused()
     override fun observeRecipeTags(recipeId: Long): Flow<List<Tag>> = unused()
-    override suspend fun setRecipeTags(recipeId: Long, names: List<String>) = unused()
+
+    private fun recipeWrite() {
+        nextRecipeWriteError?.let {
+            nextRecipeWriteError = null
+            throw it
+        }
+    }
 
     private suspend fun count(id: Long): Int {
         countGate?.await()

@@ -10,6 +10,7 @@ import com.asmahood.sous.data.recipe.RecipeField.INGREDIENTS
 import com.asmahood.sous.data.recipe.RecipeField.NAME
 import com.asmahood.sous.data.recipe.RecipeField.SERVINGS
 import com.asmahood.sous.data.recipe.RecipeField.TYPE
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
@@ -170,6 +171,28 @@ class CreateRecipeTest {
         assertEquals(listOf("Mix.", "Rest."), steps.map { it.text })
     }
 
+    // --- Main protein and suits ---
+
+    @Test
+    fun `a main or side saves its main protein and no suits`() = runTest {
+        val main = saved(draft().copy(mainProtein = Protein.CHICKEN, suits = setOf(Protein.FISH)))
+        val side = saved(draft(RecipeType.SIDE).copy(mainProtein = Protein.NONE))
+
+        assertEquals(Protein.CHICKEN, db.recipeDao().getById(main)!!.mainProtein)
+        assertEquals(Protein.NONE, db.recipeDao().getById(side)!!.mainProtein)
+        assertEquals(0, count("recipe_suits"))
+    }
+
+    @Test
+    fun `a rub or marinade saves its suits and no main protein`() = runTest {
+        val rub = saved(draft(RecipeType.SPICE_RUB).copy(mainProtein = Protein.BEEF, suits = setOf(Protein.BEEF, Protein.VEGETABLES)))
+        val marinade = saved(draft(RecipeType.MARINADE))
+
+        assertNull(db.recipeDao().getById(rub)!!.mainProtein)
+        assertEquals(setOf(Protein.BEEF, Protein.VEGETABLES), db.recipeDao().getSuits(rub).map { it.protein }.toSet())
+        assertTrue(db.recipeDao().getSuits(marinade).isEmpty())
+    }
+
     // --- Validation ---
 
     @Test
@@ -244,7 +267,12 @@ class CreateRecipeTest {
         assertThrowsIllegalArgument {
             repository.createRecipe(draft().copy(lines = listOf(IngredientLineDraft("garlic", garlic, null, "clove"))))
         }
+        assertThrowsIllegalArgument { repository.createRecipe(draft().copy(mainProtein = Protein.VEGETABLES)) }
+        assertThrowsIllegalArgument {
+            repository.createRecipe(draft(RecipeType.MARINADE).copy(suits = setOf(Protein.NONE)))
+        }
         assertNothingSaved()
+        assertEquals(0, count("recipe_suits"))
     }
 
     // --- Defaults ---

@@ -27,6 +27,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Cuisine
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.theme.SousTheme
@@ -64,6 +66,14 @@ class RecipeFormScreenTest {
     private val stepChanges = mutableListOf<Pair<Long, String>>()
     private val removedSteps = mutableListOf<Long>()
     private val stepMoves = mutableListOf<Pair<Long, Int>>()
+    private var cuisineSheetsOpened = 0
+    private val toggledCuisines = mutableListOf<String>()
+    private val addedCuisines = mutableListOf<String>()
+    private val removedCuisines = mutableListOf<String>()
+    private val proteinChanges = mutableListOf<Protein?>()
+    private val toggledSuits = mutableListOf<Protein>()
+    private val addedTags = mutableListOf<String>()
+    private val removedTags = mutableListOf<String>()
 
     private fun show(state: RecipeFormUiState) {
         composeRule.setContent {
@@ -89,6 +99,14 @@ class RecipeFormScreenTest {
                         onRemoveStep = { removedSteps += it },
                         onStepFocused = { stepsFocused++ },
                         onMoveStep = { id, to -> stepMoves += id to to },
+                        onOpenCuisineSheet = { cuisineSheetsOpened++ },
+                        onToggleCuisine = { toggledCuisines += it },
+                        onAddCuisine = { addedCuisines += it },
+                        onRemoveCuisine = { removedCuisines += it },
+                        onMainProteinChange = { proteinChanges += it },
+                        onToggleSuits = { toggledSuits += it },
+                        onAddTag = { addedTags += it },
+                        onRemoveTag = { removedTags += it },
                     ),
                 )
             }
@@ -548,5 +566,89 @@ class RecipeFormScreenTest {
 
         discardDialog().assertDoesNotExist()
         assertEquals(1, activityBacks)
+    }
+
+    // ---- Cuisine, main protein and tags ----
+
+    private fun string(id: Int, arg: String) = context.getString(id, arg)
+
+    private val tagged = RecipeFormUiState(
+        form = RecipeFormFields(cuisines = listOf("Thai"), tags = listOf("spicy")),
+        suggestedProtein = Protein.BEEF,
+        tagQuery = "wee",
+        tagSuggestions = listOf("weeknight"),
+    )
+
+    @Test
+    fun `a main shows its suggested main protein and no suits`() {
+        show(tagged)
+
+        composeRule.onNodeWithText(string(R.string.protein_beef)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_main_protein_suggested)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_suits)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a picked main protein offers the suggestion back`() {
+        show(tagged.copy(form = tagged.form.copy(mainProtein = Protein.LAMB)))
+
+        composeRule.onNodeWithText(string(R.string.protein_lamb)).performScrollTo().performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_form_main_protein_use_suggestion, string(R.string.protein_beef)))
+            .performClick()
+        assertEquals(listOf<Protein?>(null), proteinChanges)
+    }
+
+    @Test
+    fun `a rub shows suits instead of a main protein`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.SPICE_RUB, suits = setOf(Protein.PORK))))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_main_protein)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.protein_pork)).performScrollTo().assertIsSelected()
+        composeRule.onNodeWithText(string(R.string.protein_vegetables)).performScrollTo().performClick()
+        assertEquals(listOf(Protein.VEGETABLES), toggledSuits)
+    }
+
+    @Test
+    fun `picked cuisines and tags show as chips that remove themselves`() {
+        show(tagged)
+
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_remove_chip, "Thai")).performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_remove_chip, "spicy")).performScrollTo().performClick()
+        assertEquals(listOf("Thai"), removedCuisines)
+        assertEquals(listOf("spicy"), removedTags)
+    }
+
+    @Test
+    fun `a tag suggestion adds that tag`() {
+        show(tagged)
+
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_add_tag_suggestion, "weeknight")).performScrollTo().performClick()
+        assertEquals(listOf("weeknight"), addedTags)
+    }
+
+    @Test
+    fun `the cuisine sheet lists every cuisine and the user's own`() {
+        show(
+            tagged.copy(
+                form = tagged.form.copy(cuisines = listOf("Thai", "Sichuan")),
+                allCuisines = listOf(Cuisine(1, "Italian", true), Cuisine(2, "Thai", true)),
+                cuisineSheetOpen = true,
+            ),
+        )
+
+        composeRule.onNodeWithText("Italian").assertIsNotSelected().performClick()
+        composeRule.onAllNodesWithText("Sichuan").assertCountEquals(2)
+        composeRule.onNodeWithText(string(R.string.recipe_cuisine_own)).performTextReplacement("Nonna's")
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_cuisine_own_add, "Nonna's")).performClick()
+        assertEquals(listOf("Italian"), toggledCuisines)
+        assertEquals(listOf("Nonna's"), addedCuisines)
+    }
+
+    @Test
+    fun `Add cuisine opens the sheet`() {
+        show(tagged)
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_add_cuisine)).performScrollTo().performClick()
+        assertEquals(1, cuisineSheetsOpened)
     }
 }

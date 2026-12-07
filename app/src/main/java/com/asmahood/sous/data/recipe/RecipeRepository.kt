@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.recipe
 
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,10 @@ data class RecipeDraft(
     val lines: List<IngredientLineDraft> = emptyList(),
     /** The method steps, in order. Optional. */
     val steps: List<String> = emptyList(),
+    /** Main and Side only; null means not set. Never [Protein.VEGETABLES], which only Suits use. */
+    val mainProtein: Protein? = null,
+    /** Spice rub and Marinade only: the proteins, or [Protein.VEGETABLES], it works with. Never [Protein.NONE]. */
+    val suits: Set<Protein> = emptySet(),
 )
 
 /** One ingredient row of a [RecipeDraft]. */
@@ -86,6 +91,9 @@ object RecipeDefaults {
      */
     const val LEFTOVERS_KEEP_DAYS = 3
 
+    /** Whether recipes of [type] have a main protein: mains and sides do; rubs and marinades have Suits instead. */
+    fun hasMainProtein(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
+
     /** Whether recipes of [type] have leftovers: mains and sides do, rubs and marinades don't. */
     fun hasLeftovers(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
 
@@ -114,10 +122,14 @@ interface RecipeRepository {
      * - Mains and sides without [RecipeDraft.leftoversKeepDays] get
      *   [RecipeDefaults.LEFTOVERS_KEEP_DAYS]. Rubs and marinades store no leftovers days and
      *   don't freeze well.
+     * - Mains and sides store [RecipeDraft.mainProtein] and no suits; rubs and marinades store
+     *   [RecipeDraft.suits] and no main protein.
+     * - Cuisines and tags aren't part of the draft: save them through the tag repository with the
+     *   new id.
      *
      * @throws IllegalArgumentException for values the form never sends: negative prep or cook
-     *   minutes, leftovers days that aren't positive, a line amount that isn't positive, or a
-     *   unit on a "to taste" line
+     *   minutes, leftovers days that aren't positive, a line amount that isn't positive, a unit
+     *   on a "to taste" line, a main protein of [Protein.VEGETABLES] or suits with [Protein.NONE]
      */
     suspend fun createRecipe(draft: RecipeDraft): SaveRecipeResult
 
@@ -135,8 +147,9 @@ interface RecipeRepository {
      * - Rows whose [IngredientLineDraft.id] is one of the recipe's lines update that line in
      *   place, keeping its id; other rows are added, and saved lines not in the draft deleted.
      *   Steps are replaced.
-     * - Main protein, seasoning, marinating hours, source and creation time are kept; cuisines
-     *   and tags are left to the tag repository.
+     * - Main protein and suits are saved from the draft as [createRecipe] does. Seasoning,
+     *   marinating hours, source and creation time are kept; cuisines and tags are left to the
+     *   tag repository.
      * - Cook history and ratings are unchanged: cooked meals keep the name they were cooked
      *   under. Meals still planned show the new name.
      * - A replaced or removed photo's file is deleted.

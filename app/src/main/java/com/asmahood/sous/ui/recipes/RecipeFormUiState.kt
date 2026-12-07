@@ -5,9 +5,12 @@ import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.recipes.IngredientLineParser
+import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
 import com.asmahood.sous.engine.search.IngredientName
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
@@ -137,12 +140,30 @@ data class RecipeFormFields(
     val lines: List<IngredientLineRow> = emptyList(),
     /** The method steps, in order, blank ones included. */
     val steps: List<StepRow> = emptyList(),
+    /** The cuisines picked, by name, in the order picked. New ones are added to the list on save. */
+    val cuisines: List<String> = emptyList(),
+    /**
+     * The main protein the user picked; null follows the suggestion from the ingredients
+     * ([RecipeFormUiState.suggestedProtein]). Main and Side only; kept like [leftoversKeepDays].
+     */
+    val mainProtein: Protein? = null,
+    /** What a rub or marinade suits. Spice rub and Marinade only; kept like [leftoversKeepDays]. */
+    val suits: Set<Protein> = emptySet(),
+    /** The free-form tags, in the order added. */
+    val tags: List<String> = emptyList(),
 ) {
     /** Whether the leftovers row shows: Main and Side have leftovers, rubs and marinades don't. */
     val hasLeftovers: Boolean get() = RecipeDefaults.hasLeftovers(type)
 
-    /** The draft to save. Blank leftovers days fall back to the repository's default. */
-    fun toDraft(): RecipeDraft = RecipeDraft(
+    /** Whether the Main protein field shows; otherwise Suits does. */
+    val hasMainProtein: Boolean get() = RecipeDefaults.hasMainProtein(type)
+
+    /**
+     * The draft to save, with [suggestedProtein] as the main protein unless the user picked one.
+     * Blank leftovers days fall back to the repository's default. Only the main protein or the
+     * suits go, whichever the type has. Cuisines and tags are saved separately.
+     */
+    fun toDraft(suggestedProtein: Protein): RecipeDraft = RecipeDraft(
         name = name,
         type = type,
         servings = servings.toIntOrNull(),
@@ -154,6 +175,8 @@ data class RecipeFormFields(
         lines = lines.map(IngredientLineRow::toDraft),
         // Blank steps too; the repository drops them.
         steps = steps.map(StepRow::text),
+        mainProtein = if (hasMainProtein) mainProtein ?: suggestedProtein else null,
+        suits = if (hasMainProtein) emptySet() else suits,
     )
 
     /**
@@ -175,6 +198,15 @@ data class RecipeFormFields(
          * [MAX_DIGITS] long. "0" becomes blank, so a field is never zero.
          */
         fun digitsOnly(text: String): String = text.filter { it in '0'..'9' }.trimStart('0').take(MAX_DIGITS)
+
+        /** Proteins a Main or Side can be built around, in menu order: no Vegetables, which only Suits use. */
+        val MAIN_PROTEINS: List<Protein> = Protein.entries - Protein.VEGETABLES
+
+        /** What a rub or marinade can suit: every protein and Vegetables, not None. */
+        val SUITS: List<Protein> = Protein.entries - Protein.NONE
+
+        /** [name] as cuisines and tags store it: trimmed, runs of whitespace made one space. */
+        fun tagName(name: String): String = name.trim().replace(Regex("\\s+"), " ")
     }
 }
 
@@ -201,7 +233,23 @@ data class RecipeFormUiState(
     val focusLineId: Long? = null,
     /** The step whose field should take focus, set when a step is added or Next moves on. */
     val focusStepId: Long? = null,
+    /** The main protein suggested from the linked ingredient rows; see [MainProteinSuggestion]. */
+    val suggestedProtein: Protein = Protein.NONE,
+    /** Every cuisine, seeded and custom, by name, for the cuisine sheet. */
+    val allCuisines: List<Cuisine> = emptyList(),
+    /** Whether the cuisine sheet is open. */
+    val cuisineSheetOpen: Boolean = false,
+    /** The text in the Add a tag field. */
+    val tagQuery: String = "",
+    /** Tags already used elsewhere matching [tagQuery], not yet on this recipe. */
+    val tagSuggestions: List<String> = emptyList(),
     val isSaving: Boolean = false,
     /** The saved recipe's id; set once, after which the screen closes. */
     val savedId: Long? = null,
-)
+) {
+    /** The main protein shown and saved: the user's pick, or else the suggestion. */
+    val mainProtein: Protein get() = form.mainProtein ?: suggestedProtein
+
+    /** Whether [mainProtein] is the suggestion rather than the user's pick. */
+    val followsSuggestion: Boolean get() = form.mainProtein == null
+}

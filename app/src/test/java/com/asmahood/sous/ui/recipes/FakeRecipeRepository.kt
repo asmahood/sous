@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
  * A [RecipeRepository] a test drives by hand: nothing is listed until [summaries] emits, and
- * [createRecipe] records each draft and answers with [nextSaveResult].
+ * [createRecipe] records each draft and answers with [nextSaveResult]; [updateRecipe] records
+ * each and answers Saved.
  */
 class FakeRecipeRepository : RecipeRepository {
 
@@ -37,7 +38,13 @@ class FakeRecipeRepository : RecipeRepository {
 
     override suspend fun getRecipeDraft(id: Long): RecipeDraft? = error("not used by these tests")
 
-    override suspend fun updateRecipe(id: Long, draft: RecipeDraft): SaveRecipeResult? = error("not used by these tests")
+    /** Every recipe id and draft passed to [updateRecipe], in order. */
+    val updatedDrafts = mutableListOf<Pair<Long, RecipeDraft>>()
+
+    override suspend fun updateRecipe(id: Long, draft: RecipeDraft): SaveRecipeResult? {
+        updatedDrafts += id to draft
+        return SaveRecipeResult.Saved(id)
+    }
 
     override suspend fun duplicateRecipe(id: Long): Long? = error("not used by these tests")
 

@@ -249,10 +249,27 @@
     <string name="recipe_step_reorder">Reorder step %1$d</string>
     <string name="recipe_step_move_up">Move up</string>
     <string name="recipe_step_move_down">Move down</string>
+    <string name="recipe_form_tagging">Cuisine &amp; tags</string>
+    <string name="recipe_form_cuisine">Cuisine</string>
+    <string name="recipe_form_add_cuisine">Add cuisine</string>
+    <string name="recipe_form_remove_chip">Remove %1$s</string>
+    <string name="recipe_cuisine_sheet_title">Cuisines</string>
+    <string name="recipe_cuisine_own">Add your own</string>
+    <string name="recipe_cuisine_own_add">Add cuisine %1$s</string>
+    <string name="recipe_form_main_protein">Main protein</string>
+    <string name="recipe_form_main_protein_suggested">Suggested from the ingredients</string>
+    <string name="recipe_form_main_protein_picked">Suggested: %1$s</string>
+    <string name="recipe_form_main_protein_use_suggestion">Use suggestion (%1$s)</string>
+    <string name="recipe_form_suits">Suits</string>
+    <string name="recipe_form_tags">Tags</string>
+    <string name="recipe_form_add_tag">Add a tag</string>
+    <string name="recipe_form_add_tag_suggestion">Add tag %1$s</string>
+    <string name="protein_none">None</string>
     <string name="recipe_form_required">Required</string>
     <string name="recipe_form_ingredients_missing">Add at least one ingredient</string>
     <string name="recipe_form_discard_text">What you’ve entered will be lost.</string>
     <string name="recipe_msg_save_failed">Couldn’t save the recipe. Try again.</string>
+    <string name="recipe_msg_tags_save_failed">The recipe saved, but its cuisines and tags didn’t. Tap Save to try again.</string>
 
     <string name="discard_changes_title">Discard changes?</string>
     <string name="action_discard">Discard</string>

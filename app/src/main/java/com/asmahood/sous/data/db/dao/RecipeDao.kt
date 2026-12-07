@@ -73,6 +73,9 @@ interface RecipeDao {
     @Query("DELETE FROM recipe_step WHERE recipe_id = :recipeId")
     suspend fun deleteSteps(recipeId: Long)
 
+    @Query("DELETE FROM recipe_suits WHERE recipe_id = :recipeId")
+    suspend fun deleteSuits(recipeId: Long)
+
     /** Deletes the recipe; its lines, steps and links cascade and its dishes keep their name. */
     @Query("DELETE FROM recipe WHERE id = :id")
     suspend fun delete(id: Long): Int
