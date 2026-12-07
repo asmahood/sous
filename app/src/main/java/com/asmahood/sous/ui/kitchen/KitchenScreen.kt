@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,7 +20,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -82,6 +87,8 @@ import java.time.format.DateTimeFormatter
  * Kitchen tab home: what is in the pantry, fridge and freezer, with use-by dates, sorted by
  * category or use-by and searchable from the top bar.
  * [onAddItem] shows the Add item button; null hides it until the add screen exists.
+ * [onBulkAdd] shows the Bulk add action in the top bar and on an empty kitchen; null hides it.
+ * [snackbarHostState] shows messages from screens that return here ("Added 5 items").
  * [onOpenItem] opens one item: a row with a single item, a leftover, or a batch of an expanded row.
  */
 @Composable
@@ -89,6 +96,8 @@ fun KitchenScreen(
     onAddItem: (() -> Unit)?,
     onOpenItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onBulkAdd: (() -> Unit)? = null,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     viewModel: KitchenViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -99,6 +108,8 @@ fun KitchenScreen(
         onAddItem = onAddItem,
         onOpenItem = onOpenItem,
         modifier = modifier,
+        onBulkAdd = onBulkAdd,
+        snackbarHostState = snackbarHostState,
         query = viewModel.query,
         onQueryChange = viewModel::onQueryChange,
         onOpenSearch = viewModel::onOpenSearch,
@@ -121,10 +132,13 @@ internal fun KitchenScreen(
     onOpenSearch: () -> Unit = {},
     onCloseSearch: () -> Unit = {},
     onSortChange: (KitchenSort) -> Unit = {},
+    onBulkAdd: (() -> Unit)? = null,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     BackHandler(enabled = state.searching, onBack = onCloseSearch)
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             // No scroll behaviour: the bar would tint on scroll while the tabs under it don't.
             Column {
@@ -136,6 +150,7 @@ internal fun KitchenScreen(
                     onOpenSearch = onOpenSearch,
                     onCloseSearch = onCloseSearch,
                     onSortChange = onSortChange,
+                    onBulkAdd = onBulkAdd,
                 )
                 PrimaryTabRow(selectedTabIndex = state.selected.ordinal) {
                     KitchenTab.entries.forEach { tab ->
@@ -174,7 +189,7 @@ internal fun KitchenScreen(
                 CircularProgressIndicator()
             }
             state.sections.isEmpty() && state.query.isNotEmpty() -> NoMatches(state.query, state.selected, contentModifier)
-            state.sections.isEmpty() -> EmptyKitchen(state.selected, contentModifier)
+            state.sections.isEmpty() -> EmptyKitchen(state.selected, onBulkAdd, contentModifier)
             else -> LazyColumn(
                 modifier = contentModifier,
                 state = listState,
@@ -200,6 +215,7 @@ private fun KitchenTopBar(
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
     onSortChange: (KitchenSort) -> Unit,
+    onBulkAdd: (() -> Unit)?,
 ) {
     if (searching) {
         TopAppBar(
@@ -230,6 +246,14 @@ private fun KitchenTopBar(
                 Text(stringResource(R.string.tab_kitchen), modifier = Modifier.semantics { heading() })
             },
             actions = {
+                if (onBulkAdd != null) {
+                    IconButton(onClick = onBulkAdd) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_playlist_add),
+                            contentDescription = stringResource(R.string.kitchen_action_bulk_add),
+                        )
+                    }
+                }
                 IconButton(onClick = onOpenSearch) {
                     Icon(
                         painter = painterResource(R.drawable.ic_search),
@@ -456,7 +480,7 @@ internal fun useByText(label: UseByLabel): String {
 }
 
 @Composable
-private fun EmptyKitchen(tab: KitchenTab, modifier: Modifier = Modifier) {
+private fun EmptyKitchen(tab: KitchenTab, onBulkAdd: (() -> Unit)?, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier.padding(horizontal = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -479,6 +503,17 @@ private fun EmptyKitchen(tab: KitchenTab, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (onBulkAdd != null) {
+            FilledTonalButton(onClick = onBulkAdd) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_playlist_add),
+                    contentDescription = null,
+                    modifier = Modifier.size(ButtonDefaults.IconSize),
+                )
+                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.kitchen_action_bulk_add))
+            }
+        }
     }
 }
 
@@ -661,6 +696,6 @@ private fun KitchenScreenNoMatchesPreview() {
 @Composable
 private fun KitchenScreenEmptyPreview() {
     SousTheme {
-        KitchenScreen(KitchenUiState(isLoaded = true, selected = KitchenTab.FREEZER), {}, {}, onAddItem = null, onOpenItem = {})
+        KitchenScreen(KitchenUiState(isLoaded = true, selected = KitchenTab.FREEZER), {}, {}, onAddItem = null, onOpenItem = {}, onBulkAdd = {})
     }
 }

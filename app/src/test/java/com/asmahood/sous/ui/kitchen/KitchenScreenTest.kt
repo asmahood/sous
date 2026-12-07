@@ -55,8 +55,9 @@ class KitchenScreenTest {
     private val queries = mutableListOf<String>()
     private var searchOpens = 0
     private var searchCloses = 0
+    private var bulkAddTaps = 0
 
-    private fun show(state: KitchenUiState, addItem: Boolean = false, query: String = state.query) {
+    private fun show(state: KitchenUiState, addItem: Boolean = false, query: String = state.query, bulkAdd: Boolean = false) {
         composeRule.setContent {
             SousTheme {
                 KitchenScreen(
@@ -70,6 +71,7 @@ class KitchenScreenTest {
                     onOpenSearch = { searchOpens++ },
                     onCloseSearch = { searchCloses++ },
                     onSortChange = { sorts += it },
+                    onBulkAdd = if (bulkAdd) ({ bulkAddTaps++ }) else null,
                 )
             }
         }
@@ -360,5 +362,31 @@ class KitchenScreenTest {
         state = state.copy(query = "")
 
         composeRule.onNodeWithText("Item 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `bulk add is in the top bar and on an empty kitchen`() {
+        show(loaded(), bulkAdd = true)
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_bulk_add)).performClick()
+        composeRule.onNode(hasText(context.getString(R.string.kitchen_action_bulk_add)) and hasClickAction()).performClick()
+
+        assertEquals(2, bulkAddTaps)
+    }
+
+    @Test
+    fun `bulk add is hidden without a callback`() {
+        show(loaded())
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_bulk_add)).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_action_bulk_add)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the empty state has no bulk add button once the kitchen has items`() {
+        show(loaded(ingredient("Rice")), bulkAdd = true)
+
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_action_bulk_add)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_bulk_add)).assertIsDisplayed()
     }
 }
