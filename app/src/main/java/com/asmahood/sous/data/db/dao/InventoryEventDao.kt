@@ -12,4 +12,8 @@ interface InventoryEventDao {
 
     @Query("SELECT * FROM inventory_event WHERE inventory_item_id = :itemId ORDER BY occurred_at, id")
     suspend fun getForItem(itemId: Long): List<InventoryEventEntity>
+
+    /** The events of one user action, in the order they were written. */
+    @Query("SELECT * FROM inventory_event WHERE action_id = :actionId ORDER BY id")
+    suspend fun getForAction(actionId: String): List<InventoryEventEntity>
 }

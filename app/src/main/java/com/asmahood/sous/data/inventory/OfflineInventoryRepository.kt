@@ -82,6 +82,135 @@ class OfflineInventoryRepository @Inject constructor(
         }
     }
 
+    override suspend fun setUseBy(itemId: Long, useBy: LocalDate): SetUseByResult = db.withTransaction {
+        val item = itemDao.getById(itemId) ?: return@withTransaction SetUseByResult.ItemNotFound
+        if (item.useBy == useBy && item.useByUserSet) return@withTransaction SetUseByResult.Updated
+        val now = clock.instant()
+        val updated = item.copy(useBy = useBy, useByUserSet = true)
+        itemDao.update(updated)
+        eventDao.insertAll(listOf(updated.event(EventType.ADJUST, now, newActionId(), before = item)))
+        SetUseByResult.Updated
+    }
+
+    override suspend fun markOpened(itemId: Long, amount: Double?): MarkOpenedResult {
+        amount?.let { require(it.isFinite() && it > 0) { "amount must be positive, was $it" } }
+        return db.withTransaction {
+            val item = itemDao.getById(itemId) ?: return@withTransaction MarkOpenedResult.ItemNotFound
+            if (item.kind != InventoryKind.INGREDIENT) return@withTransaction MarkOpenedResult.Unaffected
+            if (item.openedAt != null) return@withTransaction MarkOpenedResult.AlreadyOpened
+            val ingredient = ingredientDao.getById(checkNotNull(item.ingredientId))?.toModel()
+                ?: return@withTransaction MarkOpenedResult.ItemNotFound
+            val now = clock.instant()
+            val estimate = ShelfLife.onOpen(ingredient, item.location, LocalDate.now(clock), currentUseBy = item.useBy)
+            if (estimate !is OpenedEstimate.Opened) return@withTransaction MarkOpenedResult.Unaffected
+
+            val moveTo = estimate.moveTo
+            val opened = item.copy(
+                location = moveTo ?: item.location,
+                useBy = estimate.useBy,
+                useByUserSet = false,
+                openedAt = now,
+            )
+            val actionId = newActionId()
+            val batchAmount = item.amount
+            when {
+                item.level != null && moveTo != null ->
+                    itemDao.getLevelItem(checkNotNull(item.ingredientId), moveTo)
+                        ?.let { target -> return@withTransaction mergeLevel(item, opened, target, now, actionId) }
+                amount != null && batchAmount != null && amount < batchAmount ->
+                    return@withTransaction openPart(item, opened, amount, now, actionId)
+            }
+            itemDao.update(opened)
+            eventDao.insertAll(listOf(opened.event(EventType.OPEN, now, actionId, before = item)))
+            MarkOpenedResult.Opened(item.id, estimate.useBy, moveTo)
+        }
+    }
+
+    /** Opens [amount] of exact batch [item] as a new batch; the rest stays as it was. */
+    private suspend fun openPart(
+        item: InventoryItemEntity,
+        opened: InventoryItemEntity,
+        amount: Double,
+        now: Instant,
+        actionId: String,
+    ): MarkOpenedResult {
+        val rest = item.copy(amount = checkNotNull(item.amount) - amount)
+        itemDao.update(rest)
+        val part = opened.copy(id = 0, amount = amount)
+        val partId = itemDao.insert(part)
+        eventDao.insertAll(
+            listOf(
+                rest.event(EventType.ADJUST, now, actionId, before = item, amountDelta = -amount),
+                part.copy(id = partId).event(EventType.OPEN, now, actionId, before = null, from = item, amountDelta = amount),
+            ),
+        )
+        return MarkOpenedResult.Opened(partId, checkNotNull(opened.useBy), opened.location.takeIf { it != item.location })
+    }
+
+    /**
+     * Merges opened level [item] into [target], the ingredient's level item where it moves to, so
+     * there stays one level item per location: [target] takes the level, the earlier use-by and is
+     * opened; [item] is deleted.
+     */
+    private suspend fun mergeLevel(
+        item: InventoryItemEntity,
+        opened: InventoryItemEntity,
+        target: InventoryItemEntity,
+        now: Instant,
+        actionId: String,
+    ): MarkOpenedResult {
+        val openedUseBy = checkNotNull(opened.useBy)
+        val keepTargetUseBy = target.useBy != null && target.useBy < openedUseBy
+        val merged = target.copy(
+            level = item.level,
+            useBy = if (keepTargetUseBy) target.useBy else openedUseBy,
+            useByUserSet = keepTargetUseBy && target.useByUserSet,
+            openedAt = now,
+        )
+        itemDao.update(merged)
+        eventDao.insertAll(
+            listOf(
+                opened.event(EventType.OPEN, now, actionId, before = item),
+                merged.event(EventType.ADJUST, now, actionId, before = target),
+            ),
+        )
+        itemDao.delete(item)
+        return MarkOpenedResult.Opened(target.id, checkNotNull(merged.useBy), target.location)
+    }
+
+    /**
+     * An event for this item as it is after the change. [before] is the item before it (null if
+     * the change created it); [from] is where it was, for the event's locations (defaults to
+     * [before]). The locations are set only when the item moved.
+     */
+    private fun InventoryItemEntity.event(
+        type: EventType,
+        now: Instant,
+        actionId: String,
+        before: InventoryItemEntity?,
+        from: InventoryItemEntity? = before,
+        amountDelta: Double? = null,
+    ): InventoryEventEntity {
+        val moved = from != null && from.location != location
+        return InventoryEventEntity(
+            occurredAt = now,
+            type = type,
+            inventoryItemId = id,
+            ingredientId = ingredientId,
+            mealId = mealId,
+            amountDelta = amountDelta,
+            levelAfter = level,
+            locationFrom = if (moved) from?.location else null,
+            locationTo = if (moved) location else null,
+            discardReason = null,
+            wasUseSoon = false,
+            itemSnapshot = before?.toModel(),
+            actionId = actionId,
+        )
+    }
+
+    private fun newActionId() = UUID.randomUUID().toString()
+
     /** The item [add] would save, before it is merged with any existing level item. */
     private suspend fun resolve(add: InventoryAdd, today: LocalDate): Resolved {
         val ingredient = ingredientDao.getById(add.ingredientId)?.toModel()
