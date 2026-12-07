@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -23,10 +24,13 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -38,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,18 +82,22 @@ import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
 import com.asmahood.sous.ui.components.DiscardChangesDialog
+import com.asmahood.sous.ui.ingredient.IngredientPickerResults
+import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.ingredient.SectionLabel
 import com.asmahood.sous.ui.theme.SousTheme
 import kotlinx.coroutines.launch
 
 /**
  * New recipe (full-screen route). [onSaved] gets the new recipe's id; [onClose] leaves without
- * saving, after confirming if anything was entered.
+ * saving, after confirming if anything was entered. [onAddNewIngredient] opens New ingredient
+ * with the picker's text; the ingredient it returns goes to [RecipeFormViewModel.onNewIngredient].
  */
 @Composable
 fun RecipeFormScreen(
     onClose: () -> Unit,
     onSaved: (Long) -> Unit,
+    onAddNewIngredient: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: RecipeFormViewModel = hiltViewModel(),
 ) {
@@ -125,6 +134,14 @@ fun RecipeFormScreen(
             onRemoveLine = viewModel::onRemoveLine,
             onLineNext = viewModel::onLineNext,
             onLineFocused = viewModel::onLineFocused,
+            onOpenPicker = viewModel::onOpenPicker,
+            onPickerQueryChange = viewModel::onPickerQueryChange,
+            onPick = viewModel::onPick,
+            onDismissPicker = viewModel::onDismissPicker,
+            onAddNewIngredient = { name ->
+                viewModel.onAddNewIngredient()
+                onAddNewIngredient(name)
+            },
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -147,6 +164,14 @@ internal data class RecipeFormActions(
     val onRemoveLine: (id: Long) -> Unit = {},
     val onLineNext: (id: Long) -> Unit = {},
     val onLineFocused: () -> Unit = {},
+    /** Opens the ingredient picker for a row. */
+    val onOpenPicker: (lineId: Long) -> Unit = {},
+    val onPickerQueryChange: (String) -> Unit = {},
+    /** Links the picker's row to the ingredient with this id. */
+    val onPick: (ingredientId: Long) -> Unit = {},
+    val onDismissPicker: () -> Unit = {},
+    /** The picker's "Add as a new ingredient", with the text to add. */
+    val onAddNewIngredient: (String) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -172,6 +197,11 @@ internal fun RecipeFormScreen(
             },
             onKeepEditing = { confirmingDiscard = false },
         )
+    }
+
+    state.picker?.let { picker ->
+        val row = state.form.lines.firstOrNull { it.id == picker.lineId }
+        LinePickerSheet(picker = picker, lineText = row?.ingredientText.orEmpty(), actions = actions)
     }
 
     Scaffold(
@@ -342,8 +372,8 @@ private fun FreezesWellSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Un
 }
 
 /**
- * The ingredient lines: one text field per line, with its parsed parts underneath. Linking each
- * line to a catalog ingredient (#108) and marking it optional (#111) slot into [IngredientLine].
+ * The ingredient lines: one text field per line, with its parsed parts and catalog link
+ * underneath. Marking a line optional (#111) slots into [IngredientLine].
  */
 @Composable
 private fun IngredientsSection(state: RecipeFormUiState, actions: RecipeFormActions) {
@@ -434,6 +464,9 @@ private fun IngredientLine(
         if (row.parsed != null || unlinked) {
             Column(Modifier.padding(start = 16.dp, top = 4.dp, end = 64.dp)) {
                 row.parsed?.let { ParsedParts(it) }
+                if (row.parsed != null) {
+                    LinkChip(row = row, unlinked = unlinked, onClick = { actions.onOpenPicker(row.id) })
+                }
                 if (unlinked) ErrorText(stringResource(R.string.recipe_line_unlinked))
             }
         }
@@ -460,6 +493,93 @@ private fun ParsedParts(line: ParsedIngredientLine) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.semantics { contentDescription = description },
     )
+}
+
+/**
+ * The row's catalog ingredient, tapped to change it; "Choose ingredient" while it has none, in
+ * the error colour once Save has found the row unlinked.
+ */
+@Composable
+private fun LinkChip(row: IngredientLineRow, unlinked: Boolean, onClick: () -> Unit) {
+    val link = row.link
+    val description = if (link != null) {
+        stringResource(R.string.recipe_line_linked_description, link.name)
+    } else {
+        stringResource(R.string.recipe_line_choose_description, row.text.trim())
+    }
+    val colors = MaterialTheme.colorScheme
+    AssistChip(
+        onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = description },
+        label = {
+            Text(
+                text = link?.name ?: stringResource(R.string.recipe_line_choose),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        leadingIcon = {
+            Icon(
+                painter = painterResource(if (link != null) R.drawable.ic_edit else R.drawable.ic_search),
+                contentDescription = null,
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
+            )
+        },
+        colors = if (unlinked) {
+            AssistChipDefaults.assistChipColors(labelColor = colors.error, leadingIconContentColor = colors.error)
+        } else {
+            AssistChipDefaults.assistChipColors()
+        },
+        border = if (unlinked) {
+            AssistChipDefaults.assistChipBorder(enabled = true, borderColor = colors.error)
+        } else {
+            AssistChipDefaults.assistChipBorder(enabled = true)
+        },
+    )
+}
+
+/** Catalog search for one row: its suggestion's shortlist and search matches, then add-as-new. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LinePickerSheet(picker: LinePickerState, lineText: String, actions: RecipeFormActions) {
+    ModalBottomSheet(
+        onDismissRequest = actions.onDismissPicker,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(Modifier.fillMaxWidth().imePadding()) {
+            Text(
+                text = if (lineText.isBlank()) {
+                    stringResource(R.string.recipe_picker_title_blank)
+                } else {
+                    stringResource(R.string.recipe_picker_title, lineText)
+                },
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .semantics { heading() },
+            )
+            OutlinedTextField(
+                value = picker.query,
+                onValueChange = actions.onPickerQueryChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                placeholder = { Text(stringResource(R.string.catalog_search_hint)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            )
+            IngredientPickerResults(
+                query = picker.query,
+                results = picker.rows,
+                onPick = actions.onPick,
+                onAddNew = actions.onAddNewIngredient,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 /** "Required" under a field the last Save found empty; null when it isn't. */
@@ -523,7 +643,11 @@ private fun RecipeFormLinesPreview() {
             form = RecipeFormFields(
                 name = "Garlic butter shrimp",
                 servings = "4",
-                lines = lines("2 cloves garlic, minced", "1½ cups rice", "2-3 tbsp butter (room temperature)", "salt", ""),
+                lines = lines("2 cloves garlic, minced", "1½ cups rice", "2-3 tbsp butter (room temperature)", "salt", "")
+                    .mapIndexed { i, row ->
+                        val name = listOf("Garlic", "Rice", "Butter", "Salt").getOrNull(i)
+                        name?.let { row.copy(link = LineLink(i.toLong(), it)) } ?: row
+                    },
             ),
             isDirty = true,
         ),
@@ -561,6 +685,26 @@ private fun RecipeFormMissingPreview() {
             form = RecipeFormFields(prepMinutes = "10"),
             isDirty = true,
             missing = setOf(RecipeField.NAME, RecipeField.SERVINGS, RecipeField.INGREDIENTS),
+        ),
+    )
+}
+
+@PreviewLightDark
+@Composable
+private fun RecipeFormPickerPreview() {
+    val lines = lines("2 scallions, sliced")
+    Preview(
+        RecipeFormUiState(
+            form = RecipeFormFields(name = "Fried rice", servings = "2", lines = lines),
+            isDirty = true,
+            picker = LinePickerState(
+                lineId = 0,
+                query = "scallions",
+                rows = listOf(
+                    IngredientPickerRow(1, "Green onion", aliases = listOf("scallion"), detail = "Produce"),
+                    IngredientPickerRow(2, "Onion", detail = "Produce"),
+                ),
+            ),
         ),
     )
 }

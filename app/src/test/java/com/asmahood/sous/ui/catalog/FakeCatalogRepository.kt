@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.map
  * [duplicates], else an ingredient in [catalog] or [aliases] with the same name; [addIngredient]
  * adds to [catalog] unless the name is a duplicate. [getUsage] reads [usage]; [deleteIngredient]
  * removes from [details]. [suggestMatch] runs the real matcher over [catalog] and [aliases].
- * Other writes are not supported.
+ * [learnAlias] is recorded in [learned]. Other writes are not supported.
  */
 class FakeCatalogRepository : CatalogRepository {
 
@@ -180,7 +180,17 @@ class FakeCatalogRepository : CatalogRepository {
 
     override suspend fun addAlias(ingredientId: Long, alias: String): Long = throw UnsupportedOperationException()
 
-    override suspend fun learnAlias(ingredientId: Long, text: String): LearnAliasResult = throw UnsupportedOperationException()
+    /** Calls to [learnAlias] as (ingredient id, text), in order. */
+    val learned = mutableListOf<Pair<Long, String>>()
+
+    /** Thrown by [learnAlias] after it's recorded, when set. */
+    var learnFailure: Exception? = null
+
+    override suspend fun learnAlias(ingredientId: Long, text: String): LearnAliasResult {
+        learned += ingredientId to text
+        learnFailure?.let { throw it }
+        return LearnAliasResult.Learned(learned.size.toLong())
+    }
 
     override suspend fun removeAlias(aliasId: Long) = throw UnsupportedOperationException()
 }
