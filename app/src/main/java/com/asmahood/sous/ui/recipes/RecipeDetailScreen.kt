@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,8 +54,12 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -130,6 +136,7 @@ fun RecipeDetailScreen(
             onDelete = viewModel::onDelete,
             onConfirmDelete = viewModel::onConfirmDelete,
             onDismissDialog = viewModel::onDismissDialog,
+            onPortionsChange = viewModel::onPortionsChange,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -144,6 +151,8 @@ internal data class RecipeDetailActions(
     val onConfirmDelete: () -> Unit = {},
     /** Closes the Delete confirmation. */
     val onDismissDialog: () -> Unit = {},
+    /** The portions control picked these portions. */
+    val onPortionsChange: (Int) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -192,7 +201,7 @@ internal fun RecipeDetailScreen(
             }
             return@Scaffold
         }
-        RecipeDetailContent(loaded.recipe, Modifier.padding(innerPadding))
+        RecipeDetailContent(loaded.recipe, actions.onPortionsChange, Modifier.padding(innerPadding))
     }
 }
 
@@ -257,7 +266,7 @@ internal fun DeleteRecipeDialog(dialog: ConfirmDelete, onConfirm: () -> Unit, on
 }
 
 @Composable
-private fun RecipeDetailContent(recipe: RecipeDetailView, modifier: Modifier = Modifier) {
+private fun RecipeDetailContent(recipe: RecipeDetailView, onPortionsChange: (Int) -> Unit, modifier: Modifier = Modifier) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
@@ -265,7 +274,14 @@ private fun RecipeDetailContent(recipe: RecipeDetailView, modifier: Modifier = M
     ) {
         recipe.photoPath?.let { path -> item(key = "photo") { Photo(path, recipe.name) } }
         item(key = "header") { Header(recipe) }
-        // The portions control (#153) goes here.
+        item(key = "portions") {
+            PortionsControl(
+                portions = recipe.portions,
+                servings = recipe.servings,
+                household = recipe.householdPortions,
+                onPortionsChange = onPortionsChange,
+            )
+        }
         item(key = "readiness") { ReadinessBanner(recipe) }
         if (recipe.lastCooked != null || recipe.notes.isNotEmpty()) {
             item(key = "history") { History(recipe) }
@@ -340,6 +356,66 @@ private fun LabelChip(text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
+    }
+}
+
+/**
+ * The portions to show the recipe at (#13 AC1): a stepper, and quick picks for the recipe's own
+ * yield, the household default and twice the yield. A pick that would repeat an earlier one's
+ * number is left out, so only one is ever selected. Plain values in and a callback out, so a
+ * chosen rub or marinade (#13 AC6) can later scale from the same portions.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PortionsControl(portions: Int, servings: Int, household: Int, onPortionsChange: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.recipe_portions_title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { onPortionsChange(portions - 1) }, enabled = portions > 1) {
+                Icon(painterResource(R.drawable.ic_remove), contentDescription = stringResource(R.string.recipe_portions_fewer))
+            }
+            val spoken = pluralStringResource(R.plurals.recipe_portions_value, portions, portions)
+            Text(
+                portions.toString(),
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.widthIn(min = 40.dp).semantics {
+                    contentDescription = spoken
+                    liveRegion = LiveRegionMode.Polite
+                },
+            )
+            IconButton(
+                onClick = { onPortionsChange(portions + 1) },
+                enabled = portions < RecipeDetailViewModel.MAX_PORTIONS,
+            ) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.recipe_portions_more))
+            }
+        }
+        val picks = listOf(
+            R.string.recipe_portions_recipe to servings,
+            R.string.recipe_portions_household to household,
+            R.string.recipe_portions_double to (servings * 2).coerceAtMost(RecipeDetailViewModel.MAX_PORTIONS),
+        ).distinctBy { it.second }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            picks.forEach { (label, value) ->
+                FilterChip(
+                    selected = portions == value,
+                    onClick = { onPortionsChange(value) },
+                    label = { Text(stringResource(label, value)) },
+                )
+            }
+        }
+        if (portions != servings) {
+            Text(
+                pluralStringResource(R.plurals.recipe_portions_scaled_from, servings, servings),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -541,6 +617,7 @@ internal val previewRecipe = RecipeDetailView(
     type = RecipeType.MAIN,
     servings = 4,
     portions = 4,
+    householdPortions = 2,
     prepMinutes = 15,
     cookMinutes = 30,
     photoPath = null,

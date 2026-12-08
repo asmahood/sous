@@ -46,14 +46,16 @@ import kotlinx.coroutines.launch
  * the readiness bucket and tonight caveats, its cook history and notes, and its steps. Everything
  * follows the kitchen state, so statuses change as inventory does without leaving (#8 AC5).
  *
- * The lines are matched at the recipe's own servings; [portions] is the hook the portions control
- * (#153) sets. The menu duplicates the recipe (the screen then opens the copy) and deletes it after
+ * The lines are matched at the portions chosen with the portions control (#153), the recipe's own
+ * servings until the user changes it. Scaling only changes what's shown: the saved recipe and its
+ * times never change. The choice is kept in the [SavedStateHandle], so it survives rotation and
+ * process death, but opening the recipe again starts back at its own servings. The menu duplicates the recipe (the screen then opens the copy) and deletes it after
  * confirming; once it's gone the state is [RecipeDetailUiState.Gone] and the screen leaves.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class RecipeDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val recipes: RecipeRepository,
     kitchen: KitchenStateRepository,
     tags: TagRepository,
@@ -62,7 +64,7 @@ class RecipeDetailViewModel @Inject constructor(
     private val recipeId = savedStateHandle.toRoute<RecipeDetail>().recipeId
 
     /** The portions to match at; null for the recipe's own servings. */
-    private val portions = MutableStateFlow<Int?>(null)
+    private val portions: StateFlow<Int?> = savedStateHandle.getStateFlow(PORTIONS_KEY, null)
 
     private val busy = MutableStateFlow(false)
     private val confirmDelete = MutableStateFlow<ConfirmDelete?>(null)
@@ -81,7 +83,9 @@ class RecipeDetailViewModel @Inject constructor(
         }.distinctUntilChanged().flatMapLatest { p -> if (p == null) flowOf(null) else kitchen.observeMatch(recipeId, p) }
 
     private val history: Flow<HistoryAt> =
-        states.map { HistoryAt(it.snapshot.historyOf(recipeId), it.today, it.snapshot.zone) }.distinctUntilChanged()
+        states.map {
+            HistoryAt(it.snapshot.historyOf(recipeId), it.today, it.snapshot.zone, it.snapshot.settings.dinnerPortions)
+        }.distinctUntilChanged()
 
     private val labels: Flow<Pair<List<String>, List<String>>> =
         combine(tags.observeRecipeCuisines(recipeId), tags.observeRecipeTags(recipeId)) { c, t ->
@@ -105,6 +109,14 @@ class RecipeDetailViewModel @Inject constructor(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipeDetailUiState.Loading)
 
     private val loaded: RecipeDetailUiState.Loaded? get() = uiState.value as? RecipeDetailUiState.Loaded
+
+    /**
+     * The portions control: match and show the recipe at [value] portions, kept within
+     * 1..[MAX_PORTIONS]. The saved recipe doesn't change.
+     */
+    fun onPortionsChange(value: Int) {
+        savedStateHandle[PORTIONS_KEY] = value.coerceIn(1, MAX_PORTIONS)
+    }
 
     /** The menu's Duplicate: copies the recipe; the screen then opens the copy. */
     fun onDuplicate() {
@@ -149,7 +161,7 @@ class RecipeDetailViewModel @Inject constructor(
         }
     }
 
-    private data class HistoryAt(val history: RecipeHistory, val today: LocalDate, val zone: ZoneId)
+    private data class HistoryAt(val history: RecipeHistory, val today: LocalDate, val zone: ZoneId, val householdPortions: Int)
 
     private fun toView(
         match: RecipeMatch,
@@ -166,6 +178,7 @@ class RecipeDetailViewModel @Inject constructor(
             type = recipe.type,
             servings = recipe.servings,
             portions = match.recipe.portions,
+            householdPortions = at.householdPortions,
             prepMinutes = recipe.prepMinutes,
             cookMinutes = recipe.cookMinutes,
             photoPath = recipe.photoPath,
@@ -186,6 +199,13 @@ class RecipeDetailViewModel @Inject constructor(
 
     internal companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        /** The most portions the control goes up to. */
+        const val MAX_PORTIONS = 99
+
+        /** Where the chosen portions are kept across rotation and process death. */
+        const val PORTIONS_KEY = "portions"
+
     }
 }
 

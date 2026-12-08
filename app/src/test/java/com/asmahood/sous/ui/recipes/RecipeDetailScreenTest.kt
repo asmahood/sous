@@ -3,6 +3,8 @@ package com.asmahood.sous.ui.recipes
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -50,6 +52,7 @@ class RecipeDetailScreenTest {
         type = RecipeType.MAIN,
         servings = 4,
         portions = 4,
+        householdPortions = 2,
         prepMinutes = 15,
         cookMinutes = null,
         photoPath = null,
@@ -84,6 +87,7 @@ class RecipeDetailScreenTest {
                         onDelete = { calls += "delete" },
                         onConfirmDelete = { calls += "confirmDelete" },
                         onDismissDialog = { calls += "dismiss" },
+                        onPortionsChange = { calls += "portions($it)" },
                     ),
                 )
             }
@@ -129,6 +133,7 @@ class RecipeDetailScreenTest {
             ),
         )
 
+        scrollTo("Needs 4 h to marinate")
         composeRule.onNodeWithText("Almost — missing 2").assertIsDisplayed()
         composeRule.onNodeWithText("Thaw first: Chicken thigh, Peas").assertIsDisplayed()
         composeRule.onNodeWithText("Needs 4 h to marinate; dinner is in 2.5 h").assertIsDisplayed()
@@ -205,6 +210,7 @@ class RecipeDetailScreenTest {
             ),
         )
 
+        scrollTo("Less salt next time.")
         composeRule.onNodeWithText("Last cooked Sat 28 Nov 2026 · Loved it").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_detail_notes)).assertIsDisplayed()
         composeRule.onNodeWithText("Less salt next time.").assertIsDisplayed()
@@ -213,6 +219,7 @@ class RecipeDetailScreenTest {
     @Test
     fun `an unrated cook shows just the date`() {
         show(recipe.copy(lastCooked = LastCooked(LocalDate.of(2026, 11, 28), null)))
+        scrollTo("Last cooked")
         composeRule.onNodeWithText("Last cooked Sat 28 Nov 2026").assertIsDisplayed()
     }
 
@@ -286,5 +293,60 @@ class RecipeDetailScreenTest {
 
         composeRule.onNodeWithText(string(R.string.recipe_delete_planned)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.recipe_delete_history)).assertIsDisplayed()
+    }
+
+    // ---- Portions (#153) ---------------------------------------------------------------------------
+
+    @Test
+    fun `the portions control starts at the recipe's yield, with quick picks for the household and twice the yield`() {
+        show(recipe)
+
+        composeRule.onNodeWithContentDescription("4 portions").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_portions_recipe, 4)).assertIsSelected()
+        composeRule.onNodeWithText(string(R.string.recipe_portions_household, 2)).assertIsNotSelected()
+        composeRule.onNodeWithText(string(R.string.recipe_portions_double, 8)).assertIsNotSelected()
+        composeRule.onNodeWithText("Scaled from", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the stepper and quick picks ask for new portions`() {
+        show(recipe)
+
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_portions_more)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_portions_fewer)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_portions_household, 2)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_portions_double, 8)).performClick()
+
+        assertEquals(listOf("portions(5)", "portions(3)", "portions(2)", "portions(8)"), calls)
+    }
+
+    @Test
+    fun `scaled portions select their pick and say what they're scaled from`() {
+        show(recipe.copy(portions = 2, lines = listOf(line("400 g chicken thighs", LineStatusView.InStock))))
+
+        composeRule.onNodeWithText(string(R.string.recipe_portions_household, 2)).assertIsSelected()
+        composeRule.onNodeWithText(string(R.string.recipe_portions_recipe, 4)).assertIsNotSelected()
+        composeRule.onNodeWithText("Scaled from 4 servings").assertIsDisplayed()
+        // The header still gives the recipe's own yield.
+        composeRule.onNodeWithText("Main · Serves 4 · Prep 15 min").assertIsDisplayed()
+        scrollTo("400 g chicken thighs")
+        composeRule.onNodeWithText("400 g chicken thighs").assertIsDisplayed()
+    }
+
+    @Test
+    fun `fewer is off at one portion`() {
+        show(recipe.copy(portions = 1))
+
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_portions_fewer)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("1 portion").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a household pick that matches the recipe's yield isn't shown twice`() {
+        show(recipe.copy(householdPortions = 4))
+
+        composeRule.onNodeWithText(string(R.string.recipe_portions_recipe, 4)).assertIsSelected()
+        composeRule.onNodeWithText(string(R.string.recipe_portions_household, 4)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_portions_double, 8)).assertIsDisplayed()
     }
 }
