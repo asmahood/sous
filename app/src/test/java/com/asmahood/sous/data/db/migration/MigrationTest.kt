@@ -2,7 +2,6 @@ package com.asmahood.sous.data.db.migration
 
 import android.content.Context
 import android.database.Cursor
-import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
@@ -172,10 +171,7 @@ class MigrationTest {
     fun `the app opens a migrated database`() = runTest {
         createVersion1()
 
-        val db = Room.databaseBuilder(context, SousDatabase::class.java, TEST_DB)
-            .addMigrations(*ALL_MIGRATIONS)
-            .allowMainThreadQueries()
-            .build()
+        val db = SousDatabase.build(context, TEST_DB)
         helper.closeWhenFinished(db)
 
         assertEquals(500.0, db.inventoryItemDao().getById(1)?.amount)

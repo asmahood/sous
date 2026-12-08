@@ -41,5 +41,8 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
-/** Every migration, oldest first, for the database builder. */
+/**
+ * Every migration, oldest first, one per version step. A schema change adds its step here; see
+ * "Changing the schema" on `SousDatabase`.
+ */
 val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2)
