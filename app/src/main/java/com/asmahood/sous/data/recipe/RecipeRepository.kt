@@ -109,6 +109,12 @@ object RecipeDefaults {
      */
     const val LEFTOVERS_FREEZER_DAYS = 60
 
+    /** Days a spice rub made ahead keeps in the pantry: homemade blends are best within about 6 months. */
+    const val RUB_KEEP_DAYS = 180
+
+    /** Days a marinade made ahead keeps in the fridge, like cooked leftovers. */
+    const val MARINADE_KEEP_DAYS = 3
+
     /** Whether recipes of [type] have a main protein: mains and sides do; rubs and marinades have Suits instead. */
     fun hasMainProtein(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
 

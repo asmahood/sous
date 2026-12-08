@@ -1,0 +1,311 @@
+package com.asmahood.sous.data.cook
+
+import androidx.room.withTransaction
+import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.db.entity.InventoryEventEntity
+import com.asmahood.sous.data.db.entity.InventoryItemEntity
+import com.asmahood.sous.data.db.entity.MealDishEntity
+import com.asmahood.sous.data.db.entity.MealEntity
+import com.asmahood.sous.data.db.entity.PlanSlotEntity
+import com.asmahood.sous.data.db.entity.RecipeEntity
+import com.asmahood.sous.data.db.mapper.toModel
+import com.asmahood.sous.data.recipe.RecipeDefaults
+import com.asmahood.sous.data.settings.SettingsRepository
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.EventType
+import com.asmahood.sous.engine.model.InventoryKind
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.shelflife.UseByStatus
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
+
+/** [CookRepository] backed by the Room database. */
+@Singleton
+class OfflineCookRepository @Inject constructor(
+    private val db: SousDatabase,
+    private val clock: Clock,
+    private val settingsRepository: SettingsRepository,
+) : CookRepository {
+
+    private val cookDao = db.cookDao()
+    private val itemDao = db.inventoryItemDao()
+    private val eventDao = db.inventoryEventDao()
+
+    override suspend fun markCooked(request: MarkCooked): MarkCookedResult {
+        val plan = request.plan
+        val stapleBatches = plan.staples.flatMap { it.batches }.associateBy { it.id }
+        request.stapleLevels.keys.forEach { id ->
+            require(id in stapleBatches) { "item $id is not one of the plan's staples" }
+        }
+        val settings = settingsRepository.settings.first()
+
+        return db.withTransaction {
+            val now = clock.instant()
+            val today = LocalDate.now(clock)
+
+            val plannedMeal = plan.mealId?.let { id ->
+                val meal = cookDao.getMeal(id) ?: return@withTransaction MarkCookedResult.MealNotFound
+                if (meal.status == MealStatus.COOKED) return@withTransaction MarkCookedResult.AlreadyCooked
+                meal
+            }
+
+            // The plan was made from a snapshot: if any row it changes has moved on since, re-plan.
+            val batches = plan.batches.map { deduction ->
+                val current = itemDao.getById(deduction.batch.id)
+                if (current == null || current.toModel() != deduction.batch) return@withTransaction MarkCookedResult.Stale
+                current to deduction
+            }
+            val staples = request.stapleLevels.map { (id, level) ->
+                val current = itemDao.getById(id)
+                if (current == null || current.toModel() != stapleBatches.getValue(id)) {
+                    return@withTransaction MarkCookedResult.Stale
+                }
+                current to level
+            }
+            val recipeIds = plan.dishes.map { it.recipeId }.distinct()
+            val recipes = cookDao.getRecipes(recipeIds).associateBy { it.id }
+            if (recipes.size != recipeIds.size) return@withTransaction MarkCookedResult.Stale
+            val madeAhead = plan.dishes.all { recipes.getValue(it.recipeId).type in MADE_AHEAD_TYPES }
+
+            val mealId: Long
+            val dishes: List<MealDishEntity>
+            if (plannedMeal != null) {
+                mealId = plannedMeal.id
+                dishes = cookDao.getDishes(mealId)
+                requireLeftoversAllowed(request, dishes)
+                cookDao.updateMeal(
+                    plannedMeal.copy(
+                        status = MealStatus.COOKED,
+                        portions = request.portions,
+                        leftoverPortions = request.leftovers.portions,
+                        cookedAt = now,
+                    ),
+                )
+            } else {
+                val newDishes = plan.dishes.map { dish ->
+                    val recipe = recipes.getValue(dish.recipeId)
+                    MealDishEntity(
+                        mealId = 0,
+                        recipeId = recipe.id,
+                        recipeName = recipe.name,
+                        role = roleOf(recipe.type),
+                        rating = null,
+                        ratedAt = null,
+                    )
+                }
+                requireLeftoversAllowed(request, newDishes)
+                val mealType = request.mealType ?: defaultMealType(LocalTime.now(clock), settings.dinnerTime)
+                if (!madeAhead) {
+                    cookDao.getSlot(today, mealType)?.let { slot ->
+                        return@withTransaction MarkCookedResult.SlotTaken(today, mealType, slot.kind, slot.mealId)
+                    }
+                }
+                mealId = cookDao.insertMeal(
+                    MealEntity(
+                        status = MealStatus.COOKED,
+                        portions = request.portions,
+                        leftoverPortions = request.leftovers.portions,
+                        cookedAt = now,
+                        ratingDismissed = false,
+                        createdAt = now,
+                    ),
+                )
+                dishes = newDishes.map { it.copy(mealId = mealId) }
+                cookDao.insertDishes(dishes)
+                if (!madeAhead) {
+                    cookDao.insertSlot(
+                        PlanSlotEntity(
+                            date = today,
+                            mealType = mealType,
+                            kind = SlotKind.COOK,
+                            mealId = mealId,
+                            portions = request.portions,
+                            consumedAt = null,
+                        ),
+                    )
+                }
+            }
+
+            val actionId = UUID.randomUUID().toString()
+            val events = Events(now, actionId, mealId, today, settings.useSoonWindowDays)
+
+            batches.forEach { (batch, deduction) ->
+                val after = batch.copy(amount = deduction.amountAfter)
+                events.add(after, EventType.COOK, before = batch, amountDelta = -deduction.deducted)
+                val opened = deduction.opened
+                when {
+                    deduction.amountAfter < EMPTY -> itemDao.delete(batch)
+                    opened == null -> itemDao.update(after)
+                    else -> {
+                        val openedItem = after.copy(
+                            location = opened.moveTo ?: after.location,
+                            useBy = opened.useBy,
+                            useByUserSet = false,
+                            openedAt = now,
+                        )
+                        itemDao.update(openedItem)
+                        events.add(openedItem, EventType.OPEN, before = after)
+                    }
+                }
+            }
+
+            staples.filter { (item, level) -> item.level != level }.forEach { (item, level) ->
+                val after = item.copy(level = level)
+                itemDao.update(after)
+                events.add(after, EventType.COOK, before = item)
+            }
+
+            val leftoverIds = addLeftovers(request.leftovers, mealId, dishes, now, today, events)
+            val preparedIds = if (madeAhead) {
+                plan.dishes.map { recipes.getValue(it.recipeId) }.distinctBy { it.id }
+                    .map { addPrepared(it, now, today, events) }
+            } else {
+                emptyList()
+            }
+
+            eventDao.insertAll(events.written)
+            MarkCookedResult.Cooked(mealId, actionId, leftoverIds, preparedIds)
+        }
+    }
+
+    private suspend fun addLeftovers(
+        leftovers: Leftovers,
+        mealId: Long,
+        dishes: List<MealDishEntity>,
+        now: Instant,
+        today: LocalDate,
+        events: Events,
+    ): List<Long> {
+        if (leftovers.portions == 0) return emptyList()
+        val name = dishes.filter { it.role == DishRole.MAIN }.plus(dishes.filter { it.role == DishRole.SIDE })
+            .joinToString(" & ") { it.recipeName }
+        val fridgeDays = itemDao.getLeftoverKeepDays(mealId) ?: RecipeDefaults.LEFTOVERS_KEEP_DAYS
+        val leftover = InventoryItemEntity(
+            kind = InventoryKind.LEFTOVER,
+            ingredientId = null,
+            mealId = mealId,
+            recipeId = null,
+            name = name,
+            location = Location.FRIDGE,
+            amount = null,
+            level = null,
+            useBy = null,
+            useByUserSet = false,
+            addedAt = now,
+            openedAt = null,
+            frozenAt = null,
+        )
+        val parts = listOfNotNull(
+            (leftovers.portions - leftovers.toFreezer).takeIf { it > 0 }?.let {
+                leftover.copy(amount = it.toDouble(), useBy = today.plusDays(fridgeDays.toLong()))
+            },
+            leftovers.toFreezer.takeIf { it > 0 }?.let {
+                leftover.copy(
+                    location = Location.FREEZER,
+                    amount = it.toDouble(),
+                    useBy = today.plusDays(RecipeDefaults.LEFTOVERS_FREEZER_DAYS.toLong()),
+                    frozenAt = now,
+                )
+            },
+        )
+        return parts.map { part ->
+            val added = part.copy(id = itemDao.insert(part))
+            events.add(added, EventType.ADD, before = null, amountDelta = added.amount)
+            added.id
+        }
+    }
+
+    private suspend fun addPrepared(recipe: RecipeEntity, now: Instant, today: LocalDate, events: Events): Long {
+        val rub = recipe.type == RecipeType.SPICE_RUB
+        val item = InventoryItemEntity(
+            kind = InventoryKind.PREPARED,
+            ingredientId = null,
+            mealId = null,
+            recipeId = recipe.id,
+            name = recipe.name,
+            location = if (rub) Location.PANTRY else Location.FRIDGE,
+            amount = null,
+            level = Level.FULL,
+            useBy = today.plusDays((if (rub) RecipeDefaults.RUB_KEEP_DAYS else RecipeDefaults.MARINADE_KEEP_DAYS).toLong()),
+            useByUserSet = false,
+            addedAt = now,
+            openedAt = null,
+            frozenAt = null,
+        )
+        val added = item.copy(id = itemDao.insert(item))
+        events.add(added, EventType.ADD, before = null)
+        return added.id
+    }
+
+    private fun requireLeftoversAllowed(request: MarkCooked, dishes: List<MealDishEntity>) {
+        require(request.leftovers.portions == 0 || dishes.any { it.role == DishRole.MAIN || it.role == DishRole.SIDE }) {
+            "only a main or side has leftovers"
+        }
+    }
+
+    /** The events of one cook, all for meal [mealId] under [actionId], in the order written. */
+    private class Events(
+        private val now: Instant,
+        private val actionId: String,
+        private val mealId: Long,
+        private val today: LocalDate,
+        private val useSoonWindowDays: Int,
+    ) {
+        val written = mutableListOf<InventoryEventEntity>()
+
+        /** An event for [item] as it is after the change; [before] is how it was, null if the change created it. */
+        fun add(item: InventoryItemEntity, type: EventType, before: InventoryItemEntity?, amountDelta: Double? = null) {
+            val moved = before != null && before.location != item.location
+            written += InventoryEventEntity(
+                occurredAt = now,
+                type = type,
+                inventoryItemId = item.id,
+                ingredientId = item.ingredientId,
+                mealId = mealId,
+                amountDelta = amountDelta,
+                levelAfter = item.level,
+                locationFrom = if (moved) before?.location else null,
+                locationTo = if (moved || before == null) item.location else null,
+                discardReason = null,
+                wasUseSoon = type == EventType.COOK &&
+                    UseByStatus.of(before?.useBy, today, useSoonWindowDays) == UseByStatus.USE_SOON,
+                itemSnapshot = before?.toModel(),
+                actionId = actionId,
+            )
+        }
+    }
+
+    companion object {
+        /** An exact batch below this many base units is empty, as in the inventory repository. */
+        private const val EMPTY = 1e-6
+
+        /** Recipe types that, cooked on their own, are a made-ahead batch rather than a meal. */
+        private val MADE_AHEAD_TYPES = setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE)
+
+        /** Hours before dinner time from which an unplanned cook counts as dinner. */
+        private const val DINNER_WINDOW_HOURS = 3L
+
+        fun roleOf(type: RecipeType): DishRole = when (type) {
+            RecipeType.MAIN -> DishRole.MAIN
+            RecipeType.SIDE -> DishRole.SIDE
+            RecipeType.SPICE_RUB, RecipeType.MARINADE -> DishRole.SEASONING
+        }
+
+        /** Lunch before [dinnerTime] minus 3 hours, else dinner. */
+        fun defaultMealType(now: LocalTime, dinnerTime: LocalTime): MealType {
+            val cutoff = dinnerTime.minusHours(DINNER_WINDOW_HOURS)
+            return if (cutoff < dinnerTime && now < cutoff) MealType.LUNCH else MealType.DINNER
+        }
+    }
+}

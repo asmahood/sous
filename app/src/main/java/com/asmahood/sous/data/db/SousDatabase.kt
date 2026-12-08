@@ -8,6 +8,7 @@ import androidx.room.migration.Migration
 import androidx.room.TypeConverters
 import com.asmahood.sous.data.setup.UserDataDao
 import com.asmahood.sous.data.db.dao.CategoryDao
+import com.asmahood.sous.data.db.dao.CookDao
 import com.asmahood.sous.data.db.dao.CuisineDao
 import com.asmahood.sous.data.db.dao.IngredientAliasDao
 import com.asmahood.sous.data.db.dao.IngredientDao
@@ -124,6 +125,7 @@ abstract class SousDatabase : RoomDatabase() {
     abstract fun inventoryItemDao(): InventoryItemDao
     abstract fun inventoryEventDao(): InventoryEventDao
     abstract fun kitchenStateDao(): KitchenStateDao
+    abstract fun cookDao(): CookDao
     abstract fun seedMergeDao(): SeedMergeDao
     abstract fun userDataDao(): UserDataDao
 
