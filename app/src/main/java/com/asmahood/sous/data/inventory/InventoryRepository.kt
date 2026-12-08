@@ -196,6 +196,30 @@ interface InventoryRepository {
      */
     fun observeItem(itemId: Long): Flow<InventoryItemDetail?>
 
+    /**
+     * The use-soon list on [today]: every in-stock item with a use-by, classified with
+     * [com.asmahood.sous.engine.shelflife.UseByStatus] and the use-soon window setting, one row per
+     * item (not grouped per ingredient). Re-emits when the inventory, the catalog or the window
+     * setting changes.
+     *
+     * - Listed: ingredient batches with an amount, level items that aren't Out, and leftovers with
+     *   portions. Prepared items and items with no use-by never appear.
+     * - [UseSoonList.useSoon]: use-by from [today] through [today] plus the window.
+     *   [UseSoonList.pastUseBy]: use-by before [today]. Items due later are left out.
+     * - Both lists are ordered by use-by (earliest first), then name, then location (pantry,
+     *   fridge, freezer).
+     *
+     * [today] is a parameter, not read from the clock, so the caller can switch to a new list at
+     * midnight even when nothing in the database changes (`today.flatMapLatest { observeUseSoon(it) }`).
+     */
+    fun observeUseSoon(today: LocalDate): Flow<UseSoonList>
+
+    /**
+     * The sizes of [observeUseSoon] on [today], for the home screen; emits only when they change.
+     * The number to show is [UseSoonCount.total], which includes past use-by items.
+     */
+    fun observeUseSoonCount(today: LocalDate): Flow<UseSoonCount>
+
     /** Adds one item; see [addItems]. */
     suspend fun addItem(add: InventoryAdd): AddItemResult
 

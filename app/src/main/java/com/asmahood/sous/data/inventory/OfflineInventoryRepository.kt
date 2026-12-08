@@ -85,6 +85,21 @@ class OfflineInventoryRepository @Inject constructor(
             }
         }.distinctUntilChanged()
 
+    override fun observeUseSoon(today: LocalDate): Flow<UseSoonList> = combine(
+        itemDao.observeInStock(location = null, matchExpressions = emptyList()),
+        settingsRepository.settings.map { it.useSoonWindowDays }.distinctUntilChanged(),
+    ) { rows, windowDays ->
+        val byStatus = rows.mapNotNull { it.toUseSoonItem() }
+            .groupBy { UseByStatus.of(it.useBy, today, windowDays) }
+        UseSoonList(
+            useSoon = byStatus[UseByStatus.USE_SOON].orEmpty().sortedWith(USE_SOON_ORDER),
+            pastUseBy = byStatus[UseByStatus.EXPIRED].orEmpty().sortedWith(USE_SOON_ORDER),
+        )
+    }.distinctUntilChanged()
+
+    override fun observeUseSoonCount(today: LocalDate): Flow<UseSoonCount> =
+        observeUseSoon(today).map { UseSoonCount(it.useSoon.size, it.pastUseBy.size) }.distinctUntilChanged()
+
     override suspend fun addItem(add: InventoryAdd): AddItemResult =
         when (val result = addItems(listOf(add))) {
             is AddItemsResult.Added -> AddItemResult.Added(result.outcomes.single(), result.actionId)
@@ -632,6 +647,36 @@ class OfflineInventoryRepository @Inject constructor(
         openedAt = item.openedAt,
     )
 
+    /** The row as a use-soon item, or null when it can't be in the list: no use-by, or an Out level item. */
+    private fun InventoryListRow.toUseSoonItem(): UseSoonItem? {
+        val useBy = item.useBy ?: return null
+        val quantity = when (item.kind) {
+            InventoryKind.LEFTOVER -> UseSoonQuantity.Portions(checkNotNull(item.amount) { "leftover ${item.id} has no portions" })
+            InventoryKind.INGREDIENT -> when (val level = item.level) {
+                Level.OUT -> return null
+                null -> UseSoonQuantity.Amount(
+                    amount = checkNotNull(item.amount) { "item ${item.id} has neither amount nor level" },
+                    baseUnit = checkNotNull(baseUnit),
+                    eachUnitName = eachUnitName,
+                )
+                else -> UseSoonQuantity.AtLevel(level)
+            }
+            else -> return null
+        }
+        return UseSoonItem(
+            itemId = item.id,
+            kind = item.kind,
+            ingredientId = item.ingredientId,
+            mealId = item.mealId,
+            name = checkNotNull(if (item.kind == InventoryKind.LEFTOVER) item.name else ingredientName) { "item ${item.id} has no name" },
+            location = item.location,
+            quantity = quantity,
+            useBy = useBy,
+            useByUserSet = item.useByUserSet,
+            openedAt = item.openedAt,
+        )
+    }
+
     /** One ingredient's rows at one location. */
     private fun List<InventoryListRow>.toIngredientEntry(): InventoryEntry.Ingredient {
         val row = first()
@@ -723,6 +768,11 @@ class OfflineInventoryRepository @Inject constructor(
 
         val BATCH_ORDER = compareBy<InventoryBatch, LocalDate?>(nullsLast()) { it.useBy }
             .thenBy { it.addedAt }
+            .thenBy { it.itemId }
+
+        val USE_SOON_ORDER = compareBy<UseSoonItem> { it.useBy }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            .thenBy { it.location }
             .thenBy { it.itemId }
 
         val ENTRY_ORDER = compareBy<InventoryEntry, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
