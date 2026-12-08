@@ -19,6 +19,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -169,6 +170,18 @@ class KitchenStateRepositoryTest {
         f.setSettings { it.copy(dinnerPortions = 1) }
         f.awaitState { it.portions == 1 && it.bucketOf(f.garlicChicken) == Bucket.READY }
         Unit
+    }
+
+    @Test
+    fun `a collector arriving after the first state was computed gets it without a recompute`() = runBlocking {
+        // Like the app's start-up warm-up: collect until the first state, then leave.
+        val warm = f.awaitState()
+        f.clock.now = f.clock.now.plusSeconds(60)
+
+        // Like Today subscribing within the stop timeout.
+        val late = f.awaitState()
+
+        assertSame(warm, late)
     }
 
     @Test
