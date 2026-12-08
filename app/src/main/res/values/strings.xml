@@ -242,6 +242,7 @@
     <string name="recipe_line_unit_prompt_hint_counted">%1$s is tracked by count. Save an equivalent for future recipes:</string>
     <string name="recipe_line_unit_prompt">1 %1$s ≈</string>
     <string name="recipe_line_unit_prompt_description">How many %1$s is 1 %2$s of %3$s?</string>
+    <string name="recipe_line_unit_prompt_description_whole">How many %1$s is 1 %2$s?</string>
     <string name="recipe_line_unit_g">g</string>
     <string name="recipe_line_unit_ml">ml</string>
     <string name="recipe_line_unit_each">each</string>

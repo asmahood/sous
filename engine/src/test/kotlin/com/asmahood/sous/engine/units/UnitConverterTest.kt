@@ -122,6 +122,63 @@ class UnitConverterTest {
     @Test
     fun `a plain count of a gram ingredient needs a conversion`() {
         convert(2.0, null, chicken, chickenUnits) shouldBe NeedsConversion(null, BaseUnit.GRAM)
+        convert(1.0, " ", rice) shouldBe NeedsConversion(null, BaseUnit.GRAM)
+    }
+
+    // Plain counts of gram and millilitre ingredients
+
+    private val broccoli = ingredient(9, BaseUnit.GRAM).copy(name = "Broccoli")
+    private val broccoliUnits = units(broccoli, "head" to 300.0)
+    private val chickenBreast = ingredient(10, BaseUnit.GRAM).copy(name = "Chicken breast")
+    private val lemonJuice = ingredient(11, BaseUnit.MILLILITRE).copy(name = "Lemon juice")
+
+    @Test
+    fun `a plain count uses the ingredient's each unit`() {
+        val learned = broccoliUnits + units(broccoli, "each" to 350.0)
+        convert(2.0, null, broccoli, learned) shouldBe Converted(700.0, BaseUnit.GRAM)
+        convert(1.0, "", broccoli, learned).amount() shouldBe 350.0
+        convert(2.0, null, lemonJuice, units(lemonJuice, "Each" to 45.0)) shouldBe Converted(90.0, BaseUnit.MILLILITRE)
+    }
+
+    @Test
+    fun `the each unit is the name a plain count's answer is saved under`() {
+        UnitConverter.PLAIN_COUNT_UNIT shouldBe UnitNames.normalise(UnitConverter.PLAIN_COUNT_UNIT)
+        convert(1.0, null, broccoli, broccoliUnits) shouldBe NeedsConversion(null, BaseUnit.GRAM)
+        val saved = IngredientUnit(ingredientId = broccoli.id, unit = UnitConverter.PLAIN_COUNT_UNIT, factor = 300.0)
+        convert(3.0, null, broccoli, listOf(saved)).amount() shouldBe 900.0
+    }
+
+    @Test
+    fun `a plain count uses a unit named after the ingredient's last word`() {
+        val units = units(chickenBreast, "Breasts" to 250.0)
+        convert(2.0, null, chickenBreast, units) shouldBe Converted(500.0, BaseUnit.GRAM)
+    }
+
+    @Test
+    fun `a plain count prefers the each unit to the last word's unit`() {
+        val units = units(chickenBreast, "breast" to 250.0, "each" to 200.0)
+        convert(2.0, null, chickenBreast, units).amount() shouldBe 400.0
+    }
+
+    @Test
+    fun `a plain count needs a conversion when neither unit is known`() {
+        convert(1.0, null, broccoli, broccoliUnits) shouldBe NeedsConversion(null, BaseUnit.GRAM)
+        convert(1.0, null, chickenBreast, units(chickenBreast, "chicken" to 1500.0)) shouldBe
+            NeedsConversion(null, BaseUnit.GRAM)
+    }
+
+    @Test
+    fun `each written as a unit converts with the each unit`() {
+        val learned = units(broccoli, "each" to 300.0)
+        convert(2.0, "each", broccoli, learned).amount() shouldBe 600.0
+        convert(2.0, "Each", broccoli, learned).amount() shouldBe 600.0
+        convert(2.0, "each", broccoli, broccoliUnits) shouldBe NeedsConversion("each", BaseUnit.GRAM)
+    }
+
+    @Test
+    fun `each is the base of a counted ingredient`() {
+        convert(3.0, "each", egg) shouldBe Converted(3.0, BaseUnit.EACH)
+        convert(2.0, "each", garlic, garlicUnits).amount() shouldBe 2.0
     }
 
     // Densities and other cross-dimension bridges

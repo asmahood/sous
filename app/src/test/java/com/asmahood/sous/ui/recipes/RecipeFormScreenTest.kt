@@ -491,6 +491,21 @@ class RecipeFormScreenTest {
     }
 
     @Test
+    fun `a row without a unit asks what one whole item weighs`() {
+        val whole = UnitPrompt(ingredientId = 5, ingredientName = "Broccoli", unit = "each", baseUnit = BaseUnit.GRAM)
+        show(broccoliForm(whole, mapOf(whole.key to "300")))
+
+        composeRule.onNodeWithText("Broccoli is tracked in grams. Save an equivalent for future recipes:").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 broccoli ≈").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("g").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 each ≈").assertDoesNotExist()
+        unitField("How many grams is 1 broccoli?").performScrollTo().assertTextContains("300")
+
+        unitField("How many grams is 1 broccoli?").performTextReplacement("350")
+        assertEquals(listOf(whole.key to "350"), unitAnswers)
+    }
+
+    @Test
     fun `a row whose unit converts asks nothing`() {
         show(broccoliForm(prompt = null))
 
