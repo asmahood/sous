@@ -92,6 +92,12 @@ object RecipeDefaults {
      */
     const val LEFTOVERS_KEEP_DAYS = 3
 
+    /**
+     * Days cooked leftovers keep in the freezer: the lower bound of Health Canada's safe food
+     * storage chart (2–3 months for frozen cooked dishes).
+     */
+    const val LEFTOVERS_FREEZER_DAYS = 60
+
     /** Whether recipes of [type] have a main protein: mains and sides do; rubs and marinades have Suits instead. */
     fun hasMainProtein(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
 

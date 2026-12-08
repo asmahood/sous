@@ -38,6 +38,16 @@ interface InventoryItemDao {
     suspend fun getLevelItem(ingredientId: Long, location: Location): InventoryItemEntity?
 
     /**
+     * Days the leftovers of meal [mealId] keep in the fridge: the lowest "leftovers keep" days of
+     * its dishes' recipes. Null when the meal has no dish with a recipe that sets one.
+     */
+    @Query(
+        "SELECT MIN(r.leftovers_keep_days) FROM meal_dish md JOIN recipe r ON r.id = md.recipe_id " +
+            "WHERE md.meal_id = :mealId",
+    )
+    suspend fun getLeftoverKeepDays(mealId: Long): Int?
+
+    /**
      * Ingredient batches and leftovers that are in stock, at [location] or anywhere when null, in
      * no particular order. Exact batches and leftovers at zero are left out; level items are kept
      * at any level, Out included. With [matchExpressions] (FTS4 MATCH syntax, one per typed word)

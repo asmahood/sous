@@ -9,6 +9,7 @@ import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.inventory.InventoryItemDetail
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.MarkOpenedResult
+import com.asmahood.sous.data.inventory.MoveResult
 import com.asmahood.sous.data.inventory.SetUseByResult
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
@@ -100,6 +101,9 @@ class FakeInventoryRepository : InventoryRepository {
     override suspend fun useAll(itemId: Long): AdjustResult = unused()
     override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = unused()
     override suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double?, unit: String?): AdjustResult = unused()
+
+    override suspend fun move(itemId: Long, to: Location, amount: Double?, unit: String?, useBy: LocalDate?): MoveResult =
+        unused()
 
     private fun unused(): Nothing = throw UnsupportedOperationException("not used by these tests")
 }

@@ -6,6 +6,7 @@ import com.asmahood.sous.data.db.entity.InventoryEventEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.db.relation.InventoryListRow
+import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DiscardReason
@@ -145,10 +146,23 @@ class OfflineInventoryRepository @Inject constructor(
             val batchAmount = item.amount
             when {
                 item.level != null && moveTo != null ->
-                    itemDao.getLevelItem(checkNotNull(item.ingredientId), moveTo)
-                        ?.let { target -> return@withTransaction mergeLevel(item, opened, target, now, actionId) }
-                amount != null && batchAmount != null && amount < batchAmount ->
-                    return@withTransaction openPart(item, opened, amount, now, actionId)
+                    itemDao.getLevelItem(checkNotNull(item.ingredientId), moveTo)?.let { target ->
+                        val merged = mergeLevel(
+                            item,
+                            opened,
+                            target,
+                            EventType.OPEN,
+                            openedAt = now,
+                            frozenAt = target.frozenAt,
+                            now = now,
+                            actionId = actionId,
+                        )
+                        return@withTransaction MarkOpenedResult.Opened(target.id, checkNotNull(merged.useBy), target.location)
+                    }
+                amount != null && batchAmount != null && amount < batchAmount -> {
+                    val partId = splitPart(item, opened, amount, EventType.OPEN, now, actionId)
+                    return@withTransaction MarkOpenedResult.Opened(partId, estimate.useBy, moveTo)
+                }
             }
             itemDao.update(opened)
             eventDao.insertAll(listOf(opened.event(EventType.OPEN, now, actionId, before = item)))
@@ -207,6 +221,99 @@ class OfflineInventoryRepository @Inject constructor(
                         Change.To(item.copy(amount = (checkNotNull(item.amount) - converted.amount).coerceAtLeast(0.0)))
                     is ConversionResult.NeedsConversion -> Change.Problem(converted.unit, converted.baseUnit)
                 }
+            }
+        }
+    }
+
+    override suspend fun move(itemId: Long, to: Location, amount: Double?, unit: String?, useBy: LocalDate?): MoveResult {
+        require(amount == null || (amount.isFinite() && amount > 0)) { "amount must be positive, was $amount" }
+        return db.withTransaction {
+            val item = itemDao.getById(itemId) ?: return@withTransaction MoveResult.ItemNotFound
+            require(item.kind != InventoryKind.PREPARED) { "item $itemId is a prepared item" }
+            require(item.location != to) { "item $itemId is already in the $to" }
+            require(item.level == null || amount == null) { "item $itemId is level-tracked: it moves whole" }
+            val ingredient = if (item.kind == InventoryKind.INGREDIENT) {
+                ingredientDao.getById(checkNotNull(item.ingredientId))?.toModel()
+                    ?: return@withTransaction MoveResult.ItemNotFound
+            } else {
+                null
+            }
+            val movedAmount = when {
+                amount == null -> null
+                ingredient == null -> {
+                    require(unit == null) { "leftover $itemId is moved in portions, not $unit" }
+                    amount
+                }
+                else -> when (val converted = toBase(amount, unit, ingredient)) {
+                    is ConversionResult.Converted -> converted.amount
+                    is ConversionResult.NeedsConversion ->
+                        return@withTransaction MoveResult.NeedsConversion(converted.unit, converted.baseUnit)
+                }
+            }
+            val today = LocalDate.now(clock)
+            val newUseBy = useBy?.let { MoveUseBy(it, userSet = true) }
+                ?: moveUseBy(item, ingredient, to, today)
+                ?: return@withTransaction MoveResult.NeedsUseBy(to)
+
+            val now = clock.instant()
+            val actionId = newActionId()
+            val wasPastUseBy = UseByStatus.of(item.useBy, today, useSoonWindowDays = 0) == UseByStatus.EXPIRED
+            val moved = item.copy(
+                location = to,
+                useBy = newUseBy.date,
+                useByUserSet = newUseBy.userSet,
+                frozenAt = if (to == Location.FREEZER) now else null,
+            )
+            val levelTarget = if (item.level != null) itemDao.getLevelItem(checkNotNull(item.ingredientId), to) else null
+            val rest = movedAmount?.let { checkNotNull(item.amount) - it }
+            val result = when {
+                levelTarget != null -> mergeLevel(
+                    item,
+                    moved,
+                    levelTarget,
+                    EventType.MOVE,
+                    openedAt = listOfNotNull(item.openedAt, levelTarget.openedAt).minOrNull(),
+                    frozenAt = levelTarget.frozenAt ?: moved.frozenAt,
+                    now = now,
+                    actionId = actionId,
+                )
+                rest != null && rest >= EMPTY ->
+                    moved.copy(id = splitPart(item, moved, checkNotNull(movedAmount), EventType.MOVE, now, actionId))
+                else -> {
+                    itemDao.update(moved)
+                    eventDao.insertAll(listOf(moved.event(EventType.MOVE, now, actionId, before = item)))
+                    moved
+                }
+            }
+            MoveResult.Moved(result.id, result.useBy, wasPastUseBy)
+        }
+    }
+
+    /**
+     * The use-by of [item] moved to [to] on [today], estimated (not user-set); null when there is
+     * no estimate there and the user must enter one.
+     */
+    private suspend fun moveUseBy(item: InventoryItemEntity, ingredient: Ingredient?, to: Location, today: LocalDate): MoveUseBy? {
+        if (ingredient == null) {
+            val days = when (to) {
+                Location.PANTRY -> return null
+                Location.FRIDGE -> item.mealId?.let { itemDao.getLeftoverKeepDays(it) } ?: RecipeDefaults.LEFTOVERS_KEEP_DAYS
+                Location.FREEZER -> RecipeDefaults.LEFTOVERS_FREEZER_DAYS
+            }
+            return MoveUseBy(today.plusDays(days.toLong()), userSet = false)
+        }
+        return when (val estimate = ShelfLife.onMove(ingredient, to, today)) {
+            is UseByEstimate.NotUsuallyStoredHere -> null
+            UseByEstimate.NeverExpires -> MoveUseBy(null, userSet = false)
+            is UseByEstimate.UseBy -> {
+                // An opened item thawed or moved out of the cupboard keeps its after-opening limit.
+                val openedDays = ingredient.openedDays
+                val openedLimit = if (item.openedAt != null && to != Location.FREEZER && openedDays != null) {
+                    today.plusDays(openedDays.toLong())
+                } else {
+                    null
+                }
+                MoveUseBy(listOfNotNull(estimate.date, openedLimit).min(), userSet = false)
             }
         }
     }
@@ -278,56 +385,65 @@ class OfflineInventoryRepository @Inject constructor(
     private fun lowOnStock(ingredient: Ingredient, batches: List<InventoryItemEntity>): Boolean =
         isLowOnStock(ingredient.trackingMode, ingredient.keepStockedMin, batches.sumOf { it.amount ?: 0.0 })
 
-    /** Opens [amount] of exact batch [item] as a new batch; the rest stays as it was. */
-    private suspend fun openPart(
+    /**
+     * Splits [amount] off exact batch or leftover [item] as a new item, [part] (the item as the
+     * change leaves it) with that amount; the rest stays as it was with less. Writes an ADJUST
+     * event for the rest and a [type] event for the part. Returns the part's id.
+     */
+    private suspend fun splitPart(
         item: InventoryItemEntity,
-        opened: InventoryItemEntity,
+        part: InventoryItemEntity,
         amount: Double,
+        type: EventType,
         now: Instant,
         actionId: String,
-    ): MarkOpenedResult {
+    ): Long {
         val rest = item.copy(amount = checkNotNull(item.amount) - amount)
         itemDao.update(rest)
-        val part = opened.copy(id = 0, amount = amount)
-        val partId = itemDao.insert(part)
+        val newPart = part.copy(id = 0, amount = amount)
+        val partId = itemDao.insert(newPart)
         eventDao.insertAll(
             listOf(
                 rest.event(EventType.ADJUST, now, actionId, before = item, amountDelta = -amount),
-                part.copy(id = partId).event(EventType.OPEN, now, actionId, before = null, from = item, amountDelta = amount),
+                newPart.copy(id = partId).event(type, now, actionId, before = null, from = item, amountDelta = amount),
             ),
         )
-        return MarkOpenedResult.Opened(partId, checkNotNull(opened.useBy), opened.location.takeIf { it != item.location })
+        return partId
     }
 
     /**
-     * Merges opened level [item] into [target], the ingredient's level item where it moves to, so
-     * there stays one level item per location: [target] takes the level, the earlier use-by and is
-     * opened; [item] is deleted.
+     * Merges level [item], [changed] by opening or moving it to [target]'s location, into
+     * [target], the ingredient's level item there, so there stays one level item per location:
+     * [target] takes the level, the earlier use-by, [openedAt] and [frozenAt] (ADJUST event);
+     * [item] is deleted ([type] event). Returns the merged item.
      */
     private suspend fun mergeLevel(
         item: InventoryItemEntity,
-        opened: InventoryItemEntity,
+        changed: InventoryItemEntity,
         target: InventoryItemEntity,
+        type: EventType,
+        openedAt: Instant?,
+        frozenAt: Instant?,
         now: Instant,
         actionId: String,
-    ): MarkOpenedResult {
-        val openedUseBy = checkNotNull(opened.useBy)
-        val keepTargetUseBy = target.useBy != null && target.useBy < openedUseBy
+    ): InventoryItemEntity {
+        val keepTargetUseBy = target.useBy != null && (changed.useBy == null || target.useBy < changed.useBy)
         val merged = target.copy(
             level = item.level,
-            useBy = if (keepTargetUseBy) target.useBy else openedUseBy,
-            useByUserSet = keepTargetUseBy && target.useByUserSet,
-            openedAt = now,
+            useBy = if (keepTargetUseBy) target.useBy else changed.useBy,
+            useByUserSet = if (keepTargetUseBy) target.useByUserSet else changed.useByUserSet,
+            openedAt = openedAt,
+            frozenAt = frozenAt,
         )
         itemDao.update(merged)
         eventDao.insertAll(
             listOf(
-                opened.event(EventType.OPEN, now, actionId, before = item),
+                changed.event(type, now, actionId, before = item),
                 merged.event(EventType.ADJUST, now, actionId, before = target),
             ),
         )
         itemDao.delete(item)
-        return MarkOpenedResult.Opened(target.id, checkNotNull(merged.useBy), target.location)
+        return merged
     }
 
     /**
@@ -521,6 +637,8 @@ class OfflineInventoryRepository @Inject constructor(
         data class To(val item: InventoryItemEntity) : Change
         data class Problem(val unit: String?, val baseUnit: BaseUnit) : Change
     }
+
+    private data class MoveUseBy(val date: LocalDate?, val userSet: Boolean)
 
     private sealed interface UseByResult {
         data class Date(val date: LocalDate?, val userSet: Boolean) : UseByResult
