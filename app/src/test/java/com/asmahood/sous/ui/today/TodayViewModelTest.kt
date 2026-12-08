@@ -51,7 +51,7 @@ class TodayViewModelTest {
     private val days = MutableStateFlow(today)
     private val inventory = FakeInventoryRepository()
     private val settings = FakeSettingsRepository()
-    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings) }
+    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, mainDispatcherRule.dispatcher) }
 
     /**
      * Runs [block] with the state flows subscribed. Unless [cardsLoaded] is false, the Use soon
@@ -104,6 +104,15 @@ class TodayViewModelTest {
     }
 
     @Test
+    fun `the list loads before anything subscribes, so Today's first frame can show it`() = runTest {
+        repository.state.value = kitchenState(listOf(suggestion(chicken)))
+        emitUseSoon(emptyList())
+        emitInventory()
+
+        assertEquals(listOf("Garlic chicken"), loaded.names(Bucket.READY))
+    }
+
+    @Test
     fun `no recipes also waits for the cards`() = runWithState(cardsLoaded = false) {
         repository.state.value = kitchenState(emptyList())
         emitInventory()
@@ -142,7 +151,7 @@ class TodayViewModelTest {
 
     @Test
     fun `the switch survives a new view model`() = runTest {
-        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings).onFilter(RecipeTypeFilter.SIDES)
+        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, mainDispatcherRule.dispatcher).onFilter(RecipeTypeFilter.SIDES)
 
         assertEquals(RecipeTypeFilter.SIDES, savedStateHandle.get<RecipeTypeFilter>(TodayViewModel.KEY_FILTER))
         repository.state.value = kitchenState(listOf(suggestion(chicken), suggestion(rice)))
@@ -452,7 +461,7 @@ class TodayViewModelTest {
         viewModel.onUndoable(usedAll)
 
         assertEquals(usedAll, viewModel.undoAction)
-        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings).undoAction)
+        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, mainDispatcherRule.dispatcher).undoAction)
     }
 
     @Test
@@ -483,6 +492,6 @@ class TodayViewModelTest {
         viewModel.onUndoDismissed()
 
         assertNull(viewModel.undoAction)
-        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings).undoAction)
+        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, mainDispatcherRule.dispatcher).undoAction)
     }
 }

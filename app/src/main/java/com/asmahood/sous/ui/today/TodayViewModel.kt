@@ -18,11 +18,13 @@ import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import com.asmahood.sous.ui.usesoon.toSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import com.asmahood.sous.di.DefaultDispatcher
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -39,7 +41,9 @@ import kotlinx.coroutines.launch
  * Above it, the use-soon list in brief (#24 AC4), following the date from [DayTicker] so it moves
  * on at midnight, and the Leftovers card (#29 AC3) with each leftover's portions and use-by. The
  * list stays Loading until both cards have loaded too, so all three appear in the same frame: a
- * card inserted later would land above the fold of the list already shown (#161).
+ * card inserted later would land above the fold of the list already shown (#161). These flows
+ * start when the view model is created and settle on [dispatcher], so the list is often ready
+ * by Today's first frame instead of waiting for the main thread to finish composing a spinner.
  *
  * An item opened from the Leftovers card that is used up or thrown out returns its change here,
  * which is offered for undo.
@@ -52,7 +56,11 @@ class TodayViewModel @Inject constructor(
     private val inventory: InventoryRepository,
     dayTicker: DayTicker,
     settings: SettingsRepository,
+    @DefaultDispatcher dispatcher: CoroutineDispatcher,
 ) : ViewModel() {
+
+    private val sharingScope = viewModelScope + dispatcher
+    private val started = startedNowWhileSubscribed(STOP_TIMEOUT_MILLIS)
 
     private val filter: StateFlow<RecipeTypeFilter> =
         savedStateHandle.getStateFlow(KEY_FILTER, RecipeTypeFilter.MAINS)
@@ -64,7 +72,7 @@ class TodayViewModel @Inject constructor(
         dayTicker.days()
             .flatMapLatest { today -> inventory.observeUseSoon(today) }
             .map { CardLoad(it.toSummary()) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+            .stateIn(sharingScope, started, null)
 
     /** The Leftovers card's rows once they have loaded, null before. */
     private val leftoversCard: StateFlow<CardLoad<List<LeftoverLine>>?> =
@@ -73,21 +81,21 @@ class TodayViewModel @Inject constructor(
             settings.settings,
         ) { (today, entries), s ->
             CardLoad(entries.toLeftoverLines(today, s.useSoonWindowDays))
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+        }.stateIn(sharingScope, started, null)
 
     val uiState: StateFlow<TodayUiState> =
         combine(kitchenState.state, useSoonCard, leftoversCard, filter, expanded) { state, useSoon, leftovers, filter, expanded ->
             if (useSoon == null || leftovers == null) TodayUiState.Loading else state.toTodayUiState(filter, expanded)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), TodayUiState.Loading)
+        }.stateIn(sharingScope, started, TodayUiState.Loading)
 
     /** The Use soon card; null (hidden) until the list loads and while nothing needs using soon. */
     val useSoon: StateFlow<UseSoonSummary?> =
-        useSoonCard.map { it?.value }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+        useSoonCard.map { it?.value }.stateIn(sharingScope, started, null)
 
     /** The Leftovers card's rows; empty (hidden) until they load and while there are none. */
     val leftovers: StateFlow<List<LeftoverLine>> =
         leftoversCard.map { it?.value.orEmpty() }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+            .stateIn(sharingScope, started, emptyList())
 
     private val _undoProblems = Channel<UndoProblem>(Channel.BUFFERED)
 
