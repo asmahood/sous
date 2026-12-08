@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.ui.components.RecipeThumbnail
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.kitchen.toUndoable
@@ -63,7 +64,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
- * Today tab home: the Use soon card (#24 AC4) when something needs using soon and the Leftovers
+ * Today tab home: the rating card (#44) for the newest cooked meal not yet rated, the Use soon card (#24 AC4) when something needs using soon and the Leftovers
  * card (#29 AC3) when there are leftovers, then "What can I make" for today's dinner (#29). A change
  * returned from an item opened here, or a portion eaten from the Leftovers card, is offered for undo.
  */
@@ -79,6 +80,7 @@ fun TodayScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val useSoon by viewModel.useSoon.collectAsStateWithLifecycle()
     val leftovers by viewModel.leftovers.collectAsStateWithLifecycle()
+    val rating by viewModel.rating.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val locale = LocalConfiguration.current.locales[0]
@@ -92,6 +94,7 @@ fun TodayScreen(
                 TodayMessage.ItemGone -> resources.getString(R.string.item_detail_msg_gone)
                 TodayMessage.SaveFailed -> resources.getString(R.string.item_detail_msg_save_failed)
                 is TodayMessage.UndoFailed -> resources.getString(message.problem.message)
+                TodayMessage.RatingDismissed -> resources.getString(R.string.today_rating_msg_dismissed)
             }
             launch { snackbarHostState.showSnackbar(text) }
         }
@@ -110,6 +113,10 @@ fun TodayScreen(
         onOpenItem = onOpenItem,
         onEat = viewModel::onEat,
         eatBusy = viewModel.busy,
+        rating = rating,
+        onRate = viewModel::onRate,
+        onDismissRating = viewModel::onDismissRating,
+        ratingBusy = viewModel.ratingBusy,
         snackbarHostState = snackbarHostState,
         onFilter = viewModel::onFilter,
         onToggleExpanded = viewModel::onToggleExpanded,
@@ -138,6 +145,13 @@ internal fun TodayScreen(
     onEat: (Long) -> Unit = {},
     /** A portion is being eaten: the Eat buttons wait. */
     eatBusy: Boolean = false,
+    /** The rating card; null hides it. */
+    rating: RatingCard? = null,
+    /** Rates the meal with this id: dish id to rating. */
+    onRate: (Long, Map<Long, Rating>) -> Unit = { _, _ -> },
+    onDismissRating: (Long) -> Unit = {},
+    /** A rating is being saved: the card waits. */
+    ratingBusy: Boolean = false,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -157,6 +171,15 @@ internal fun TodayScreen(
                 CircularProgressIndicator()
             }
             TodayUiState.NoRecipes -> Column(contentModifier) {
+                if (rating != null) {
+                    RatingCard(
+                        rating,
+                        onRate = { onRate(rating.mealId, it) },
+                        onDismiss = { onDismissRating(rating.mealId) },
+                        busy = ratingBusy,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    )
+                }
                 if (useSoon != null) {
                     UseSoonCard(useSoon, onOpenUseSoon, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 }
@@ -170,7 +193,12 @@ internal fun TodayScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Cards above What can I make.
+                // Cards above What can I make, the time-sensitive rating first.
+                if (rating != null) {
+                    item(key = "rating-${rating.mealId}") {
+                        RatingCard(rating, { onRate(rating.mealId, it) }, { onDismissRating(rating.mealId) }, ratingBusy)
+                    }
+                }
                 if (useSoon != null) {
                     item(key = "use-soon") { UseSoonCard(useSoon, onOpenUseSoon) }
                 }
@@ -452,6 +480,7 @@ private fun TodayScreenPreview() {
             useSoon = UseSoonSummary(UseSoonCount(3, 1), listOf("Spinach", "Chicken thighs", "Chili"), more = 1),
             onOpenUseSoon = {},
             leftovers = listOf(previewLeftover(1, "Chili", "3", 1), previewLeftover(2, "Lentil soup", "1½", 4)),
+            rating = previewRatingCard,
             onFilter = {},
             onToggleExpanded = {},
             onOpenRecipe = {},
