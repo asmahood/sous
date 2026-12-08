@@ -1,14 +1,20 @@
 package com.asmahood.sous
 
 import android.app.Application
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.seed.SeedMerger
+import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
@@ -17,10 +23,14 @@ class SousApplication : Application() {
     @Inject
     lateinit var seedMerger: SeedMerger
 
+    @Inject
+    lateinit var kitchenState: Lazy<KitchenStateRepository>
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
+        warmUpKitchenState()
         // The catalog fills in as soon as the merge commits; screens observe it through Flows.
         appScope.launch {
             try {
@@ -30,6 +40,21 @@ class SousApplication : Application() {
             } catch (e: Exception) {
                 // Retried on the next start: the applied version only advances after a merge.
                 Log.e(TAG, "Seed merge failed", e)
+            }
+        }
+    }
+
+    /**
+     * Computes the first kitchen state while the activity starts, rather than once Today
+     * subscribes (#161). The state stays shared for the repository's stop timeout after this
+     * collector leaves, and keeps its value after that, so Today usually finds it ready.
+     */
+    private fun warmUpKitchenState() {
+        appScope.launch {
+            kitchenState.get().state.filterNotNull().first()
+            if (BuildConfig.DEBUG) {
+                val elapsed = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
+                Log.d(TAG, "First kitchen state in $elapsed ms since process start")
             }
         }
     }

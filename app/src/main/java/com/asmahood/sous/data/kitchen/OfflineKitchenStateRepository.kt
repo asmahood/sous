@@ -19,12 +19,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
@@ -36,15 +34,18 @@ import kotlinx.coroutines.withContext
 /**
  * [KitchenStateRepository] over Room. A write to any table the snapshot reads
  * ([KitchenStateDao.TABLES]), a settings change or a new local day triggers a
- * recompute; bursts within [DEBOUNCE] become one. Each recompute reads every
+ * recompute; bursts within [DEBOUNCE] become one, but the first trigger of a
+ * collection computes at once so a cold start doesn't wait. Each recompute reads every
  * table in one transaction and runs the engine on [dispatcher]; a newer
  * trigger cancels a recompute still running.
  *
  * The state is shared on the app scope while anything collects it, and for
  * [STOP_TIMEOUT] after the last collector leaves. Restarting recomputes with a
- * fresh "now"; until that lands, a new collector sees the last value.
+ * fresh "now"; until that lands, a new collector sees the last value. The app
+ * starts the first computation at process start (`SousApplication`), so it is
+ * usually ready before Today subscribes.
  */
-@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class OfflineKitchenStateRepository @Inject constructor(
     private val db: SousDatabase,
@@ -63,7 +64,7 @@ class OfflineKitchenStateRepository @Inject constructor(
             settingsRepository.settings,
             ticker.days(),
         ) { _, settings, _ -> settings }
-            .debounce(DEBOUNCE)
+            .debounceAfterFirst(DEBOUNCE)
             .transformLatest { settings ->
                 try {
                     emit(compute(settings))
