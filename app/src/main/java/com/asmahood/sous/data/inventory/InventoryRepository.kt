@@ -106,6 +106,24 @@ sealed interface MarkOpenedResult {
     data object ItemNotFound : MarkOpenedResult
 }
 
+sealed interface AdjustResult {
+
+    /**
+     * Saved (or nothing to change). [removed] is true when the batch reached zero and was deleted.
+     * [lowOnStock] is the item's ingredient after the change: see [isLowOnStock].
+     */
+    data class Updated(val itemId: Long, val removed: Boolean, val lowOnStock: Boolean) : AdjustResult
+
+    /**
+     * No known factor turns [unit] into the ingredient's [baseUnit]; the form asks once, saves the
+     * unit on the ingredient and tries again. A null [unit] is a plain count. Nothing was saved.
+     */
+    data class NeedsConversion(val unit: String?, val baseUnit: BaseUnit) : AdjustResult
+
+    /** The item no longer exists. Nothing was saved. */
+    data object ItemNotFound : AdjustResult
+}
+
 /** The single entry point for inventory reads and writes. */
 interface InventoryRepository {
 
@@ -186,4 +204,41 @@ interface InventoryRepository {
      * @throws IllegalArgumentException if [amount] isn't positive and finite
      */
     suspend fun markOpened(itemId: Long, amount: Double? = null): MarkOpenedResult
+
+    /**
+     * Sets the exact batch [itemId] to [amount] in [unit], converted to the ingredient's base unit
+     * like [addItems] (a null or blank [unit] is a plain count). At zero the batch is removed.
+     * Writes an ADJUST event (amount delta, the item as it was, whether it was in the use-soon
+     * window) under a new action id. Setting the amount it already has saves nothing.
+     *
+     * @throws IllegalArgumentException if [amount] is negative or not finite, or the item isn't an
+     *   exact ingredient batch
+     */
+    suspend fun setAmount(itemId: Long, amount: Double, unit: String?): AdjustResult
+
+    /**
+     * Subtracts [amount] in [unit] (converted like [setAmount]) from the exact batch [itemId].
+     * Using at least what the batch holds empties it, and a batch that reaches zero is removed.
+     * Writes a USE event with the amount actually taken off, the item as it was and whether it was
+     * in the use-soon window, under a new action id.
+     *
+     * @throws IllegalArgumentException if [amount] isn't positive and finite, or the item isn't an
+     *   exact ingredient batch
+     */
+    suspend fun useSome(itemId: Long, amount: Double, unit: String?): AdjustResult
+
+    /**
+     * Removes the exact batch [itemId], all of it used. Writes a USE event like [useSome].
+     *
+     * @throws IllegalArgumentException if the item isn't an exact ingredient batch
+     */
+    suspend fun useAll(itemId: Long): AdjustResult
+
+    /**
+     * Sets the level item [itemId] to [level]; an Out item stays listed. Writes an ADJUST event
+     * like [setAmount]. Setting the level it already has saves nothing.
+     *
+     * @throws IllegalArgumentException if the item isn't a level-tracked ingredient item
+     */
+    suspend fun setLevel(itemId: Long, level: Level): AdjustResult
 }

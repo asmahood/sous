@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -20,7 +21,8 @@ import java.time.ZoneOffset
 class InventoryFixture(val now: Instant = Instant.parse("2026-12-02T18:00:00Z")) {
     val today: LocalDate = LocalDate.ofInstant(now, ZoneOffset.UTC)
     val db: SousDatabase = inMemoryDatabase()
-    val repository = OfflineInventoryRepository(db, Clock.fixed(now, ZoneOffset.UTC))
+    val settings = FakeSettingsRepository()
+    val repository = OfflineInventoryRepository(db, Clock.fixed(now, ZoneOffset.UTC), settings)
 
     /** Exact, grams; fridge 2 days, freezer 270, not a pantry item. */
     var chicken = 0L
@@ -151,6 +153,20 @@ class InventoryFixture(val now: Instant = Instant.parse("2026-12-02T18:00:00Z"))
     suspend fun items(ingredientId: Long): List<InventoryItemEntity> = db.inventoryItemDao().getForIngredient(ingredientId)
 
     suspend fun events(itemId: Long): List<InventoryEventEntity> = db.inventoryEventDao().getForItem(itemId)
+
+    /** The newest event, found by its action id so it also finds events of deleted items. */
+    suspend fun lastEvent(): InventoryEventEntity {
+        val actionId = db.openHelper.readableDatabase
+            .query("SELECT action_id FROM inventory_event ORDER BY id DESC LIMIT 1")
+            .use { it.moveToFirst(); it.getString(0) }
+        return actionEvents(actionId).last()
+    }
+
+    /** Sets the keep-stocked minimum of [ingredientId], in base units. */
+    suspend fun keepStocked(ingredientId: Long, min: Double?) {
+        val ingredient = checkNotNull(db.ingredientDao().getById(ingredientId))
+        db.ingredientDao().update(ingredient.copy(keepStockedMin = min))
+    }
 
     fun count(table: String): Int =
         db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM $table").use { it.moveToFirst(); it.getInt(0) }

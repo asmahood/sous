@@ -6,6 +6,8 @@ import com.asmahood.sous.data.db.entity.InventoryEventEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.db.relation.InventoryListRow
+import com.asmahood.sous.data.settings.SettingsRepository
+import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryKind
@@ -15,6 +17,7 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.search.IngredientQuery
 import com.asmahood.sous.engine.shelflife.OpenedEstimate
 import com.asmahood.sous.engine.shelflife.ShelfLife
+import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.engine.shelflife.UseByEstimate
 import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.UnitConverter
@@ -26,7 +29,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -37,6 +42,7 @@ import kotlinx.coroutines.flow.map
 class OfflineInventoryRepository @Inject constructor(
     private val db: SousDatabase,
     private val clock: Clock,
+    private val settingsRepository: SettingsRepository,
 ) : InventoryRepository {
 
     private val ingredientDao = db.ingredientDao()
@@ -65,8 +71,13 @@ class OfflineInventoryRepository @Inject constructor(
                 item == null -> flowOf(null)
                 ingredientId == null -> flowOf(InventoryItemDetail(item.toModel(), ingredient = null))
                 // The ingredient can't be deleted while it is in stock; null only in a race with the item's deletion.
-                else -> ingredientDao.observeById(ingredientId).map { ingredient ->
-                    ingredient?.let { InventoryItemDetail(item.toModel(), it.toModel()) }
+                else -> combine(
+                    ingredientDao.observeById(ingredientId),
+                    itemDao.observeForIngredient(ingredientId),
+                ) { entity, batches ->
+                    entity?.toModel()?.let { ingredient ->
+                        InventoryItemDetail(item.toModel(), ingredient, lowOnStock(ingredient, batches))
+                    }
                 }
             }
         }.distinctUntilChanged()
@@ -144,6 +155,88 @@ class OfflineInventoryRepository @Inject constructor(
         }
     }
 
+    override suspend fun setAmount(itemId: Long, amount: Double, unit: String?): AdjustResult {
+        require(amount.isFinite() && amount >= 0) { "amount must be zero or more, was $amount" }
+        return adjust(itemId, EventType.ADJUST) { item, ingredient ->
+            requireExact(item)
+            if (amount == 0.0) return@adjust Change.To(item.copy(amount = 0.0))
+            when (val converted = toBase(amount, unit, ingredient)) {
+                is ConversionResult.Converted -> Change.To(item.copy(amount = converted.amount))
+                is ConversionResult.NeedsConversion -> Change.Problem(converted.unit, converted.baseUnit)
+            }
+        }
+    }
+
+    override suspend fun useSome(itemId: Long, amount: Double, unit: String?): AdjustResult {
+        require(amount.isFinite() && amount > 0) { "amount must be positive, was $amount" }
+        return adjust(itemId, EventType.USE) { item, ingredient ->
+            val batchAmount = requireExact(item)
+            when (val converted = toBase(amount, unit, ingredient)) {
+                is ConversionResult.Converted -> Change.To(item.copy(amount = (batchAmount - converted.amount).coerceAtLeast(0.0)))
+                is ConversionResult.NeedsConversion -> Change.Problem(converted.unit, converted.baseUnit)
+            }
+        }
+    }
+
+    override suspend fun useAll(itemId: Long): AdjustResult = adjust(itemId, EventType.USE) { item, _ ->
+        requireExact(item)
+        Change.To(item.copy(amount = 0.0))
+    }
+
+    override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = adjust(itemId, EventType.ADJUST) { item, _ ->
+        require(item.level != null) { "item ${item.id} is exact-tracked: set an amount, not a level" }
+        Change.To(item.copy(level = level))
+    }
+
+    /**
+     * Applies [change] to ingredient item [itemId] as one action: one transaction, a new action id
+     * and one [type] event with the item as it was and whether it was in the use-soon window. An
+     * exact batch left at (about) zero is removed. A change that leaves the item as it is saves
+     * nothing.
+     */
+    private suspend fun adjust(
+        itemId: Long,
+        type: EventType,
+        change: suspend (item: InventoryItemEntity, ingredient: Ingredient) -> Change,
+    ): AdjustResult {
+        val useSoonWindowDays = settingsRepository.settings.first().useSoonWindowDays
+        return db.withTransaction {
+            val item = itemDao.getById(itemId) ?: return@withTransaction AdjustResult.ItemNotFound
+            require(item.kind == InventoryKind.INGREDIENT) { "item $itemId is a ${item.kind}, not an ingredient item" }
+            val ingredient = ingredientDao.getById(checkNotNull(item.ingredientId))?.toModel()
+                ?: return@withTransaction AdjustResult.ItemNotFound
+            val after = when (val result = change(item, ingredient)) {
+                is Change.Problem -> return@withTransaction AdjustResult.NeedsConversion(result.unit, result.baseUnit)
+                is Change.To -> result.item.let { if (it.amount != null && it.amount < EMPTY) it.copy(amount = 0.0) else it }
+            }
+            if (after == item) {
+                return@withTransaction AdjustResult.Updated(item.id, removed = false, lowOnStock = lowOnStock(ingredient))
+            }
+            val now = clock.instant()
+            val wasUseSoon = UseByStatus.of(item.useBy, LocalDate.now(clock), useSoonWindowDays) == UseByStatus.USE_SOON
+            val amountDelta = item.amount?.let { checkNotNull(after.amount) - it }
+            eventDao.insertAll(
+                listOf(after.event(type, now, newActionId(), before = item, amountDelta = amountDelta, wasUseSoon = wasUseSoon)),
+            )
+            val removed = after.amount == 0.0
+            if (removed) itemDao.delete(item) else itemDao.update(after)
+            AdjustResult.Updated(item.id, removed, lowOnStock(ingredient))
+        }
+    }
+
+    /** The batch's amount; fails for level items. */
+    private fun requireExact(item: InventoryItemEntity): Double =
+        requireNotNull(item.amount) { "item ${item.id} is level-tracked: set a level, not an amount" }
+
+    private suspend fun toBase(amount: Double, unit: String?, ingredient: Ingredient): ConversionResult =
+        UnitConverter.toBase(amount, unit, ingredient, unitDao.getForIngredient(ingredient.id).map { it.toModel() })
+
+    private suspend fun lowOnStock(ingredient: Ingredient): Boolean =
+        lowOnStock(ingredient, itemDao.getForIngredient(ingredient.id))
+
+    private fun lowOnStock(ingredient: Ingredient, batches: List<InventoryItemEntity>): Boolean =
+        isLowOnStock(ingredient.trackingMode, ingredient.keepStockedMin, batches.sumOf { it.amount ?: 0.0 })
+
     /** Opens [amount] of exact batch [item] as a new batch; the rest stays as it was. */
     private suspend fun openPart(
         item: InventoryItemEntity,
@@ -208,6 +301,7 @@ class OfflineInventoryRepository @Inject constructor(
         before: InventoryItemEntity?,
         from: InventoryItemEntity? = before,
         amountDelta: Double? = null,
+        wasUseSoon: Boolean = false,
     ): InventoryEventEntity {
         val moved = from != null && from.location != location
         return InventoryEventEntity(
@@ -221,7 +315,7 @@ class OfflineInventoryRepository @Inject constructor(
             locationFrom = if (moved) from?.location else null,
             locationTo = if (moved) location else null,
             discardReason = null,
-            wasUseSoon = false,
+            wasUseSoon = wasUseSoon,
             itemSnapshot = before?.toModel(),
             actionId = actionId,
         )
@@ -363,6 +457,7 @@ class OfflineInventoryRepository @Inject constructor(
             eachUnitName = row.eachUnitName,
             stock = if (level != null) Stock.AtLevel(level) else Stock.Amount(batches.sumOf { it.amount ?: 0.0 }),
             batches = batches,
+            lowOnStock = isLowOnStock(checkNotNull(row.trackingMode), row.keepStockedMin, row.ingredientTotal ?: 0.0),
         )
     }
 
@@ -377,6 +472,12 @@ class OfflineInventoryRepository @Inject constructor(
     private sealed interface Resolved {
         data class Ready(val item: NewItem) : Resolved
         data class Problem(val problem: AddProblem) : Resolved
+    }
+
+    /** What an adjustment does to an item: [To] the item after it, or a unit it can't convert. */
+    private sealed interface Change {
+        data class To(val item: InventoryItemEntity) : Change
+        data class Problem(val unit: String?, val baseUnit: BaseUnit) : Change
     }
 
     private sealed interface UseByResult {
@@ -409,6 +510,9 @@ class OfflineInventoryRepository @Inject constructor(
     private companion object {
         /** [IngredientQuery.nameRank] at or above this means only an alias matched. */
         const val NAME_RANK_ALIAS = 2
+
+        /** An exact batch below this many base units is empty: rounding left over from unit factors (3 × 0.1 bulb). */
+        const val EMPTY = 1e-6
 
         val BATCH_ORDER = compareBy<InventoryBatch, LocalDate?>(nullsLast()) { it.useBy }
             .thenBy { it.addedAt }

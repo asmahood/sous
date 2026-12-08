@@ -43,7 +43,8 @@ interface InventoryItemDao {
      * at any level, Out included. With [matchExpressions] (FTS4 MATCH syntax, one per typed word)
      * only ingredient batches whose ingredient matches every expression by name or alias are
      * kept; leftovers are always returned and narrowed by the caller. Re-emits when items,
-     * ingredients, categories, aliases or the search index change.
+     * ingredients, categories, aliases or the search index change. Each ingredient row carries the
+     * ingredient's total across every location, whatever [location] is, for the keep-stocked rule.
      */
     fun observeInStock(location: Location?, matchExpressions: List<String>): Flow<List<InventoryListRow>> {
         val args = mutableListOf<Any>()
@@ -51,7 +52,10 @@ interface InventoryItemDao {
             """
             SELECT it.*, ing.name AS ingredient_name, ing.base_unit AS ingredient_base_unit,
                 ing.each_unit_name AS ingredient_each_unit_name, c.id AS category_id,
-                c.name AS category_name, c.sort_order AS category_sort_order
+                c.name AS category_name, c.sort_order AS category_sort_order,
+                ing.tracking_mode AS ingredient_tracking_mode, ing.keep_stocked_min AS ingredient_keep_stocked_min,
+                (SELECT SUM(b.amount) FROM inventory_item b WHERE b.kind = 'INGREDIENT'
+                    AND b.ingredient_id = it.ingredient_id) AS ingredient_total
             FROM inventory_item it
             LEFT JOIN ingredient ing ON ing.id = it.ingredient_id
             LEFT JOIN category c ON c.id = ing.category_id

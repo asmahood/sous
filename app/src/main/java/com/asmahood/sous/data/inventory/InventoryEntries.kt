@@ -5,6 +5,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.TrackingMode
 import java.time.Instant
 import java.time.LocalDate
 
@@ -33,6 +34,11 @@ sealed interface InventoryEntry {
         val stock: Stock,
         /** Earliest use-by first (never-expiring last), then oldest first. */
         val batches: List<InventoryBatch>,
+        /**
+         * The ingredient is kept stocked and its stock across every location is below the minimum;
+         * the same on each of its entries. See [isLowOnStock].
+         */
+        val lowOnStock: Boolean = false,
     ) : InventoryEntry {
         override val earliestUseBy: LocalDate? get() = batches.mapNotNull { it.useBy }.minOrNull()
     }
@@ -80,5 +86,17 @@ data class InventoryBatch(
 /** The category an ingredient belongs to, with its store-section [sortOrder] for sorting. */
 data class CategoryRef(val id: Long, val name: String, val sortOrder: Int)
 
-/** One inventory item with its catalog [ingredient]; [ingredient] is null for leftovers and prepared items. */
-data class InventoryItemDetail(val item: InventoryItem, val ingredient: Ingredient?)
+/**
+ * One inventory item with its catalog [ingredient]; [ingredient] is null for leftovers and prepared
+ * items. [lowOnStock] is whether the ingredient is below its keep-stocked minimum (see [isLowOnStock]).
+ */
+data class InventoryItemDetail(val item: InventoryItem, val ingredient: Ingredient?, val lowOnStock: Boolean = false)
+
+/**
+ * The keep-stocked rule: an ingredient is low on stock when it is exact-tracked, has a
+ * [Ingredient.keepStockedMin], and [total] (the sum of all its batches at every location, in base
+ * units) is below that minimum. Nothing is stored: it clears as soon as the total is back at the
+ * minimum, the minimum is removed or lowered, or the ingredient becomes level-tracked.
+ */
+fun isLowOnStock(trackingMode: TrackingMode, keepStockedMin: Double?, total: Double): Boolean =
+    trackingMode == TrackingMode.EXACT && keepStockedMin != null && total < keepStockedMin

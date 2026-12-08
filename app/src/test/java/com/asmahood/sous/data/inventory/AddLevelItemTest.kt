@@ -48,7 +48,7 @@ class AddLevelItemTest {
         f.repository.addItem(InventoryAdd(f.oil, Location.PANTRY, AddQuantity.AtLevel(Level.LOW), alreadyOpened = true))
         val before = f.items(f.oil).single()
         val later = f.now.plusSeconds(10 * 86_400)
-        val repository = OfflineInventoryRepository(f.db, Clock.fixed(later, ZoneOffset.UTC))
+        val repository = OfflineInventoryRepository(f.db, Clock.fixed(later, ZoneOffset.UTC), f.settings)
 
         val outcome = repository.addItem(InventoryAdd(f.oil, Location.PANTRY, AddQuantity.AtLevel())).outcome()
 
