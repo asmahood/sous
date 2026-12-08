@@ -1,0 +1,153 @@
+package com.asmahood.sous.ui.recipes
+
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeType
+import java.time.LocalDate
+
+/** How the Recipes tab orders the library (#11 AC4). Ties keep name order. */
+enum class RecipeSort {
+    /** A to Z. */
+    NAME,
+
+    /** Ready, Almost, Needs shopping, then not matched yet; within a bucket by score, highest first. */
+    READINESS,
+
+    /** Latest rating: Loved it, It was OK, Didn't like it, then never rated. */
+    RATING,
+
+    /** Shortest first; no time last. */
+    TOTAL_TIME,
+
+    /** Most recently cooked first; never cooked last. */
+    RECENTLY_COOKED,
+
+    /** Never cooked first, then the longest ago. */
+    LEAST_RECENTLY_COOKED,
+}
+
+/** The fields the library can be filtered on, each with its own chip. */
+enum class FilterField { TYPE, CUISINE, PROTEIN, TAG, MAX_TIME }
+
+/**
+ * The Recipes tab's filters (#11 AC2): a recipe shows when it matches every field that is set
+ * (AND), and it matches a field when it has any of that field's values (OR). An empty field
+ * doesn't filter.
+ */
+data class RecipeFilters(
+    val types: Set<RecipeType> = emptySet(),
+    val cuisineIds: Set<Long> = emptySet(),
+    val proteins: Set<Protein> = emptySet(),
+    val tagIds: Set<Long> = emptySet(),
+    /** Longest total time to show, in minutes; recipes with no time are left out while set. */
+    val maxMinutes: Int? = null,
+) {
+    fun isSet(field: FilterField): Boolean = when (field) {
+        FilterField.TYPE -> types.isNotEmpty()
+        FilterField.CUISINE -> cuisineIds.isNotEmpty()
+        FilterField.PROTEIN -> proteins.isNotEmpty()
+        FilterField.TAG -> tagIds.isNotEmpty()
+        FilterField.MAX_TIME -> maxMinutes != null
+    }
+
+    val isActive: Boolean get() = FilterField.entries.any(::isSet)
+
+    fun cleared(field: FilterField): RecipeFilters = when (field) {
+        FilterField.TYPE -> copy(types = emptySet())
+        FilterField.CUISINE -> copy(cuisineIds = emptySet())
+        FilterField.PROTEIN -> copy(proteins = emptySet())
+        FilterField.TAG -> copy(tagIds = emptySet())
+        FilterField.MAX_TIME -> copy(maxMinutes = null)
+    }
+
+    fun toggleType(type: RecipeType) = copy(types = types.toggle(type))
+    fun toggleCuisine(id: Long) = copy(cuisineIds = cuisineIds.toggle(id))
+    fun toggleProtein(protein: Protein) = copy(proteins = proteins.toggle(protein))
+    fun toggleTag(id: Long) = copy(tagIds = tagIds.toggle(id))
+
+    internal fun matches(facts: RecipeFacts): Boolean =
+        (types.isEmpty() || facts.type in types) &&
+            (cuisineIds.isEmpty() || facts.cuisineIds.any { it in cuisineIds }) &&
+            (proteins.isEmpty() || facts.protein in proteins) &&
+            (tagIds.isEmpty() || facts.tagIds.any { it in tagIds }) &&
+            (maxMinutes == null || (facts.totalMinutes != null && facts.totalMinutes <= maxMinutes))
+
+    private companion object {
+        fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
+    }
+}
+
+/** A cuisine or tag the user can filter on. */
+data class NamedOption(val id: Long, val name: String)
+
+/** What each filter offers: every type, and the cuisines, proteins and tags some recipe has. */
+data class RecipeFilterOptions(
+    val types: List<RecipeType> = RecipeType.entries,
+    /** By name. */
+    val cuisines: List<NamedOption> = emptyList(),
+    /** In [Protein] order. */
+    val proteins: List<Protein> = emptyList(),
+    /** By name. */
+    val tags: List<NamedOption> = emptyList(),
+    val maxMinutes: List<Int> = MAX_TIME_STEPS,
+) {
+    /** False when there's nothing to pick, so the field's chip is hidden. */
+    fun offers(field: FilterField): Boolean = when (field) {
+        FilterField.TYPE, FilterField.MAX_TIME -> true
+        FilterField.CUISINE -> cuisines.isNotEmpty()
+        FilterField.PROTEIN -> proteins.isNotEmpty()
+        FilterField.TAG -> tags.isNotEmpty()
+    }
+
+    /** [filters] without values that are no longer on offer (a deleted cuisine, an unused tag). */
+    fun keepOffered(filters: RecipeFilters): RecipeFilters {
+        val cuisineIds = cuisines.mapTo(HashSet()) { it.id }
+        val tagIds = tags.mapTo(HashSet()) { it.id }
+        return filters.copy(
+            cuisineIds = filters.cuisineIds.filterTo(LinkedHashSet()) { it in cuisineIds },
+            proteins = filters.proteins.filterTo(LinkedHashSet()) { it in proteins },
+            tagIds = filters.tagIds.filterTo(LinkedHashSet()) { it in tagIds },
+        )
+    }
+
+    companion object {
+        val MAX_TIME_STEPS = listOf(15, 30, 45, 60, 90)
+    }
+}
+
+/** What filtering and sorting need to know about one recipe; unknowns are null or empty. */
+internal data class RecipeFacts(
+    val type: RecipeType,
+    val cuisineIds: Set<Long> = emptySet(),
+    val protein: Protein? = null,
+    val tagIds: Set<Long> = emptySet(),
+    val totalMinutes: Int? = null,
+    val bucket: Bucket? = null,
+    /** Today's dinner score; null for rubs, marinades and recipes not matched yet. */
+    val score: Double? = null,
+    val latestRating: Rating? = null,
+    val lastCookedOn: LocalDate? = null,
+)
+
+/**
+ * Orders recipes by [sort]; null for [RecipeSort.NAME], the order they already come in. Sorting is
+ * stable, so ties keep name order.
+ */
+internal fun RecipeSort.comparator(): Comparator<RecipeFacts>? = when (this) {
+    RecipeSort.NAME -> null
+    RecipeSort.READINESS -> compareBy<RecipeFacts, Int?>(nullsLast()) { it.bucket?.ordinal }
+        .thenBy(nullsLast(reverseOrder())) { it.score }
+    RecipeSort.RATING -> compareBy(nullsLast()) { it.latestRating?.rank }
+    RecipeSort.TOTAL_TIME -> compareBy(nullsLast()) { it.totalMinutes }
+    RecipeSort.RECENTLY_COOKED -> compareBy(nullsLast(reverseOrder())) { it.lastCookedOn }
+    RecipeSort.LEAST_RECENTLY_COOKED -> compareBy(nullsFirst()) { it.lastCookedOn }
+}
+
+/** Best first. */
+private val Rating.rank: Int
+    get() = when (this) {
+        Rating.UP -> 0
+        Rating.MEH -> 1
+        Rating.DOWN -> 2
+    }

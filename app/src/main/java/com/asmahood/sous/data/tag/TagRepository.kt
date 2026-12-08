@@ -84,6 +84,9 @@ interface TagRepository {
      */
     fun suggestTags(query: String, limit: Int = 10): Flow<List<Tag>>
 
+    /** Every recipe that has tags, by id, with the ids of its tags. */
+    fun observeRecipeTagIds(): Flow<Map<Long, Set<Long>>>
+
     /** The recipe's tags, by name. */
     fun observeRecipeTags(recipeId: Long): Flow<List<Tag>>
 

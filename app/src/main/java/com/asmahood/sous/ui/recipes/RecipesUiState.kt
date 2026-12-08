@@ -6,8 +6,10 @@ import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Cuisine
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Tag
 import java.text.Normalizer
 import java.util.Locale
 
@@ -19,8 +21,12 @@ data class RecipesUiState(
     val query: String = "",
     /** False when nothing is saved: the empty state shows and the search box is hidden. */
     val hasRecipes: Boolean = false,
-    /** The recipes whose name matches [query], by name. */
+    /** The recipes whose name matches [query] and that pass [filters], in [sort] order. */
     val recipes: List<RecipeRow> = emptyList(),
+    val sort: RecipeSort = RecipeSort.NAME,
+    /** The filters in effect: the chosen ones still on offer in [filterOptions]. */
+    val filters: RecipeFilters = RecipeFilters(),
+    val filterOptions: RecipeFilterOptions = RecipeFilterOptions(),
 )
 
 /** One recipe card. The kitchen-state parts are empty until it knows the recipe. */
@@ -40,40 +46,89 @@ data class RecipeRow(
 )
 
 /**
- * The Recipes tab for [summaries] (already in name order), filled in from [kitchen] and [cuisines],
- * narrowed to names matching [query].
+ * The Recipes tab for [summaries] (already in name order), filled in from [kitchen], [cuisines],
+ * [tags] and [recipeTagIds], narrowed to names matching [query] and to [filters], in [sort] order.
  */
 internal fun toRecipesUiState(
     summaries: List<RecipeSummary>,
     kitchen: KitchenState?,
     cuisines: List<Cuisine>,
+    tags: List<Tag>,
+    recipeTagIds: Map<Long, Set<Long>>,
     query: String,
+    filters: RecipeFilters,
+    sort: RecipeSort,
 ): RecipesUiState {
     val cuisineNames = cuisines.associate { it.id to it.name }
+    val entries = summaries.map { summary ->
+        val facts = summary.facts(kitchen, recipeTagIds[summary.id].orEmpty())
+        Entry(summary, facts, summary.toRow(kitchen, facts, cuisineNames))
+    }
+    val options = filterOptions(entries.map { it.facts }, cuisines, tags)
+    val effective = options.keepOffered(filters)
     val needle = foldForSearch(query.trim())
-    val rows = summaries
-        .filter { needle.isEmpty() || foldForSearch(it.name).contains(needle) }
-        .map { it.toRow(kitchen, cuisineNames) }
-    return RecipesUiState(isLoaded = true, query = query, hasRecipes = summaries.isNotEmpty(), recipes = rows)
+    val shown = entries.filter {
+        (needle.isEmpty() || foldForSearch(it.summary.name).contains(needle)) && effective.matches(it.facts)
+    }
+    val sorted = sort.comparator()?.let { order -> shown.sortedWith(compareBy(order) { it.facts }) } ?: shown
+    return RecipesUiState(
+        isLoaded = true,
+        query = query,
+        hasRecipes = summaries.isNotEmpty(),
+        recipes = sorted.map { it.row },
+        sort = sort,
+        filters = effective,
+        filterOptions = options,
+    )
 }
 
-private fun RecipeSummary.toRow(kitchen: KitchenState?, cuisineNames: Map<Long, String>): RecipeRow {
+private class Entry(val summary: RecipeSummary, val facts: RecipeFacts, val row: RecipeRow)
+
+private fun filterOptions(facts: List<RecipeFacts>, cuisines: List<Cuisine>, tags: List<Tag>): RecipeFilterOptions {
+    val usedCuisines = facts.flatMapTo(HashSet()) { it.cuisineIds }
+    val usedTags = facts.flatMapTo(HashSet()) { it.tagIds }
+    val usedProteins = facts.mapNotNullTo(HashSet()) { it.protein }
+    return RecipeFilterOptions(
+        cuisines = cuisines.filter { it.id in usedCuisines }.map { NamedOption(it.id, it.name) }.sortedByName(),
+        proteins = Protein.entries.filter { it in usedProteins },
+        tags = tags.filter { it.id in usedTags }.map { NamedOption(it.id, it.name) }.sortedByName(),
+    )
+}
+
+private fun List<NamedOption>.sortedByName() = sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+
+private fun RecipeSummary.facts(kitchen: KitchenState?, tagIds: Set<Long>): RecipeFacts {
     val snapshot = kitchen?.snapshot
-    val recipe = snapshot?.recipe(id) ?: return RecipeRow(id = id, name = name, type = type)
-    val total = if (recipe.prepMinutes == null && recipe.cookMinutes == null) {
-        null
-    } else {
-        (recipe.prepMinutes ?: 0) + (recipe.cookMinutes ?: 0)
-    }
+    val recipe = snapshot?.recipe(id) ?: return RecipeFacts(type = type, tagIds = tagIds)
+    val history = snapshot.historyOf(id)
+    return RecipeFacts(
+        type = type,
+        cuisineIds = snapshot.cuisinesOf(id),
+        protein = recipe.mainProtein,
+        tagIds = tagIds,
+        totalMinutes = if (recipe.prepMinutes == null && recipe.cookMinutes == null) {
+            null
+        } else {
+            (recipe.prepMinutes ?: 0) + (recipe.cookMinutes ?: 0)
+        },
+        bucket = kitchen.matches[id]?.bucket,
+        score = kitchen.suggestion(id)?.score?.total,
+        latestRating = history.latestRating,
+        lastCookedOn = history.lastCookedOn,
+    )
+}
+
+private fun RecipeSummary.toRow(kitchen: KitchenState?, facts: RecipeFacts, cuisineNames: Map<Long, String>): RecipeRow {
+    val recipe = kitchen?.snapshot?.recipe(id) ?: return RecipeRow(id = id, name = name, type = type)
     return RecipeRow(
         id = id,
         name = name,
         type = type,
         photoPath = recipe.photoPath,
-        cuisines = snapshot.cuisinesOf(id).mapNotNull { cuisineNames[it] }.sortedWith(String.CASE_INSENSITIVE_ORDER),
-        totalMinutes = total,
-        bucket = kitchen.matches[id]?.bucket,
-        latestRating = snapshot.historyOf(id).latestRating,
+        cuisines = facts.cuisineIds.mapNotNull { cuisineNames[it] }.sortedWith(String.CASE_INSENSITIVE_ORDER),
+        totalMinutes = facts.totalMinutes,
+        bucket = facts.bucket,
+        latestRating = facts.latestRating,
     )
 }
 

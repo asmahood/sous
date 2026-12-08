@@ -237,4 +237,19 @@ class TagRepositoryTest {
         assertEquals(MergeResult.NotFound, repository.mergeTag(weeknight, 999L))
         assertEquals(listOf("Weeknight"), tags())
     }
+
+    @Test
+    fun `recipe tag ids follow the links`() = runTest {
+        assertEquals(emptyMap<Long, Set<Long>>(), repository.observeRecipeTagIds().first())
+
+        repository.setRecipeTags(pasta, listOf("Weeknight", "Quick"))
+        repository.setRecipeTags(curry, listOf("Weeknight"))
+        val weeknight = tagId("Weeknight")
+        val quick = tagId("Quick")
+
+        assertEquals(
+            mapOf(pasta to setOf(weeknight, quick), curry to setOf(weeknight)),
+            repository.observeRecipeTagIds().first(),
+        )
+    }
 }
