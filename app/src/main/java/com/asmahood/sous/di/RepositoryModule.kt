@@ -10,6 +10,8 @@ import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.kitchen.OfflineKitchenStateRepository
 import com.asmahood.sous.data.inventory.OfflineInventoryRepository
+import com.asmahood.sous.data.plan.OfflinePlanRepository
+import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.rating.OfflineRatingRepository
 import com.asmahood.sous.data.rating.RatingRepository
 import com.asmahood.sous.data.recipe.FileRecipePhotos
@@ -55,6 +57,9 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindCookRepository(impl: OfflineCookRepository): CookRepository
+
+    @Binds
+    abstract fun bindPlanRepository(impl: OfflinePlanRepository): PlanRepository
 
     @Binds
     abstract fun bindRatingRepository(impl: OfflineRatingRepository): RatingRepository
