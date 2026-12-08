@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -22,6 +25,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -36,17 +42,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.ingredient.IngredientPickerResults
+import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.formatDuration
 import kotlinx.coroutines.launch
@@ -213,6 +223,144 @@ internal fun FilterSheet(
     }
 }
 
+/**
+ * The Ingredient field's sheet (#12 AC1, AC2): the picks as removable chips, and a catalog search
+ * by name or alias whose matches say how many recipes use them; tapping one picks it (or unpicks
+ * it) and clears the search for the next. Changes apply as they're made.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun IngredientFilterSheet(
+    filters: RecipeFilters,
+    options: RecipeFilterOptions,
+    resultCount: Int,
+    search: IngredientSearchState,
+    onQueryChange: (String) -> Unit,
+    onFiltersChange: (RecipeFilters) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val close: () -> Unit = {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+    }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.recipes_filter_ingredient),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                Text(
+                    text = pluralStringResource(R.plurals.recipes_filter_count, resultCount, resultCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = stringResource(R.string.recipes_ingredient_help),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val picked = choiceItems(FilterField.INGREDIENT, filters, options, onFiltersChange)
+            if (picked.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    picked.forEach { item ->
+                        InputChip(
+                            selected = true,
+                            onClick = item.onClick,
+                            label = { Text(item.label) },
+                            trailingIcon = {
+                                Icon(
+                                    painterResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(R.string.recipes_ingredient_remove, item.label),
+                                    Modifier.size(InputChipDefaults.IconSize),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = search.query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth().testTag(INGREDIENT_SEARCH_TAG),
+                placeholder = { Text(stringResource(R.string.recipes_ingredient_search_hint)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+                trailingIcon = {
+                    if (search.query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = stringResource(R.string.action_clear_search),
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.extraLarge,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
+            )
+            if (search.query.isNotBlank()) {
+                if (search.matches.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.recipes_ingredient_no_results, search.query.trim()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    IngredientPickerResults(
+                        query = search.query,
+                        results = search.matches.map { match ->
+                            IngredientPickerRow(match.id, match.name, detail = match.recipeCount?.let { usageLabel(it) })
+                        },
+                        onPick = { id ->
+                            onFiltersChange(filters.toggleIngredient(id))
+                            onQueryChange("")
+                        },
+                        onAddNew = null,
+                        selectedIds = filters.ingredientIds,
+                        // Bounded so the buttons stay on screen above the keyboard.
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                TextButton(
+                    onClick = { onFiltersChange(filters.cleared(FilterField.INGREDIENT)) },
+                    enabled = filters.isSet(FilterField.INGREDIENT),
+                ) {
+                    Text(stringResource(R.string.recipes_filter_clear))
+                }
+                Button(onClick = close) { Text(stringResource(R.string.action_done)) }
+            }
+        }
+    }
+}
+
+internal const val INGREDIENT_SEARCH_TAG = "ingredient_filter_search"
+
+/** "In 3 recipes", "In no recipes". */
+@Composable
+private fun usageLabel(count: Int): String =
+    if (count == 0) {
+        stringResource(R.string.recipes_ingredient_unused)
+    } else {
+        pluralStringResource(R.plurals.recipes_ingredient_usage, count, count)
+    }
+
 /** A choice in a field's sheet; [value] is null for Max time's "Any". */
 private class ChoiceItem(
     val value: Any?,
@@ -230,6 +378,12 @@ private fun choiceItems(
     options: RecipeFilterOptions,
     onFiltersChange: (RecipeFilters) -> Unit,
 ): List<ChoiceItem> = when (field) {
+    // Only the picks: the sheet searches the catalog for more (IngredientFilterSheet).
+    FilterField.INGREDIENT -> filters.ingredientIds.mapNotNull { id ->
+        options.ingredientNames?.get(id)?.let { name ->
+            ChoiceItem(id, name, selected = true, { onFiltersChange(filters.toggleIngredient(id)) })
+        }
+    }
     FilterField.TYPE -> options.types.map { type ->
         ChoiceItem(type, stringResource(type.label), type in filters.types, { onFiltersChange(filters.toggleType(type)) })
     }
@@ -276,6 +430,7 @@ internal val RecipeSort.label: Int
 @get:StringRes
 internal val FilterField.label: Int
     get() = when (this) {
+        FilterField.INGREDIENT -> R.string.recipes_filter_ingredient
         FilterField.TYPE -> R.string.recipes_filter_type
         FilterField.CUISINE -> R.string.recipes_filter_cuisine
         FilterField.PROTEIN -> R.string.recipes_filter_protein
@@ -296,8 +451,8 @@ private fun FilterChipRowPreview() {
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChipRow(RecipeFilters(), previewOptions, {}, {})
             FilterChipRow(
-                RecipeFilters(types = setOf(RecipeType.MAIN), cuisineIds = setOf(1, 2), maxMinutes = 30),
-                previewOptions,
+                RecipeFilters(ingredientIds = setOf(50), types = setOf(RecipeType.MAIN), cuisineIds = setOf(1, 2), maxMinutes = 30),
+                previewOptions.copy(ingredientNames = mapOf(50L to "Broccoli")),
                 {},
                 {},
             )

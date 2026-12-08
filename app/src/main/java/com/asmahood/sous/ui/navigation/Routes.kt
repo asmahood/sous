@@ -35,6 +35,13 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class RecipeDetail(val recipeId: Long)
 
+/**
+ * The recipe library searched by ingredient [ingredientId] (#12 AC5): the Recipes tab's screen,
+ * pushed with a back arrow and pre-filled with that ingredient. Open it with
+ * [openRecipesUsing].
+ */
+@Serializable data class RecipesUsing(val ingredientId: Long)
+
 /** Edits [recipeId], or creates a new recipe when it is null. */
 @Serializable data class RecipeForm(val recipeId: Long? = null)
 

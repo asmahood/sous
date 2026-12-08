@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import com.asmahood.sous.R
@@ -80,26 +82,40 @@ fun AddAsNewIngredientRow(query: String, onClick: () -> Unit, modifier: Modifier
 /**
  * Search [results] for [query], best first, then the add-as-new row when [offersNewIngredient].
  * Tapping a match calls [onPick] with its id; the add row calls [onAddNew] with the trimmed query.
+ * A null [onAddNew] never offers the add row; matches in [selectedIds] show a check.
  */
 @Composable
 fun IngredientPickerResults(
     query: String,
     results: List<IngredientPickerRow>,
     onPick: (Long) -> Unit,
-    onAddNew: (String) -> Unit,
+    onAddNew: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    selectedIds: Set<Long> = emptySet(),
 ) {
     val offerNew = offersNewIngredient(query, results.flatMap { listOf(it.name) + it.aliases })
     LazyColumn(modifier = modifier) {
         items(results, key = { it.id }) { row ->
+            val selected = row.id in selectedIds
             ListItem(
-                modifier = Modifier.clickable { onPick(row.id) },
+                modifier = Modifier.clickable { onPick(row.id) }.semantics { this.selected = selected },
                 colors = pickerItemColors(),
                 headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = row.detail?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                trailingContent = if (selected) {
+                    {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    null
+                },
             )
         }
-        if (offerNew) addAsNewIngredientItem(query, onAddNew)
+        if (onAddNew != null && offerNew) addAsNewIngredientItem(query, onAddNew)
     }
 }
 

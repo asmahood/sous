@@ -216,6 +216,19 @@ fun SousNavHost(
                     viewModel = viewModel,
                 )
             }
+            // Kitchen item detail and Use soon will link here; debug builds open it by deep link.
+            composable<RecipesUsing>(deepLinks = debugDeepLinks<RecipesUsing>(RECIPES_USING_DEEP_LINK)) { entry ->
+                RecipesScreen(
+                    onOpenCatalog = dropUnlessResumed { navController.navigate(Catalog) },
+                    onNewRecipe = dropUnlessResumed { navController.navigate(RecipeForm()) },
+                    onOpenRecipe = { id ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(RecipeDetail(id))
+                        }
+                    },
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                )
+            }
             composable<RecipeDetail> { entry ->
                 RecipeDetailScreen(
                     onBack = dropUnlessResumed { navController.popBackStack() },
@@ -316,6 +329,12 @@ private fun SousBottomBar(currentDestination: NavDestination?, onSelect: (TopLev
 internal const val CUISINES_AND_TAGS_DEEP_LINK = "sous://cuisines-tags"
 
 /**
+ * Opens the library searched by ingredient: `adb shell am start -a android.intent.action.VIEW -d
+ * sous://recipes-using/<ingredientId>`.
+ */
+internal const val RECIPES_USING_DEEP_LINK = "sous://recipes-using"
+
+/**
  * [basePath] as a deep link in debug builds only. Release builds get none, so an intent sent to the
  * exported launcher activity can't open the route. (The intent filter is in the debug manifest.)
  */
@@ -348,6 +367,14 @@ internal fun NavHostController.navigateToTab(tab: TopLevelTab) {
  */
 internal fun NavHostController.openRecipe(recipeId: Long) {
     navigate(RecipeDetail(recipeId))
+}
+
+/**
+ * Opens the recipes that use ingredient [ingredientId] over the current screen (Kitchen item
+ * detail, Use soon); Back returns to it. The Recipes tab's own search and filters are untouched.
+ */
+internal fun NavHostController.openRecipesUsing(ingredientId: Long) {
+    navigate(RecipesUsing(ingredientId))
 }
 
 /** Replaces the first-launch welcome with Today, the normal start. */

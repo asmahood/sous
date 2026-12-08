@@ -11,9 +11,9 @@
 
                 <category android:name="android.intent.category.DEFAULT" />
 
-                <data
-                    android:scheme="sous"
-                    android:host="cuisines-tags" />
+                <data android:scheme="sous" />
+                <data android:host="cuisines-tags" />
+                <data android:host="recipes-using" />
             </intent-filter>
         </activity>
     </application>
