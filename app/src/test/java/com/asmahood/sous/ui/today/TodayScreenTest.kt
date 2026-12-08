@@ -2,7 +2,9 @@ package com.asmahood.sous.ui.today
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -14,9 +16,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,7 +50,17 @@ class TodayScreenTest {
 
     private val eaten = mutableListOf<Long>()
 
-    private fun show(state: TodayUiState, useSoon: UseSoonSummary? = null, leftovers: List<LeftoverLine> = emptyList(), eatBusy: Boolean = false) {
+    private val rated = mutableListOf<Pair<Long, Map<Long, Rating>>>()
+    private val dismissedRatings = mutableListOf<Long>()
+
+    private fun show(
+        state: TodayUiState,
+        useSoon: UseSoonSummary? = null,
+        leftovers: List<LeftoverLine> = emptyList(),
+        eatBusy: Boolean = false,
+        rating: RatingCard? = null,
+        ratingBusy: Boolean = false,
+    ) {
         composeRule.setContent {
             SousTheme {
                 TodayScreen(
@@ -57,6 +71,10 @@ class TodayScreenTest {
                     onOpenItem = { openedItems += it },
                     onEat = { eaten += it },
                     eatBusy = eatBusy,
+                    rating = rating,
+                    onRate = { meal, ratings -> rated += meal to ratings },
+                    onDismissRating = { dismissedRatings += it },
+                    ratingBusy = ratingBusy,
                     onFilter = { filters += it },
                     onToggleExpanded = { toggled += it },
                     onOpenRecipe = { opened += it },
@@ -309,5 +327,100 @@ class TodayScreenTest {
         composeRule.onNodeWithText("Chili").assertIsDisplayed().performClick()
         text(R.string.today_no_recipes_title).assertIsDisplayed()
         assertEquals(listOf(7L), openedItems)
+    }
+
+    // Rating card
+
+    private val chiliCard = RatingCard(7, "Chili", RatingDish(70, "Chili"), emptyList())
+    private val roastCard = RatingCard(
+        mealId = 8,
+        subject = "Roast chicken + Cajun rub",
+        main = RatingDish(80, "Roast chicken"),
+        sides = listOf(RatingDish(82, "Roast potatoes"), RatingDish(83, "Green beans")),
+    )
+
+    private fun ratingButton(id: Int, dish: String) = composeRule.onNodeWithContentDescription(context.getString(id, dish))
+
+    @Test
+    fun `the rating card asks how the meal was, above use soon`() {
+        show(loaded(*emptySections.toTypedArray()), summary, rating = roastCard)
+
+        val ratingTop = text(R.string.today_rating_title, "Roast chicken + Cajun rub").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val useSoonTop = text(R.string.use_soon_title).getUnclippedBoundsInRoot().top
+        assert(ratingTop < useSoonTop) { "The rating card should be above Use soon" }
+    }
+
+    @Test
+    fun `a thumb rates the main`() {
+        show(loaded(*emptySections.toTypedArray()), rating = chiliCard)
+
+        ratingButton(R.string.today_rating_down, "Chili").performClick()
+
+        assertEquals(listOf(7L to mapOf(70L to Rating.DOWN)), rated)
+    }
+
+    @Test
+    fun `dismiss closes the card`() {
+        show(loaded(*emptySections.toTypedArray()), rating = chiliCard)
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_rating_dismiss)).performClick()
+
+        assertEquals(listOf(7L), dismissedRatings)
+        assertTrue(rated.isEmpty())
+    }
+
+    @Test
+    fun `no rate sides without sides`() {
+        show(loaded(*emptySections.toTypedArray()), rating = chiliCard)
+
+        text(R.string.today_rating_rate_sides).assertDoesNotExist()
+    }
+
+    @Test
+    fun `expanding rates each dish, saving the chosen ones once the main is chosen`() {
+        show(loaded(*emptySections.toTypedArray()), rating = roastCard)
+
+        text(R.string.today_rating_rate_sides).performClick()
+        composeRule.onNodeWithText("Roast potatoes").assertIsDisplayed()
+        composeRule.onNodeWithText("Green beans").assertIsDisplayed()
+        text(R.string.today_rating_save).assertIsNotEnabled()
+
+        ratingButton(R.string.today_rating_meh, "Green beans").performClick()
+        ratingButton(R.string.today_rating_meh, "Green beans").assertIsSelected()
+        ratingButton(R.string.today_rating_up, "Green beans").assertIsNotSelected()
+        text(R.string.today_rating_save).assertIsNotEnabled()
+        ratingButton(R.string.today_rating_up, "Roast chicken").performClick()
+        text(R.string.today_rating_save).assertIsEnabled().performClick()
+
+        assertEquals(listOf(8L to mapOf(83L to Rating.MEH, 80L to Rating.UP)), rated)
+    }
+
+    @Test
+    fun `hiding the sides keeps the choices`() {
+        show(loaded(*emptySections.toTypedArray()), rating = roastCard)
+
+        text(R.string.today_rating_rate_sides).performClick()
+        ratingButton(R.string.today_rating_down, "Roast potatoes").performClick()
+        text(R.string.today_rating_hide_sides).performClick()
+        composeRule.onNodeWithText("Roast potatoes").assertDoesNotExist()
+        text(R.string.today_rating_rate_sides).performClick()
+
+        ratingButton(R.string.today_rating_down, "Roast potatoes").assertIsSelected()
+    }
+
+    @Test
+    fun `the card waits while a rating is saved`() {
+        show(loaded(*emptySections.toTypedArray()), rating = chiliCard, ratingBusy = true)
+
+        ratingButton(R.string.today_rating_up, "Chili").assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_rating_dismiss)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the rating card shows above the no recipes state`() {
+        show(TodayUiState.NoRecipes, rating = chiliCard)
+
+        text(R.string.today_rating_title, "Chili").assertIsDisplayed()
+        text(R.string.today_no_recipes_title).assertIsDisplayed()
     }
 }

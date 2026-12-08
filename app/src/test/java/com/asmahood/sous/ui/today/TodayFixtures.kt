@@ -3,15 +3,21 @@ package com.asmahood.sous.ui.today
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.kitchen.toKitchenSettings
+import com.asmahood.sous.data.rating.RateResult
+import com.asmahood.sous.data.rating.RateableDish
+import com.asmahood.sous.data.rating.RatingRepository
+import com.asmahood.sous.data.rating.UnratedMeal
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.RecipeMatch
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeSource
+import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
@@ -23,6 +29,7 @@ import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 
@@ -113,3 +120,28 @@ fun kitchenState(
         matches = suggestions.associate { it.match.recipe.recipe.id to it.match },
     )
 }
+
+/** A [RatingRepository] whose unrated meals the test emits, recording what it's asked to save. */
+class FakeRatingRepository : RatingRepository {
+    override val unratedMeals = MutableSharedFlow<List<UnratedMeal>>(replay = 1)
+
+    val rated = mutableListOf<Pair<Long, Map<Long, Rating?>>>()
+    val dismissed = mutableListOf<Long>()
+
+    /** What the next save returns, or throws. */
+    var onSave: suspend () -> RateResult = { RateResult.Saved }
+
+    override suspend fun rate(mealId: Long, ratings: Map<Long, Rating?>): RateResult {
+        rated += mealId to ratings
+        return onSave()
+    }
+
+    override suspend fun dismiss(mealId: Long): RateResult {
+        dismissed += mealId
+        return onSave()
+    }
+}
+
+fun rateableDish(id: Long, name: String, role: DishRole = DishRole.MAIN) = RateableDish(id, recipeId = id, recipeName = name, role = role)
+
+fun unratedMeal(id: Long, vararg dishes: RateableDish) = UnratedMeal(id, cookedAt = NOW, dishes = dishes.toList())

@@ -2,6 +2,8 @@ package com.asmahood.sous.ui.today
 
 import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.rating.UnratedMeal
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
@@ -138,6 +140,39 @@ sealed interface TodayMessage {
 
     /** Undo didn't change anything, for [problem]. */
     data class UndoFailed(val problem: UndoProblem) : TodayMessage
+
+    /** The rating card was dismissed; the meal can still be rated from History. */
+    data object RatingDismissed : TodayMessage
+}
+
+/** A dish on the rating card. */
+data class RatingDish(val dishId: Long, val name: String)
+
+/**
+ * The rating card (#44 AC1, AC3): "How was [subject]?" for the newest cooked meal not yet rated
+ * or dismissed. [main] is rated with one tap; [sides] only when the card is expanded.
+ */
+data class RatingCard(
+    val mealId: Long,
+    /** The main (or, without one, the first side) with any rub or marinade: "Roast chicken + Cajun rub". */
+    val subject: String,
+    /** The dish rated with one tap: the main, or the first side of a meal of sides only. */
+    val main: RatingDish,
+    /** The other sides, rated only when the card is expanded. */
+    val sides: List<RatingDish>,
+)
+
+/** The rating card for this meal; null when it has nothing to rate. */
+internal fun UnratedMeal.toRatingCard(): RatingCard? {
+    val sideDishes = sides.map { RatingDish(it.dishId, it.recipeName) }
+    val first = main?.let { RatingDish(it.dishId, it.recipeName) } ?: sideDishes.firstOrNull() ?: return null
+    val seasonings = dishes.filter { it.role == DishRole.SEASONING }.map { it.recipeName }
+    return RatingCard(
+        mealId = mealId,
+        subject = (listOf(first.name) + seasonings).joinToString(" + "),
+        main = first,
+        sides = sideDishes - first,
+    )
 }
 
 /** A row of the Leftovers card (#29 AC3): "Chili · 3 portions · Use by tomorrow". */
