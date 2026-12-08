@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.kitchen
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
@@ -54,6 +55,7 @@ class ItemDetailScreenTest {
                     onBack = {},
                     onSetUseBy = { useBys += it },
                     onMarkOpened = { opens++ },
+                    onOpenRecipesUsing = { calls += "recipes $it" },
                     adjust = AdjustCallbacks(
                         onEditAmount = { calls += "edit" },
                         onUseSome = { calls += "some" },
@@ -92,6 +94,7 @@ class ItemDetailScreenTest {
         useByDisplay = useBy?.let { UseByDisplay(UseByStatus.of(it, today, 2), UseByLabel.of(it, today)!!) },
         useByUserSet = false,
         openAction = OpenAction.OPEN_ONE,
+        ingredientId = 7,
     )
 
     @Test
@@ -259,6 +262,24 @@ class ItemDetailScreenTest {
         val level = item().copy(quantity = Quantity.AtLevel(Level.LOW), openAction = null)
         show(ItemDetailUiState.Loaded(level, adjust = AdjustOptions.AtLevel(Level.OUT)))
         thrownOutButton().assertDoesNotExist()
+    }
+
+    @Test
+    fun `recipes using this opens the item's ingredient's recipes, even while saving`() {
+        show(ItemDetailUiState.Loaded(item(), busy = true))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_recipes_using)).performScrollTo().assertIsEnabled().performClick()
+
+        assertEquals(listOf("recipes 7"), calls)
+    }
+
+    @Test
+    fun `a leftover has no recipes using this`() {
+        val chili = item().copy(name = "Chili", isLeftover = true, quantity = null, portions = "2", openAction = null, ingredientId = null)
+        show(ItemDetailUiState.Loaded(chili, adjust = AdjustOptions.Leftover(2.0)))
+
+        thrownOutButton().performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_recipes_using)).assertDoesNotExist()
     }
 
     @Test

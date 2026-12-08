@@ -46,6 +46,8 @@ data class UseSoonRow(
     val portions: String?,
     val useByDate: LocalDate,
     val useBy: UseByDisplay,
+    /** The catalog ingredient, for its Recipes action; null for leftovers, which have none. */
+    val ingredientId: Long? = null,
 ) {
     /** Move to freezer is offered unless it is already there. */
     val canFreeze: Boolean get() = location != Location.FREEZER

@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -80,6 +81,7 @@ import kotlinx.coroutines.launch
 fun ItemDetailScreen(
     onBack: () -> Unit,
     onRemoved: (UndoableAction) -> Unit,
+    onOpenRecipesUsing: (Long) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ItemDetailViewModel = hiltViewModel(),
 ) {
@@ -122,6 +124,7 @@ fun ItemDetailScreen(
         onBack = onBack,
         onSetUseBy = viewModel::onSetUseBy,
         onMarkOpened = viewModel::onMarkOpened,
+        onOpenRecipesUsing = onOpenRecipesUsing,
         modifier = modifier,
         snackbarHostState = snackbarHostState,
         adjust = AdjustCallbacks(
@@ -191,6 +194,7 @@ internal fun ItemDetailScreen(
     onBack: () -> Unit,
     onSetUseBy: (LocalDate) -> Unit,
     onMarkOpened: () -> Unit,
+    onOpenRecipesUsing: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     adjust: AdjustCallbacks = AdjustCallbacks(),
@@ -233,6 +237,7 @@ internal fun ItemDetailScreen(
                     today = today,
                     onSetUseBy = onSetUseBy,
                     onMarkOpened = onMarkOpened,
+                    onOpenRecipesUsing = onOpenRecipesUsing,
                     adjust = adjust,
                     modifier = contentModifier,
                 )
@@ -268,6 +273,7 @@ private fun ItemDetailContent(
     today: LocalDate,
     onSetUseBy: (LocalDate) -> Unit,
     onMarkOpened: () -> Unit,
+    onOpenRecipesUsing: (Long) -> Unit,
     adjust: AdjustCallbacks,
     modifier: Modifier = Modifier,
 ) {
@@ -321,7 +327,8 @@ private fun ItemDetailContent(
             item.frozenOn?.let { DetailRow(stringResource(R.string.item_detail_frozen), it.format(mediumDate)) }
         }
 
-        // Item actions, one block: Used some / Used all, then Thrown out / Move, then Mark opened.
+        // Item actions, one block: Used some / Used all, then Thrown out / Move, then Mark opened,
+        // then Recipes using this, which only navigates and so stays enabled while a change saves.
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -349,6 +356,11 @@ private fun ItemDetailContent(
                 }
             }
             item.openAction?.let { action -> OpenButton(action, busy, onMarkOpened) }
+            item.ingredientId?.let { ingredientId ->
+                OutlinedButton(onClick = { onOpenRecipesUsing(ingredientId) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.item_detail_recipes_using))
+                }
+            }
         }
 
         if (history.isNotEmpty()) HistorySection(history, mediumDate)

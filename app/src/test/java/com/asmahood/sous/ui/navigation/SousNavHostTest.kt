@@ -607,13 +607,16 @@ class SousNavHostTest {
         composeRule.onNode(title(R.string.title_cuisines_and_tags)).assertIsDisplayed()
     }
 
-    /** Adds Garlic to the pantry, to use by tomorrow; returns its item id. */
-    private fun addGarlicDueTomorrow(): Long = runBlocking {
+    /** An inventory item and its catalog ingredient. */
+    private data class AddedItem(val ingredientId: Long, val itemId: Long)
+
+    /** Adds Garlic to the pantry, to use by tomorrow. */
+    private fun addGarlicDueTomorrow(): AddedItem = runBlocking {
         val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
         val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
         val tomorrow = java.time.LocalDate.now().plusDays(1)
         val added = inventory.addItem(InventoryAdd(garlic, Location.PANTRY, AddQuantity.Exact(2.0, null), useBy = tomorrow))
-        (added as AddItemResult.Added).outcome.itemId
+        AddedItem(garlic, (added as AddItemResult.Added).outcome.itemId)
     }
 
     /** Opens Use soon from the Kitchen banner; something must be due for the banner to show. */
@@ -641,7 +644,7 @@ class SousNavHostTest {
 
     @Test
     fun `an item in use soon opens its detail and back returns to use soon`() {
-        val itemId = addGarlicDueTomorrow()
+        val itemId = addGarlicDueTomorrow().itemId
         openUseSoon()
         val card = hasText("Garlic") and hasClickAction()
         waitForNode(card)
@@ -656,15 +659,42 @@ class SousNavHostTest {
     }
 
     @Test
-    fun `recipes in use soon opens the recipes tab`() {
-        addGarlicDueTomorrow()
+    fun `recipes in use soon opens the recipes using the item and back returns to use soon`() {
+        val garlic = addGarlicDueTomorrow()
         openUseSoon()
         val recipes = hasText(string(R.string.use_soon_action_recipes)) and hasClickAction()
         waitForNode(recipes)
         composeRule.onNode(recipes).performClick()
 
-        composeRule.onNode(title(R.string.tab_recipes)).assertIsDisplayed()
-        composeRule.onNode(tab(TopLevelTab.RECIPES)).assertIsSelected()
+        assertEquals(RecipesUsing(garlic.ingredientId), navController.currentBackStackEntry?.toRoute<RecipesUsing>())
+        waitForNode(title(R.string.tab_recipes))
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+
+        waitForNode(title(R.string.use_soon_title))
+        assertEquals(true, navController.currentDestination?.hasRoute<UseSoon>())
+    }
+
+    @Test
+    fun `recipes using this on an item opens the recipes using it and back returns to the item`() {
+        val garlic = addGarlicDueTomorrow()
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        val row = hasText("Garlic") and hasClickAction()
+        waitForNode(row)
+        composeRule.onNode(row).performClick()
+        val recipesUsing = hasText(string(R.string.item_detail_recipes_using)) and hasClickAction()
+        waitForNode(recipesUsing)
+        composeRule.onNode(recipesUsing).performScrollTo().performClick()
+
+        assertEquals(RecipesUsing(garlic.ingredientId), navController.currentBackStackEntry?.toRoute<RecipesUsing>())
+        waitForNode(title(R.string.tab_recipes))
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+
+        waitForNode(hasText("Garlic") and isHeading())
+        assertEquals(ItemDetail(garlic.itemId), navController.currentBackStackEntry?.toRoute<ItemDetail>())
     }
 
     @Test
