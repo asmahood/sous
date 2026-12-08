@@ -145,6 +145,20 @@ class UndoTest {
     }
 
     @Test
+    fun `undoing used all of a level item restores its level`() = runTest {
+        val id = addLevel(f.oil, Location.PANTRY, Level.LOW)
+        assertUndoes { f.repository.useAll(id).action() }
+        assertEquals(Level.LOW, f.item(id)!!.level)
+    }
+
+    @Test
+    fun `undoing used all of a leftover recreates it with its portions`() = runTest {
+        val id = f.leftover(portions = 3.0)
+        assertUndoes { f.repository.useAll(id).action() }
+        assertEquals(3.0, f.item(id)!!.amount)
+    }
+
+    @Test
     fun `undoing a set level restores the level`() = runTest {
         val id = addLevel(f.oil, Location.PANTRY)
         assertUndoes { f.repository.setLevel(id, Level.OUT).action() }

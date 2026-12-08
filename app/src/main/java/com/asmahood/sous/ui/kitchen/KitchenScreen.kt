@@ -102,6 +102,7 @@ fun KitchenScreen(
     onOpenItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onBulkAdd: (() -> Unit)? = null,
+    onOpenUseSoon: (() -> Unit)? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     viewModel: KitchenViewModel = hiltViewModel(),
 ) {
@@ -126,6 +127,7 @@ fun KitchenScreen(
         onOpenItem = onOpenItem,
         modifier = modifier,
         onBulkAdd = onBulkAdd,
+        onOpenUseSoon = onOpenUseSoon,
         snackbarHostState = snackbarHostState,
         query = viewModel.query,
         onQueryChange = viewModel::onQueryChange,
@@ -150,6 +152,7 @@ internal fun KitchenScreen(
     onCloseSearch: () -> Unit = {},
     onSortChange: (KitchenSort) -> Unit = {},
     onBulkAdd: (() -> Unit)? = null,
+    onOpenUseSoon: (() -> Unit)? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     BackHandler(enabled = state.searching, onBack = onCloseSearch)
@@ -168,6 +171,7 @@ internal fun KitchenScreen(
                     onCloseSearch = onCloseSearch,
                     onSortChange = onSortChange,
                     onBulkAdd = onBulkAdd,
+                    onOpenUseSoon = onOpenUseSoon,
                 )
                 PrimaryTabRow(selectedTabIndex = state.selected.ordinal) {
                     KitchenTab.entries.forEach { tab ->
@@ -233,6 +237,7 @@ private fun KitchenTopBar(
     onCloseSearch: () -> Unit,
     onSortChange: (KitchenSort) -> Unit,
     onBulkAdd: (() -> Unit)?,
+    onOpenUseSoon: (() -> Unit)?,
 ) {
     if (searching) {
         TopAppBar(
@@ -268,6 +273,14 @@ private fun KitchenTopBar(
                         Icon(
                             painter = painterResource(R.drawable.ic_playlist_add),
                             contentDescription = stringResource(R.string.kitchen_action_bulk_add),
+                        )
+                    }
+                }
+                if (onOpenUseSoon != null) {
+                    IconButton(onClick = onOpenUseSoon) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_schedule),
+                            contentDescription = stringResource(R.string.kitchen_action_use_soon),
                         )
                     }
                 }

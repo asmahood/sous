@@ -423,6 +423,25 @@
         <item quantity="one">Added %d item</item>
         <item quantity="other">Added %d items</item>
     </plurals>
+    <string name="kitchen_action_use_soon">Use-soon list</string>
+
+    <!-- Use soon -->
+    <string name="use_soon_title">Use soon</string>
+    <string name="use_soon_next_few_days">Next few days</string>
+    <string name="use_soon_past_use_by">Past use-by</string>
+    <string name="use_soon_past_use_by_prompt">Used it, threw it out, or still good?</string>
+    <string name="use_soon_action_recipes">Recipes</string>
+    <string name="use_soon_action_freeze">Freeze</string>
+    <string name="use_soon_action_used">Used</string>
+    <string name="use_soon_action_thrown_out">Thrown out</string>
+    <string name="use_soon_action_still_good">Still good</string>
+    <string name="use_soon_throw_out_title">Throw out %s?</string>
+    <string name="use_soon_throw_out_all">All of it will be thrown out.</string>
+    <string name="use_soon_throw_out_all_portions">All its portions will be thrown out.</string>
+    <string name="use_soon_empty_title">Nothing to use soon</string>
+    <string name="use_soon_empty_body">Items close to their use-by date show up here.</string>
+    <!-- Undo message after Still good: "Milk still good · use by 10 Dec". -->
+    <string name="use_soon_msg_still_good">%1$s still good · use by %2$s</string>
 
     <!-- Bulk add -->
     <string name="title_bulk_add">Bulk add</string>

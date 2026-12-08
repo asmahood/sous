@@ -606,4 +606,92 @@ class SousNavHostTest {
 
         composeRule.onNode(title(R.string.title_cuisines_and_tags)).assertIsDisplayed()
     }
+
+    /** Adds Garlic to the pantry, to use by tomorrow; returns its item id. */
+    private fun addGarlicDueTomorrow(): Long = runBlocking {
+        val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+        val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+        val tomorrow = java.time.LocalDate.now().plusDays(1)
+        val added = inventory.addItem(InventoryAdd(garlic, Location.PANTRY, AddQuantity.Exact(2.0, null), useBy = tomorrow))
+        (added as AddItemResult.Added).outcome.itemId
+    }
+
+    private fun openUseSoon() {
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.kitchen_action_use_soon)).performClick()
+    }
+
+    @Test
+    fun `use soon opens from the kitchen without the bottom bar and back returns to the kitchen`() {
+        openUseSoon()
+
+        waitForNode(title(R.string.use_soon_title))
+        assertEquals(true, navController.currentDestination?.hasRoute<UseSoon>())
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+
+        composeRule.onNode(title(R.string.tab_kitchen)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).assertIsSelected()
+    }
+
+    @Test
+    fun `an item in use soon opens its detail and back returns to use soon`() {
+        val itemId = addGarlicDueTomorrow()
+        openUseSoon()
+        val card = hasText("Garlic") and hasClickAction()
+        waitForNode(card)
+        composeRule.onNode(card).performClick()
+
+        assertEquals(ItemDetail(itemId), navController.currentBackStackEntry?.toRoute<ItemDetail>())
+        waitForNode(hasText("Garlic") and isHeading())
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+
+        waitForNode(title(R.string.use_soon_title))
+    }
+
+    @Test
+    fun `recipes in use soon opens the recipes tab`() {
+        addGarlicDueTomorrow()
+        openUseSoon()
+        val recipes = hasText(string(R.string.use_soon_action_recipes)) and hasClickAction()
+        waitForNode(recipes)
+        composeRule.onNode(recipes).performClick()
+
+        composeRule.onNode(title(R.string.tab_recipes)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.RECIPES)).assertIsSelected()
+    }
+
+    @Test
+    fun `used in use soon removes the item and its snackbar undoes it`() {
+        addGarlicDueTomorrow()
+        openUseSoon()
+        val card = hasText("Garlic") and hasClickAction()
+        waitForNode(card)
+        composeRule.onNode(hasText(string(R.string.use_soon_action_used)) and hasClickAction()).performClick()
+
+        waitForNode(hasText("Used all garlic", substring = true))
+        composeRule.waitUntil(timeoutMillis = 5_000) { composeRule.onAllNodes(card).fetchSemanticsNodes().isEmpty() }
+        composeRule.onNodeWithText(string(R.string.use_soon_empty_title)).assertIsDisplayed()
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+
+        waitForNode(card)
+    }
+
+    @Test
+    fun `used all from an item opened in use soon returns there with the undo`() {
+        addGarlicDueTomorrow()
+        openUseSoon()
+        val card = hasText("Garlic") and hasClickAction()
+        waitForNode(card)
+        composeRule.onNode(card).performClick()
+        val usedAll = hasText(string(R.string.item_detail_used_all)) and hasClickAction()
+        waitForNode(usedAll)
+        composeRule.onNode(usedAll).performScrollTo().performClick()
+
+        waitForNode(hasText("Used all garlic", substring = true))
+        assertEquals(true, navController.currentDestination?.hasRoute<UseSoon>())
+    }
 }

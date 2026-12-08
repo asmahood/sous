@@ -215,9 +215,8 @@ class OfflineInventoryRepository @Inject constructor(
         }
     }
 
-    override suspend fun useAll(itemId: Long): AdjustResult = adjust(itemId, EventType.USE) { item, _ ->
-        requireExact(item)
-        Change.To(item.copy(amount = 0.0))
+    override suspend fun useAll(itemId: Long): AdjustResult = adjust(itemId, EventType.USE, allowLeftover = true) { item, _ ->
+        if (item.level != null) Change.To(item.copy(level = Level.OUT)) else Change.To(item.copy(amount = 0.0))
     }
 
     override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = adjust(itemId, EventType.ADJUST) { item, _ ->

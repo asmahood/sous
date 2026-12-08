@@ -310,9 +310,16 @@ interface InventoryRepository {
     suspend fun useSome(itemId: Long, amount: Double, unit: String?): AdjustResult
 
     /**
-     * Removes the exact batch [itemId], all of it used. Writes a USE event like [useSome].
+     * Uses all of item [itemId]. Writes a USE event like [useSome] (the item as it was, whether it
+     * was in the use-soon window) under a new action id, so [undo] restores it.
      *
-     * @throws IllegalArgumentException if the item isn't an exact ingredient batch
+     * - Exact ingredient batch: removed; the delta is minus its amount.
+     * - Leftover: all its portions eaten, so it is removed; the delta is minus its portions.
+     *   [AdjustResult.Updated.lowOnStock] is always false.
+     * - Level ingredient item: set to Out and stays listed; the event has no amount delta and a
+     *   level after of Out. An item already Out saves nothing.
+     *
+     * @throws IllegalArgumentException if the item is a prepared item
      */
     suspend fun useAll(itemId: Long): AdjustResult
 

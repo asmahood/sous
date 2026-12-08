@@ -195,6 +195,50 @@ class AdjustItemTest {
         assertTrue(f.repository.observeInventoryNow().none { it is InventoryEntry.Ingredient && it.ingredientId == f.chicken })
     }
 
+    @Test
+    fun `using all of a leftover removes it and logs a USE event with its portions`() = runTest {
+        val id = f.leftover(portions = 3.0)
+        val before = f.item(id)!!
+
+        val result = f.repository.useAll(id)
+
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
+        assertNull(f.item(id))
+        val event = f.lastEvent()
+        assertEquals(EventType.USE, event.type)
+        assertEquals(-3.0, event.amountDelta!!, 1e-9)
+        assertNull(event.ingredientId)
+        assertEquals(before.toModel(), event.itemSnapshot)
+    }
+
+    @Test
+    fun `using all of a level item sets it to Out, keeps it listed and logs a USE event`() = runTest {
+        val id = addOil(Level.LOW)
+        val before = f.item(id)!!
+
+        val result = f.repository.useAll(id)
+
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
+        assertEquals(before.copy(level = Level.OUT), f.item(id))
+        val event = f.events(id).last()
+        assertEquals(EventType.USE, event.type)
+        assertEquals(Level.OUT, event.levelAfter)
+        assertNull(event.amountDelta)
+        assertEquals(before.toModel(), event.itemSnapshot)
+        val entry = f.repository.observeInventoryNow().filterIsInstance<InventoryEntry.Ingredient>().single { it.ingredientId == f.oil }
+        assertEquals(Stock.AtLevel(Level.OUT), entry.stock)
+    }
+
+    @Test
+    fun `using all of a level item that is already Out saves nothing`() = runTest {
+        val id = addOil(Level.OUT)
+
+        val result = f.repository.useAll(id)
+
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = null), result)
+        assertEquals(1, f.count("inventory_event"))
+    }
+
     // Set level
 
     @Test
@@ -306,9 +350,7 @@ class AdjustItemTest {
 
         assertThrowsIllegalArgument { f.repository.setAmount(oil, 1.0, null) }
         assertThrowsIllegalArgument { f.repository.useSome(oil, 1.0, null) }
-        assertThrowsIllegalArgument { f.repository.useAll(oil) }
         assertThrowsIllegalArgument { f.repository.setLevel(chicken, Level.LOW) }
-        assertThrowsIllegalArgument { f.repository.useAll(leftover) }
         assertThrowsIllegalArgument { f.repository.setAmount(leftover, 1.0, null) }
         assertThrowsIllegalArgument { f.repository.setAmount(chicken, -1.0, "g") }
         assertThrowsIllegalArgument { f.repository.setAmount(chicken, Double.NaN, "g") }

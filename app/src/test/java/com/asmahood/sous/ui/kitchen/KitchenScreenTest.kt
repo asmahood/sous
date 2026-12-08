@@ -57,8 +57,15 @@ class KitchenScreenTest {
     private var searchOpens = 0
     private var searchCloses = 0
     private var bulkAddTaps = 0
+    private var useSoonTaps = 0
 
-    private fun show(state: KitchenUiState, addItem: Boolean = false, query: String = state.query, bulkAdd: Boolean = false) {
+    private fun show(
+        state: KitchenUiState,
+        addItem: Boolean = false,
+        query: String = state.query,
+        bulkAdd: Boolean = false,
+        useSoon: Boolean = false,
+    ) {
         composeRule.setContent {
             SousTheme {
                 KitchenScreen(
@@ -73,6 +80,7 @@ class KitchenScreenTest {
                     onCloseSearch = { searchCloses++ },
                     onSortChange = { sorts += it },
                     onBulkAdd = if (bulkAdd) ({ bulkAddTaps++ }) else null,
+                    onOpenUseSoon = if (useSoon) ({ useSoonTaps++ }) else null,
                 )
             }
         }
@@ -415,5 +423,21 @@ class KitchenScreenTest {
 
         composeRule.onNodeWithText(context.getString(R.string.kitchen_action_bulk_add)).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_bulk_add)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `use soon opens from the top bar`() {
+        show(loaded(ingredient("Rice")), useSoon = true)
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_use_soon)).performClick()
+
+        assertEquals(1, useSoonTaps)
+    }
+
+    @Test
+    fun `use soon is hidden without a callback`() {
+        show(loaded(ingredient("Rice")))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_use_soon)).assertDoesNotExist()
     }
 }

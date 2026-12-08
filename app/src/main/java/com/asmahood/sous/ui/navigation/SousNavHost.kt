@@ -57,6 +57,8 @@ import com.asmahood.sous.ui.setup.SetupScreen
 import com.asmahood.sous.ui.tags.CuisinesAndTagsScreen
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.TodayScreen
+import com.asmahood.sous.ui.usesoon.UseSoonScreen
+import com.asmahood.sous.ui.usesoon.UseSoonViewModel
 
 /**
  * The app's navigation shell: a root Scaffold whose bottom bar switches between the five tab
@@ -154,6 +156,7 @@ fun SousNavHost(
                         viewModel = kitchenViewModel,
                         onAddItem = dropUnlessResumed { navController.navigate(AddItem) },
                         onBulkAdd = dropUnlessResumed { navController.navigate(BulkAdd()) },
+                        onOpenUseSoon = dropUnlessResumed { navController.navigate(UseSoon) },
                         snackbarHostState = snackbarHostState,
                         onOpenItem = { id ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -259,8 +262,28 @@ fun SousNavHost(
             composable<ItemDetail> {
                 ItemDetailScreen(
                     onBack = dropUnlessResumed { navController.popBackStack() },
-                    // Removed (Used all): back to the Kitchen tab, which offers the undo.
+                    // Removed (Used all): back to the Kitchen tab or Use soon, which offers the undo.
                     onRemoved = { navController.returnUndoable(it) },
+                )
+            }
+            composable<UseSoon> { entry ->
+                val viewModel: UseSoonViewModel = hiltViewModel()
+                // Used all on an item opened from here comes back with its undo.
+                entry.UndoableResultEffect(viewModel::onUndoable)
+                UseSoonScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onOpenItem = { id ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(ItemDetail(id))
+                        }
+                    },
+                    // Until recipes can be searched by ingredient, the Recipes tab.
+                    onOpenRecipes = {
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigateToTab(TopLevelTab.RECIPES)
+                        }
+                    },
+                    viewModel = viewModel,
                 )
             }
             composable<IngredientDetail> {
