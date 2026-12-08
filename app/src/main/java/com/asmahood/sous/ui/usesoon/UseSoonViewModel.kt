@@ -27,6 +27,7 @@ import com.asmahood.sous.ui.kitchen.Quantity
 import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.kitchen.ateAction
 import com.asmahood.sous.ui.kitchen.formatAmount
+import com.asmahood.sous.ui.kitchen.onePortion
 import com.asmahood.sous.ui.kitchen.undoOrProblem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -131,10 +132,11 @@ class UseSoonViewModel @Inject constructor(
 
     // ---- Eat (#43 AC2) -----------------------------------------------------------------------------
 
-    /** Eats one portion of a leftover; the last one removes it. Ingredient items aren't eaten. */
+    /** Eats one portion of a leftover (or what's left, when less); the last one removes it. Ingredient items aren't eaten. */
     fun onEat(itemId: Long) {
         val row = row(itemId)?.takeIf { it.isLeftover } ?: return
-        adjust(row) { inventory.eatPortions(itemId, 1.0) to ateAction(1.0) }
+        val portions = onePortion(row.portionsLeft ?: 1.0)
+        adjust(row) { inventory.eatPortions(itemId, portions) to ateAction(portions) }
     }
 
     // ---- Thrown out --------------------------------------------------------------------------------
@@ -343,4 +345,5 @@ internal fun UseSoonItem.toRow(today: LocalDate, status: UseByStatus): UseSoonRo
     useByDate = useBy,
     useBy = UseByDisplay(status, checkNotNull(UseByLabel.of(useBy, today))),
     ingredientId = ingredientId,
+    portionsLeft = (quantity as? UseSoonQuantity.Portions)?.portions,
 )

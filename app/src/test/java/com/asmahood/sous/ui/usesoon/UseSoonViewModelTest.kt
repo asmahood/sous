@@ -204,6 +204,16 @@ class UseSoonViewModelTest {
     }
 
     @Test
+    fun `eat with only half a portion left eats the half`() = runWithState {
+        emit(useSoon = listOf(chili.copy(quantity = UseSoonQuantity.Portions(0.5))))
+
+        viewModel.onEat(2)
+
+        assertEquals(listOf<Adjust>(Adjust.EatPortions(2, 0.5)), inventory.adjusts)
+        assertEquals(UseSoonDone.Adjusted(AdjustDone(AdjustAction.Ate("½", 0.5), "Chili", lowOnStock = false, actionId = ACTION_ID)), done())
+    }
+
+    @Test
     fun `eat works on a leftover past its use-by`() = runWithState {
         emit(past = listOf(chili.copy(useBy = today.minusDays(1))))
 

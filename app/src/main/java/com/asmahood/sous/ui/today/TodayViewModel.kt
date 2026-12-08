@@ -15,6 +15,7 @@ import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.ui.components.UndoableAction
 import com.asmahood.sous.ui.kitchen.ateDone
+import com.asmahood.sous.ui.kitchen.onePortion
 import com.asmahood.sous.ui.kitchen.undoOrProblem
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import com.asmahood.sous.ui.usesoon.toSummary
@@ -124,15 +125,16 @@ class TodayViewModel @Inject constructor(
         expanded.update { if (bucket in it) it - bucket else it + bucket }
     }
 
-    /** Eats one portion of leftover [itemId] from its row; the last one removes it. */
+    /** Eats one portion of leftover [itemId] from its row (or what's left, when less); the last one removes it. */
     fun onEat(itemId: Long) {
         if (busy) return
-        val name = leftovers.value.firstOrNull { it.itemId == itemId }?.name ?: return
+        val line = leftovers.value.firstOrNull { it.itemId == itemId } ?: return
+        val portions = onePortion(line.portionsLeft)
         busy = true
         viewModelScope.launch {
             try {
-                when (val result = inventory.eatPortions(itemId, 1.0)) {
-                    is AdjustResult.Updated -> result.actionId?.let { _messages.send(TodayMessage.Ate(ateDone(name, 1.0, it))) }
+                when (val result = inventory.eatPortions(itemId, portions)) {
+                    is AdjustResult.Updated -> result.actionId?.let { _messages.send(TodayMessage.Ate(ateDone(line.name, portions, it))) }
                     AdjustResult.ItemNotFound -> _messages.send(TodayMessage.ItemGone)
                     // Portions have no unit to convert.
                     is AdjustResult.NeedsConversion -> _messages.send(TodayMessage.SaveFailed)

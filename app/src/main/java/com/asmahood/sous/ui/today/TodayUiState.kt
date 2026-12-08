@@ -148,6 +148,8 @@ data class LeftoverLine(
     val portions: String,
     /** Null when it doesn't expire. */
     val useBy: UseByDisplay?,
+    /** The portions left, for Eat 1. */
+    val portionsLeft: Double = 1.0,
 ) {
     /** Whether [portions] reads as one portion, for the singular wording. */
     val singlePortion: Boolean get() = portions == "1"
@@ -166,5 +168,6 @@ internal fun List<InventoryEntry>.toLeftoverLines(today: LocalDate, useSoonWindo
                 name = leftover.name,
                 portions = UnitFormatter.format(leftover.portions, null),
                 useBy = useByDisplay(leftover.useBy, today, useSoonWindowDays),
+                portionsLeft = leftover.portions,
             )
         }

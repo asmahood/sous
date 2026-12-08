@@ -291,11 +291,12 @@ class ItemDetailViewModel @Inject constructor(
 
     // ---- Eat (#43 AC2) -----------------------------------------------------------------------------
 
-    /** Eats one portion of the leftover; the last one removes it, so the screen closes. */
+    /** Eats one portion of the leftover (or what's left, when less); the last one removes it, so the screen closes. */
     fun onEatPortion() {
         val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
-        if (loaded.adjust !is AdjustOptions.Leftover) return
-        eat(loaded.item, 1.0)
+        val options = loaded.adjust as? AdjustOptions.Leftover ?: return
+        if (options.portions <= 0) return
+        eat(loaded.item, onePortion(options.portions))
     }
 
     /** Opens Eat several at one portion, or all that's left when that's less. */

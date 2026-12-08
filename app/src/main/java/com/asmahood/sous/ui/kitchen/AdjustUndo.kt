@@ -96,6 +96,9 @@ internal fun AdjustDone.toUndoable(resources: Resources, locale: Locale, today: 
     return UndoableAction(message, actionId)
 }
 
+/** What one tap of Eat a portion eats from a leftover with [left] portions: one, or all that's left when less. */
+internal fun onePortion(left: Double): Double = minOf(1.0, left)
+
 /** Eating [portions] of a leftover, with the portions as they read ("1½"). */
 internal fun ateAction(portions: Double): AdjustAction.Ate = AdjustAction.Ate(UnitFormatter.format(portions, null), portions)
 

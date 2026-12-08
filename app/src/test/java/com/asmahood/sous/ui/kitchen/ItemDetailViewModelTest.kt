@@ -732,6 +732,16 @@ class ItemDetailViewModelTest {
     }
 
     @Test
+    fun `eat a portion with only half a portion left eats the half`() = runWithState {
+        show(leftoverWith(0.5))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = true, lowOnStock = false, actionId = "eat-5") }
+        viewModel.onEatPortion()
+
+        assertEquals(listOf(Adjust.EatPortions(ITEM_ID, 0.5)), inventory.adjusts)
+        assertEquals(listOf(ItemDetailMessage.Removed(AdjustDone(AdjustAction.Ate("½", 0.5), "Chili", false, "eat-5"))), messages)
+    }
+
+    @Test
     fun `an ingredient item isn't eaten`() = runWithState {
         show(item())
         viewModel.onEatPortion()
