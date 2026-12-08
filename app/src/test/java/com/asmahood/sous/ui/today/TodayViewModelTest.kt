@@ -1,0 +1,207 @@
+package com.asmahood.sous.ui.today
+
+import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.TonightCaveat
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.MainDispatcherRule
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class TodayViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val repository = FakeKitchenStateRepository()
+    private val savedStateHandle = SavedStateHandle()
+    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle) }
+
+    /** Runs [block] with the state flow subscribed. */
+    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+        block()
+        collector.cancel()
+    }
+
+    private val loaded get() = viewModel.uiState.value as TodayUiState.Loaded
+
+    private fun TodayUiState.Loaded.section(bucket: Bucket) = sections.single { it.bucket == bucket }
+
+    private fun TodayUiState.Loaded.names(bucket: Bucket) = section(bucket).cards.map { it.name }
+
+    private val chicken = recipe(1, "Garlic chicken", RecipeType.MAIN)
+    private val salmon = recipe(2, "Salmon", RecipeType.MAIN)
+    private val rice = recipe(3, "Rice", RecipeType.SIDE)
+    private val beans = recipe(4, "Baked beans", RecipeType.SIDE)
+    private val rub = recipe(5, "Smoky rub", RecipeType.SPICE_RUB)
+
+    @Test
+    fun `loading until the kitchen state is computed`() = runWithState {
+        assertEquals(TodayUiState.Loading, viewModel.uiState.value)
+    }
+
+    @Test
+    fun `no mains or sides is no recipes, even with a rub`() = runWithState {
+        repository.state.value = kitchenState(emptyList(), others = listOf(rub))
+
+        assertEquals(TodayUiState.NoRecipes, viewModel.uiState.value)
+    }
+
+    @Test
+    fun `mains by default`() = runWithState {
+        repository.state.value = kitchenState(listOf(suggestion(chicken), suggestion(rice), suggestion(salmon)))
+
+        assertEquals(RecipeTypeFilter.MAINS, loaded.filter)
+        assertEquals(listOf("Garlic chicken", "Salmon"), loaded.names(Bucket.READY))
+    }
+
+    @Test
+    fun `sides and all switch what's shown`() = runWithState {
+        repository.state.value = kitchenState(listOf(suggestion(chicken), suggestion(rice), suggestion(salmon)))
+
+        viewModel.onFilter(RecipeTypeFilter.SIDES)
+        assertEquals(listOf("Rice"), loaded.names(Bucket.READY))
+
+        viewModel.onFilter(RecipeTypeFilter.ALL)
+        assertEquals(listOf("Garlic chicken", "Rice", "Salmon"), loaded.names(Bucket.READY))
+    }
+
+    @Test
+    fun `the switch survives a new view model`() = runTest {
+        TodayViewModel(repository, savedStateHandle).onFilter(RecipeTypeFilter.SIDES)
+
+        assertEquals(RecipeTypeFilter.SIDES, savedStateHandle.get<RecipeTypeFilter>(TodayViewModel.KEY_FILTER))
+        repository.state.value = kitchenState(listOf(suggestion(chicken), suggestion(rice)))
+        runWithState { assertEquals(listOf("Rice"), loaded.names(Bucket.READY)) }
+    }
+
+    @Test
+    fun `suggestions split into the three buckets in ranked order`() = runWithState {
+        repository.state.value = kitchenState(
+            listOf(
+                suggestion(salmon, Bucket.READY),
+                suggestion(chicken, Bucket.READY),
+                suggestion(recipe(6, "Chili"), Bucket.ALMOST),
+                suggestion(recipe(7, "Stew"), Bucket.NEEDS_SHOPPING),
+            ),
+        )
+
+        assertEquals(listOf(Bucket.READY, Bucket.ALMOST, Bucket.NEEDS_SHOPPING), loaded.sections.map { it.bucket })
+        assertEquals(listOf("Salmon", "Garlic chicken"), loaded.names(Bucket.READY))
+        assertEquals(listOf("Chili"), loaded.names(Bucket.ALMOST))
+        assertEquals(listOf("Stew"), loaded.names(Bucket.NEEDS_SHOPPING))
+    }
+
+    @Test
+    fun `an empty bucket is still a section, with no cards`() = runWithState {
+        repository.state.value = kitchenState(listOf(suggestion(chicken, Bucket.READY)))
+
+        val almost = loaded.section(Bucket.ALMOST)
+        assertTrue(almost.cards.isEmpty())
+        assertEquals(0, almost.total)
+        assertFalse(almost.canExpand)
+    }
+
+    private fun almostMains(count: Int) = (1..count).map { suggestion(recipe(100L + it, "Main $it"), Bucket.ALMOST) }
+
+    @Test
+    fun `a section shows the top three, with the total`() = runWithState {
+        repository.state.value = kitchenState(almostMains(5))
+
+        val almost = loaded.section(Bucket.ALMOST)
+        assertEquals(listOf("Main 1", "Main 2", "Main 3"), almost.cards.map { it.name })
+        assertEquals(5, almost.total)
+        assertTrue(almost.canExpand)
+        assertFalse(almost.expanded)
+    }
+
+    @Test
+    fun `exactly three can't expand`() = runWithState {
+        repository.state.value = kitchenState(almostMains(3))
+
+        assertFalse(loaded.section(Bucket.ALMOST).canExpand)
+    }
+
+    @Test
+    fun `show all expands one section and toggling again collapses it`() = runWithState {
+        repository.state.value = kitchenState(almostMains(5))
+
+        viewModel.onToggleExpanded(Bucket.ALMOST)
+        assertEquals(5, loaded.section(Bucket.ALMOST).cards.size)
+        assertTrue(loaded.section(Bucket.ALMOST).expanded)
+        assertFalse(loaded.section(Bucket.READY).expanded)
+
+        viewModel.onToggleExpanded(Bucket.ALMOST)
+        assertEquals(3, loaded.section(Bucket.ALMOST).cards.size)
+    }
+
+    @Test
+    fun `changing the switch collapses expanded sections`() = runWithState {
+        repository.state.value = kitchenState(almostMains(5))
+        viewModel.onToggleExpanded(Bucket.ALMOST)
+
+        viewModel.onFilter(RecipeTypeFilter.ALL)
+
+        assertFalse(loaded.section(Bucket.ALMOST).expanded)
+        assertEquals(3, loaded.section(Bucket.ALMOST).cards.size)
+    }
+
+    @Test
+    fun `cards carry total time, photo and what's missing`() = runWithState {
+        val lemon = ingredient(10, "lemon")
+        val parsley = ingredient(11, "parsley")
+        repository.state.value = kitchenState(
+            listOf(
+                suggestion(recipe(1, "Prep and cook", prepMinutes = 15, cookMinutes = 30, photoPath = "/p.jpg")),
+                suggestion(recipe(2, "Cook only", cookMinutes = 20)),
+                suggestion(recipe(3, "No times")),
+                suggestion(recipe(4, "Risotto"), Bucket.ALMOST, missing = listOf(lemon, parsley)),
+            ),
+        )
+
+        val ready = loaded.section(Bucket.READY).cards
+        assertEquals(listOf(45, 20, null), ready.map { it.totalMinutes })
+        assertEquals("/p.jpg", ready[0].photoPath)
+        assertNull(ready[1].photoPath)
+        val risotto = loaded.section(Bucket.ALMOST).cards.single()
+        assertEquals(4L, risotto.recipeId)
+        assertEquals(listOf("lemon", "parsley"), risotto.missing)
+    }
+
+    @Test
+    fun `tonight caveats become card caveats`() = runWithState {
+        repository.state.value = kitchenState(
+            listOf(
+                suggestion(
+                    chicken,
+                    caveats = listOf(
+                        TonightCaveat.Thaw(listOf(ingredient(1, "chicken thighs"), ingredient(2, "peas"))),
+                        TonightCaveat.MarinadeWontFit(marinateMinHours = 4.0, hoursUntilDinner = 2.5),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(
+            listOf(CardCaveat.Thaw(listOf("chicken thighs", "peas")), CardCaveat.Marinade(4.0, 2.5)),
+            loaded.section(Bucket.READY).cards.single().caveats,
+        )
+    }
+
+    @Test
+    fun `portions come from the kitchen state and follow its changes`() = runWithState {
+        repository.state.value = kitchenState(listOf(suggestion(chicken)), portions = 4)
+        assertEquals(4, loaded.portions)
+
+        repository.state.value = kitchenState(listOf(suggestion(chicken)), portions = 6)
+        assertEquals(6, loaded.portions)
+    }
+}
