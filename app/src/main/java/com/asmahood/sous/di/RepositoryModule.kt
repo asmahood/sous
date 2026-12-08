@@ -12,6 +12,8 @@ import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.data.tag.OfflineTagRepository
 import com.asmahood.sous.data.tag.TagRepository
+import com.asmahood.sous.data.setup.OfflineSetupRepository
+import com.asmahood.sous.data.setup.SetupRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -39,4 +41,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindInventoryRepository(impl: OfflineInventoryRepository): InventoryRepository
+
+    @Binds
+    abstract fun bindSetupRepository(impl: OfflineSetupRepository): SetupRepository
 }

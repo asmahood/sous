@@ -30,7 +30,6 @@ import androidx.navigation.NavDeepLink
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -52,6 +51,7 @@ import com.asmahood.sous.ui.plan.PlanScreen
 import com.asmahood.sous.ui.recipes.RecipeFormScreen
 import com.asmahood.sous.ui.recipes.RecipeFormViewModel
 import com.asmahood.sous.ui.recipes.RecipesScreen
+import com.asmahood.sous.ui.setup.SetupScreen
 import com.asmahood.sous.ui.tags.CuisinesAndTagsScreen
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.TodayScreen
@@ -62,11 +62,16 @@ import com.asmahood.sous.ui.today.TodayScreen
  *
  * The bottom bar is shown only on tab home destinations; full-screen routes draw their own
  * top bar with back/close. Each tab keeps its own back stack (saved and restored on switch).
+ *
+ * [startDestination] is [TodayGraph], or [Setup] on first launch. Setup is then the only entry,
+ * so Back from it leaves the app; finishing or skipping it replaces it with Today, so Today is
+ * the root of the back stack either way.
  */
 @Composable
 fun SousNavHost(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
+    startDestination: Any = TodayGraph,
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -91,7 +96,7 @@ fun SousNavHost(
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = TodayGraph,
+            startDestination = startDestination,
             modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
             enterTransition = sousEnterTransition,
             exitTransition = sousExitTransition,
@@ -133,7 +138,7 @@ fun SousNavHost(
                     }
                     KitchenScreen(
                         onAddItem = dropUnlessResumed { navController.navigate(AddItem) },
-                        onBulkAdd = dropUnlessResumed { navController.navigate(BulkAdd) },
+                        onBulkAdd = dropUnlessResumed { navController.navigate(BulkAdd()) },
                         snackbarHostState = snackbarHostState,
                         onOpenItem = { id ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -145,6 +150,13 @@ fun SousNavHost(
             }
             navigation<GroceryGraph>(startDestination = GroceryHome) {
                 composable<GroceryHome> { GroceryScreen() }
+            }
+
+            composable<Setup> {
+                SetupScreen(
+                    onSetUp = dropUnlessResumed { navController.navigate(BulkAdd(firstLaunch = true)) },
+                    onSkipped = { navController.leaveSetup() },
+                )
             }
 
             // Full-screen routes. The rest of Routes.kt is wired in as each screen is built.
@@ -206,7 +218,16 @@ fun SousNavHost(
                     viewModel = viewModel,
                 )
             }
-            bulkAddGraph(navController)
+            bulkAddGraph(
+                navController,
+                // First-launch setup is done: open the Kitchen tab, which lists the new items and
+                // says how many. Back from it goes to Today, as after any tab switch.
+                onFirstLaunchSaved = { count ->
+                    navController.leaveSetup()
+                    navController.navigateToTab(TopLevelTab.KITCHEN)
+                    navController.currentBackStackEntry?.putBulkAdded(count)
+                },
+            )
             composable<ItemDetail> {
                 ItemDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
@@ -255,12 +276,22 @@ internal fun NavDestination?.isTabHome(): Boolean =
 /**
  * Switches to [tab]'s graph, saving the current tab's back stack and restoring the target's,
  * so each tab resumes where it was left.
+ *
+ * Pops up to Today's home rather than the graph's start destination, which is [Setup] (no longer
+ * on the back stack) when the app opened on first launch.
  */
 internal fun NavHostController.navigateToTab(tab: TopLevelTab) {
     navigate(tab.graph) {
-        popUpTo(graph.findStartDestination().id) { saveState = true }
+        popUpTo<TodayHome> { saveState = true }
         launchSingleTop = true
         restoreState = true
+    }
+}
+
+/** Replaces the first-launch welcome with Today, the normal start. */
+private fun NavHostController.leaveSetup() {
+    navigate(TodayGraph) {
+        popUpTo<Setup> { inclusive = true }
     }
 }
 

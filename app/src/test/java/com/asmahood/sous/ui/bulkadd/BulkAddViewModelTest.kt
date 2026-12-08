@@ -8,6 +8,7 @@ import com.asmahood.sous.data.inventory.AddOutcome
 import com.asmahood.sous.data.inventory.AddProblem
 import com.asmahood.sous.data.inventory.AddQuantity
 import com.asmahood.sous.data.inventory.InventoryAdd
+import com.asmahood.sous.data.setup.FakeSetupRepository
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
@@ -48,6 +49,7 @@ class BulkAddViewModelTest {
 
     private val catalog = FakeCatalogRepository()
     private val inventory = FakeInventoryRepository()
+    private val setup = FakeSetupRepository()
     private val savedStateHandle = SavedStateHandle()
     private val today = LocalDate.of(2026, 12, 7)
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
@@ -60,7 +62,7 @@ class BulkAddViewModelTest {
 
     /** A view model whose ui state is collected for the rest of the test. */
     private fun TestScope.viewModel(handle: SavedStateHandle = savedStateHandle): BulkAddViewModel {
-        val viewModel = BulkAddViewModel(handle, catalog, inventory, clock)
+        val viewModel = BulkAddViewModel(handle, catalog, inventory, setup, clock)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.reviewState.collect {} }
         return viewModel
@@ -259,6 +261,78 @@ class BulkAddViewModelTest {
         assertEquals(4, vm.uiState.value.tickedCount)
         assertEquals(BulkAddTick.Amount("200 g", canDecrease = true), vm.row(rice.id).tick)
         assertEquals(listOf(BulkAddMessage.StaplesTicked(2), BulkAddMessage.StaplesTicked(0)), messages)
+    }
+
+    // ---- First launch -----------------------------------------------------------------------
+
+    private fun firstLaunchHandle() = SavedStateHandle(mapOf(BulkAddViewModel.KEY_FIRST_LAUNCH to true))
+
+    @Test
+    fun `opened from first launch, the starter staples start ticked`() = runTest {
+        val vm = viewModel(firstLaunchHandle())
+
+        assertEquals(listOf(flour.id, salt.id, rice.id), vm.picks().map { it.ingredientId })
+    }
+
+    @Test
+    fun `opened from first launch, staples are ticked once the seeded catalog arrives`() = runTest {
+        catalog.catalog.value = emptyList()
+        val vm = viewModel(firstLaunchHandle())
+        assertEquals(0, vm.uiState.value.tickedCount)
+
+        catalog.catalog.value = BulkAddFixtures.catalog
+
+        assertEquals(listOf(flour.id, salt.id, rice.id), vm.picks().map { it.ingredientId })
+    }
+
+    @Test
+    fun `unticked staples stay unticked after process death`() = runTest {
+        val handle = firstLaunchHandle()
+        val vm = viewModel(handle)
+        vm.onToggle(salt.id)
+
+        val restored = viewModel(SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) }))
+
+        assertEquals(listOf(flour.id, rice.id), restored.picks().map { it.ingredientId })
+    }
+
+    @Test
+    fun `opened from the kitchen, nothing starts ticked`() = runTest {
+        val vm = viewModel()
+
+        assertEquals(0, vm.uiState.value.tickedCount)
+    }
+
+    @Test
+    fun `saving a first-launch bulk add completes setup`() = runTest {
+        val vm = viewModel(firstLaunchHandle())
+
+        vm.saveAll()
+
+        assertEquals(3, vm.reviewState.value.savedCount)
+        assertTrue(setup.completed)
+    }
+
+    @Test
+    fun `saving from the kitchen leaves setup alone`() = runTest {
+        val vm = viewModel()
+        vm.onToggle(salt.id)
+
+        vm.saveAll()
+
+        assertEquals(1, vm.reviewState.value.savedCount)
+        assertFalse(setup.completed)
+    }
+
+    @Test
+    fun `a first-launch save that fails doesn't complete setup`() = runTest {
+        val vm = viewModel(firstLaunchHandle())
+        inventory.onAddItems = { AddItemsResult.Invalid(mapOf(0 to AddProblem.NeedsUseBy(Location.PANTRY))) }
+
+        vm.saveAll()
+
+        assertNull(vm.reviewState.value.savedCount)
+        assertFalse(setup.completed)
     }
 
     // ---- Picks and adding ----------------------------------------------------------------------

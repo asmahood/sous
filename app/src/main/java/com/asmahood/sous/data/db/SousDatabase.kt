@@ -3,6 +3,7 @@ package com.asmahood.sous.data.db
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.asmahood.sous.data.setup.UserDataDao
 import com.asmahood.sous.data.db.dao.CategoryDao
 import com.asmahood.sous.data.db.dao.CuisineDao
 import com.asmahood.sous.data.db.dao.IngredientAliasDao
@@ -100,6 +101,7 @@ abstract class SousDatabase : RoomDatabase() {
     abstract fun inventoryItemDao(): InventoryItemDao
     abstract fun inventoryEventDao(): InventoryEventDao
     abstract fun seedMergeDao(): SeedMergeDao
+    abstract fun userDataDao(): UserDataDao
 
     companion object {
         const val NAME = "sous.db"

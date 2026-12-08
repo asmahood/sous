@@ -429,4 +429,11 @@
     <string name="item_detail_msg_opened_moved">Opened and moved to the %2$s. Use by %1$s.</string>
     <string name="item_detail_msg_gone">This item no longer exists.</string>
     <string name="item_detail_msg_save_failed">Couldn’t save the change. Try again.</string>
+
+    <!-- First-launch welcome -->
+    <string name="setup_title">Welcome to Sous</string>
+    <string name="setup_body">Start by ticking what’s already in your kitchen. Starter staples like salt, oil and flour are ticked for you to review.</string>
+    <string name="setup_action_set_up">Set up my kitchen</string>
+    <string name="setup_action_skip">Skip for now</string>
+    <string name="setup_skip_hint">You can bulk add any time from the Kitchen tab.</string>
 </resources>
