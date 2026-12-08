@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.today
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -89,6 +90,8 @@ fun RatingCard(
                         OutlinedButton(
                             onClick = { onRate(mapOf(card.main.dishId to rating)) },
                             enabled = !busy,
+                            // The default outline barely shows on the card's container.
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier.weight(1f).semantics { contentDescription = description },
                         ) { Text(rating.emoji, style = MaterialTheme.typography.titleLarge) }
                     }
@@ -143,6 +146,13 @@ private fun DishChoice(dish: RatingDish, selected: Rating?, busy: Boolean, onCho
                     onClick = { onChoose(rating) },
                     enabled = !busy,
                     shape = SegmentedButtonDefaults.itemShape(index, Rating.entries.size),
+                    // The default active colour is the card's own container, so a choice wouldn't show.
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.primary,
+                        activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                        activeBorderColor = MaterialTheme.colorScheme.outline,
+                        inactiveContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    ),
                     modifier = Modifier.semantics { contentDescription = description },
                     icon = {},
                 ) { Text(rating.emoji, style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics {}) }
