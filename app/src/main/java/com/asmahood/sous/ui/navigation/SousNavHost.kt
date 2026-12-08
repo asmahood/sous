@@ -216,7 +216,7 @@ fun SousNavHost(
                     viewModel = viewModel,
                 )
             }
-            // Kitchen item detail and Use soon will link here; debug builds open it by deep link.
+            // Kitchen item detail and Use soon open it over themselves; debug builds also open it by deep link.
             composable<RecipesUsing>(deepLinks = debugDeepLinks<RecipesUsing>(RECIPES_USING_DEEP_LINK)) { entry ->
                 RecipesScreen(
                     onOpenCatalog = dropUnlessResumed { navController.navigate(Catalog) },
@@ -272,11 +272,16 @@ fun SousNavHost(
                     navController.currentBackStackEntry?.putBulkAdded(count)
                 },
             )
-            composable<ItemDetail> {
+            composable<ItemDetail> { entry ->
                 ItemDetailScreen(
                     onBack = dropUnlessResumed { navController.popBackStack() },
                     // Removed (Used all): back to the Kitchen tab or Use soon, which offers the undo.
                     onRemoved = { navController.returnUndoable(it) },
+                    onOpenRecipesUsing = { ingredientId ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.openRecipesUsing(ingredientId)
+                        }
+                    },
                 )
             }
             composable<UseSoon> { entry ->
@@ -290,10 +295,9 @@ fun SousNavHost(
                             navController.navigate(ItemDetail(id))
                         }
                     },
-                    // Until recipes can be searched by ingredient, the Recipes tab.
-                    onOpenRecipes = {
+                    onOpenRecipes = { ingredientId ->
                         if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                            navController.navigateToTab(TopLevelTab.RECIPES)
+                            navController.openRecipesUsing(ingredientId)
                         }
                     },
                     viewModel = viewModel,

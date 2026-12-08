@@ -125,6 +125,8 @@ class UseSoonViewModelTest {
         assertNull(l.quantity)
         assertEquals(Quantity.AtLevel(Level.LOW), cr.quantity)
         assertTrue(cr.isLevel)
+        assertEquals(chicken.ingredientId, c.ingredientId)
+        assertNull(l.ingredientId)
         assertEquals(UseByStatus.EXPIRED, state.pastUseBy.single().useBy.status)
     }
 

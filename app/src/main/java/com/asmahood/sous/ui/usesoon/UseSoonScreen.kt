@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
 /**
  * The Use soon screen: what to use in the next few days and what is past its use-by, each with
  * quick actions whose changes are offered for undo. [onOpenItem] opens an item's detail;
- * [onOpenRecipes] shows recipes to use an item in (the Recipes tab, for now).
+ * [onOpenRecipes] shows the recipes using an item's ingredient, given its id (not offered for leftovers).
  */
 @Composable
 fun UseSoonScreen(
@@ -142,6 +142,7 @@ fun UseSoonScreen(
 /** What the screen's rows and dialogs call. */
 internal class UseSoonActions(
     val onOpenItem: (Long) -> Unit = {},
+    /** Called with the row's ingredient id. */
     val onRecipes: (Long) -> Unit = {},
     val onFreeze: (Long) -> Unit = {},
     val onUsed: (Long) -> Unit = {},
@@ -275,7 +276,9 @@ private fun UseSoonCard(row: UseSoonRow, past: Boolean, busy: Boolean, actions: 
                 if (past) {
                     ActionButton(R.string.use_soon_action_still_good, busy) { actions.onStillGood(row.itemId) }
                 } else {
-                    ActionButton(R.string.use_soon_action_recipes, busy) { actions.onRecipes(row.itemId) }
+                    row.ingredientId?.let { ingredientId ->
+                        ActionButton(R.string.use_soon_action_recipes, busy) { actions.onRecipes(ingredientId) }
+                    }
                     if (row.canFreeze) ActionButton(R.string.use_soon_action_freeze, busy) { actions.onFreeze(row.itemId) }
                 }
                 ActionButton(R.string.use_soon_action_thrown_out, busy) { actions.onThrowOut(row.itemId) }

@@ -613,5 +613,6 @@ internal fun InventoryItemDetail.toView(today: LocalDate, useSoonWindowDays: Int
         useByDisplay = if (level == Level.OUT) null else useByDisplay(item.useBy, today, useSoonWindowDays),
         useByUserSet = item.useByUserSet,
         openAction = openAction,
+        ingredientId = item.ingredientId,
     )
 }

@@ -531,6 +531,7 @@
     <string name="item_detail_added">Added</string>
     <string name="item_detail_opened">Opened</string>
     <string name="item_detail_mark_opened">Mark opened</string>
+    <string name="item_detail_recipes_using">Recipes using this</string>
     <string name="item_detail_open_one">Open one</string>
     <string name="item_detail_open_one_hint">The others stay unopened where they are.</string>
     <string name="item_detail_gone">This item is no longer in your kitchen.</string>

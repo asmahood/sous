@@ -206,6 +206,8 @@ data class ItemDetailView(
     val useByUserSet: Boolean,
     /** How Mark opened opens it; null when opening wouldn't change it. */
     val openAction: OpenAction?,
+    /** The catalog ingredient, for Recipes using this; null for a leftover. */
+    val ingredientId: Long? = null,
 )
 
 /** What opening an item does. */
