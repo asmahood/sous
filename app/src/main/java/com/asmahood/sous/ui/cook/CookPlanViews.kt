@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.recipes.detailLineText
+import java.time.temporal.ChronoUnit
 
 /** [plan] as the review screen shows it. */
 internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val plan: DeductionPlan) {
@@ -66,13 +67,25 @@ internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val 
                 useBy = UseByLabel.of(allocation.useBy, snapshot.today),
                 source = when (val source = allocation.source) {
                     AllocationSource.ThisMeal, AllocationSource.Unreserved -> AllocationSourceView.Free
-                    is AllocationSource.OtherMeal -> AllocationSourceView.OtherMeal(source.date, source.mealType)
+                    is AllocationSource.OtherMeal -> AllocationSourceView.OtherMeal(reservedMeal(source))
                     AllocationSource.Expired -> AllocationSourceView.Expired
                 },
                 opens = allocation.marksOpened,
             )
         },
         short = short.takeIf { it > SHORT_EPSILON }?.let { ingredient.amount(it) },
+        reserved = allocations
+            .mapNotNull { allocation -> (allocation.source as? AllocationSource.OtherMeal)?.let { it to allocation.amount } }
+            .groupBy({ it.first }, { it.second })
+            .map { (source, amounts) -> ReservedUseView(reservedMeal(source), ingredient.amount(amounts.sum())) },
+    )
+
+    private fun reservedMeal(source: AllocationSource.OtherMeal) = ReservedMealView(
+        mealId = source.mealId,
+        date = source.date,
+        daysAway = ChronoUnit.DAYS.between(snapshot.today, source.date),
+        mealType = source.mealType,
+        name = snapshot.dishesOf(source.mealId).takeIf { it.isNotEmpty() }?.joinToString(" & ") { it.recipeName },
     )
 
     private fun text(dish: CookDish, scaled: ScaledLine): String {

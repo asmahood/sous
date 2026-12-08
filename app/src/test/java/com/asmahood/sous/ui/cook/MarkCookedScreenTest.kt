@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.cook
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
@@ -59,6 +60,8 @@ class MarkCookedScreenTest {
         onDismissDialog = { calls += "dismiss dialog" },
     )
 
+    private val friday = ReservedMealView(mealId = 9, date = LocalDate.of(2026, 12, 11), daysAway = 3, mealType = MealType.DINNER, name = "Tray bake")
+
     private val chicken = DeductLineView(
         lineId = 1,
         name = "Chicken",
@@ -68,9 +71,10 @@ class MarkCookedScreenTest {
         allocations = listOf(
             AllocationView("600 g", Location.FRIDGE, null, AllocationSourceView.Free, opens = false),
             AllocationView("200 g", Location.FRIDGE, null, AllocationSourceView.Expired, opens = false),
-            AllocationView("100 g", Location.FREEZER, null, AllocationSourceView.OtherMeal(LocalDate.of(2026, 12, 11), MealType.DINNER), opens = true),
+            AllocationView("100 g", Location.FREEZER, null, AllocationSourceView.OtherMeal(friday), opens = true),
         ),
         short = null,
+        reserved = listOf(ReservedUseView(friday, "100 g")),
     )
 
     private val tomato = DeductLineView(2, "Tomato", "4 tomatoes", "4", edited = true, allocations = emptyList(), short = "4")
@@ -120,7 +124,7 @@ class MarkCookedScreenTest {
         scrollTo("800 g chicken")
         composeRule.onNodeWithText(string(R.string.cook_line_amount, "800 g")).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.cook_allocation_expired)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.cook_allocation_other_meal, "Fri", "dinner")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_allocation_reserved)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.cook_allocation_frozen)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.cook_allocation_opens)).assertIsDisplayed()
         scrollTo("4 tomatoes")
@@ -128,6 +132,47 @@ class MarkCookedScreenTest {
         composeRule.onNodeWithText(string(R.string.cook_none_in_stock)).assertIsDisplayed()
         composeRule.onNodeWithText("800 g chicken").performClick()
         assertEquals(listOf("edit 1"), calls)
+    }
+
+    @Test
+    fun `a line taking another meal's stock names it, and the summary says it will be short`() {
+        show(state)
+        val meal = string(R.string.cook_reserved_meal_near, "Friday", "Tray bake")
+        scrollTo(string(R.string.cook_reserved_summary_one, meal))
+        composeRule.onNodeWithText(string(R.string.cook_reserved_summary_one, meal)).assertIsDisplayed()
+        scrollTo("800 g chicken")
+        composeRule.onNodeWithText(string(R.string.cook_line_reserved, "chicken", meal, "100 g")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_confirm)).assertIsEnabled().performClick()
+        assertEquals(listOf("confirm"), calls)
+    }
+
+    @Test
+    fun `several meals are counted, and meals out of the week or without dishes read by date or type`() {
+        val later = friday.copy(mealId = 10, date = LocalDate.of(2026, 12, 21), daysAway = 13)
+        val unnamed = friday.copy(mealId = 11, date = LocalDate.of(2026, 12, 9), daysAway = 1, name = null)
+        val line = chicken.copy(reserved = listOf(ReservedUseView(later, "50 g"), ReservedUseView(unnamed, "50 g")))
+        show(state.copy(lines = listOf(line)))
+        scrollTo(string(R.string.cook_reserved_summary_many, 2))
+        composeRule.onNodeWithText(string(R.string.cook_reserved_summary_many, 2)).assertIsDisplayed()
+        scrollTo("800 g chicken")
+        val laterText = string(R.string.cook_reserved_meal_far, "Tray bake", "Mon 21 Dec")
+        composeRule.onNodeWithText(string(R.string.cook_line_reserved, "chicken", laterText, "50 g")).assertIsDisplayed()
+        val unnamedText = string(R.string.cook_reserved_meal_near, string(R.string.cook_reserved_day_tomorrow), "dinner")
+        composeRule.onNodeWithText(string(R.string.cook_line_reserved, "chicken", unnamedText, "50 g")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `no summary when nothing reserved is taken`() {
+        show(state.copy(lines = listOf(chicken.copy(reserved = emptyList()), tomato)))
+        composeRule.onNodeWithText(string(R.string.cook_reserved_summary_one, string(R.string.cook_reserved_meal_near, "Friday", "Tray bake")))
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun `ingredient names are lower-cased mid-sentence unless they start with an acronym`() {
+        assertEquals("chicken thighs", sentenceName("Chicken thighs"))
+        assertEquals("BBQ sauce", sentenceName("BBQ sauce"))
+        assertEquals("x", sentenceName("X"))
     }
 
     @Test
@@ -154,7 +199,7 @@ class MarkCookedScreenTest {
         val used = string(R.string.cook_optional_used)
         composeRule.onNodeWithContentDescription("$used: Sour cream").assertIsOff().performClick()
         scrollTo(string(R.string.cook_staples_hint))
-        scrollTo("Salt")
+        scrollTo(string(R.string.cook_staple_now, string(R.string.level_full)))
         composeRule.onNodeWithText(string(R.string.cook_staple_now, string(R.string.level_full))).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.level_out)).assertIsSelected().performClick()
         composeRule.onNodeWithText(string(R.string.level_low)).performClick()

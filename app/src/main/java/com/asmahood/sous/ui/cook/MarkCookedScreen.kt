@@ -304,8 +304,35 @@ private fun LazyListScope.ingredients(state: MarkCookedUiState.Loaded, actions: 
             )
         }
     }
+    if (state.reservedMeals.isNotEmpty()) {
+        item(key = "reserved") { ReservedSummary(state.reservedMeals) }
+    }
     items(state.lines, key = { "line-${it.lineId}" }) { line ->
         DeductLine(line, onClick = { actions.onEditAmount(line.lineId) })
+    }
+}
+
+/** Other planned meals' stock is being taken: say so, and that they'll be short (#40 AC3). Confirm still saves. */
+@Composable
+private fun ReservedSummary(meals: List<ReservedMealView>) {
+    Surface(
+        color = MaterialTheme.extendedColors.warning.colorContainer,
+        contentColor = MaterialTheme.extendedColors.warning.onColorContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(12.dp)) {
+            Icon(painterResource(R.drawable.ic_error), contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(
+                if (meals.size == 1) {
+                    stringResource(R.string.cook_reserved_summary_one, reservedMealText(meals.single()))
+                } else {
+                    stringResource(R.string.cook_reserved_summary_many, meals.size)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
     }
 }
 
@@ -353,6 +380,22 @@ private fun DeductLine(line: DeductLineView, onClick: () -> Unit, used: Boolean 
             }
             line.allocations.forEach { Allocation(it) }
             if (used) {
+                line.reserved.forEach { use ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painterResource(R.drawable.ic_error),
+                            contentDescription = null,
+                            tint = MaterialTheme.extendedColors.warning.color,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            stringResource(R.string.cook_line_reserved, sentenceName(line.name), reservedMealText(use.meal), use.amount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.extendedColors.warning.color,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
                 line.short?.let {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -393,14 +436,14 @@ private fun Allocation(allocation: AllocationView) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        when (val source = allocation.source) {
+        when (allocation.source) {
             AllocationSourceView.Expired -> Flag(
                 stringResource(R.string.cook_allocation_expired),
                 MaterialTheme.colorScheme.errorContainer,
                 MaterialTheme.colorScheme.onErrorContainer,
             )
             is AllocationSourceView.OtherMeal -> Flag(
-                stringResource(R.string.cook_allocation_other_meal, dayText(source.date), mealTypeLower(source.mealType)),
+                stringResource(R.string.cook_allocation_reserved),
                 MaterialTheme.extendedColors.warning.colorContainer,
                 MaterialTheme.extendedColors.warning.onColorContainer,
             )
@@ -616,16 +659,34 @@ private fun mealTypeLower(type: MealType): String = stringResource(
     },
 )
 
-/** A weekday ("Fri"). */
+/**
+ * A planned meal in a sentence: "Thursday’s Stew" or "tomorrow’s dinner" within the week ahead,
+ * "Stew on Thu 17 Dec" further out. A meal without dishes goes by its type.
+ */
 @Composable
-private fun dayText(date: LocalDate): String =
-    date.format(DateTimeFormatter.ofPattern("EEE", LocalConfiguration.current.locales[0]))
+private fun reservedMealText(meal: ReservedMealView): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val name = meal.name ?: mealTypeLower(meal.mealType)
+    val day = when (meal.daysAway) {
+        0L -> stringResource(R.string.cook_reserved_day_today)
+        1L -> stringResource(R.string.cook_reserved_day_tomorrow)
+        in 2L..6L -> meal.date.format(DateTimeFormatter.ofPattern("EEEE", locale))
+        else -> return stringResource(R.string.cook_reserved_meal_far, name, meal.date.format(DateTimeFormatter.ofPattern("EEE d MMM", locale)))
+    }
+    return stringResource(R.string.cook_reserved_meal_near, day, name)
+}
+
+/** An ingredient's name mid-sentence: "Chicken" reads "chicken", but "BBQ sauce" stays as it is. */
+internal fun sentenceName(name: String): String =
+    if (name.length > 1 && name[1].isUpperCase()) name else name.replaceFirstChar { it.lowercase() }
 
 /** [value] for the edit field: up to 2 decimals, no trailing zeros. */
 internal fun plainNumber(value: Double): String =
     BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
 // ---- Previews ----
+
+private val previewMeal = ReservedMealView(mealId = 9, date = LocalDate.of(2026, 12, 11), daysAway = 3, mealType = MealType.DINNER, name = "Tray bake")
 
 private val previewState = MarkCookedUiState.Loaded(
     title = "Chicken stew",
@@ -645,11 +706,12 @@ private val previewState = MarkCookedUiState.Loaded(
                     "300 g",
                     Location.FREEZER,
                     null,
-                    AllocationSourceView.OtherMeal(LocalDate.of(2026, 12, 11), MealType.DINNER),
+                    AllocationSourceView.OtherMeal(previewMeal),
                     true,
                 ),
             ),
             short = null,
+            reserved = listOf(ReservedUseView(previewMeal, "300 g")),
         ),
         DeductLineView(
             lineId = 2,
