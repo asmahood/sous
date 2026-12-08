@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import java.time.LocalDate
 import com.asmahood.sous.ui.components.UndoableAction
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -56,6 +58,21 @@ class AdjustUndoTest {
         assertEquals("Threw out ½ portion of chili (spoiled)", portions("½", 0.5))
         assertEquals("Threw out 1½ portions of chili (spoiled)", portions("1½", 1.5))
         assertEquals("Threw out all chili (other)", message(AdjustAction.ThrewOut(null, DiscardReason.OTHER), name = "Chili").message)
+    }
+
+    @Test
+    fun `a move reads as what moved where, and its new use-by`() {
+        val today = LocalDate.of(2026, 12, 7)
+        fun moved(action: AdjustAction.Moved, name: String = "Chicken thighs") =
+            AdjustDone(action, name, false, "id-1").toUndoable(resources, Locale.ENGLISH, today).message
+        val feb = LocalDate.of(2027, 2, 7)
+        val jan = LocalDate.of(2026, 12, 20)
+        assertEquals("Moved chicken thighs to the freezer · use by 20 Dec", moved(AdjustAction.Moved(null, Location.FREEZER, jan)))
+        assertEquals("Moved chicken thighs to the freezer · use by 7 Feb 2027", moved(AdjustAction.Moved(null, Location.FREEZER, feb)))
+        assertEquals("Moved 250 g of chicken thighs to the freezer · use by 20 Dec", moved(AdjustAction.Moved("250 g", Location.FREEZER, jan)))
+        assertEquals("Moved 2 can to the fridge · use by 20 Dec", moved(AdjustAction.Moved("2 can", Location.FRIDGE, jan, namesItem = true), name = "Can"))
+        assertEquals("Moved 1 portion of chili to the freezer · use by 20 Dec", moved(AdjustAction.Moved("1", Location.FREEZER, jan, portions = 1.0), name = "Chili"))
+        assertEquals("Moved vinegar to the pantry", moved(AdjustAction.Moved(null, Location.PANTRY, null), name = "Vinegar"))
     }
 
     @Test

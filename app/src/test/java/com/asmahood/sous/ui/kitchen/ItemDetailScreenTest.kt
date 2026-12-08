@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -64,6 +66,13 @@ class ItemDetailScreenTest {
                         onThrowOutReasonChange = { calls += "reason $it" },
                         onThrowOutConfirm = { calls += "throw out confirm" },
                         onThrowOutDismiss = { calls += "throw out dismiss" },
+                        onMove = { calls += "move" },
+                        onMoveLocationChange = { calls += "to $it" },
+                        onMoveWholeChange = { calls += "move whole $it" },
+                        onMoveConfirm = { calls += "move confirm" },
+                        onMoveDismiss = { calls += "move dismiss" },
+                        onMoveWarningContinue = { calls += "warning continue" },
+                        onMoveWarningCancel = { calls += "warning cancel" },
                     ),
                 )
             }
@@ -289,5 +298,87 @@ class ItemDetailScreenTest {
 
         composeRule.onNodeWithText(context.getString(R.string.item_detail_throw_out_level_hint)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.item_detail_throw_out_some)).assertDoesNotExist()
+    }
+
+    // ---- Move ------------------------------------------------------------------------------------
+
+    private fun moveButton() = composeRule.onNode(hasText(context.getString(R.string.item_detail_move)) and hasClickAction())
+
+    private fun inDialog(text: String) = composeRule.onNode(hasText(text) and hasClickAction() and hasAnyAncestor(isDialog()))
+
+    @Test
+    fun `move sits beside thrown out`() {
+        show(ItemDetailUiState.Loaded(item(), adjust = exact))
+        moveButton().performScrollTo().performClick()
+        assertEquals(listOf("move"), calls)
+    }
+
+    @Test
+    fun `an Out level item can't be moved`() {
+        val level = item().copy(quantity = Quantity.AtLevel(Level.OUT), openAction = null)
+        show(ItemDetailUiState.Loaded(level, adjust = AdjustOptions.AtLevel(Level.OUT)))
+        moveButton().assertDoesNotExist()
+    }
+
+    @Test
+    fun `move offers the other two locations and all or some`() {
+        show(ItemDetailUiState.Loaded(item(), adjust = exact, move = MoveDialog()))
+
+        inDialog("Pantry").assertDoesNotExist()
+        inDialog("Fridge").performClick()
+        inDialog("Freezer").assertIsDisplayed()
+        inDialog(context.getString(R.string.item_detail_move)).assertIsNotEnabled()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_move_amount)).assertDoesNotExist()
+        inDialog(context.getString(R.string.item_detail_throw_out_some)).performClick()
+        inDialog(context.getString(R.string.action_cancel)).performClick()
+
+        assertEquals(listOf("to FRIDGE", "move whole false", "move dismiss"), calls)
+    }
+
+    @Test
+    fun `some shows the amount to move`() {
+        show(ItemDetailUiState.Loaded(item(), adjust = exact, move = MoveDialog(to = Location.FRIDGE, whole = false, amount = "1", unit = "can")))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_move_amount)).assertIsDisplayed()
+        inDialog(context.getString(R.string.item_detail_move)).performClick()
+        assertEquals(listOf("move confirm"), calls)
+    }
+
+    @Test
+    fun `a location with no shelf life asks for a use-by`() {
+        show(ItemDetailUiState.Loaded(item(), adjust = exact, move = MoveDialog(to = Location.FREEZER, needsUseBy = true)))
+
+        composeRule.onNodeWithText("Canned tomatoes isn’t usually kept in the freezer. Choose another location or set a use-by date.")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.add_item_use_by_pick)).assertIsDisplayed()
+        inDialog(context.getString(R.string.item_detail_move)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the freezer warning says freezing won't make it safe, with continue or cancel`() {
+        show(
+            ItemDetailUiState.Loaded(
+                item(useBy = today.minusDays(2)),
+                adjust = exact,
+                move = MoveDialog(to = Location.FREEZER, freezerWarning = true),
+            ),
+        )
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_freezer_warning_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Canned tomatoes was due to be used by 5 Dec. Freezing stops the clock but doesn’t undo spoilage.",
+        ).assertIsDisplayed()
+        inDialog(context.getString(R.string.item_detail_freezer_warning_continue)).performClick()
+        inDialog(context.getString(R.string.action_cancel)).performClick()
+
+        assertEquals(listOf("warning continue", "warning cancel"), calls)
+    }
+
+    @Test
+    fun `a frozen item shows when it was frozen`() {
+        show(ItemDetailUiState.Loaded(item().copy(location = Location.FREEZER, frozenOn = LocalDate.of(2026, 12, 5)), adjust = exact))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_frozen)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Dec 5, 2026").performScrollTo().assertIsDisplayed()
     }
 }
