@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,7 +81,8 @@ internal fun SortMenuButton(current: RecipeSort, onSortChange: (RecipeSort) -> U
 
 /**
  * The filter chips under the search box, one per field on offer, each showing its choice and
- * opening that field's sheet. "Clear all" leads the row while any filter is set.
+ * opening that field's sheet. While any filter is set, "Clear all" leads the row, then the set
+ * fields; the row scrolls back to the start when the filters change, so what's set is in view.
  */
 @Composable
 internal fun FilterChipRow(
@@ -90,10 +92,12 @@ internal fun FilterChipRow(
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scrollState = rememberScrollState()
+    LaunchedEffect(filters) { scrollState.animateScrollTo(0) }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(scrollState)
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -106,7 +110,8 @@ internal fun FilterChipRow(
                 },
             )
         }
-        FilterField.entries.filter(options::offers).forEach { field ->
+        // Stable sort: set fields first, each group in field order.
+        FilterField.entries.filter(options::offers).sortedBy { !filters.isSet(it) }.forEach { field ->
             val selected = filters.isSet(field)
             FilterChip(
                 selected = selected,

@@ -20,6 +20,7 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -256,6 +257,18 @@ class RecipesScreenTest {
         chip(FilterField.TYPE).assertTextContains(text(R.string.recipe_type_side)).assertIsSelected()
         chip(FilterField.MAX_TIME).assertTextContains(context.getString(R.string.recipes_filter_up_to, "30 min"))
         chip(FilterField.TAG).assertIsNotSelected()
+    }
+
+    @Test
+    fun `set fields lead the chip row, after clear all`() {
+        show(filtered(RecipeFilters(maxMinutes = 30)))
+
+        val clearAllRight = composeRule.onNodeWithText(text(R.string.recipes_filter_clear_all)).fetchSemanticsNode().boundsInRoot.right
+        val maxTimeLeft = chip(FilterField.MAX_TIME).fetchSemanticsNode().boundsInRoot.left
+        val typeLeft = chip(FilterField.TYPE).fetchSemanticsNode().boundsInRoot.left
+        assertTrue(clearAllRight <= maxTimeLeft)
+        assertTrue(maxTimeLeft < typeLeft)
+        chip(FilterField.MAX_TIME).assertIsDisplayed()
     }
 
     @Test
