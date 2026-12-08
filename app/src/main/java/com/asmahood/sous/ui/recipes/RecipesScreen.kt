@@ -175,7 +175,12 @@ internal fun RecipesScreen(
                 if (state.recipes.isEmpty()) {
                     NoMatch(
                         query = state.query.trim(),
-                        ingredients = state.filters.ingredientIds.mapNotNull { state.filterOptions.ingredientNames?.get(it) },
+                        // Naming the ingredients only when they alone leave nothing.
+                        ingredients = if (FilterField.entries.none { it != FilterField.INGREDIENT && state.filters.isSet(it) }) {
+                            state.filters.ingredientIds.mapNotNull { state.filterOptions.ingredientNames?.get(it) }
+                        } else {
+                            emptyList()
+                        },
                         filtered = state.filters.isActive,
                         onClearSearch = { onQueryChange("") },
                         onClearFilters = { onFiltersChange(RecipeFilters()) },

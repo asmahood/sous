@@ -171,6 +171,13 @@ class RecipesIngredientSearchScreenTest {
     }
 
     @Test
+    fun `no match with another filter set doesn't blame the ingredients`() {
+        show(state(setOf(garlic), rows = emptyList()).let { it.copy(filters = it.filters.copy(types = setOf(RecipeType.SIDE))) })
+
+        composeRule.onNodeWithText(text(R.string.recipes_no_filter_match)).assertIsDisplayed()
+    }
+
+    @Test
     fun `results keep their bucket badges`() {
         show(state(setOf(garlic)))
 
