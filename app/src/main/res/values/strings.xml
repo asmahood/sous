@@ -310,6 +310,20 @@
     <string name="recipe_detail_notes">Cook notes</string>
     <string name="recipe_detail_ingredients">Ingredients</string>
     <string name="recipe_detail_steps">Steps</string>
+    <string name="recipe_portions_title">Portions</string>
+    <string name="recipe_portions_fewer">Fewer portions</string>
+    <string name="recipe_portions_more">More portions</string>
+    <plurals name="recipe_portions_value">
+        <item quantity="one">%1$d portion</item>
+        <item quantity="other">%1$d portions</item>
+    </plurals>
+    <string name="recipe_portions_recipe">Recipe · %1$d</string>
+    <string name="recipe_portions_household">Household · %1$d</string>
+    <string name="recipe_portions_double">×2 · %1$d</string>
+    <plurals name="recipe_portions_scaled_from">
+        <item quantity="one">Scaled from %1$d serving</item>
+        <item quantity="other">Scaled from %1$d servings</item>
+    </plurals>
     <string name="recipe_status_in_stock">In stock</string>
     <string name="recipe_status_slightly_short">Slightly short: have %1$s of %2$s</string>
     <string name="recipe_status_short">Short: have %1$s of %2$s</string>

@@ -38,8 +38,10 @@ data class RecipeDetailView(
     val name: String,
     val type: RecipeType,
     val servings: Int,
-    /** The portions the lines and statuses are for: the recipe's own servings until #153 adds a control. */
+    /** The portions the lines and statuses are for: the recipe's own servings until the user picks others. */
     val portions: Int,
+    /** The household default (Settings › dinner portions), offered as a quick pick. */
+    val householdPortions: Int,
     val prepMinutes: Int?,
     val cookMinutes: Int?,
     val photoPath: String?,

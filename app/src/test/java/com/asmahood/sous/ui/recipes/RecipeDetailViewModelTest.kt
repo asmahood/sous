@@ -85,8 +85,8 @@ class RecipeDetailViewModelTest {
             optional = optional,
         )
 
-    private fun viewModel(id: Long = recipeId, repository: RecipeRepository = recipes) =
-        RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to id)), repository, f.repository, tags)
+    private fun viewModel(id: Long = recipeId, repository: RecipeRepository = recipes, saved: Map<String, Any?> = emptyMap()) =
+        RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to id) + saved), repository, f.repository, tags)
 
     /** Runs [block] while the state is collected, as the screen would. */
     private fun withState(vm: RecipeDetailViewModel, block: suspend CoroutineScope.() -> Unit) = runBlocking {
@@ -218,6 +218,100 @@ class RecipeDetailViewModelTest {
         val vm = viewModel(id = 9_999)
         withState(vm) {
             vm.await { it == RecipeDetailUiState.Gone }
+        }
+    }
+
+    // ---- Portions (#153) -------------------------------------------------------------------------
+
+    @Test
+    fun `portions start at the recipe's servings and offer the household default`() {
+        f.setSettings { it.copy(dinnerPortions = 3) }
+        val vm = viewModel()
+        withState(vm) {
+            val recipe = vm.awaitLoaded { it.householdPortions == 3 }.recipe
+
+            assertEquals(2, recipe.portions)
+            assertEquals(3, recipe.householdPortions)
+        }
+    }
+
+    @Test
+    fun `changing portions scales the amounts, rounds counts up with an approximate mark and leaves to taste alone`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+
+            vm.onPortionsChange(5)
+            // The tomatoes line is a plain count (no unit saved), so 2.5 rounds up to "≈ 3".
+            val recipe = vm.awaitLoaded { it.portions == 5 }.recipe
+
+            assertEquals(
+                listOf("2 kg chicken thighs, skin on", "5 cloves garlic, minced", "salt to taste", "250 ml salsa verde", "≈ 3 tomatoes (optional)"),
+                recipe.lines.map { it.text },
+            )
+            assertEquals(2, recipe.servings)
+        }
+    }
+
+    @Test
+    fun `changing portions recalculates the statuses and the banner`() {
+        runBlocking { f.batch(f.inventory.salsa, 500.0, useBy = f.today.plusDays(30)) }
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded { it.lines[3].status == LineStatusView.InStock }
+
+            // One portion needs 400 g of chicken: the 600 g in stock covers it.
+            vm.onPortionsChange(1)
+            val one = vm.awaitLoaded { it.portions == 1 }.recipe
+            assertEquals(LineStatusView.InStock, one.lines[0].status)
+            assertEquals(Bucket.READY, one.bucket)
+            assertEquals(0, one.missingCount)
+
+            // Six portions need 2.4 kg.
+            vm.onPortionsChange(6)
+            val six = vm.awaitLoaded { it.portions == 6 }.recipe
+            assertEquals(LineStatusView.Short("600 g", "2.4 kg"), six.lines[0].status)
+            assertTrue(six.missingCount >= 1)
+            assertNotEquals(Bucket.READY, six.bucket)
+        }
+    }
+
+    @Test
+    fun `scaling never changes the saved recipe`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+            val before = recipes.getRecipeDraft(recipeId)
+
+            vm.onPortionsChange(8)
+            vm.awaitLoaded { it.portions == 8 }
+
+            assertEquals(before, recipes.getRecipeDraft(recipeId))
+        }
+    }
+
+    @Test
+    fun `portions stay within 1 to 99`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+
+            vm.onPortionsChange(0)
+            assertEquals(1, vm.awaitLoaded { it.portions == 1 }.recipe.portions)
+            vm.onPortionsChange(500)
+            assertEquals(RecipeDetailViewModel.MAX_PORTIONS, vm.awaitLoaded { it.portions == RecipeDetailViewModel.MAX_PORTIONS }.recipe.portions)
+        }
+    }
+
+    @Test
+    fun `chosen portions come back after process death, and a fresh screen starts at the recipe's servings`() {
+        val restored = viewModel(saved = mapOf(RecipeDetailViewModel.PORTIONS_KEY to 6))
+        withState(restored) {
+            assertEquals(6, restored.awaitLoaded().recipe.portions)
+        }
+        val fresh = viewModel()
+        withState(fresh) {
+            assertEquals(2, fresh.awaitLoaded().recipe.portions)
         }
     }
 
