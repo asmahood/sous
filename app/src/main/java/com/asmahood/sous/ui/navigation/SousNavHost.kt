@@ -321,11 +321,10 @@ internal fun NavHostController.navigateToTab(tab: TopLevelTab) {
 }
 
 /**
- * Opens recipe [recipeId] from a screen that suggests it (Today). Goes to the recipe form until the
- * recipe detail screen (#152) lands; then this becomes `navigate(RecipeDetail(recipeId))`.
+ * Opens recipe [recipeId]'s detail from a screen that suggests it (Today).
  */
 internal fun NavHostController.openRecipe(recipeId: Long) {
-    navigate(RecipeForm(recipeId))
+    navigate(RecipeDetail(recipeId))
 }
 
 /** Replaces the first-launch welcome with Today, the normal start. */

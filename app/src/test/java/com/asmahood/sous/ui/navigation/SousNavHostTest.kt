@@ -247,7 +247,7 @@ class SousNavHostTest {
     }
 
     @Test
-    fun `tapping a suggestion on Today opens the recipe and back returns to Today`() {
+    fun `tapping a suggestion on Today opens its detail and back returns to Today`() {
         val id = runBlocking {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
@@ -263,11 +263,11 @@ class SousNavHostTest {
         waitForNode(card)
         composeRule.onNode(card).performClick()
 
-        composeRule.onNode(title(R.string.title_edit_recipe)).assertIsDisplayed()
-        assertEquals(RecipeForm(id), navController.currentBackStackEntry?.toRoute<RecipeForm>())
+        waitForNode(hasText("Garlic chicken") and isHeading())
+        assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
 
-        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
-        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        waitForNode(title(R.string.tab_today))
         composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
     }
 
