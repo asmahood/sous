@@ -29,6 +29,11 @@ class AdjustUndoTest {
     }
 
     @Test
+    fun `an amount counted in the item itself doesn't name it twice`() {
+        assertEquals("Used 2 carrot", message(AdjustAction.UsedSome("2 carrot", namesItem = true), name = "Carrot").message)
+    }
+
+    @Test
     fun `running low is said after the change`() {
         assertEquals("Used 200 g of milk. Milk is running low.", message(AdjustAction.UsedSome("200 g"), low = true).message)
     }

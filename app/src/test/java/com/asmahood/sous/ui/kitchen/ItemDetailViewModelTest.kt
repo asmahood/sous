@@ -367,6 +367,23 @@ class ItemDetailViewModelTest {
     }
 
     @Test
+    fun `used some in the item's own count unit says so, so the message names it once`() = runWithState {
+        val carrot = cans.copy(id = 6, name = "Carrot", eachUnitName = "carrot")
+        show(item(ingredient = carrot, amount = 6.0))
+        viewModel.onUseSome()
+        viewModel.onDialogAmountChange("2")
+        viewModel.onDialogConfirm()
+
+        assertEquals(AdjustAction.UsedSome("2 carrot", namesItem = true), loadedState.undo?.action)
+
+        show(item(amount = 3.0))
+        viewModel.onUseSome()
+        viewModel.onDialogAmountChange("1")
+        viewModel.onDialogConfirm()
+        assertEquals(AdjustAction.UsedSome("1 can", namesItem = false), loadedState.undo?.action)
+    }
+
+    @Test
     fun `using all removes the item and hands its undo back instead of offering it here`() = runWithState {
         show(item(ingredient = salsa, amount = 750.0))
         viewModel.onUseAll()

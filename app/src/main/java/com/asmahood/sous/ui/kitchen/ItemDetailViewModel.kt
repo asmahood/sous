@@ -19,6 +19,7 @@ import com.asmahood.sous.engine.shelflife.OpenedEstimate
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.shelflife.ShelfLife
 import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.engine.units.UnitNames
 import com.asmahood.sous.ui.navigation.ItemDetail
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
@@ -176,10 +177,13 @@ class ItemDetailViewModel @Inject constructor(
         val dialog = loaded.dialog ?: return
         val amount = dialog.parsedAmount ?: return
         val shown = UnitFormatter.format(amount, dialog.unit)
+        // "2 carrot" of Carrot: the unit is the item itself.
+        val namesItem = dialog.unit != null && UnitNames.normalise(dialog.unit) == UnitNames.normalise(loaded.item.name)
         adjust(loaded.item.name) {
             when (dialog.kind) {
                 AmountDialogKind.EDIT_AMOUNT -> inventory.setAmount(loaded.item.itemId, amount, dialog.unit) to AdjustAction.SetAmount(shown)
-                AmountDialogKind.USE_SOME -> inventory.useSome(loaded.item.itemId, amount, dialog.unit) to AdjustAction.UsedSome(shown)
+                AmountDialogKind.USE_SOME -> inventory.useSome(loaded.item.itemId, amount, dialog.unit) to
+                    AdjustAction.UsedSome(shown, namesItem = namesItem)
             }
         }
     }

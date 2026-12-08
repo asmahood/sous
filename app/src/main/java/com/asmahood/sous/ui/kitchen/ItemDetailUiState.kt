@@ -79,8 +79,11 @@ data class AdjustDone(
 
 /** What a saved change did, for its message. */
 sealed interface AdjustAction {
-    /** Took [amount] off ("200 g", as entered). */
-    data class UsedSome(val amount: String) : AdjustAction
+    /**
+     * Took [amount] off ("200 g"). [namesItem] when its unit is the item itself ("2 carrot" of
+     * Carrot), so the message doesn't name it twice.
+     */
+    data class UsedSome(val amount: String, val namesItem: Boolean = false) : AdjustAction
 
     data object UsedAll : AdjustAction
 

@@ -438,6 +438,8 @@
     <string name="item_detail_used_some_amount">Amount used</string>
     <!-- Undo snackbar messages. %1$s is the amount as entered ("200 g"), %2$s the name mid-sentence ("milk"). -->
     <string name="item_detail_msg_used_some">Used %1$s of %2$s</string>
+    <!-- When the unit is the item itself: %s is the amount ("2 carrot"). -->
+    <string name="item_detail_msg_used_count">Used %s</string>
     <string name="item_detail_msg_used_all">Used all %s</string>
     <!-- %1$s is the name ("Milk"), %2$s the amount as entered ("500 g"). -->
     <string name="item_detail_msg_set_amount">%1$s set to %2$s</string>

@@ -38,7 +38,11 @@ internal suspend fun InventoryRepository.undoOrProblem(actionId: String): UndoPr
 internal fun AdjustDone.toUndoable(resources: Resources, locale: Locale): UndoableAction {
     val inSentence = nameInSentence(name, locale)
     val text = when (val a = action) {
-        is AdjustAction.UsedSome -> resources.getString(R.string.item_detail_msg_used_some, a.amount, inSentence)
+        is AdjustAction.UsedSome -> if (a.namesItem) {
+            resources.getString(R.string.item_detail_msg_used_count, a.amount)
+        } else {
+            resources.getString(R.string.item_detail_msg_used_some, a.amount, inSentence)
+        }
         AdjustAction.UsedAll -> resources.getString(R.string.item_detail_msg_used_all, inSentence)
         is AdjustAction.SetAmount -> resources.getString(R.string.item_detail_msg_set_amount, name, a.amount)
         is AdjustAction.SetLevel -> resources.getString(R.string.item_detail_msg_set_level, name, resources.getString(a.level.label))
