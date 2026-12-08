@@ -1,40 +1,55 @@
 package com.asmahood.sous.ui.today
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.ui.components.UndoableAction
+import com.asmahood.sous.ui.kitchen.UndoProblem
+import com.asmahood.sous.ui.kitchen.undoOrProblem
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import com.asmahood.sous.ui.usesoon.toSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * The Today tab: "What can I make" from the shared kitchen state (#29). The type switch is kept in
  * [SavedStateHandle] so it survives process death; expanded sections close when it changes.
  *
  * Above it, the use-soon list in brief (#24 AC4), following the date from [DayTicker] so it moves
- * on at midnight.
+ * on at midnight, and the Leftovers card (#29 AC3) with each leftover's portions and use-by.
+ *
+ * An item opened from the Leftovers card that is used up or thrown out returns its change here,
+ * which is offered for undo.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class TodayViewModel @Inject constructor(
     kitchenState: KitchenStateRepository,
     private val savedStateHandle: SavedStateHandle,
-    inventory: InventoryRepository,
+    private val inventory: InventoryRepository,
     dayTicker: DayTicker,
+    settings: SettingsRepository,
 ) : ViewModel() {
 
     private val filter: StateFlow<RecipeTypeFilter> =
@@ -54,6 +69,24 @@ class TodayViewModel @Inject constructor(
             .map { it.toSummary() }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
+    /** The Leftovers card's rows; empty (hidden) until they load and while there are none. */
+    val leftovers: StateFlow<List<LeftoverLine>> =
+        combine(
+            dayTicker.days().flatMapLatest { today -> inventory.observeInventory(null).map { today to it } },
+            settings.settings,
+        ) { (today, entries), s ->
+            entries.toLeftoverLines(today, s.useSoonWindowDays)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    private val _undoProblems = Channel<UndoProblem>(Channel.BUFFERED)
+
+    /** Why an Undo didn't change anything, for the snackbar. */
+    val undoProblems: Flow<UndoProblem> = _undoProblems.receiveAsFlow()
+
+    /** The change offered for undo, until its snackbar goes; saved so it survives a restart. */
+    var undoAction by mutableStateOf(restoredUndoAction())
+        private set
+
     fun onFilter(value: RecipeTypeFilter) {
         if (value == filter.value) return
         savedStateHandle[KEY_FILTER] = value
@@ -65,8 +98,36 @@ class TodayViewModel @Inject constructor(
         expanded.update { if (bucket in it) it - bucket else it + bucket }
     }
 
+    /** Offers [action] for undo: a change the item screen returned. */
+    fun onUndoable(action: UndoableAction) = offerUndo(action)
+
+    /** Undoes [actionId]; says so when it can't. */
+    fun onUndo(actionId: String) {
+        offerUndo(null)
+        viewModelScope.launch {
+            inventory.undoOrProblem(actionId)?.let { _undoProblems.send(it) }
+        }
+    }
+
+    /** The Undo snackbar has gone: the change is no longer offered. */
+    fun onUndoDismissed() = offerUndo(null)
+
+    private fun offerUndo(action: UndoableAction?) {
+        undoAction = action
+        savedStateHandle[KEY_UNDO_MESSAGE] = action?.message
+        savedStateHandle[KEY_UNDO_ACTION_ID] = action?.actionId
+    }
+
+    private fun restoredUndoAction(): UndoableAction? {
+        val message = savedStateHandle.get<String>(KEY_UNDO_MESSAGE) ?: return null
+        val actionId = savedStateHandle.get<String>(KEY_UNDO_ACTION_ID) ?: return null
+        return UndoableAction(message, actionId)
+    }
+
     internal companion object {
         const val KEY_FILTER = "filter"
+        const val KEY_UNDO_MESSAGE = "today_undo_message"
+        const val KEY_UNDO_ACTION_ID = "today_undo_action_id"
         private const val STOP_TIMEOUT_MILLIS = 5_000L
     }
 }

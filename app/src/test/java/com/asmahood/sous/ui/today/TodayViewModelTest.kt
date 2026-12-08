@@ -13,11 +13,24 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.data.inventory.CategoryRef
+import com.asmahood.sous.data.inventory.InventoryBatch
+import com.asmahood.sous.data.inventory.InventoryEntry
+import com.asmahood.sous.data.inventory.Stock
+import com.asmahood.sous.data.inventory.UndoResult
+import com.asmahood.sous.engine.shelflife.UseByLabel
+import com.asmahood.sous.engine.shelflife.UseByStatus
+import com.asmahood.sous.ui.components.UndoableAction
 import com.asmahood.sous.ui.kitchen.FakeInventoryRepository
+import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
+import com.asmahood.sous.ui.kitchen.UndoProblem
+import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -37,15 +50,18 @@ class TodayViewModelTest {
     private val today = LocalDate.of(2026, 12, 8)
     private val days = MutableStateFlow(today)
     private val inventory = FakeInventoryRepository()
-    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }) }
+    private val settings = FakeSettingsRepository()
+    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings) }
 
     /** Runs [block] with the state flow subscribed. */
     private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
         val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
         val useSoonCollector = launch(mainDispatcherRule.dispatcher) { viewModel.useSoon.collect {} }
+        val leftoversCollector = launch(mainDispatcherRule.dispatcher) { viewModel.leftovers.collect {} }
         block()
         collector.cancel()
         useSoonCollector.cancel()
+        leftoversCollector.cancel()
     }
 
     private val loaded get() = viewModel.uiState.value as TodayUiState.Loaded
@@ -93,7 +109,7 @@ class TodayViewModelTest {
 
     @Test
     fun `the switch survives a new view model`() = runTest {
-        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }).onFilter(RecipeTypeFilter.SIDES)
+        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings).onFilter(RecipeTypeFilter.SIDES)
 
         assertEquals(RecipeTypeFilter.SIDES, savedStateHandle.get<RecipeTypeFilter>(TodayViewModel.KEY_FILTER))
         repository.state.value = kitchenState(listOf(suggestion(chicken), suggestion(rice)))
@@ -294,5 +310,146 @@ class TodayViewModelTest {
 
         assertEquals(listOf(today, tomorrow), inventory.useSoonDays)
         assertEquals(UseSoonCount(useSoon = 0, pastUseBy = 1), viewModel.useSoon.value?.count)
+    }
+
+    // Leftovers card
+
+    private val now = Instant.parse("2026-12-08T12:00:00Z")
+
+    private fun leftover(id: Long, name: String, portions: Double, useBy: LocalDate?) = InventoryEntry.Leftover(
+        itemId = id,
+        mealId = null,
+        name = name,
+        location = Location.FRIDGE,
+        portions = portions,
+        useBy = useBy,
+        useByUserSet = false,
+        addedAt = now,
+        openedAt = null,
+    )
+
+    private fun milk(useBy: LocalDate) = InventoryEntry.Ingredient(
+        ingredientId = 9,
+        name = "Milk",
+        category = CategoryRef(1, "Dairy", 1),
+        location = Location.FRIDGE,
+        baseUnit = BaseUnit.MILLILITRE,
+        eachUnitName = null,
+        stock = Stock.Amount(1000.0),
+        batches = listOf(InventoryBatch(90, 1000.0, null, useBy, false, now, null, null)),
+    )
+
+    private suspend fun emitInventory(vararg entries: InventoryEntry) = inventory.inventory(null).emit(entries.toList())
+
+    private fun display(useBy: LocalDate, on: LocalDate = today, window: Int = 2) =
+        UseByDisplay(UseByStatus.of(useBy, on, window), UseByLabel.of(useBy, on)!!)
+
+    @Test
+    fun `no leftovers card until the inventory loads, or when there are none`() = runWithState {
+        assertEquals(emptyList<LeftoverLine>(), viewModel.leftovers.value)
+
+        emitInventory(milk(today))
+
+        assertEquals(emptyList<LeftoverLine>(), viewModel.leftovers.value)
+        assertEquals(listOf<Location?>(null), inventory.requested)
+    }
+
+    @Test
+    fun `leftovers list with portions and use-by, earliest first, then no use-by, then by name`() = runWithState {
+        val tomorrow = today.plusDays(1)
+        emitInventory(
+            leftover(1, "Stock", 1.0, null),
+            milk(today),
+            leftover(2, "Soup", 1.5, today.plusDays(5)),
+            leftover(3, "chili", 3.0, tomorrow),
+            leftover(4, "Bolognese", 2.0, tomorrow),
+            leftover(5, "Lasagne", 2.0, today.minusDays(1)),
+        )
+
+        assertEquals(
+            listOf(
+                LeftoverLine(5, "Lasagne", "2", display(today.minusDays(1))),
+                LeftoverLine(4, "Bolognese", "2", display(tomorrow)),
+                LeftoverLine(3, "chili", "3", display(tomorrow)),
+                LeftoverLine(2, "Soup", "1½", display(today.plusDays(5))),
+                LeftoverLine(1, "Stock", "1", null),
+            ),
+            viewModel.leftovers.value,
+        )
+        assertEquals(UseByLabel.Kind.TOMORROW, viewModel.leftovers.value[1].useBy?.label?.kind)
+        assertEquals(UseByStatus.USE_SOON, viewModel.leftovers.value[1].useBy?.status)
+        assertEquals(UseByStatus.EXPIRED, viewModel.leftovers.value[0].useBy?.status)
+        assertEquals(UseByStatus.FINE, viewModel.leftovers.value[3].useBy?.status)
+    }
+
+    @Test
+    fun `the use-soon window colours the use-by`() = runWithState {
+        emitInventory(leftover(1, "Soup", 2.0, today.plusDays(5)))
+        assertEquals(UseByStatus.FINE, viewModel.leftovers.value.single().useBy?.status)
+
+        settings.setUseSoonWindowDays(5)
+
+        assertEquals(UseByStatus.USE_SOON, viewModel.leftovers.value.single().useBy?.status)
+    }
+
+    @Test
+    fun `leftovers follow the inventory and the day`() = runWithState {
+        val tomorrow = today.plusDays(1)
+        emitInventory(leftover(1, "Chili", 3.0, tomorrow))
+        assertEquals(UseByLabel.Kind.TOMORROW, viewModel.leftovers.value.single().useBy?.label?.kind)
+
+        days.value = tomorrow
+
+        assertEquals(display(tomorrow, on = tomorrow), viewModel.leftovers.value.single().useBy)
+        assertEquals(UseByLabel.Kind.TODAY, viewModel.leftovers.value.single().useBy?.label?.kind)
+
+        emitInventory()
+
+        assertEquals(emptyList<LeftoverLine>(), viewModel.leftovers.value)
+    }
+
+    // Undo of a change returned from the item screen
+
+    private val usedAll = UndoableAction("Used all chili", "action-1")
+
+    @Test
+    fun `a returned change is offered for undo and saved`() = runWithState {
+        assertNull(viewModel.undoAction)
+
+        viewModel.onUndoable(usedAll)
+
+        assertEquals(usedAll, viewModel.undoAction)
+        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings).undoAction)
+    }
+
+    @Test
+    fun `undo undoes the change and stops offering it`() = runWithState {
+        viewModel.onUndoable(usedAll)
+
+        viewModel.onUndo("action-1")
+
+        assertEquals(listOf("action-1"), inventory.undos)
+        assertNull(viewModel.undoAction)
+        assertNull(savedStateHandle.get<String>(TodayViewModel.KEY_UNDO_ACTION_ID))
+    }
+
+    @Test
+    fun `an undo that can't be done says why`() = runWithState {
+        inventory.onUndo = { UndoResult.Superseded }
+        viewModel.onUndoable(usedAll)
+
+        viewModel.onUndo("action-1")
+
+        assertEquals(UndoProblem.SUPERSEDED, viewModel.undoProblems.first())
+    }
+
+    @Test
+    fun `a dismissed undo is no longer offered`() = runWithState {
+        viewModel.onUndoable(usedAll)
+
+        viewModel.onUndoDismissed()
+
+        assertNull(viewModel.undoAction)
+        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings).undoAction)
     }
 }

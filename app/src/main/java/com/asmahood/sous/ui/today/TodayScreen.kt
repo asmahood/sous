@@ -21,6 +21,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -29,10 +31,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -48,29 +53,50 @@ import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.ui.components.RecipeThumbnail
+import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonCard
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
- * Today tab home: the Use soon card (#24 AC4) when something needs using soon, then "What can I
- * make" for today's dinner (#29).
+ * Today tab home: the Use soon card (#24 AC4) when something needs using soon and the Leftovers
+ * card (#29 AC3) when there are leftovers, then "What can I make" for today's dinner (#29). A change
+ * returned from an item opened here is offered for undo.
  */
 @Composable
 fun TodayScreen(
     onOpenRecipe: (Long) -> Unit,
     onNewRecipe: () -> Unit,
     onOpenUseSoon: () -> Unit,
+    onOpenItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val useSoon by viewModel.useSoon.collectAsStateWithLifecycle()
+    val leftovers by viewModel.leftovers.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    LaunchedEffect(viewModel) {
+        viewModel.undoProblems.collect { problem ->
+            launch { snackbarHostState.showSnackbar(resources.getString(problem.message)) }
+        }
+    }
+    UndoSnackbarEffect(
+        action = viewModel.undoAction,
+        snackbarHostState = snackbarHostState,
+        onUndo = viewModel::onUndo,
+        onDismissed = viewModel::onUndoDismissed,
+    )
     TodayScreen(
         state = state,
         useSoon = useSoon,
         onOpenUseSoon = onOpenUseSoon,
+        leftovers = leftovers,
+        onOpenItem = onOpenItem,
+        snackbarHostState = snackbarHostState,
         onFilter = viewModel::onFilter,
         onToggleExpanded = viewModel::onToggleExpanded,
         onOpenRecipe = onOpenRecipe,
@@ -91,10 +117,15 @@ internal fun TodayScreen(
     onOpenRecipe: (Long) -> Unit,
     onNewRecipe: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The Leftovers card's rows; empty hides it. */
+    leftovers: List<LeftoverLine> = emptyList(),
+    onOpenItem: (Long) -> Unit = {},
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.tab_today), modifier = Modifier.semantics { heading() }) },
@@ -111,6 +142,9 @@ internal fun TodayScreen(
                 if (useSoon != null) {
                     UseSoonCard(useSoon, onOpenUseSoon, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 }
+                if (leftovers.isNotEmpty()) {
+                    LeftoversCard(leftovers, onOpenItem, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+                }
                 NoRecipes(onNewRecipe, Modifier.fillMaxWidth().weight(1f))
             }
             is TodayUiState.Loaded -> LazyColumn(
@@ -118,9 +152,12 @@ internal fun TodayScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Cards above What can I make go here: Leftovers (#159) next to Use soon.
+                // Cards above What can I make.
                 if (useSoon != null) {
                     item(key = "use-soon") { UseSoonCard(useSoon, onOpenUseSoon) }
+                }
+                if (leftovers.isNotEmpty()) {
+                    item(key = "leftovers") { LeftoversCard(leftovers, onOpenItem) }
                 }
                 whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe)
             }
@@ -396,6 +433,7 @@ private fun TodayScreenPreview() {
             state = previewState,
             useSoon = UseSoonSummary(UseSoonCount(3, 1), listOf("Spinach", "Chicken thighs", "Chili"), more = 1),
             onOpenUseSoon = {},
+            leftovers = listOf(previewLeftover(1, "Chili", "3", 1), previewLeftover(2, "Lentil soup", "1½", 4)),
             onFilter = {},
             onToggleExpanded = {},
             onOpenRecipe = {},
@@ -412,6 +450,7 @@ private fun TodayScreenNoRecipesPreview() {
             state = TodayUiState.NoRecipes,
             useSoon = UseSoonSummary(UseSoonCount(2, 0), listOf("Cream", "Peas"), more = 0),
             onOpenUseSoon = {},
+            leftovers = listOf(previewLeftover(1, "Chili", "3", 1)),
             onFilter = {},
             onToggleExpanded = {},
             onOpenRecipe = {},

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -37,13 +38,17 @@ class TodayScreenTest {
 
     private var useSoonTaps = 0
 
-    private fun show(state: TodayUiState, useSoon: UseSoonSummary? = null) {
+    private val openedItems = mutableListOf<Long>()
+
+    private fun show(state: TodayUiState, useSoon: UseSoonSummary? = null, leftovers: List<LeftoverLine> = emptyList()) {
         composeRule.setContent {
             SousTheme {
                 TodayScreen(
                     state = state,
                     useSoon = useSoon,
                     onOpenUseSoon = { useSoonTaps++ },
+                    leftovers = leftovers,
+                    onOpenItem = { openedItems += it },
                     onFilter = { filters += it },
                     onToggleExpanded = { toggled += it },
                     onOpenRecipe = { opened += it },
@@ -212,5 +217,62 @@ class TodayScreenTest {
         composeRule.onNodeWithText("3 to use soon · 1 past its use-by").assertIsDisplayed().performClick()
         text(R.string.today_no_recipes_title).assertIsDisplayed()
         assertEquals(1, useSoonTaps)
+    }
+
+    // Leftovers card
+
+    private val leftovers = listOf(
+        previewLeftover(7, "Chili", "3", 1),
+        previewLeftover(8, "Lentil soup", "1", null),
+    )
+
+    @Test
+    fun `the leftovers card lists each leftover with portions and use-by`() {
+        show(loaded(*emptySections.toTypedArray()), leftovers = leftovers)
+
+        text(R.string.kitchen_section_leftovers).assertIsDisplayed()
+        composeRule.onNodeWithText("Chili").assertIsDisplayed()
+        text(R.string.kitchen_portions, "3").assertIsDisplayed()
+        text(R.string.kitchen_use_by_tomorrow).assertIsDisplayed()
+        composeRule.onNodeWithText("Lentil soup").assertIsDisplayed()
+        text(R.string.kitchen_portion_one, "1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping a leftover opens its item`() {
+        show(loaded(*emptySections.toTypedArray()), leftovers = leftovers)
+
+        composeRule.onNodeWithText("Lentil soup").performClick()
+        composeRule.onNodeWithText("Chili").performClick()
+
+        assertEquals(listOf(8L, 7L), openedItems)
+    }
+
+    @Test
+    fun `no leftovers card when there are none`() {
+        show(loaded(*emptySections.toTypedArray()), summary)
+
+        text(R.string.kitchen_section_leftovers).assertDoesNotExist()
+        text(R.string.use_soon_title).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the leftovers card sits below use soon and above what can I make`() {
+        show(loaded(*emptySections.toTypedArray()), summary, leftovers)
+
+        val useSoonTop = text(R.string.use_soon_title).getUnclippedBoundsInRoot().top
+        val leftoversTop = text(R.string.kitchen_section_leftovers).getUnclippedBoundsInRoot().top
+        val whatTop = text(R.string.today_what_can_i_make).getUnclippedBoundsInRoot().top
+        assert(useSoonTop < leftoversTop) { "Leftovers should be below Use soon" }
+        assert(leftoversTop < whatTop) { "Leftovers should be above What can I make" }
+    }
+
+    @Test
+    fun `the leftovers card shows above the no recipes state`() {
+        show(TodayUiState.NoRecipes, leftovers = leftovers)
+
+        composeRule.onNodeWithText("Chili").assertIsDisplayed().performClick()
+        text(R.string.today_no_recipes_title).assertIsDisplayed()
+        assertEquals(listOf(7L), openedItems)
     }
 }
