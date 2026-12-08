@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.cook
 
 import com.asmahood.sous.data.cook.CookRepository
 import com.asmahood.sous.data.cook.CookUndo
+import com.asmahood.sous.data.cook.DeleteCookResult
 import com.asmahood.sous.data.cook.MarkCooked
 import com.asmahood.sous.data.cook.MarkCookedResult
 import com.asmahood.sous.data.db.entity.MealEntity
@@ -197,7 +198,10 @@ object CookFixtures {
     )
 }
 
-/** A [CookRepository] that records requests and answers with [results], in turn (then Cooked). */
+/**
+ * A [CookRepository] that records requests and answers with [results], in turn (then Cooked), and
+ * deletes with [deleteResults] (then Deleted).
+ */
 class FakeCookRepository : CookRepository {
     val requests = mutableListOf<MarkCooked>()
     val results = ArrayDeque<MarkCookedResult>()
@@ -212,5 +216,14 @@ class FakeCookRepository : CookRepository {
     override suspend fun undoCook(cooked: MarkCookedResult.Cooked): UndoResult {
         undone += cooked
         return undoResult
+    }
+
+    /** Each delete asked for: the meal id and whether to restore. */
+    val deletes = mutableListOf<Pair<Long, Boolean>>()
+    val deleteResults = ArrayDeque<DeleteCookResult>()
+
+    override suspend fun deleteCook(mealId: Long, restoreInventory: Boolean): DeleteCookResult {
+        deletes += mealId to restoreInventory
+        return deleteResults.removeFirstOrNull() ?: DeleteCookResult.Deleted()
     }
 }

@@ -346,6 +346,7 @@ class KitchenSnapshotTest {
         )
         sessions[1].dishes.first().rating shouldBe Rating.UP
         sessions[2].mealType shouldBe MealType.LUNCH
+        sessions.forEach { session -> session.cookedAt shouldBe withRub.meals.single { it.id == session.mealId }.cookedAt }
         withRub.copy(planSlots = emptyList()).cookSessions.first().mealType shouldBe null
         emptyKitchen().cookSessions.shouldBeEmpty()
     }

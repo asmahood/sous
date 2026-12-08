@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.UnitConverter
+import java.time.Instant
 import java.time.LocalDate
 
 /*
@@ -103,11 +104,13 @@ data class RecipeCook(
 /**
  * One cooked meal, for the History screen: [mealId] cooked on [date] in its [mealType] slot (null
  * when it has no cook slot) for [portions], with its [dishes], main first, then sides, then
- * seasonings, each in dish order. Dishes keep the name they were cooked under.
+ * seasonings, each in dish order. Dishes keep the name they were cooked under. [cookedAt] is when
+ * it was marked cooked (null only for a meal that never recorded it).
  */
 data class CookSession(
     val mealId: Long,
     val date: LocalDate,
+    val cookedAt: Instant?,
     val mealType: MealType?,
     val portions: Int,
     val dishes: List<MealDish>,

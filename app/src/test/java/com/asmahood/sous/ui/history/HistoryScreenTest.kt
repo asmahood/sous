@@ -7,11 +7,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -77,6 +81,7 @@ class HistoryScreenTest {
     ) = HistoryUiState.Loaded(entries, totalCooks, filters, options)
 
     private var state by mutableStateOf<HistoryUiState>(HistoryUiState.Loading)
+    private var dialog by mutableStateOf<DeleteDialog?>(null)
 
     private fun show(initial: HistoryUiState) {
         state = initial
@@ -88,6 +93,9 @@ class HistoryScreenTest {
                     onFiltersChange = { calls += "filters($it)" },
                     onRate = { mealId, dishId, rating -> calls += "rate($mealId, $dishId, $rating)" },
                     onEntryAction = { calls += "action($it)" },
+                    deleteDialog = dialog,
+                    onConfirmDelete = { calls += "delete(restore=$it)" },
+                    onDismissDelete = { calls += "dismiss" },
                 )
             }
         }
@@ -137,13 +145,62 @@ class HistoryScreenTest {
         show(loaded())
 
         composeRule.onNodeWithTag(historyEntryTag(2)).assertIsDisplayed()
-        // Old chili's recipe is gone, so its entry has no menu: only the dinner's.
-        composeRule.onNodeWithContentDescription(string(R.string.history_entry_more)).performClick()
+        composeRule.onAllNodesWithContentDescription(string(R.string.history_entry_more))[0].performClick()
         inMenu(string(R.string.history_open_recipe, "Cajun rub")).assertIsDisplayed()
         inMenu(string(R.string.history_open_recipe, "Garlic rice")).performClick()
 
         assertEquals(listOf("action(${HistoryEntryAction.OpenRecipe(2, "Garlic rice")})"), calls)
     }
+
+    @Test
+    fun `every entry's menu offers Delete, even when its recipe is gone`() {
+        show(loaded())
+
+        // Old chili's recipe is gone: Delete is all its menu has.
+        composeRule.onAllNodesWithContentDescription(string(R.string.history_entry_more))[1].performClick()
+        inMenu(string(R.string.history_open_recipe, "Old chili")).assertDoesNotExist()
+        inMenu(string(R.string.action_delete)).performClick()
+
+        assertEquals(listOf("action(${HistoryEntryAction.Delete(1)})"), calls)
+    }
+
+    @Test
+    fun `a recent cook's confirmation offers to restore the inventory, ticked`() {
+        dialog = DeleteDialog(mealId = 2, canRestore = true)
+        show(loaded())
+
+        composeRule.onNodeWithText(string(R.string.history_delete_title)).assertIsDisplayed()
+        composeRule.onNodeWithTag(RESTORE_CHECKBOX_TAG).assertIsOn()
+        composeRule.onNodeWithText(string(R.string.history_delete_inventory_stays)).assertDoesNotExist()
+        deleteButton().performClick()
+
+        composeRule.onNodeWithTag(RESTORE_CHECKBOX_TAG).performClick()
+        composeRule.onNodeWithTag(RESTORE_CHECKBOX_TAG).assertIsOff()
+        deleteButton().performClick()
+
+        assertEquals(listOf("delete(restore=true)", "delete(restore=false)"), calls)
+    }
+
+    @Test
+    fun `an older cook's confirmation says the inventory stays`() {
+        dialog = DeleteDialog(mealId = 1, canRestore = false)
+        show(loaded())
+
+        composeRule.onNodeWithTag(RESTORE_CHECKBOX_TAG).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.history_delete_inventory_stays)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.history_delete_expired)).assertDoesNotExist()
+
+        dialog = DeleteDialog(mealId = 1, canRestore = false, expired = true)
+        composeRule.onNodeWithText(string(R.string.history_delete_expired)).assertIsDisplayed()
+        deleteButton().performClick()
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+
+        assertEquals(listOf("delete(restore=false)", "dismiss"), calls)
+    }
+
+    private fun deleteButton() = composeRule.onNode(
+        hasText(string(R.string.action_delete)) and hasClickAction() and hasAnyAncestor(hasTestTag(DELETE_DIALOG_TAG)),
+    )
 
     @Test
     fun `a filter chip opens its sheet, whose choices change the filters`() {

@@ -206,6 +206,7 @@ data class KitchenSnapshot(
                 CookSession(
                     mealId = meal.id,
                     date = date,
+                    cookedAt = meal.cookedAt,
                     mealType = cookSlotOf(meal.id)?.mealType,
                     portions = meal.portions,
                     dishes = dishesOf(meal.id).sortedBy { it.role.ordinal },

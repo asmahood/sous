@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,6 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -67,12 +71,16 @@ fun HistoryScreen(
     viewModel: HistoryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val deleteDialog by viewModel.deleteDialog.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
             val text = when (message) {
                 HistoryMessage.COOK_GONE -> resources.getString(R.string.history_cook_gone)
+                HistoryMessage.DELETED -> resources.getString(R.string.history_deleted)
+                HistoryMessage.DELETED_RESTORED -> resources.getString(R.string.history_deleted_restored)
+                HistoryMessage.DELETED_PARTLY_RESTORED -> resources.getString(R.string.history_deleted_partly_restored)
             }
             snackbarHostState.showSnackbar(text)
         }
@@ -85,24 +93,29 @@ fun HistoryScreen(
         onEntryAction = { action ->
             when (action) {
                 is HistoryEntryAction.OpenRecipe -> onOpenRecipe(action.recipeId)
+                is HistoryEntryAction.Delete -> viewModel.requestDelete(action.mealId)
             }
         },
         snackbarHostState = snackbarHostState,
+        deleteDialog = deleteDialog,
+        onConfirmDelete = viewModel::confirmDelete,
+        onDismissDelete = viewModel::dismissDelete,
     )
 }
 
-/**
- * What an entry's menu offers. Delete (#174) joins here.
- */
+/** What an entry's menu offers. */
 sealed interface HistoryEntryAction {
     /** Opens the recipe of one of the cook's dishes, while it exists. */
     data class OpenRecipe(val recipeId: Long, val name: String) : HistoryEntryAction
+
+    /** Deletes the cook, after confirming (#46 AC4). */
+    data class Delete(val mealId: Long) : HistoryEntryAction
 }
 
-/** The entry's menu: Open for each dish's recipe that still exists, main first. */
+/** The entry's menu: Open for each dish's recipe that still exists, main first, then Delete. */
 internal fun HistoryEntryView.actions(): List<HistoryEntryAction> =
     dishes.mapNotNull { dish -> dish.recipeId?.let { HistoryEntryAction.OpenRecipe(it, dish.name) } }
-        .distinctBy { it.recipeId }
+        .distinctBy { it.recipeId } + HistoryEntryAction.Delete(mealId)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,8 +127,12 @@ internal fun HistoryScreen(
     onEntryAction: (HistoryEntryAction) -> Unit,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    deleteDialog: DeleteDialog? = null,
+    onConfirmDelete: (restore: Boolean) -> Unit = {},
+    onDismissDelete: () -> Unit = {},
 ) {
     var openField by rememberSaveable { mutableStateOf<HistoryFilterField?>(null) }
+    deleteDialog?.let { DeleteCookDialog(it, onConfirm = onConfirmDelete, onDismiss = onDismissDelete) }
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -254,10 +271,9 @@ private fun HistoryEntryCard(
 
 internal fun historyEntryTag(mealId: Long) = "history_entry_$mealId"
 
-/** The entry's ⋮ menu; nothing when it has no actions. */
+/** The entry's ⋮ menu. */
 @Composable
 private fun EntryMenu(actions: List<HistoryEntryAction>, onAction: (HistoryEntryAction) -> Unit) {
-    if (actions.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
@@ -270,6 +286,7 @@ private fun EntryMenu(actions: List<HistoryEntryAction>, onAction: (HistoryEntry
                         Text(
                             when (action) {
                                 is HistoryEntryAction.OpenRecipe -> stringResource(R.string.history_open_recipe, action.name)
+                                is HistoryEntryAction.Delete -> stringResource(R.string.action_delete)
                             },
                         )
                     },
@@ -282,6 +299,56 @@ private fun EntryMenu(actions: List<HistoryEntryAction>, onAction: (HistoryEntry
         }
     }
 }
+
+/**
+ * Confirms deleting a cook. With [DeleteDialog.canRestore], a ticked Restore inventory checkbox;
+ * otherwise a line saying the inventory stays (and, when [DeleteDialog.expired], why).
+ */
+@Composable
+private fun DeleteCookDialog(dialog: DeleteDialog, onConfirm: (restore: Boolean) -> Unit, onDismiss: () -> Unit) {
+    var restore by rememberSaveable(dialog.mealId) { mutableStateOf(true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(DELETE_DIALOG_TAG),
+        title = { Text(stringResource(R.string.history_delete_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.history_delete_body))
+                if (dialog.canRestore) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(value = restore, role = Role.Checkbox, onValueChange = { restore = it })
+                            .testTag(RESTORE_CHECKBOX_TAG),
+                    ) {
+                        Checkbox(checked = restore, onCheckedChange = null)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(stringResource(R.string.history_delete_restore), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.history_delete_restore_help),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    if (dialog.expired) Text(stringResource(R.string.history_delete_expired))
+                    Text(stringResource(R.string.history_delete_inventory_stays))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(dialog.canRestore && restore) }) {
+                Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+internal const val DELETE_DIALOG_TAG = "history_delete_dialog"
+internal const val RESTORE_CHECKBOX_TAG = "history_delete_restore"
 
 /** A main or side: its name, and a button with its rating (or Rate) that opens the rating menu. */
 @Composable

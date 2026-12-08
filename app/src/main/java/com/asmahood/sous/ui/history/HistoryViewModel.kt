@@ -3,6 +3,8 @@ package com.asmahood.sous.ui.history
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.asmahood.sous.data.cook.CookRepository
+import com.asmahood.sous.data.cook.DeleteCookResult
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.data.rating.RatingRepository
@@ -14,11 +16,15 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.snapshot.CookSession
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Clock
+import java.time.Duration
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -31,7 +37,8 @@ import kotlinx.coroutines.launch
 /**
  * The History screen (#46 AC3, #44 AC4): every cooked meal from the shared kitchen state, newest
  * first, narrowed by recipe, cuisine and protein filters kept in [SavedStateHandle]; each main
- * and side can be rated, re-rated or cleared.
+ * and side can be rated, re-rated or cleared, and each cook deleted (#46 AC4), restoring its
+ * inventory when it was marked cooked within [CookRepository.RESTORE_WINDOW].
  *
  * Opened as [com.asmahood.sous.ui.navigation.History] with a `recipeId`, that recipe is the
  * first pick of the recipe filter.
@@ -41,6 +48,8 @@ class HistoryViewModel @Inject constructor(
     kitchenState: KitchenStateRepository,
     tags: TagRepository,
     private val ratings: RatingRepository,
+    private val cooks: CookRepository,
+    private val clock: Clock,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -79,6 +88,63 @@ class HistoryViewModel @Inject constructor(
 
     /** Failures for a snackbar. */
     val messages: Flow<HistoryMessage> = _messages.receiveAsFlow()
+
+    private val _deleteDialog = MutableStateFlow<DeleteDialog?>(null)
+
+    /** The delete confirmation on screen, if any. */
+    val deleteDialog: StateFlow<DeleteDialog?> = _deleteDialog.asStateFlow()
+
+    private var deleting = false
+
+    /**
+     * Asks to delete cook [mealId]: opens the confirmation, offering to restore its inventory when
+     * it was marked cooked less than [CookRepository.RESTORE_WINDOW] ago.
+     */
+    fun requestDelete(mealId: Long) {
+        val cookedAt = (uiState.value as? HistoryUiState.Loaded)?.entries?.find { it.mealId == mealId }?.cookedAt
+        val canRestore = cookedAt != null && Duration.between(cookedAt, clock.instant()) < CookRepository.RESTORE_WINDOW
+        _deleteDialog.value = DeleteDialog(mealId, canRestore)
+    }
+
+    /**
+     * Deletes the cook in the open confirmation, restoring its inventory when [restore] and it's
+     * on offer. Should the window have passed meanwhile, the confirmation stays open without the
+     * offer; the list updates from the kitchen state.
+     */
+    fun confirmDelete(restore: Boolean) {
+        val dialog = _deleteDialog.value ?: return
+        if (deleting) return
+        deleting = true
+        viewModelScope.launch {
+            val result = try {
+                cooks.deleteCook(dialog.mealId, restore && dialog.canRestore)
+            } finally {
+                deleting = false
+            }
+            when (result) {
+                is DeleteCookResult.Deleted -> {
+                    _deleteDialog.value = null
+                    _messages.send(
+                        when {
+                            result.leftAsIs > 0 -> HistoryMessage.DELETED_PARTLY_RESTORED
+                            result.restored > 0 -> HistoryMessage.DELETED_RESTORED
+                            else -> HistoryMessage.DELETED
+                        },
+                    )
+                }
+                DeleteCookResult.RestoreExpired -> _deleteDialog.value = dialog.copy(canRestore = false, expired = true)
+                DeleteCookResult.NotFound -> {
+                    _deleteDialog.value = null
+                    _messages.send(HistoryMessage.COOK_GONE)
+                }
+            }
+        }
+    }
+
+    /** Closes the delete confirmation without deleting. */
+    fun dismissDelete() {
+        _deleteDialog.value = null
+    }
 
     /** Replaces every filter with [filters]; [HistoryFilters] with nothing set clears them all. */
     fun onFiltersChange(filters: HistoryFilters) {
@@ -137,6 +203,7 @@ class HistoryViewModel @Inject constructor(
     private fun CookSession.toView() = HistoryEntryView(
         mealId = mealId,
         date = date,
+        cookedAt = cookedAt,
         mealType = mealType,
         portions = portions,
         dishes = dishes.map { HistoryDishView(it.id, it.recipeId, it.recipeName, it.role, it.rating) },

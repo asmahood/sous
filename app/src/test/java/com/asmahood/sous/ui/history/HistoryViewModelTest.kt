@@ -1,6 +1,9 @@
 package com.asmahood.sous.ui.history
 
 import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.cook.CookRepository
+import com.asmahood.sous.data.cook.DeleteCookResult
+import com.asmahood.sous.data.cook.OfflineCookRepository
 import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.data.rating.OfflineRatingRepository
 import com.asmahood.sous.data.tag.OfflineTagRepository
@@ -10,6 +13,9 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.cook.FakeCookRepository
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -106,7 +112,14 @@ class HistoryViewModelTest {
         f.db.openHelper.writableDatabase.execSQL("UPDATE recipe SET main_protein = ? WHERE id = ?", arrayOf<Any>(protein.name, recipeId))
     }
 
-    private fun viewModel(handle: SavedStateHandle = SavedStateHandle()) = HistoryViewModel(f.repository, tags, ratings, handle)
+    private val realCooks by lazy { OfflineCookRepository(f.db, f.clock, f.settings, f.inventory.repository) }
+
+    private fun viewModel(handle: SavedStateHandle = SavedStateHandle(), cooks: CookRepository = realCooks) =
+        HistoryViewModel(f.repository, tags, ratings, cooks, f.clock, handle)
+
+    private fun setCookedAt(mealId: Long, at: Instant) = f.db.runInTransaction {
+        f.db.openHelper.writableDatabase.execSQL("UPDATE meal SET cooked_at = ? WHERE id = ?", arrayOf<Any>(at.toEpochMilli(), mealId))
+    }
 
     /** Runs [block] while the state is collected, as the screen would. */
     private fun withState(vm: HistoryViewModel, block: suspend CoroutineScope.() -> Unit) = runBlocking {
@@ -259,6 +272,118 @@ class HistoryViewModelTest {
             vm.rate(chickenAgain, chickenAgainDish, Rating.UP)
 
             assertEquals(HistoryMessage.COOK_GONE, withTimeout(5.seconds) { vm.messages.first() })
+        }
+    }
+
+    // ---- Deleting --------------------------------------------------------------------------------
+
+    @Test
+    fun `restoring is offered only for a cook marked cooked less than 24 hours ago`() {
+        setCookedAt(chickenAgain, f.clock.now.minus(Duration.ofHours(24)).plusMillis(1))
+        setCookedAt(chickenDinner, f.clock.now.minus(Duration.ofHours(24)))
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded { state -> state.entries.count { it.cookedAt != null } == 2 }
+
+            vm.requestDelete(chickenAgain)
+            assertEquals(DeleteDialog(chickenAgain, canRestore = true), vm.deleteDialog.value)
+            vm.requestDelete(chickenDinner)
+            assertEquals(DeleteDialog(chickenDinner, canRestore = false), vm.deleteDialog.value)
+            // No cook time recorded: nothing to measure the window from.
+            vm.requestDelete(stewLunch)
+            assertEquals(DeleteDialog(stewLunch, canRestore = false), vm.deleteDialog.value)
+
+            vm.dismissDelete()
+            assertNull(vm.deleteDialog.value)
+        }
+    }
+
+    @Test
+    fun `confirming deletes the cook, which leaves the list, and says so`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded { it.totalCooks == 3 }
+
+            vm.requestDelete(chickenAgain)
+            vm.confirmDelete(restore = true)
+
+            assertEquals(HistoryMessage.DELETED, withTimeout(5.seconds) { vm.messages.first() })
+            assertNull(vm.deleteDialog.value)
+            assertEquals(listOf(chickenDinner, stewLunch), vm.awaitLoaded { it.totalCooks == 2 }.mealIds)
+        }
+    }
+
+    @Test
+    fun `the message says whether the inventory was restored in full or in part`() {
+        val cooks = FakeCookRepository()
+        setCookedAt(chickenAgain, f.clock.now.minus(Duration.ofHours(1)))
+        val vm = viewModel(cooks = cooks)
+        withState(vm) {
+            vm.awaitLoaded { state -> state.entries.any { it.cookedAt != null } }
+            suspend fun deleteWith(result: DeleteCookResult, restore: Boolean): HistoryMessage {
+                cooks.deleteResults += result
+                vm.requestDelete(chickenAgain)
+                vm.confirmDelete(restore)
+                return withTimeout(5.seconds) { vm.messages.first() }
+            }
+
+            assertEquals(HistoryMessage.DELETED_RESTORED, deleteWith(DeleteCookResult.Deleted(restored = 3), restore = true))
+            assertEquals(
+                HistoryMessage.DELETED_PARTLY_RESTORED,
+                deleteWith(DeleteCookResult.Deleted(restored = 2, leftAsIs = 1), restore = true),
+            )
+            assertEquals(HistoryMessage.DELETED, deleteWith(DeleteCookResult.Deleted(), restore = false))
+            assertEquals(listOf(chickenAgain to true, chickenAgain to true, chickenAgain to false), cooks.deletes)
+        }
+    }
+
+    @Test
+    fun `restore is never asked for a cook outside the window`() {
+        val cooks = FakeCookRepository()
+        val vm = viewModel(cooks = cooks)
+        withState(vm) {
+            vm.awaitLoaded { it.totalCooks == 3 }
+
+            vm.requestDelete(chickenAgain)
+            vm.confirmDelete(restore = true)
+
+            withTimeout(5.seconds) { vm.messages.first() }
+            assertEquals(listOf(chickenAgain to false), cooks.deletes)
+        }
+    }
+
+    @Test
+    fun `when the window passes meanwhile, the confirmation stays open without the offer`() {
+        val cooks = FakeCookRepository().apply { deleteResults += DeleteCookResult.RestoreExpired }
+        setCookedAt(chickenAgain, f.clock.now.minus(Duration.ofHours(1)))
+        val vm = viewModel(cooks = cooks)
+        withState(vm) {
+            vm.awaitLoaded { state -> state.entries.any { it.cookedAt != null } }
+
+            vm.requestDelete(chickenAgain)
+            vm.confirmDelete(restore = true)
+            withTimeout(5.seconds) { vm.deleteDialog.first { it?.expired == true } }
+            assertEquals(DeleteDialog(chickenAgain, canRestore = false, expired = true), vm.deleteDialog.value)
+
+            vm.confirmDelete(restore = true)
+            assertEquals(HistoryMessage.DELETED, withTimeout(5.seconds) { vm.messages.first() })
+            assertEquals(listOf(chickenAgain to true, chickenAgain to false), cooks.deletes)
+            assertNull(vm.deleteDialog.value)
+        }
+    }
+
+    @Test
+    fun `deleting a cook already gone says so`() {
+        val cooks = FakeCookRepository().apply { deleteResults += DeleteCookResult.NotFound }
+        val vm = viewModel(cooks = cooks)
+        withState(vm) {
+            vm.awaitLoaded { it.totalCooks == 3 }
+
+            vm.requestDelete(chickenAgain)
+            vm.confirmDelete(restore = false)
+
+            assertEquals(HistoryMessage.COOK_GONE, withTimeout(5.seconds) { vm.messages.first() })
+            assertNull(vm.deleteDialog.value)
         }
     }
 }

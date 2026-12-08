@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.cook.DeductionPlan
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -103,6 +104,22 @@ class CookUndo internal constructor(
     override fun hashCode(): Int = cookedMeal.hashCode()
 }
 
+sealed interface DeleteCookResult {
+
+    /**
+     * The cook is gone from the history. With a restore, [restored] of the items it changed were
+     * put back and [leftAsIs] had changed since and were left as they are; both are 0 without a
+     * restore or when the cook changed nothing in the inventory.
+     */
+    data class Deleted(val restored: Int = 0, val leftAsIs: Int = 0) : DeleteCookResult
+
+    /** The meal is gone or isn't cooked. Nothing changed. */
+    data object NotFound : DeleteCookResult
+
+    /** A restore was asked for [CookRepository.RESTORE_WINDOW] or more after the cook. Nothing changed. */
+    data object RestoreExpired : DeleteCookResult
+}
+
 /** Marking meals cooked: the cook history and what cooking does to the inventory. */
 interface CookRepository {
 
@@ -155,6 +172,32 @@ interface CookRepository {
      * has since been edited or any dish rated. Both change nothing.
      */
     suspend fun undoCook(cooked: MarkCookedResult.Cooked): UndoResult
+
+    /**
+     * Deletes cooked meal [mealId] from the history (#46 AC4), in one transaction: the meal with
+     * its dishes, their ratings and its plan slot. Events and leftovers that stay lose their link
+     * to the meal.
+     *
+     * Without [restoreInventory] the inventory stays as it is, events included. With it, allowed
+     * only within [RESTORE_WINDOW] of the cook, each item the cook changed is put back as far as
+     * later actions allow:
+     * - Untouched since: back exactly as it was (amount, opened mark, location, use-by, level; a
+     *   used-up batch comes back under its id; a leftover or made-ahead item it added is removed),
+     *   and the cook's events about it are deleted.
+     * - A batch it deducted from that was changed since but is still in stock: the amount it
+     *   deducted is added back to what it holds now, nothing else, with an ADJUST event. The
+     *   cook's events about it stay.
+     * - Anything else changed since (a staple level set again, a batch used up or thrown out, a
+     *   leftover eaten or moved, a used-up batch whose ingredient is deleted): left as it is.
+     *
+     * A planned meal that was cooked is deleted too; it doesn't go back to planned.
+     */
+    suspend fun deleteCook(mealId: Long, restoreInventory: Boolean): DeleteCookResult
+
+    companion object {
+        /** How long after a cook deleting it can still restore its inventory. */
+        val RESTORE_WINDOW: Duration = Duration.ofHours(24)
+    }
 }
 
 /** Hours before dinner time from which an unplanned cook counts as dinner. */
