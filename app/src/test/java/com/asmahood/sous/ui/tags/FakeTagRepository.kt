@@ -109,6 +109,11 @@ class FakeTagRepository : TagRepository {
     val recipeCuisines = mutableMapOf<Long, List<Cuisine>>()
     val recipeTags = mutableMapOf<Long, List<Tag>>()
 
+    /** What [observeRecipeTagIds] emits; none until a test emits. */
+    val recipeTagIds = MutableSharedFlow<Map<Long, Set<Long>>>(replay = 1)
+
+    override fun observeRecipeTagIds(): Flow<Map<Long, Set<Long>>> = recipeTagIds
+
     override fun observeRecipeCuisines(recipeId: Long): Flow<List<Cuisine>> = flowOf(recipeCuisines[recipeId].orEmpty())
     override fun observeRecipeTags(recipeId: Long): Flow<List<Tag>> = flowOf(recipeTags[recipeId].orEmpty())
 

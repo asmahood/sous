@@ -101,6 +101,11 @@ class OfflineTagRepository @Inject constructor(
         }
     }
 
+    override fun observeRecipeTagIds(): Flow<Map<Long, Set<Long>>> =
+        tagDao.observeRecipeLinks().map { links ->
+            links.groupBy({ it.recipeId }, { it.tagId }).mapValues { (_, ids) -> ids.toSet() }
+        }
+
     override fun observeRecipeTags(recipeId: Long): Flow<List<Tag>> =
         tagDao.observeForRecipe(recipeId).map { list -> list.map { it.toModel() } }
 

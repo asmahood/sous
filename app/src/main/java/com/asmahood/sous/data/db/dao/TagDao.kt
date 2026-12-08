@@ -54,6 +54,10 @@ interface TagDao {
     )
     fun observeForRecipe(recipeId: Long): Flow<List<TagEntity>>
 
+    /** Every recipe-to-tag link. */
+    @Query("SELECT * FROM recipe_tag")
+    fun observeRecipeLinks(): Flow<List<RecipeTagEntity>>
+
     @Query("SELECT COUNT(*) FROM recipe_tag WHERE tag_id = :tagId")
     suspend fun countRecipes(tagId: Long): Int
 
