@@ -28,7 +28,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
  * default); [addItems] records the list in [batches] and returns what [onAddItems] gives;
  * [setUseBy], [markOpened] and [undo] record their calls and return [onSetUseBy] / [onMarkOpened] /
  * [onUndo]; [setAmount], [useSome], [useAll] and [setLevel] record theirs in [adjusts] and return
- * [onAdjust]; [move] records its calls in [moves] and returns [onMove].
+ * [onAdjust]; [move] records its calls in [moves] and returns [onMove]; [observeUseSoon] records the
+ * days asked for in [useSoonDays] and serves [useSoon], which the test emits into.
  */
 class FakeInventoryRepository : InventoryRepository {
 
@@ -157,7 +158,19 @@ class FakeInventoryRepository : InventoryRepository {
     /** One [move] call. */
     data class Move(val itemId: Long, val to: Location, val amount: Double?, val unit: String?, val useBy: LocalDate?)
 
-    override fun observeUseSoon(today: LocalDate): Flow<UseSoonList> = unused()
+    /** The days [observeUseSoon] was asked for, in order. */
+    val useSoonDays = mutableListOf<LocalDate>()
+
+    private val useSoonFlows = mutableMapOf<LocalDate, MutableSharedFlow<UseSoonList>>()
+
+    /** The use-soon list on [today]; emit into it. Nothing is emitted until the test does. */
+    fun useSoon(today: LocalDate): MutableSharedFlow<UseSoonList> = useSoonFlows.getOrPut(today) { MutableSharedFlow(replay = 1) }
+
+    override fun observeUseSoon(today: LocalDate): Flow<UseSoonList> {
+        useSoonDays += today
+        return useSoon(today)
+    }
+
     override fun observeUseSoonCount(today: LocalDate): Flow<UseSoonCount> = unused()
 
     private fun unused(): Nothing = throw UnsupportedOperationException("not used by these tests")
