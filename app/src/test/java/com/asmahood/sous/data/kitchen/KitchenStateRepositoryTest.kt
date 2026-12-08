@@ -1,0 +1,247 @@
+package com.asmahood.sous.data.kitchen
+
+import com.asmahood.sous.data.db.entity.CuisineEntity
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.score.ScoreFactor
+import java.time.Instant
+import java.util.Collections
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * The shared kitchen state over a real database: what it reads, how it
+ * matches and ranks, and when it recomputes. Runs on real dispatchers, so
+ * waits are wall-clock with timeouts.
+ */
+@RunWith(RobolectricTestRunner::class)
+class KitchenStateRepositoryTest {
+
+    private val f = KitchenFixture()
+
+    @Before
+    fun setUp() = runBlocking { f.seed() }
+
+    @After
+    fun tearDown() = f.close()
+
+    private fun KitchenState.names() = suggestions.map { it.match.recipe.recipe.name }
+
+    private fun KitchenState.bucketOf(recipeId: Long) = matches.getValue(recipeId).bucket
+
+    // ---- Matching and ranking ----
+
+    @Test
+    fun `mains and sides are ranked by bucket then score then name`() = runBlocking {
+        val state = f.awaitState()
+
+        assertEquals(listOf("Garlic bread", "Garlic chicken", "Chicken stew", "Big feast"), state.names())
+        assertEquals(listOf(f.garlicBread, f.garlicChicken), state.inBucket(Bucket.READY).map { it.match.recipe.recipe.id })
+        assertEquals(Bucket.ALMOST, state.suggestion(f.chickenStew)!!.match.bucket)
+        assertEquals(2, state.suggestion(f.chickenStew)!!.match.missingCount)
+        assertEquals(Bucket.NEEDS_SHOPPING, state.suggestion(f.bigFeast)!!.match.bucket)
+        assertEquals(f.today, state.today)
+    }
+
+    @Test
+    fun `rubs and marinades are matched but not suggested`() = runBlocking {
+        val state = f.awaitState()
+
+        assertNull(state.suggestion(f.cajunRub))
+        assertEquals(Bucket.ALMOST, state.bucketOf(f.cajunRub))
+        assertEquals(
+            setOf(f.garlicChicken, f.chickenStew, f.bigFeast, f.garlicBread, f.cajunRub),
+            state.matches.keys,
+        )
+    }
+
+    @Test
+    fun `recipes are matched at the household dinner portions`() = runBlocking {
+        f.setSettings { it.copy(dinnerPortions = 4) }
+
+        val state = f.awaitState()
+
+        // 1000 g of chicken needed, 600 g in stock.
+        assertEquals(4, state.portions)
+        assertEquals(4, state.matches.getValue(f.garlicChicken).recipe.portions)
+        assertEquals(Bucket.ALMOST, state.bucketOf(f.garlicChicken))
+    }
+
+    @Test
+    fun `today's dinner slot overrides the household portions`() = runBlocking {
+        f.portionsOverride(f.today, portions = 6)
+
+        val state = f.awaitState()
+
+        assertEquals(6, state.portions)
+        assertEquals(Bucket.ALMOST, state.bucketOf(f.garlicChicken))
+    }
+
+    @Test
+    fun `a planned meal reserves stock so recipes cooked now can't use it`() = runBlocking {
+        f.awaitState { it.bucketOf(f.garlicChicken) == Bucket.READY }
+
+        f.meal(f.chickenStew, MealStatus.PLANNED, f.today.plusDays(1))
+
+        // The stew is planned for 4 portions: it reserves all 600 g.
+        val state = f.awaitState { it.bucketOf(f.garlicChicken) == Bucket.ALMOST }
+        assertEquals(0.0, state.simulation.availableNow(f.inventory.chicken).amount, 1e-9)
+        val chicken = state.matches.getValue(f.garlicChicken).lines.first()
+        assertEquals(LineStatus.Missing, chicken.status)
+        assertEquals(1, chicken.reserved.size)
+    }
+
+    // ---- What's read ----
+
+    @Test
+    fun `all cooked history is read so old cooks and ratings still count`() = runBlocking {
+        f.meal(f.garlicChicken, MealStatus.COOKED, f.today.minusDays(40), Rating.DOWN)
+
+        val state = f.awaitState { it.snapshot.meals.isNotEmpty() }
+
+        val score = state.suggestion(f.garlicChicken)!!.score
+        assertEquals(0.0, score.pointsFor(ScoreFactor.NEVER_COOKED), 0.0)
+        assertTrue(score.pointsFor(ScoreFactor.NOT_COOKED_LATELY) > 0)
+        assertTrue(score.pointsFor(ScoreFactor.RATING) < 0)
+        assertEquals(f.today.minusDays(40), state.snapshot.historyOf(f.garlicChicken).lastCookedOn)
+    }
+
+    @Test
+    fun `stale past plans and past leftover slots aren't read`() = runBlocking {
+        val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today.minusDays(2))
+        val stale = f.meal(f.chickenStew, MealStatus.PLANNED, f.today.minusDays(1))
+        val upcoming = f.meal(f.chickenStew, MealStatus.PLANNED, f.today)
+        f.db.runInTransaction {
+            f.meals.slot(cooked, f.today.minusDays(1), kind = SlotKind.LEFTOVERS, type = com.asmahood.sous.engine.model.MealType.LUNCH)
+        }
+
+        val state = f.awaitState { it.snapshot.meals.size == 2 }
+
+        assertEquals(setOf(cooked, upcoming), state.snapshot.meals.map { it.id }.toSet())
+        assertEquals(setOf(cooked, upcoming), state.snapshot.mealDishes.map { it.mealId }.toSet())
+        assertEquals(
+            listOf(f.today.minusDays(2) to SlotKind.COOK, f.today to SlotKind.COOK),
+            state.snapshot.planSlots.map { it.date to it.kind },
+        )
+        assertTrue(stale !in state.snapshot.meals.map { it.id })
+    }
+
+    @Test
+    fun `settings and the clock are mapped into the snapshot`() = runBlocking {
+        f.setSettings { it.copy(useSoonWindowDays = 4, maxCookMinutesWeeknight = null) }
+
+        val state = f.awaitState { it.snapshot.settings.useSoonWindowDays == 4 }
+
+        assertNull(state.snapshot.settings.maxCookMinutesWeeknight)
+        assertEquals(f.clock.now, state.snapshot.now)
+        assertEquals(f.clock.zone, state.snapshot.zone)
+    }
+
+    // ---- Recompute triggers ----
+
+    @Test
+    fun `inventory, recipe and settings changes recompute the state`() = runBlocking {
+        f.awaitState { it.bucketOf(f.chickenStew) == Bucket.ALMOST }
+
+        f.batch(f.inventory.cannedTomatoes, 3.0, useBy = f.today.plusDays(100), location = com.asmahood.sous.engine.model.Location.PANTRY)
+        f.awaitState { it.matches.getValue(f.chickenStew).missingCount == 1 }
+
+        val line = f.db.recipeDao().getIngredients(f.garlicChicken).first { it.id == f.garlicChickenChickenLine }
+        f.db.recipeDao().updateIngredients(listOf(line.copy(amount = 1000.0)))
+        f.awaitState { it.bucketOf(f.garlicChicken) == Bucket.ALMOST }
+
+        f.setSettings { it.copy(dinnerPortions = 1) }
+        f.awaitState { it.portions == 1 && it.bucketOf(f.garlicChicken) == Bucket.READY }
+        Unit
+    }
+
+    @Test
+    fun `writes to tables the snapshot doesn't read don't recompute`() = runBlocking {
+        val collector = launch(Dispatchers.Default) { f.repository.state.collect {} }
+        val first = f.awaitState()
+        f.clock.now = f.clock.now.plusSeconds(60)
+
+        f.db.cuisineDao().insert(CuisineEntity(name = "Cajun", isSeeded = false))
+        delay(700)
+
+        assertEquals(first.snapshot.now, f.repository.state.value!!.snapshot.now)
+        // A write it does read picks up the moved clock.
+        f.level(f.inventory.oil, com.asmahood.sous.engine.model.Level.LOW)
+        f.awaitState { it.snapshot.now == f.clock.now }
+        collector.cancel()
+    }
+
+    @Test
+    fun `a burst of writes is computed once`() = runBlocking {
+        val seen = Collections.synchronizedList(mutableListOf<KitchenState>())
+        val collector = launch(Dispatchers.Default) { f.repository.state.filterNotNull().collect { seen += it } }
+        f.awaitState()
+
+        repeat(5) { f.batch(f.inventory.salsa, 10.0, useBy = f.today.plusDays(20)) }
+        f.awaitState { salsaBatches(it) == 5 }
+        delay(500)
+        collector.cancel()
+
+        assertEquals(listOf(0, 5), seen.map(::salsaBatches).distinct())
+    }
+
+    private fun salsaBatches(state: KitchenState) = state.snapshot.batchesOf(f.inventory.salsa).size
+
+    @Test
+    fun `a new day recomputes without any write`() = runBlocking {
+        f.clock.now = Instant.parse("2026-12-02T23:59:30Z")
+        f.batch(f.inventory.salsa, 200.0, useBy = f.today)
+        val before = f.awaitState { it.snapshot.batchesOf(f.inventory.salsa).isNotEmpty() }
+        assertEquals(200.0, before.simulation.availableNow(f.inventory.salsa).amount, 1e-9)
+
+        f.clock.now = Instant.parse("2026-12-03T00:00:10Z")
+        f.days.value = f.today.plusDays(1)
+
+        val after = f.awaitState { it.today == f.today.plusDays(1) }
+        assertEquals(0.0, after.simulation.availableNow(f.inventory.salsa).amount, 1e-9)
+    }
+
+    // ---- One recipe at any portions ----
+
+    @Test
+    fun `observeMatch matches one recipe at the portions asked for`() = runBlocking {
+        val two = withTimeout(5_000) { f.repository.observeMatch(f.garlicChicken, 2).first() }!!
+        val four = withTimeout(5_000) { f.repository.observeMatch(f.garlicChicken, 4).first() }!!
+
+        assertTrue(two.lines.first().status is LineStatus.InStock)
+        assertTrue(four.lines.first().status is LineStatus.Short)
+        assertEquals(4, four.recipe.portions)
+        assertNull(withTimeout(5_000) { f.repository.observeMatch(999L, 2).first() })
+    }
+
+    @Test
+    fun `observeMatch follows state changes`() = runBlocking {
+        withTimeout(5_000) { f.repository.observeMatch(f.chickenStew, 2).first { it!!.missingCount == 2 } }
+
+        f.batch(f.inventory.salsa, 500.0, useBy = f.today.plusDays(20))
+
+        withTimeout(5_000) { f.repository.observeMatch(f.chickenStew, 2).first { it!!.missingCount == 1 } }
+        Unit
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `observeMatch needs at least one portion`() {
+        f.repository.observeMatch(f.garlicChicken, 0)
+    }
+}

@@ -1,0 +1,25 @@
+package com.asmahood.sous.data.kitchen
+
+import com.asmahood.sous.engine.match.RecipeMatch
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * The kitchen state, shared by every screen that shows availability, buckets
+ * or use-soon (#29). Recomputed when inventory, recipes, the catalog, history,
+ * the plan or settings change, and at local midnight.
+ */
+interface KitchenStateRepository {
+
+    /** The current state; null until the first computation finishes. */
+    val state: StateFlow<KitchenState?>
+
+    /**
+     * Recipe [recipeId] matched at [portions] against the current state (recipe
+     * detail scaling); emits again whenever the state changes, null if there is
+     * no such recipe.
+     *
+     * @throws IllegalArgumentException if [portions] is less than 1.
+     */
+    fun observeMatch(recipeId: Long, portions: Int): Flow<RecipeMatch?>
+}

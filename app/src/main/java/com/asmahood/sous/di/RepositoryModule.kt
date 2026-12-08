@@ -3,6 +3,10 @@ package com.asmahood.sous.di
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.catalog.OfflineCatalogRepository
 import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.data.kitchen.ClockDayTicker
+import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.kitchen.OfflineKitchenStateRepository
 import com.asmahood.sous.data.inventory.OfflineInventoryRepository
 import com.asmahood.sous.data.recipe.FileRecipePhotos
 import com.asmahood.sous.data.recipe.OfflineRecipeRepository
@@ -41,6 +45,12 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindInventoryRepository(impl: OfflineInventoryRepository): InventoryRepository
+
+    @Binds
+    abstract fun bindKitchenStateRepository(impl: OfflineKitchenStateRepository): KitchenStateRepository
+
+    @Binds
+    abstract fun bindDayTicker(impl: ClockDayTicker): DayTicker
 
     @Binds
     abstract fun bindSetupRepository(impl: OfflineSetupRepository): SetupRepository
