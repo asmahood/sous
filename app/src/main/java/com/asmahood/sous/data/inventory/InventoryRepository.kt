@@ -350,6 +350,18 @@ interface InventoryRepository {
     suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double? = null, unit: String? = null): AdjustResult
 
     /**
+     * Eats [portions] of leftover [itemId] (fractions allowed). Eating at least the portions left
+     * empties it, and a leftover that reaches zero is removed. Writes an EAT event under a new
+     * action id, so [undo] restores it: the delta is minus the portions actually eaten, with the
+     * leftover as it was and whether it was in the use-soon window.
+     * [AdjustResult.Updated.lowOnStock] is always false.
+     *
+     * @throws IllegalArgumentException if [portions] isn't positive and finite, or the item isn't a
+     *   leftover
+     */
+    suspend fun eatPortions(itemId: Long, portions: Double = 1.0): AdjustResult
+
+    /**
      * Moves all or part of item [itemId] (an ingredient batch, level item or leftover) to [to] as
      * one action: one transaction and one action id, with each event holding the item as it was
      * (or none for an item the move created), so it can be undone together.

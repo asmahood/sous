@@ -123,7 +123,7 @@ class FakeInventoryRepository : InventoryRepository {
         return onUndo(actionId)
     }
 
-    /** Calls to [setAmount], [useSome], [useAll] and [setLevel], in order. */
+    /** Calls to [setAmount], [useSome], [useAll], [setLevel], [throwOut] and [eatPortions], in order. */
     val adjusts = mutableListOf<Adjust>()
 
     /** The result of each adjust call; throw from it to fail the save. */
@@ -143,6 +143,7 @@ class FakeInventoryRepository : InventoryRepository {
     override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = adjust(Adjust.SetLevel(itemId, level))
     override suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double?, unit: String?): AdjustResult =
         adjust(Adjust.ThrowOut(itemId, reason, amount, unit))
+    override suspend fun eatPortions(itemId: Long, portions: Double): AdjustResult = adjust(Adjust.EatPortions(itemId, portions))
 
     /** One adjust call. */
     sealed interface Adjust {
@@ -153,6 +154,7 @@ class FakeInventoryRepository : InventoryRepository {
         data class UseAll(override val itemId: Long) : Adjust
         data class SetLevel(override val itemId: Long, val level: Level) : Adjust
         data class ThrowOut(override val itemId: Long, val reason: DiscardReason, val amount: Double?, val unit: String?) : Adjust
+        data class EatPortions(override val itemId: Long, val portions: Double) : Adjust
     }
 
     /** Calls to [move], in order. */
