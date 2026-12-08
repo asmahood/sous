@@ -1,0 +1,70 @@
+package com.asmahood.sous.data.kitchen
+
+import com.asmahood.sous.data.db.dao.KitchenRows
+import com.asmahood.sous.data.db.mapper.toModel
+import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.engine.match.Matcher
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.plan.PlanSimulator
+import com.asmahood.sous.engine.scaling.RecipeScaler
+import com.asmahood.sous.engine.score.Scorer
+import com.asmahood.sous.engine.snapshot.KitchenSettings
+import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import java.time.Instant
+import java.time.ZoneId
+
+/** Builds the snapshot from database rows and runs the engine over it. Pure: no I/O, no clock. */
+internal object KitchenEngine {
+
+    /** Recipe types suggested for a meal; rubs and marinades are only matched. */
+    val SUGGESTED_TYPES = setOf(RecipeType.MAIN, RecipeType.SIDE)
+
+    fun snapshot(rows: KitchenRows, settings: Settings, now: Instant, zone: ZoneId) = KitchenSnapshot(
+        now = now,
+        zone = zone,
+        settings = settings.toKitchenSettings(),
+        ingredients = rows.ingredients.map { it.toModel() },
+        ingredientUnits = rows.ingredientUnits.map { it.toModel() },
+        inventory = rows.inventory.map { it.toModel() },
+        recipes = rows.recipes.map { it.toModel() },
+        recipeIngredients = rows.recipeIngredients.map { it.toModel() },
+        recipeCuisines = rows.recipeCuisines.map { it.toModel() },
+        meals = rows.meals.map { it.toModel() },
+        mealDishes = rows.mealDishes.map { it.toModel() },
+        planSlots = rows.planSlots.map { it.toModel() },
+    )
+
+    /**
+     * Simulates the plan, matches every recipe at today's dinner portions and
+     * scores the mains and sides for today's dinner.
+     */
+    fun run(snapshot: KitchenSnapshot): KitchenState {
+        val simulation = PlanSimulator.simulate(snapshot)
+        val mealType = KitchenState.SUGGESTION_MEAL_TYPE
+        val portions = snapshot.portionsFor(snapshot.today, mealType)
+        val matches = snapshot.recipes.associate { recipe ->
+            val scaled = RecipeScaler.scale(recipe, snapshot.linesOf(recipe.id), portions)
+            recipe.id to Matcher.match(snapshot, simulation, scaled)
+        }
+        val suggested = snapshot.recipes.filter { it.type in SUGGESTED_TYPES }.map { matches.getValue(it.id) }
+        return KitchenState(
+            snapshot = snapshot,
+            simulation = simulation,
+            portions = portions,
+            suggestions = Scorer.scoreAll(suggested, snapshot, simulation, snapshot.today, mealType),
+            matches = matches,
+        )
+    }
+}
+
+/** The settings the engine reads. */
+internal fun Settings.toKitchenSettings() = KitchenSettings(
+    dinnerPortions = dinnerPortions,
+    lunchPortions = lunchPortions,
+    dinnerTime = dinnerTime,
+    useSoonWindowDays = useSoonWindowDays,
+    maxLeftoverDays = maxLeftoverDays,
+    maxCookMinutesWeeknight = maxCookMinutesWeeknight,
+    maxCookMinutesWeekend = maxCookMinutesWeekend,
+    weekendDays = weekendDays,
+)
