@@ -381,4 +381,44 @@ class ItemDetailScreenTest {
         composeRule.onNodeWithText(context.getString(R.string.item_detail_frozen)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Dec 5, 2026").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun `the history lists the newest events, with the split batch's earlier ones under a caption`() {
+        val history = listOf(
+            HistoryEntry(today, HistoryKind.UsedSome(HistoryAmount("1 can"))),
+            HistoryEntry(today.minusDays(1), HistoryKind.Moved(Location.FRIDGE, Location.PANTRY, HistoryAmount("2 can"))),
+            HistoryEntry(today.minusDays(3), HistoryKind.Added(HistoryAmount("6 can"), null, Location.FRIDGE), inherited = true),
+        )
+        show(ItemDetailUiState.Loaded(item(), history = history))
+
+        composeRule.onNodeWithText("History").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Used 1 can").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Dec 7, 2026").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Moved 2 can from the fridge to the pantry").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Before it was split off").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Added 6 can to the fridge").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Show all", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a long history shows the newest ten until Show all`() {
+        val history = (1..12).map { HistoryEntry(today, HistoryKind.UsedSome(HistoryAmount("$it g"))) }
+        show(ItemDetailUiState.Loaded(item(), history = history))
+
+        composeRule.onNodeWithText("Used 10 g").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Used 11 g").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Show all (12)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Used 12 g").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Show less").performScrollTo().performClick()
+        composeRule.onNodeWithText("Used 11 g").assertDoesNotExist()
+    }
+
+    @Test
+    fun `no history, no section`() {
+        show(ItemDetailUiState.Loaded(item()))
+
+        composeRule.onNodeWithText("History").assertDoesNotExist()
+    }
 }

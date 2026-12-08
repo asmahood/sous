@@ -8,6 +8,7 @@ import com.asmahood.sous.data.inventory.InventoryAdd
 import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.inventory.InventoryItemDetail
 import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.data.inventory.ItemHistoryEvent
 import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.MoveResult
 import com.asmahood.sous.data.inventory.SetUseByResult
@@ -20,6 +21,7 @@ import com.asmahood.sous.engine.model.Location
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Serves the inventory list per location (the query is only recorded: the test emits the narrowed
@@ -27,7 +29,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
  * [addItem] records the add in [adds] and returns what [onAdd] gives (added as a new batch by
  * default); [addItems] records the list in [batches] and returns what [onAddItems] gives;
  * [setUseBy], [markOpened] and [undo] record their calls and return [onSetUseBy] / [onMarkOpened] /
- * [onUndo]; [setAmount], [useSome], [useAll] and [setLevel] record theirs in [adjusts] and return
+ * [onUndo]; [observeHistory] serves [history]; [setAmount], [useSome], [useAll] and [setLevel] record theirs in [adjusts] and return
  * [onAdjust]; [move] records its calls in [moves] and returns [onMove].
  */
 class FakeInventoryRepository : InventoryRepository {
@@ -79,6 +81,13 @@ class FakeInventoryRepository : InventoryRepository {
     fun item(itemId: Long): MutableSharedFlow<InventoryItemDetail?> = items.getOrPut(itemId) { MutableSharedFlow(replay = 1) }
 
     override fun observeItem(itemId: Long): Flow<InventoryItemDetail?> = item(itemId)
+
+    private val histories = mutableMapOf<Long, MutableStateFlow<List<ItemHistoryEvent>>>()
+
+    /** The history of [itemId]; set its value. Empty until the test sets one. */
+    fun history(itemId: Long): MutableStateFlow<List<ItemHistoryEvent>> = histories.getOrPut(itemId) { MutableStateFlow(emptyList()) }
+
+    override fun observeHistory(itemId: Long): Flow<List<ItemHistoryEvent>> = history(itemId)
 
     /** Calls to [setUseBy], in order. */
     val useBys = mutableListOf<Pair<Long, LocalDate>>()
