@@ -17,6 +17,24 @@ Kotlin · Jetpack Compose (Material 3) · Room · Hilt · Coroutines + Flow · D
 | 1.4 | Waste & variety stats, export/import |
 | 2.0 | AI assistant (Gemini) |
 
+## Development
+
+The debug build installs as **Sous Dev** (`com.asmahood.sous.debug`) next to the real app, with its own data.
+
+For device checks of branch builds on a phone that already has Sous Dev, build with `-PsousCheck`:
+
+```sh
+./gradlew installDebug -PsousCheck
+```
+
+This installs **Sous Check** (`com.asmahood.sous.check`): the same debug build with its own database and settings, so checking a branch never changes Sous Dev's data. Builds without the property (CI, normal debug and release) are unchanged.
+
+Debug-only deep links (`sous://…`, listed in `SousNavHost`) exist in both debug installs, so with both present name the package to skip the app chooser:
+
+```sh
+adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags -p com.asmahood.sous.check
+```
+
 ## License
 
 [MIT](LICENSE)

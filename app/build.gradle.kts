@@ -7,6 +7,14 @@ plugins {
     alias(libs.plugins.room)
 }
 
+// Device-check install: `./gradlew installDebug -PsousCheck` builds the debug app as
+// com.asmahood.sous.check, labelled "Sous Check", so branch builds can be checked on a phone next
+// to Sous Dev without touching its data (separate package, so separate database, settings and
+// backup). Everything else about the debug build (deep links, schema assets, BuildConfig.DEBUG)
+// stays the same. Without the property (CI, normal debug and release builds) nothing changes.
+// -PsousCheck=false also leaves it off.
+val sousCheck = providers.gradleProperty("sousCheck").map { it != "false" }.getOrElse(false)
+
 android {
     namespace = "com.asmahood.sous"
     compileSdk {
@@ -25,9 +33,10 @@ android {
 
     buildTypes {
         debug {
-            // Installs alongside the real app ("Sous Dev", see src/debug/res) so
-            // development builds never touch real data.
-            applicationIdSuffix = ".debug"
+            // Installs alongside the real app as "Sous Dev" so development builds never touch
+            // real data; -PsousCheck makes it "Sous Check" instead (see sousCheck above).
+            applicationIdSuffix = if (sousCheck) ".check" else ".debug"
+            resValue("string", "app_name", if (sousCheck) "Sous Check" else "Sous Dev")
         }
         release {
             isMinifyEnabled = false
@@ -44,6 +53,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
