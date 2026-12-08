@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.recipes
 
 import com.asmahood.sous.data.recipe.DeleteRecipeResult
 import com.asmahood.sous.data.recipe.RecipeDraft
+import com.asmahood.sous.data.recipe.RecipeExtras
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.data.recipe.SaveRecipeResult
@@ -9,6 +10,8 @@ import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 
 /**
  * A [RecipeRepository] a test drives by hand: nothing is listed until [summaries] emits, and
@@ -41,6 +44,11 @@ class FakeRecipeRepository : RecipeRepository {
     val drafts = mutableMapOf<Long, RecipeDraft>()
 
     override suspend fun getRecipeDraft(id: Long): RecipeDraft? = drafts[id]
+
+    /** What [observeRecipeExtras] emits, by recipe id; an id not in it is a recipe that doesn't exist. */
+    val extras = MutableStateFlow<Map<Long, RecipeExtras>>(emptyMap())
+
+    override fun observeRecipeExtras(id: Long): Flow<RecipeExtras?> = extras.map { it[id] }
 
     /** Every recipe id and draft passed to [updateRecipe], in order. */
     val updatedDrafts = mutableListOf<Pair<Long, RecipeDraft>>()

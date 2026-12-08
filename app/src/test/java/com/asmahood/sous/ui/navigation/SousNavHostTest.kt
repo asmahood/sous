@@ -236,32 +236,7 @@ class SousNavHostTest {
         composeRule.onNode(tab(TopLevelTab.RECIPES)).assertIsSelected()
     }
 
-    @Test
-    fun `tapping a recipe opens it in the recipe form`() {
-        val id = runBlocking {
-            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
-            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
-            val draft = RecipeDraft(
-                name = "Garlic chicken",
-                type = RecipeType.MAIN,
-                servings = 4,
-                lines = listOf(IngredientLineDraft("1 bulb garlic", garlic, 1.0, "bulb")),
-            )
-            (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
-        }
-        composeRule.onNode(tab(TopLevelTab.RECIPES)).performClick()
-
-        val row = hasText("Garlic chicken") and hasClickAction()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(row).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNode(row).performClick()
-
-        composeRule.onNode(title(R.string.title_edit_recipe)).assertIsDisplayed()
-        assertEquals(RecipeForm(id), navController.currentBackStackEntry?.toRoute<RecipeForm>())
-    }
-
-    /** Saves "Garlic chicken", opens it from the Recipes list and waits for it to load; returns its id. */
+    /** Saves "Garlic chicken", opens it from the Recipes list and waits for its detail to load; returns its id. */
     private fun openSavedRecipe(): Long {
         val id = runBlocking {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
@@ -278,7 +253,7 @@ class SousNavHostTest {
         val row = hasText("Garlic chicken") and hasClickAction()
         waitForNode(row)
         composeRule.onNode(row).performClick()
-        waitForNode(hasText("1 bulb garlic"))
+        waitForNode(hasText(string(R.string.recipe_status_missing)))
         return id
     }
 
@@ -288,7 +263,52 @@ class SousNavHostTest {
     }
 
     @Test
-    fun `deleting a recipe from its form returns to the list without it`() {
+    fun `tapping a recipe opens its detail without the bottom bar`() {
+        val id = openSavedRecipe()
+
+        assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
+        composeRule.onNode(hasText("Garlic chicken") and isHeading()).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_status_missing)).assertIsDisplayed()
+        // The line as typed, not the catalog name.
+        composeRule.onNodeWithText("1 bulb garlic").assertIsDisplayed()
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+    }
+
+    @Test
+    fun `Edit opens the form, and Back returns to the detail and then the list`() {
+        val id = openSavedRecipe()
+
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_action_edit)).performClick()
+
+        waitForNode(title(R.string.title_edit_recipe))
+        assertEquals(RecipeForm(id), navController.currentBackStackEntry?.toRoute<RecipeForm>())
+        waitForNode(hasText("1 bulb garlic"))
+
+        // Untouched, so it closes without asking.
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+        waitForNode(hasText(string(R.string.recipe_status_missing)))
+        assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        waitForNode(title(R.string.tab_recipes))
+        composeRule.onNode(tab(TopLevelTab.RECIPES)).assertIsSelected()
+    }
+
+    @Test
+    fun `saving an edit returns to the detail, which shows it`() {
+        openSavedRecipe()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_action_edit)).performClick()
+        waitForNode(hasSetTextAction() and hasText("Garlic chicken"))
+
+        composeRule.onNode(hasSetTextAction() and hasText("Garlic chicken")).performTextReplacement("Roast garlic chicken")
+        composeRule.onNodeWithText(string(R.string.action_save)).performClick()
+
+        waitForNode(hasText("Roast garlic chicken") and isHeading())
+        assertEquals(true, navController.currentDestination?.hasRoute<RecipeDetail>())
+    }
+
+    @Test
+    fun `deleting a recipe from its detail returns to the list without it`() {
         val id = openSavedRecipe()
 
         chooseFromMenu(R.string.recipe_action_delete)
@@ -303,17 +323,16 @@ class SousNavHostTest {
     }
 
     @Test
-    fun `duplicating opens the copy in place of the original, and closing it returns to the list`() {
+    fun `duplicating opens the copy's detail in place of the original, and Back returns to the list`() {
         val id = openSavedRecipe()
 
         chooseFromMenu(R.string.recipe_action_duplicate)
 
-        waitForNode(hasText("Garlic chicken (copy)"))
-        val copyId = navController.currentBackStackEntry?.toRoute<RecipeForm>()?.recipeId
+        waitForNode(hasText("Garlic chicken (copy)") and isHeading())
+        val copyId = navController.currentBackStackEntry?.toRoute<RecipeDetail>()?.recipeId
         assertNotEquals(id, copyId)
-        composeRule.onNode(title(R.string.title_edit_recipe)).assertIsDisplayed()
 
-        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
 
         waitForNode(title(R.string.tab_recipes))
         waitForNode(hasText("Garlic chicken (copy)") and hasClickAction())

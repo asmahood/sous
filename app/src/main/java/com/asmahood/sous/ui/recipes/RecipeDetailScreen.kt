@@ -1,0 +1,572 @@
+package com.asmahood.sous.ui.recipes
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
+import coil3.compose.SubcomposeAsyncImage
+import com.asmahood.sous.R
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.theme.SousTheme
+import com.asmahood.sous.ui.theme.extendedColors
+import java.io.File
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
+
+/**
+ * A recipe, read-only (full-screen route): its stock statuses update live. [onEdit] opens the
+ * form, [onDuplicated] gets the copy's id to open in place of this screen, and [onGone] leaves once
+ * the recipe is deleted or found missing.
+ */
+@Composable
+fun RecipeDetailScreen(
+    onBack: () -> Unit,
+    onEdit: (Long) -> Unit,
+    onDuplicated: (Long) -> Unit,
+    onGone: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: RecipeDetailViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnDuplicated by rememberUpdatedState(onDuplicated)
+    val currentOnGone by rememberUpdatedState(onGone)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val snackbarHostState = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    // Each delivered once, and not dropped if it arrives while the screen is still animating in.
+    LaunchedEffect(state is RecipeDetailUiState.Gone) {
+        if (state !is RecipeDetailUiState.Gone) return@LaunchedEffect
+        lifecycle.withResumed {}
+        currentOnGone()
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is RecipeDetailEvent.Duplicated -> {
+                    lifecycle.withResumed {}
+                    currentOnDuplicated(event.copyId)
+                }
+                is RecipeDetailEvent.Failed -> {
+                    val message = when (event.action) {
+                        RecipeMenuAction.DUPLICATE -> R.string.recipe_msg_duplicate_failed
+                        RecipeMenuAction.DELETE -> R.string.recipe_msg_delete_failed
+                    }
+                    launch { snackbarHostState.showSnackbar(resources.getString(message)) }
+                }
+            }
+        }
+    }
+    RecipeDetailScreen(
+        state = state,
+        actions = RecipeDetailActions(
+            onBack = onBack,
+            onEdit = onEdit,
+            onDuplicate = viewModel::onDuplicate,
+            onDelete = viewModel::onDelete,
+            onConfirmDelete = viewModel::onConfirmDelete,
+            onDismissDialog = viewModel::onDismissDialog,
+        ),
+        snackbarHostState = snackbarHostState,
+        modifier = modifier,
+    )
+}
+
+internal data class RecipeDetailActions(
+    val onBack: () -> Unit = {},
+    val onEdit: (Long) -> Unit = {},
+    val onDuplicate: () -> Unit = {},
+    val onDelete: () -> Unit = {},
+    val onConfirmDelete: () -> Unit = {},
+    /** Closes the Delete confirmation. */
+    val onDismissDialog: () -> Unit = {},
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RecipeDetailScreen(
+    state: RecipeDetailUiState,
+    actions: RecipeDetailActions,
+    modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+) {
+    val loaded = state as? RecipeDetailUiState.Loaded
+    loaded?.confirmDelete?.let {
+        DeleteRecipeDialog(it, onConfirm = actions.onConfirmDelete, onDismiss = actions.onDismissDialog)
+    }
+    Scaffold(
+        modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        loaded?.recipe?.name.orEmpty(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = actions.onBack) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+                    }
+                },
+                actions = {
+                    val enabled = loaded != null && !loaded.busy
+                    IconButton(onClick = { loaded?.let { actions.onEdit(it.recipe.id) } }, enabled = enabled) {
+                        Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.recipe_action_edit))
+                    }
+                    DetailMenu(enabled = enabled, actions = actions)
+                },
+            )
+        },
+    ) { innerPadding ->
+        if (loaded == null) {
+            Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
+        RecipeDetailContent(loaded.recipe, Modifier.padding(innerPadding))
+    }
+}
+
+/** The overflow menu: Duplicate and Delete. */
+@Composable
+private fun DetailMenu(enabled: Boolean, actions: RecipeDetailActions) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, enabled = enabled) {
+            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.recipe_form_more))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.recipe_action_duplicate)) },
+                onClick = {
+                    expanded = false
+                    actions.onDuplicate()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.recipe_action_delete)) },
+                onClick = {
+                    expanded = false
+                    actions.onDelete()
+                },
+            )
+        }
+    }
+}
+
+/** Confirms deleting a recipe, listing the planned days that will change. */
+@Composable
+internal fun DeleteRecipeDialog(dialog: ConfirmDelete, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.recipe_delete_title, dialog.name)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (dialog.plannedDays.isNotEmpty()) {
+                    Text(stringResource(R.string.recipe_delete_planned))
+                    val locale = LocalConfiguration.current.locales[0]
+                    val format = remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM", locale) }
+                    Column {
+                        dialog.plannedDays.forEach { day ->
+                            Text("• ${day.format(format)}", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                Text(stringResource(R.string.recipe_delete_history))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text(stringResource(R.string.recipe_action_delete)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+@Composable
+private fun RecipeDetailContent(recipe: RecipeDetailView, modifier: Modifier = Modifier) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        recipe.photoPath?.let { path -> item(key = "photo") { Photo(path, recipe.name) } }
+        item(key = "header") { Header(recipe) }
+        // The portions control (#153) goes here.
+        item(key = "readiness") { ReadinessBanner(recipe) }
+        if (recipe.lastCooked != null || recipe.notes.isNotEmpty()) {
+            item(key = "history") { History(recipe) }
+        }
+        item(key = "ingredients") { SectionTitle(stringResource(R.string.recipe_detail_ingredients)) }
+        itemsIndexed(recipe.lines, key = { index, _ -> "line$index" }) { _, line -> IngredientLine(line, recipe.today) }
+        if (recipe.steps.isNotEmpty()) {
+            item(key = "steps") { SectionTitle(stringResource(R.string.recipe_detail_steps)) }
+            itemsIndexed(recipe.steps, key = { index, _ -> "step$index" }) { index, step -> Step(index + 1, step) }
+        }
+    }
+}
+
+@Composable
+private fun Photo(path: String, name: String) {
+    val shape = RoundedCornerShape(12.dp)
+    SubcomposeAsyncImage(
+        model = File(path),
+        contentDescription = stringResource(R.string.recipe_detail_photo, name),
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape),
+        loading = { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {} },
+        // The file is gone (a restore brings recipes back without photos): show nothing in its place.
+        error = { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {} },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Header(recipe: RecipeDetailView) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(recipe.name, style = MaterialTheme.typography.headlineSmall)
+        val facts = listOfNotNull(
+            stringResource(recipe.type.label),
+            stringResource(R.string.recipe_detail_serves, recipe.servings),
+            recipe.prepMinutes?.let { stringResource(R.string.recipe_detail_prep, it) },
+            recipe.cookMinutes?.let { stringResource(R.string.recipe_detail_cook, it) },
+        )
+        Text(
+            facts.joinToString(" · "),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        recipe.mainProtein?.let {
+            Text(stringResource(R.string.recipe_detail_main_protein, stringResource(proteinLabel(it))), style = MaterialTheme.typography.bodyMedium)
+        }
+        if (recipe.suits.isNotEmpty()) {
+            val names = recipe.suits.map { stringResource(proteinLabel(it)) }.joinToString(", ")
+            Text(stringResource(R.string.recipe_detail_suits, names), style = MaterialTheme.typography.bodyMedium)
+        }
+        val chips = recipe.cuisines + recipe.tags
+        if (chips.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                chips.forEach { name -> LabelChip(name) }
+            }
+        }
+    }
+}
+
+/** A cuisine or tag: chip-shaped, but only a label, so it isn't dimmed like a disabled chip. */
+@Composable
+private fun LabelChip(text: String) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        color = Color.Transparent,
+        modifier = Modifier.padding(vertical = 4.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun ReadinessBanner(recipe: RecipeDetailView) {
+    val extended = MaterialTheme.extendedColors
+    val (container, content) = when (recipe.bucket) {
+        Bucket.READY -> extended.ready.colorContainer to extended.ready.onColorContainer
+        Bucket.ALMOST -> extended.warning.colorContainer to extended.warning.onColorContainer
+        Bucket.NEEDS_SHOPPING -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    }
+    Surface(color = container, contentColor = content, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painterResource(if (recipe.bucket == Bucket.READY) R.drawable.ic_check else R.drawable.ic_shopping_cart),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(bucketText(recipe.bucket, recipe.missingCount), style = MaterialTheme.typography.titleMedium)
+            }
+            recipe.caveats.forEach { caveat ->
+                Text(caveatText(caveat), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun bucketText(bucket: Bucket, missing: Int): String = when (bucket) {
+    Bucket.READY -> stringResource(R.string.recipe_detail_ready)
+    Bucket.ALMOST -> pluralStringResource(R.plurals.recipe_detail_almost, missing, missing)
+    Bucket.NEEDS_SHOPPING -> pluralStringResource(R.plurals.recipe_detail_needs_shopping, missing, missing)
+}
+
+@Composable
+private fun caveatText(caveat: CaveatView): String = when (caveat) {
+    is CaveatView.Thaw -> stringResource(R.string.recipe_detail_thaw, caveat.names.joinToString(", "))
+    is CaveatView.MarinadeWontFit ->
+        stringResource(R.string.recipe_detail_marinade, hours(caveat.minHours), hours(caveat.hoursLeft))
+}
+
+/** Hours to at most one decimal: "4", "2.5". */
+private fun hours(value: Double): String =
+    BigDecimal.valueOf(value).setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+@Composable
+private fun History(recipe: RecipeDetailView) {
+    val locale = LocalConfiguration.current.locales[0]
+    val format = remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM yyyy", locale) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        recipe.lastCooked?.let { last ->
+            val date = last.date.format(format)
+            Text(
+                if (last.rating == null) {
+                    stringResource(R.string.recipe_detail_last_cooked, date)
+                } else {
+                    stringResource(R.string.recipe_detail_last_cooked_rated, date, stringResource(last.rating.label))
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (recipe.notes.isNotEmpty()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.recipe_detail_notes), style = MaterialTheme.typography.titleSmall)
+                    recipe.notes.forEach { note ->
+                        Column {
+                            Text(note.text, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                note.date.format(format),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val Rating.label: Int
+    get() = when (this) {
+        Rating.UP -> R.string.rating_up
+        Rating.MEH -> R.string.rating_meh
+        Rating.DOWN -> R.string.rating_down
+    }
+
+@Composable
+private fun SectionTitle(text: String) {
+    Column {
+        Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        HorizontalDivider(Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
+private fun IngredientLine(line: DetailLine, today: LocalDate) {
+    val (statusText, tone) = statusOf(line.status)
+    val color = if (line.optional) MaterialTheme.colorScheme.onSurfaceVariant else tone.color()
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(line.text, style = MaterialTheme.typography.bodyLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painterResource(if (tone == Tone.Good) R.drawable.ic_check else R.drawable.ic_error),
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            val label = if (line.optional) stringResource(R.string.recipe_status_optional, statusText) else statusText
+            Text(label, style = MaterialTheme.typography.labelLarge, color = color)
+        }
+        if (line.needsThaw) {
+            Text(stringResource(R.string.recipe_status_thaw), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        line.reserved.forEach { reserved ->
+            Text(
+                stringResource(R.string.recipe_status_reserved, reserved.amount, dayText(reserved.date, today)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private enum class Tone { Good, Warning, Bad }
+
+@Composable
+private fun Tone.color(): Color = when (this) {
+    Tone.Good -> MaterialTheme.extendedColors.ready.color
+    Tone.Warning -> MaterialTheme.extendedColors.warning.color
+    Tone.Bad -> MaterialTheme.colorScheme.error
+}
+
+@Composable
+private fun statusOf(status: LineStatusView): Pair<String, Tone> = when (status) {
+    LineStatusView.InStock -> stringResource(R.string.recipe_status_in_stock) to Tone.Good
+    is LineStatusView.SlightlyShort -> stringResource(R.string.recipe_status_slightly_short, status.have, status.need) to Tone.Warning
+    is LineStatusView.Short -> stringResource(R.string.recipe_status_short, status.have, status.need) to Tone.Bad
+    LineStatusView.Missing -> stringResource(R.string.recipe_status_missing) to Tone.Bad
+    is LineStatusView.Staple -> {
+        val level = stringResource(
+            when (status.level) {
+                Level.FULL -> R.string.level_full
+                Level.LOW -> R.string.level_low
+                Level.OUT -> R.string.level_out
+            },
+        )
+        val tone = when (status.level) {
+            Level.FULL -> Tone.Good
+            Level.LOW -> Tone.Warning
+            Level.OUT -> Tone.Bad
+        }
+        stringResource(R.string.recipe_status_staple, level) to tone
+    }
+    is LineStatusView.Present ->
+        stringResource(if (status.toTaste) R.string.recipe_status_in_stock else R.string.recipe_status_have_some) to Tone.Good
+}
+
+/** "today", "tomorrow", a weekday within the week ("Thu"), else a date ("Thu 18 Dec"). */
+@Composable
+private fun dayText(date: LocalDate, today: LocalDate): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return when {
+        date == today -> stringResource(R.string.recipe_day_today)
+        date == today.plusDays(1) -> stringResource(R.string.recipe_day_tomorrow)
+        date.isAfter(today) && date.isBefore(today.plusDays(7)) -> date.format(DateTimeFormatter.ofPattern("EEE", locale))
+        else -> date.format(DateTimeFormatter.ofPattern("EEE d MMM", locale))
+    }
+}
+
+@Composable
+private fun Step(number: Int, text: String) {
+    Row {
+        Text(
+            "$number.",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.width(28.dp),
+        )
+        Text(text, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+// ---- Preview -----------------------------------------------------------------------------------
+
+private val previewDay = LocalDate.of(2026, 12, 7)
+
+internal val previewRecipe = RecipeDetailView(
+    id = 1,
+    name = "Garlic chicken",
+    type = RecipeType.MAIN,
+    servings = 4,
+    portions = 4,
+    prepMinutes = 15,
+    cookMinutes = 30,
+    photoPath = null,
+    mainProtein = Protein.CHICKEN,
+    suits = emptyList(),
+    cuisines = listOf("Italian"),
+    tags = listOf("weeknight"),
+    bucket = Bucket.ALMOST,
+    missingCount = 1,
+    caveats = listOf(CaveatView.Thaw(listOf("Chicken thighs"))),
+    lastCooked = LastCooked(previewDay.minusDays(9), Rating.UP),
+    notes = listOf(NoteView("Less salt next time.", previewDay.minusDays(9))),
+    lines = listOf(
+        DetailLine("800 g chicken thighs, diced", "Chicken thigh", LineStatusView.Short("300 g", "800 g"), false, true, emptyList()),
+        DetailLine("4 cloves garlic, minced", "Garlic", LineStatusView.InStock, false, false, listOf(ReservedView("2 cloves", previewDay.plusDays(3), MealType.DINNER))),
+        DetailLine("salt to taste", "Salt", LineStatusView.Staple(Level.LOW), false, false, emptyList()),
+        DetailLine("1 bunch parsley (optional)", "Parsley", LineStatusView.Missing, true, false, emptyList()),
+    ),
+    steps = listOf("Brown the chicken.", "Add the garlic and cook through."),
+    today = previewDay,
+)
+
+@PreviewLightDark
+@Composable
+private fun RecipeDetailScreenPreview() {
+    SousTheme {
+        RecipeDetailScreen(state = RecipeDetailUiState.Loaded(previewRecipe), actions = RecipeDetailActions())
+    }
+}

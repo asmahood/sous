@@ -30,13 +30,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.ui.platform.LocalConfiguration
-import java.time.format.DateTimeFormatter
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -127,8 +121,8 @@ import kotlinx.coroutines.launch
  * New recipe or Edit recipe (full-screen route). [onSaved] gets the saved recipe's id; [onClose]
  * leaves without saving, after confirming if anything changed. [onAddNewIngredient] opens New
  * ingredient with the picker's text; the ingredient it returns goes to
- * [RecipeFormViewModel.onNewIngredient]. When editing, [onDuplicated] gets the copy's id to open in
- * place of this form, and [onGone] leaves once the recipe is deleted or found missing.
+ * [RecipeFormViewModel.onNewIngredient]. When editing, [onGone] leaves once the recipe is found
+ * missing (deleted elsewhere).
  */
 @Composable
 fun RecipeFormScreen(
@@ -136,13 +130,11 @@ fun RecipeFormScreen(
     onSaved: (Long) -> Unit,
     onAddNewIngredient: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onDuplicated: (Long) -> Unit = {},
     onGone: () -> Unit = onClose,
     viewModel: RecipeFormViewModel = hiltViewModel(),
 ) {
     val state = viewModel.uiState
     val currentOnSaved by rememberUpdatedState(onSaved)
-    val currentOnDuplicated by rememberUpdatedState(onDuplicated)
     val currentOnGone by rememberUpdatedState(onGone)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Each delivered once, and not dropped if it arrives while the screen is still animating in.
@@ -150,11 +142,6 @@ fun RecipeFormScreen(
         val id = state.savedId ?: return@LaunchedEffect
         lifecycle.withResumed {}
         currentOnSaved(id)
-    }
-    LaunchedEffect(state.duplicatedId) {
-        val id = state.duplicatedId ?: return@LaunchedEffect
-        lifecycle.withResumed {}
-        currentOnDuplicated(id)
     }
     LaunchedEffect(state.recipeGone) {
         if (!state.recipeGone) return@LaunchedEffect
@@ -166,15 +153,6 @@ fun RecipeFormScreen(
     LaunchedEffect(viewModel) {
         viewModel.saveFailures.collect {
             launch { snackbarHostState.showSnackbar(resources.getString(R.string.recipe_msg_save_failed)) }
-        }
-    }
-    LaunchedEffect(viewModel) {
-        viewModel.menuFailures.collect { action ->
-            val message = when (action) {
-                RecipeMenuAction.DUPLICATE -> R.string.recipe_msg_duplicate_failed
-                RecipeMenuAction.DELETE -> R.string.recipe_msg_delete_failed
-            }
-            launch { snackbarHostState.showSnackbar(resources.getString(message)) }
         }
     }
     LaunchedEffect(viewModel) {
@@ -250,11 +228,6 @@ fun RecipeFormScreen(
                 }
             },
             onRemovePhoto = viewModel::onRemovePhoto,
-            onDuplicate = viewModel::onDuplicate,
-            onConfirmDuplicate = viewModel::onConfirmDuplicate,
-            onDelete = viewModel::onDelete,
-            onConfirmDelete = viewModel::onConfirmDelete,
-            onDismissDialog = viewModel::onDismissDialog,
             onAddNewIngredient = { name ->
                 viewModel.onAddNewIngredient()
                 onAddNewIngredient(name)
@@ -318,14 +291,6 @@ internal data class RecipeFormActions(
     /** Opens the camera app. */
     val onTakePhoto: () -> Unit = {},
     val onRemovePhoto: () -> Unit = {},
-    /** The edit menu's Duplicate. */
-    val onDuplicate: () -> Unit = {},
-    val onConfirmDuplicate: () -> Unit = {},
-    /** The edit menu's Delete. */
-    val onDelete: () -> Unit = {},
-    val onConfirmDelete: () -> Unit = {},
-    /** Closes the Duplicate or Delete confirmation. */
-    val onDismissDialog: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -339,7 +304,7 @@ internal fun RecipeFormScreen(
     canTakePhoto: Boolean = true,
 ) {
     var confirmingDiscard by rememberSaveable { mutableStateOf(false) }
-    val askBeforeClosing = state.isDirty && state.savedId == null && state.duplicatedId == null && !state.recipeGone
+    val askBeforeClosing = state.isDirty && state.savedId == null && !state.recipeGone
     val close = { if (askBeforeClosing) confirmingDiscard = true else actions.onClose() }
     // System back and the back swipe; the close button goes through `close` too.
     BackHandler(enabled = askBeforeClosing) { confirmingDiscard = true }
@@ -354,8 +319,6 @@ internal fun RecipeFormScreen(
             onKeepEditing = { confirmingDiscard = false },
         )
     }
-
-    state.dialog?.let { MenuActionDialog(it, actions) }
 
     state.picker?.let { picker ->
         val row = state.form.lines.firstOrNull { it.id == picker.lineId }
@@ -385,7 +348,6 @@ internal fun RecipeFormScreen(
                     TextButton(onClick = actions.onSave, enabled = state.canAct) {
                         Text(stringResource(R.string.action_save))
                     }
-                    if (state.isEdit) EditMenu(enabled = state.canAct, actions = actions)
                 },
             )
         },
@@ -417,82 +379,6 @@ internal fun RecipeFormScreen(
 }
 
 /** Name, type, yield, times and, for mains and sides, leftovers. */
-/** The edit form's overflow menu: Duplicate and Delete. */
-@Composable
-private fun EditMenu(enabled: Boolean, actions: RecipeFormActions) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { expanded = true }, enabled = enabled) {
-            Icon(
-                painter = painterResource(R.drawable.ic_more_vert),
-                contentDescription = stringResource(R.string.recipe_form_more),
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.recipe_action_duplicate)) },
-                onClick = {
-                    expanded = false
-                    actions.onDuplicate()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.recipe_action_delete)) },
-                onClick = {
-                    expanded = false
-                    actions.onDelete()
-                },
-            )
-        }
-    }
-}
-
-/** The confirmation for Duplicate with unsaved changes, or for Delete. */
-@Composable
-private fun MenuActionDialog(dialog: RecipeFormDialog, actions: RecipeFormActions) {
-    when (dialog) {
-        RecipeFormDialog.ConfirmDuplicate -> AlertDialog(
-            onDismissRequest = actions.onDismissDialog,
-            title = { Text(stringResource(R.string.recipe_duplicate_title)) },
-            text = { Text(stringResource(R.string.recipe_duplicate_text)) },
-            confirmButton = {
-                TextButton(onClick = actions.onConfirmDuplicate) { Text(stringResource(R.string.recipe_action_duplicate)) }
-            },
-            dismissButton = {
-                TextButton(onClick = actions.onDismissDialog) { Text(stringResource(R.string.action_keep_editing)) }
-            },
-        )
-        is RecipeFormDialog.ConfirmDelete -> AlertDialog(
-            onDismissRequest = actions.onDismissDialog,
-            title = { Text(stringResource(R.string.recipe_delete_title, dialog.name)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (dialog.plannedDays.isNotEmpty()) {
-                        Text(stringResource(R.string.recipe_delete_planned))
-                        val locale = LocalConfiguration.current.locales[0]
-                        val format = remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM", locale) }
-                        Column {
-                            dialog.plannedDays.forEach { day ->
-                                Text("• ${day.format(format)}", style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                    Text(stringResource(R.string.recipe_delete_history))
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = actions.onConfirmDelete,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text(stringResource(R.string.recipe_action_delete)) }
-            },
-            dismissButton = {
-                TextButton(onClick = actions.onDismissDialog) { Text(stringResource(R.string.action_cancel)) }
-            },
-        )
-    }
-}
-
 @Composable
 private fun BasicsSection(state: RecipeFormUiState, actions: RecipeFormActions) {
     val form = state.form
