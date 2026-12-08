@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.kitchen
 
 import androidx.annotation.StringRes
 import com.asmahood.sous.R
+import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByLabel
@@ -19,6 +20,8 @@ data class KitchenUiState(
     val query: String = "",
     /** The list in [sort] order: one section per category (Leftovers first), or a single headerless one. */
     val sections: List<KitchenSection> = emptyList(),
+    /** The whole kitchen's use-soon count for the banner; null hides it (nothing due, or not loaded yet). */
+    val useSoon: UseSoonCount? = null,
 ) {
     /** Every row in display order. */
     val rows: List<KitchenRow> get() = sections.flatMap { it.rows }

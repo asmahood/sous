@@ -9,8 +9,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.ui.theme.SousTheme
+import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -33,11 +35,15 @@ class TodayScreenTest {
     private val toggled = mutableListOf<Bucket>()
     private var newRecipeTaps = 0
 
-    private fun show(state: TodayUiState) {
+    private var useSoonTaps = 0
+
+    private fun show(state: TodayUiState, useSoon: UseSoonSummary? = null) {
         composeRule.setContent {
             SousTheme {
                 TodayScreen(
                     state = state,
+                    useSoon = useSoon,
+                    onOpenUseSoon = { useSoonTaps++ },
                     onFilter = { filters += it },
                     onToggleExpanded = { toggled += it },
                     onOpenRecipe = { opened += it },
@@ -166,5 +172,45 @@ class TodayScreenTest {
         text(R.string.today_filter_all).performClick()
 
         assertEquals(listOf(RecipeTypeFilter.SIDES, RecipeTypeFilter.ALL), filters)
+    }
+
+    // Use soon card
+
+    private val summary = UseSoonSummary(UseSoonCount(useSoon = 3, pastUseBy = 1), listOf("Spinach", "Chicken", "Chili"), more = 1)
+
+    @Test
+    fun `the use soon card shows the count and the first items, and opens use soon`() {
+        show(loaded(*emptySections.toTypedArray()), summary)
+
+        text(R.string.use_soon_title).assertIsDisplayed()
+        composeRule.onNodeWithText("3 to use soon · 1 past its use-by").assertIsDisplayed()
+        composeRule.onNodeWithText("Spinach, Chicken, Chili and 1 more").assertIsDisplayed().performClick()
+
+        assertEquals(1, useSoonTaps)
+    }
+
+    @Test
+    fun `the card says only the part that isn't zero, and no more when all are named`() {
+        show(loaded(*emptySections.toTypedArray()), UseSoonSummary(UseSoonCount(useSoon = 1, pastUseBy = 0), listOf("Cream"), more = 0))
+
+        composeRule.onNodeWithText("1 to use soon").assertIsDisplayed()
+        composeRule.onNodeWithText("Cream").assertIsDisplayed()
+    }
+
+    @Test
+    fun `no use soon card when nothing needs using soon`() {
+        show(loaded(*emptySections.toTypedArray()))
+
+        text(R.string.use_soon_title).assertDoesNotExist()
+        text(R.string.today_what_can_i_make).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the use soon card shows above the no recipes state`() {
+        show(TodayUiState.NoRecipes, summary)
+
+        composeRule.onNodeWithText("3 to use soon · 1 past its use-by").assertIsDisplayed().performClick()
+        text(R.string.today_no_recipes_title).assertIsDisplayed()
+        assertEquals(1, useSoonTaps)
     }
 }

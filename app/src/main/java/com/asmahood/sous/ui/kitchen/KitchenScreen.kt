@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByLabel
@@ -83,6 +84,7 @@ import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.ingredient.locationLabel
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
+import com.asmahood.sous.ui.usesoon.UseSoonBanner
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -92,6 +94,8 @@ import java.util.Locale
  * category or use-by and searchable from the top bar.
  * [onAddItem] shows the Add item button; null hides it until the add screen exists.
  * [onBulkAdd] shows the Bulk add action in the top bar and on an empty kitchen; null hides it.
+ * [onOpenUseSoon] opens the use-soon list from the banner above the list, shown while something
+ * needs using soon (and not while searching); null hides it.
  * [snackbarHostState] shows messages from screens that return here ("Added 5 items").
  * [onOpenItem] opens one item: a row with a single item, a leftover, or a batch of an expanded row.
  * The view model's undoable change (handed back by the item screen) is offered in the snackbar.
@@ -171,7 +175,6 @@ internal fun KitchenScreen(
                     onCloseSearch = onCloseSearch,
                     onSortChange = onSortChange,
                     onBulkAdd = onBulkAdd,
-                    onOpenUseSoon = onOpenUseSoon,
                 )
                 PrimaryTabRow(selectedTabIndex = state.selected.ordinal) {
                     KitchenTab.entries.forEach { tab ->
@@ -194,33 +197,51 @@ internal fun KitchenScreen(
             }
         },
     ) { innerPadding ->
-        val contentModifier = Modifier.fillMaxSize().padding(innerPadding)
-        val listState = rememberLazyListState()
-        // A new search, sort or tab starts at the top; coming back from an item keeps the position.
-        val arrangement = "${state.selected}|${state.sort}|${state.query}"
-        var shownArrangement by rememberSaveable { mutableStateOf(arrangement) }
-        LaunchedEffect(arrangement, state.isLoaded) {
-            if (state.isLoaded && arrangement != shownArrangement) {
-                shownArrangement = arrangement
-                listState.scrollToItem(0)
+        val useSoon = state.useSoon.takeUnless { state.searching }
+        // The banner sits above whatever the list area shows, the empty states included.
+        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            if (useSoon != null && onOpenUseSoon != null) {
+                UseSoonBanner(useSoon, onOpenUseSoon, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
             }
+            KitchenContent(state, onToggleExpanded, onOpenItem, onBulkAdd, Modifier.fillMaxWidth().weight(1f))
         }
-        when {
-            !state.isLoaded -> Box(contentModifier, contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            state.sections.isEmpty() && state.query.isNotEmpty() -> NoMatches(state.query, state.selected, contentModifier)
-            state.sections.isEmpty() -> EmptyKitchen(state.selected, onBulkAdd, contentModifier)
-            else -> LazyColumn(
-                modifier = contentModifier,
-                state = listState,
-                // Bottom padding keeps the last row clear of the FAB.
-                contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
-            ) {
-                state.sections.forEach { section ->
-                    section.header?.let { sectionHeader(section.key, it) }
-                    section.rows.forEach { row -> kitchenRow(row, onToggleExpanded, onOpenItem) }
-                }
+    }
+}
+
+/** The list, or loading, or why it is empty. */
+@Composable
+private fun KitchenContent(
+    state: KitchenUiState,
+    onToggleExpanded: (String) -> Unit,
+    onOpenItem: (Long) -> Unit,
+    onBulkAdd: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    // A new search, sort or tab starts at the top; coming back from an item keeps the position.
+    val arrangement = "${state.selected}|${state.sort}|${state.query}"
+    var shownArrangement by rememberSaveable { mutableStateOf(arrangement) }
+    LaunchedEffect(arrangement, state.isLoaded) {
+        if (state.isLoaded && arrangement != shownArrangement) {
+            shownArrangement = arrangement
+            listState.scrollToItem(0)
+        }
+    }
+    when {
+        !state.isLoaded -> Box(modifier, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        state.sections.isEmpty() && state.query.isNotEmpty() -> NoMatches(state.query, state.selected, modifier)
+        state.sections.isEmpty() -> EmptyKitchen(state.selected, onBulkAdd, modifier)
+        else -> LazyColumn(
+            modifier = modifier,
+            state = listState,
+            // Bottom padding keeps the last row clear of the FAB.
+            contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+        ) {
+            state.sections.forEach { section ->
+                section.header?.let { sectionHeader(section.key, it) }
+                section.rows.forEach { row -> kitchenRow(row, onToggleExpanded, onOpenItem) }
             }
         }
     }
@@ -237,7 +258,6 @@ private fun KitchenTopBar(
     onCloseSearch: () -> Unit,
     onSortChange: (KitchenSort) -> Unit,
     onBulkAdd: (() -> Unit)?,
-    onOpenUseSoon: (() -> Unit)?,
 ) {
     if (searching) {
         TopAppBar(
@@ -273,14 +293,6 @@ private fun KitchenTopBar(
                         Icon(
                             painter = painterResource(R.drawable.ic_playlist_add),
                             contentDescription = stringResource(R.string.kitchen_action_bulk_add),
-                        )
-                    }
-                }
-                if (onOpenUseSoon != null) {
-                    IconButton(onClick = onOpenUseSoon) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_schedule),
-                            contentDescription = stringResource(R.string.kitchen_action_use_soon),
                         )
                     }
                 }
@@ -678,7 +690,14 @@ private val previewSections = listOf(
 @Composable
 private fun KitchenScreenPreview() {
     SousTheme {
-        KitchenScreen(KitchenUiState(isLoaded = true, sections = previewSections), {}, {}, onAddItem = {}, onOpenItem = {})
+        KitchenScreen(
+            KitchenUiState(isLoaded = true, sections = previewSections, useSoon = UseSoonCount(3, 1)),
+            {},
+            {},
+            onAddItem = {},
+            onOpenItem = {},
+            onOpenUseSoon = {},
+        )
     }
 }
 

@@ -118,6 +118,7 @@ fun SousNavHost(
                             }
                         },
                         onNewRecipe = dropUnlessResumed { navController.navigate(RecipeForm()) },
+                        onOpenUseSoon = dropUnlessResumed { navController.navigate(UseSoon) },
                     )
                 }
             }

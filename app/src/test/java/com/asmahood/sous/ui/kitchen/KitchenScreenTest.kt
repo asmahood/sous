@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByLabel
@@ -425,19 +426,51 @@ class KitchenScreenTest {
         composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_bulk_add)).assertIsDisplayed()
     }
 
-    @Test
-    fun `use soon opens from the top bar`() {
-        show(loaded(ingredient("Rice")), useSoon = true)
+    private val count = UseSoonCount(useSoon = 3, pastUseBy = 1)
+    private val countText get() = "3 to use soon · 1 past its use-by"
 
-        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_use_soon)).performClick()
+    @Test
+    fun `the banner shows the use-soon count and opens use soon`() {
+        show(loaded(ingredient("Rice")).copy(useSoon = count), useSoon = true)
+
+        composeRule.onNodeWithText(countText).assertIsDisplayed().performClick()
 
         assertEquals(1, useSoonTaps)
     }
 
     @Test
-    fun `use soon is hidden without a callback`() {
-        show(loaded(ingredient("Rice")))
+    fun `the banner says only the part that isn't zero`() {
+        show(loaded(ingredient("Rice")).copy(useSoon = UseSoonCount(useSoon = 0, pastUseBy = 2)), useSoon = true)
 
-        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_action_use_soon)).assertDoesNotExist()
+        composeRule.onNodeWithText("2 past their use-by").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the banner shows over an empty location`() {
+        show(loaded(tab = KitchenTab.FREEZER).copy(useSoon = count), useSoon = true)
+
+        composeRule.onNodeWithText(countText).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_empty_freezer_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `no banner when nothing needs using soon`() {
+        show(loaded(ingredient("Rice")), useSoon = true)
+
+        composeRule.onNodeWithText("to use soon", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `no banner while searching`() {
+        show(loaded(ingredient("Rice")).copy(useSoon = count, searching = true), useSoon = true)
+
+        composeRule.onNodeWithText(countText).assertDoesNotExist()
+    }
+
+    @Test
+    fun `no banner without a callback`() {
+        show(loaded(ingredient("Rice")).copy(useSoon = count))
+
+        composeRule.onNodeWithText(countText).assertDoesNotExist()
     }
 }

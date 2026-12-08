@@ -22,6 +22,8 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Serves the inventory list per location (the query is only recorded: the test emits the narrowed
@@ -181,7 +183,14 @@ class FakeInventoryRepository : InventoryRepository {
         return useSoon(today)
     }
 
-    override fun observeUseSoonCount(today: LocalDate): Flow<UseSoonCount> = unused()
+    /** The days [observeUseSoonCount] was asked for, in order. */
+    val useSoonCountDays = mutableListOf<LocalDate>()
+
+    /** The sizes of [useSoon] on [today], as the repository counts them. */
+    override fun observeUseSoonCount(today: LocalDate): Flow<UseSoonCount> {
+        useSoonCountDays += today
+        return useSoon(today).map { UseSoonCount(it.useSoon.size, it.pastUseBy.size) }.distinctUntilChanged()
+    }
 
     private fun unused(): Nothing = throw UnsupportedOperationException("not used by these tests")
 

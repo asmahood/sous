@@ -423,10 +423,21 @@
         <item quantity="one">Added %d item</item>
         <item quantity="other">Added %d items</item>
     </plurals>
-    <string name="kitchen_action_use_soon">Use-soon list</string>
 
     <!-- Use soon -->
     <string name="use_soon_title">Use soon</string>
+    <plurals name="use_soon_count_soon">
+        <item quantity="one">%d to use soon</item>
+        <item quantity="other">%d to use soon</item>
+    </plurals>
+    <plurals name="use_soon_count_past">
+        <item quantity="one">%d past its use-by</item>
+        <item quantity="other">%d past their use-by</item>
+    </plurals>
+    <plurals name="use_soon_names_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
     <string name="use_soon_next_few_days">Next few days</string>
     <string name="use_soon_past_use_by">Past use-by</string>
     <string name="use_soon_past_use_by_prompt">Used it, threw it out, or still good?</string>

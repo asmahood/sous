@@ -10,6 +10,8 @@ import com.asmahood.sous.data.inventory.InventoryBatch
 import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.Stock
+import com.asmahood.sous.data.inventory.UseSoonCount
+import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
@@ -18,7 +20,6 @@ import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.components.UndoableAction
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -39,7 +41,9 @@ import kotlinx.coroutines.launch
 /**
  * Lists what is in the kitchen on the Kitchen tab, one location (or all) at a time, sorted and
  * searchable. Offers the undo of a change another screen made and returned here (Used all on an
- * item).
+ * item). Above the list, how many items to use soon (#24 AC4).
+ *
+ * Use-by labels and the use-soon count follow the date from [DayTicker], so they move on at midnight.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -47,8 +51,10 @@ class KitchenViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val inventory: InventoryRepository,
     settings: SettingsRepository,
-    private val clock: Clock,
+    dayTicker: DayTicker,
 ) : ViewModel() {
+
+    private val days = dayTicker.days()
 
     private val selected = savedStateHandle.getStateFlow(KEY_TAB, KitchenTab.ALL.name)
         .map { name -> KitchenTab.entries.firstOrNull { it.name == name } ?: KitchenTab.ALL }
@@ -90,12 +96,15 @@ class KitchenViewModel @Inject constructor(
 
     private val options = combine(selected, sort, searching) { tab, order, open -> Options(tab, order, open) }
 
-    val uiState: StateFlow<KitchenUiState> =
-        combine(options, loaded, settings.settings, expanded) { (tab, order, open), loadedList, s, expandedKeys ->
+    /** The whole kitchen's use-soon count on each day; null until it first loads. */
+    private val useSoonCount: Flow<UseSoonCount?> =
+        days.flatMapLatest { today -> inventory.observeUseSoonCount(today) }.onStart<UseSoonCount?> { emit(null) }
+
+    private val list: Flow<KitchenUiState> =
+        combine(options, loaded, settings.settings, expanded, days) { (tab, order, open), loadedList, s, expandedKeys, today ->
             if (loadedList.tab != tab) {
                 KitchenUiState(isLoaded = false, selected = tab, sort = order, searching = open)
             } else {
-                val today = LocalDate.now(clock)
                 KitchenUiState(
                     isLoaded = true,
                     selected = tab,
@@ -111,6 +120,11 @@ class KitchenViewModel @Inject constructor(
                     },
                 )
             }
+        }
+
+    val uiState: StateFlow<KitchenUiState> =
+        combine(list, useSoonCount) { state, count ->
+            state.copy(useSoon = count?.takeIf { it.total > 0 })
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
