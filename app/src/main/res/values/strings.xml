@@ -410,6 +410,9 @@
         <item quantity="other">%d batches</item>
     </plurals>
     <string name="kitchen_batch_opened">Opened</string>
+    <!-- A keep-stocked ingredient below its minimum; distinct from a Level item at Low. -->
+    <string name="kitchen_low_on_stock">Low</string>
+    <string name="kitchen_low_on_stock_description">Running low</string>
     <string name="kitchen_leftovers_badge">Leftovers</string>
     <string name="kitchen_portion_one">%s portion</string>
     <string name="kitchen_portions">%s portions</string>
@@ -567,6 +570,7 @@
     <!-- %1$s is the name ("Flour"), %2$s the level ("Low"). -->
     <string name="item_detail_msg_set_level">%1$s set to %2$s</string>
     <!-- %1$s is the message above, %2$s the name ("Milk"). -->
+    <string name="item_detail_running_low">Running low · keep at least %1$s</string>
     <string name="item_detail_msg_running_low">%1$s. %2$s is running low.</string>
     <string name="item_detail_thrown_out">Thrown out</string>
     <string name="item_detail_throw_out">Throw out</string>

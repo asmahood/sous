@@ -274,6 +274,7 @@ internal fun InventoryEntry.toRow(tab: KitchenTab, today: LocalDate, useSoonWind
                 expanded = batchRows.isNotEmpty() && key in expanded,
                 itemId = batches.singleOrNull()?.itemId,
                 opened = batches.singleOrNull()?.openedAt != null,
+                lowOnStock = lowOnStock,
             )
         }
         is InventoryEntry.Leftover -> KitchenRow.Leftover(

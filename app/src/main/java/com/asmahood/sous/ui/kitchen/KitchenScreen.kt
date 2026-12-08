@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -400,8 +402,8 @@ private fun LazyListScope.kitchenRow(row: KitchenRow, onToggleExpanded: (String)
 
 @Composable
 private fun IngredientRow(row: KitchenRow.Ingredient, onToggle: () -> Unit, onOpen: () -> Unit) {
-    val details = buildList {
-        add(quantityText(row.quantity))
+    val quantity = quantityText(row.quantity)
+    val rest = buildList {
         if (row.opened) add(stringResource(R.string.kitchen_batch_opened))
         if (row.expandable) add(pluralStringResource(R.plurals.kitchen_batches, row.batches.size, row.batches.size))
         row.location?.let { add(locationLabel(it)) }
@@ -414,7 +416,13 @@ private fun IngredientRow(row: KitchenRow.Ingredient, onToggle: () -> Unit, onOp
             else -> Modifier
         },
         headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Details(details.joinToString(" · "), row.useBy) },
+        supportingContent = {
+            if (row.lowOnStock) {
+                LowOnStockDetails(quantity, rest.joinToString(" · "), row.useBy)
+            } else {
+                Details((listOf(quantity) + rest).joinToString(" · "), row.useBy)
+            }
+        },
         trailingContent = if (row.expandable) {
             @Composable {
                 Icon(
@@ -470,6 +478,30 @@ private fun BatchItem(batch: BatchRow, onOpen: () -> Unit) {
 private fun Details(text: String, useBy: UseByDisplay?) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        useBy?.let { UseByLine(it) }
+    }
+}
+
+/**
+ * The details line of a keep-stocked ingredient below its minimum: the amount, then a filled "Low"
+ * pill, then the rest. A Level item's Low is the amount itself, plain text with no pill.
+ */
+@Composable
+private fun LowOnStockDetails(quantity: String, rest: String, useBy: UseByDisplay?) {
+    val description = stringResource(R.string.kitchen_low_on_stock_description)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(quantity, maxLines = 1)
+            Badge(
+                text = stringResource(R.string.kitchen_low_on_stock),
+                container = MaterialTheme.extendedColors.warning.colorContainer,
+                content = MaterialTheme.extendedColors.warning.onColorContainer,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+            )
+            if (rest.isNotEmpty()) {
+                Text("· $rest", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            }
+        }
         useBy?.let { UseByLine(it) }
     }
 }
@@ -646,6 +678,7 @@ private val previewEggs = KitchenRow.Ingredient(
     useBy = previewUseBy(9),
     batches = emptyList(),
     expanded = false,
+    lowOnStock = true,
 )
 
 private val previewLeftover = KitchenRow.Leftover(

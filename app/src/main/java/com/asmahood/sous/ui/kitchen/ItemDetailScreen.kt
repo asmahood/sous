@@ -67,6 +67,7 @@ import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.components.UndoableAction
 import com.asmahood.sous.ui.ingredient.locationLabel
 import com.asmahood.sous.ui.theme.SousTheme
+import com.asmahood.sous.ui.theme.extendedColors
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -300,13 +301,18 @@ private fun ItemDetailContent(
                     quantity is Quantity.Amount && adjustOptions is AdjustOptions.Exact -> DetailRow(
                         label = stringResource(R.string.item_detail_amount),
                         value = quantity.text,
+                        supporting = item.lowOnStockMin?.let { min -> @Composable { RunningLowLine(min) } },
                         trailing = {
                             IconButton(onClick = adjust.onEditAmount, enabled = !busy) {
                                 Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.item_detail_edit_amount))
                             }
                         },
                     )
-                    quantity is Quantity.Amount -> DetailRow(stringResource(R.string.item_detail_amount), quantity.text)
+                    quantity is Quantity.Amount -> DetailRow(
+                        label = stringResource(R.string.item_detail_amount),
+                        value = quantity.text,
+                        supporting = item.lowOnStockMin?.let { min -> @Composable { RunningLowLine(min) } },
+                    )
                     adjustOptions is AdjustOptions.AtLevel -> Column(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -741,12 +747,24 @@ private fun UseByCard(item: ItemDetailView, today: LocalDate, onSetUseBy: (Local
 }
 
 @Composable
-private fun DetailRow(label: String, value: String, trailing: (@Composable () -> Unit)? = null) {
+private fun DetailRow(
+    label: String,
+    value: String,
+    supporting: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     ListItem(
         overlineContent = { Text(label) },
         headlineContent = { Text(value) },
+        supportingContent = supporting,
         trailingContent = trailing,
     )
+}
+
+/** Under the amount of a keep-stocked ingredient below its minimum: "Running low · keep at least 500 g". */
+@Composable
+private fun RunningLowLine(min: String) {
+    Text(stringResource(R.string.item_detail_running_low, min), color = MaterialTheme.extendedColors.warning.color)
 }
 
 private val previewToday = LocalDate.of(2026, 12, 7)
@@ -777,8 +795,8 @@ private fun ItemDetailUsedSomePreview() {
     SousTheme {
         ItemDetailScreen(
             ItemDetailUiState.Loaded(
-                previewItem().copy(name = "Milk", quantity = Quantity.Amount("1 l"), openAction = null),
-                adjust = AdjustOptions.Exact(1000.0, listOf("ml", "l", "cup"), "ml"),
+                previewItem().copy(name = "Milk", quantity = Quantity.Amount("500 ml"), openAction = null, lowOnStockMin = "1 l"),
+                adjust = AdjustOptions.Exact(500.0, listOf("ml", "l", "cup"), "ml"),
                 dialog = AmountDialog(AmountDialogKind.USE_SOME, "200", "ml"),
             ),
             previewToday,

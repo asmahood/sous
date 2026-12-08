@@ -80,6 +80,8 @@ sealed interface KitchenRow {
         val itemId: Long? = null,
         /** True when the one item is opened. */
         val opened: Boolean = false,
+        /** The ingredient is kept stocked and its total across the kitchen is below the minimum. */
+        val lowOnStock: Boolean = false,
     ) : KitchenRow {
         val expandable: Boolean get() = batches.size > 1
     }

@@ -186,6 +186,30 @@ class ItemDetailViewModelTest {
     }
 
     @Test
+    fun `a keep-stocked ingredient below its minimum says so with the minimum, and clears when back above`() = runWithState {
+        val kept = chicken.copy(keepStockedMin = 500.0)
+        show(item(ingredient = kept, amount = 200.0).copy(lowOnStock = true))
+        assertEquals("500 g", loaded.lowOnStockMin)
+
+        show(item(ingredient = kept, amount = 600.0).copy(lowOnStock = false))
+        assertNull(loaded.lowOnStockMin)
+    }
+
+    @Test
+    fun `the minimum of a counted ingredient reads in its unit`() = runWithState {
+        show(item(ingredient = cans.copy(keepStockedMin = 6.0), amount = 2.0).copy(lowOnStock = true))
+
+        assertEquals("6 can", loaded.lowOnStockMin)
+    }
+
+    @Test
+    fun `an ingredient that isn't low has no running-low line`() = runWithState {
+        show(item(ingredient = cans.copy(keepStockedMin = 2.0), amount = 3.0))
+
+        assertNull(loaded.lowOnStockMin)
+    }
+
+    @Test
     fun `a leftover shows its portions and can't be opened`() = runWithState {
         show(leftover())
 

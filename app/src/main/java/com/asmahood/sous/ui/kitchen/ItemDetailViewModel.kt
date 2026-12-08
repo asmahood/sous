@@ -614,5 +614,8 @@ internal fun InventoryItemDetail.toView(today: LocalDate, useSoonWindowDays: Int
         useByUserSet = item.useByUserSet,
         openAction = openAction,
         ingredientId = item.ingredientId,
+        lowOnStockMin = ingredient?.keepStockedMin
+            ?.takeIf { lowOnStock && !isLeftover && level == null }
+            ?.let { formatAmount(it, ingredient.baseUnit, ingredient.eachUnitName) },
     )
 }
