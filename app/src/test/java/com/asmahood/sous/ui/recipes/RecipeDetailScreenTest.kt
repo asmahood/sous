@@ -89,6 +89,7 @@ class RecipeDetailScreenTest {
                         onConfirmDelete = { calls += "confirmDelete" },
                         onDismissDialog = { calls += "dismiss" },
                         onPortionsChange = { calls += "portions($it)" },
+                        onOpenHistory = { calls += "history($it)" },
                     ),
                 )
             }
@@ -264,6 +265,23 @@ class RecipeDetailScreenTest {
         composeRule.onNodeWithText("Mon 2 Nov 2026 · Lunch · 1 portion").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_detail_not_cooked)).assertDoesNotExist()
         composeRule.onNodeWithText("Show all", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a recipe never cooked has no See all in History`() {
+        show(recipe)
+        scrollTo(string(R.string.recipe_detail_not_cooked))
+        composeRule.onNodeWithText(string(R.string.recipe_detail_see_all_in_history)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `See all in History opens History for the recipe`() {
+        val entries = listOf(CookEntryView(1, today.minusDays(1), null, 2, null, emptyList()))
+        show(recipe.copy(cookHistory = CookHistoryView(1, entries)))
+        scrollTo(string(R.string.recipe_detail_see_all_in_history))
+        composeRule.onNodeWithText(string(R.string.recipe_detail_see_all_in_history)).performClick()
+
+        assertEquals(listOf("history(7)"), calls)
     }
 
     @Test

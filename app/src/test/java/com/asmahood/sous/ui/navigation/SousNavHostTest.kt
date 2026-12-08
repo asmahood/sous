@@ -28,11 +28,19 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.testing.HiltTestActivity
 import com.asmahood.sous.testing.registerHiltTestActivity
 import com.asmahood.sous.R
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performScrollToNode
+import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.recipe.MealFixtures
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.Rating
+import java.time.LocalDate
 import com.asmahood.sous.data.catalog.CatalogRepository
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.dao.CategoryDao
 import com.asmahood.sous.data.db.dao.IngredientDao
-import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.data.inventory.AddItemResult
@@ -51,6 +59,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import com.asmahood.sous.ui.theme.SousTheme
 import androidx.navigation.toRoute
@@ -98,6 +107,9 @@ class SousNavHostTest {
 
     @Inject
     lateinit var db: SousDatabase
+
+    @Inject
+    lateinit var kitchen: KitchenStateRepository
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
@@ -614,6 +626,48 @@ class SousNavHostTest {
         composeRule.onNode(title(R.string.title_cuisines_and_tags)).assertIsDisplayed()
     }
 
+    @Test
+    fun `debug builds open mark as cooked by deep link, and its undo shows where it returns`() {
+        val id = runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            val draft = RecipeDraft(
+                name = "Garlic chicken",
+                type = RecipeType.MAIN,
+                servings = 4,
+                lines = listOf(IngredientLineDraft("1 bulb garlic", garlic, 1.0, "bulb")),
+            )
+            val saved = (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
+            // The review reads the kitchen state, which follows the database a moment later.
+            kotlinx.coroutines.withTimeout(5_000) {
+                kitchen.state.first { state -> state?.snapshot?.recipe(saved) != null }
+            }
+            saved
+        }
+        composeRule.runOnUiThread {
+            navController.navigate(android.net.Uri.parse("$MARK_COOKED_DEEP_LINK?recipeId=$id&portions=2"))
+        }
+
+        waitForNode(title(R.string.cook_title))
+        assertEquals(MarkCooked(recipeId = id, portions = 2), navController.currentBackStackEntry?.toRoute<MarkCooked>())
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+        val confirm = hasText(string(R.string.cook_confirm)) and hasClickAction()
+        waitForNode(confirm)
+        composeRule.onNode(confirm).performClick()
+
+        waitForNode(hasText(string(R.string.cook_undo_msg, "Garlic chicken")))
+        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 5_000) { mealCount() == 1 }
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { mealCount() == 0 }
+    }
+
+    private fun mealCount(): Int = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM meal").use {
+        it.moveToFirst()
+        it.getInt(0)
+    }
+
     /** An inventory item and its catalog ingredient. */
     private data class AddedItem(val ingredientId: Long, val itemId: Long)
 
@@ -751,6 +805,48 @@ class SousNavHostTest {
         composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
         composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
     }
+
+    @Test
+    fun `history opens from today's top bar without the bottom bar and back returns to today`() {
+        composeRule.onNodeWithContentDescription(string(R.string.history_title)).performClick()
+
+        waitForNode(title(R.string.history_title))
+        assertEquals(History(), navController.currentBackStackEntry?.toRoute<History>())
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
+    }
+
+    @Test
+    fun `see all in history opens history filtered to the recipe, and back returns to the detail`() {
+        val id = openSavedRecipe()
+        val meals = MealFixtures(db)
+        runBlocking(Dispatchers.IO) {
+            db.runInTransaction {
+                val mealId = meals.meal(MealStatus.COOKED)
+                meals.dish(mealId, id, "Garlic chicken", DishRole.MAIN, Rating.UP)
+                meals.slot(mealId, LocalDate.now().minusDays(1))
+            }
+        }
+
+        val seeAll = hasText(string(R.string.recipe_detail_see_all_in_history))
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching { composeRule.onNode(hasScrollAction()).performScrollToNode(seeAll) }.isSuccess
+        }
+        composeRule.onNode(seeAll).performClick()
+
+        waitForNode(title(R.string.history_title))
+        assertEquals(History(recipeId = id), navController.currentBackStackEntry?.toRoute<History>())
+        // The recipe filter is set: its chip names the recipe, next to Clear all.
+        waitForNode(hasText(string(R.string.recipes_filter_clear_all)))
+        composeRule.onNode(hasText(string(R.string.rating_up))).assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(hasText("Garlic chicken") and isHeading()).assertIsDisplayed()
+    }
+
     // ---- Eat a portion (#43 AC2) ------------------------------------------------------------------
 
     /** Adds a leftover Chili of [portions] to the fridge, to use by tomorrow. */

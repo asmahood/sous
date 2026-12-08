@@ -45,8 +45,12 @@ import kotlinx.serialization.Serializable
 /** Edits [recipeId], or creates a new recipe when it is null. */
 @Serializable data class RecipeForm(val recipeId: Long? = null)
 
-/** Logs a cook, either of a planned meal ([mealId]) or of a recipe off-plan ([recipeId]). */
-@Serializable data class MarkCooked(val mealId: Long? = null, val recipeId: Long? = null)
+/**
+ * The Mark as cooked review (#41): a cook of recipe [recipeId] off-plan, or of planned meal
+ * [mealId] (its dishes; [recipeId] is then ignored). [portions] are the portions cooked: the
+ * recipe's servings, or the meal's portions, when null. One of [recipeId] and [mealId] is set.
+ */
+@Serializable data class MarkCooked(val recipeId: Long? = null, val portions: Int? = null, val mealId: Long? = null)
 
 @Serializable data object AddItem
 
@@ -79,7 +83,8 @@ import kotlinx.serialization.Serializable
  */
 @Serializable data class NewIngredient(val name: String = "")
 
-@Serializable data object History
+/** Every cook session (#173); with [recipeId], filtered to that recipe to start with. */
+@Serializable data class History(val recipeId: Long? = null)
 
 @Serializable data object Settings
 

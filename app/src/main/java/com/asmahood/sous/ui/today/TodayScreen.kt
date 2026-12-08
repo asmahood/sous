@@ -19,6 +19,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -75,6 +76,7 @@ fun TodayScreen(
     onOpenUseSoon: () -> Unit,
     onOpenItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenHistory: () -> Unit = {},
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -122,6 +124,7 @@ fun TodayScreen(
         onToggleExpanded = viewModel::onToggleExpanded,
         onOpenRecipe = onOpenRecipe,
         onNewRecipe = onNewRecipe,
+        onOpenHistory = onOpenHistory,
         modifier = modifier,
     )
 }
@@ -152,6 +155,8 @@ internal fun TodayScreen(
     onDismissRating: (Long) -> Unit = {},
     /** A rating is being saved: the card waits. */
     ratingBusy: Boolean = false,
+    /** The top bar's History action (#173). */
+    onOpenHistory: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -161,6 +166,11 @@ internal fun TodayScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.tab_today), modifier = Modifier.semantics { heading() }) },
+                actions = {
+                    IconButton(onClick = onOpenHistory) {
+                        Icon(painterResource(R.drawable.ic_history), contentDescription = stringResource(R.string.history_title))
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },

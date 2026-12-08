@@ -14,6 +14,7 @@
                 <data android:scheme="sous" />
                 <data android:host="cuisines-tags" />
                 <data android:host="recipes-using" />
+                <data android:host="mark-cooked" />
             </intent-filter>
         </activity>
     </application>

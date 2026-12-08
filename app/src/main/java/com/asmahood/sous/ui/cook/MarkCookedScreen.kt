@@ -1,0 +1,685 @@
+package com.asmahood.sous.ui.cook
+
+import android.content.res.Configuration
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
+import com.asmahood.sous.R
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.shelflife.UseByLabel
+import com.asmahood.sous.ui.ingredient.locationLabel
+import com.asmahood.sous.ui.kitchen.useByText
+import com.asmahood.sous.ui.theme.SousTheme
+import com.asmahood.sous.ui.theme.extendedColors
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
+
+/**
+ * The Mark as cooked review (full-screen route). [onDone] closes it: after saving (the shell
+ * offers the undo), when the meal turned out to be cooked or gone, or when the recipe is gone.
+ */
+@Composable
+fun MarkCookedScreen(
+    onClose: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: MarkCookedViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnDone by rememberUpdatedState(onDone)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val snackbarHostState = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    LaunchedEffect(state is MarkCookedUiState.Gone) {
+        if (state !is MarkCookedUiState.Gone) return@LaunchedEffect
+        lifecycle.withResumed {}
+        currentOnDone()
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                MarkCookedEvent.Done -> {
+                    lifecycle.withResumed {}
+                    currentOnDone()
+                }
+                MarkCookedEvent.Replanned ->
+                    launch { snackbarHostState.showSnackbar(resources.getString(R.string.cook_msg_replanned)) }
+                MarkCookedEvent.SaveFailed ->
+                    launch { snackbarHostState.showSnackbar(resources.getString(R.string.cook_msg_save_failed)) }
+            }
+        }
+    }
+    MarkCookedScreen(
+        state = state,
+        actions = MarkCookedActions(
+            onClose = onClose,
+            onCookedChange = viewModel::onCookedChange,
+            onEatenChange = viewModel::onEatenChange,
+            onLeftoversChange = viewModel::onLeftoversChange,
+            onToFreezerChange = viewModel::onToFreezerChange,
+            onEditAmount = viewModel::onEditAmount,
+            onAmountChange = viewModel::onAmountChange,
+            onResetAmount = viewModel::onResetAmount,
+            onDismissEdit = viewModel::onDismissEdit,
+            onOptionalUsedChange = viewModel::onOptionalUsedChange,
+            onStapleLevelChange = viewModel::onStapleLevelChange,
+            onConfirm = viewModel::onConfirm,
+            onUseOtherSlot = viewModel::onUseOtherSlot,
+            onDismissDialog = viewModel::onDismissDialog,
+        ),
+        snackbarHostState = snackbarHostState,
+        modifier = modifier,
+    )
+}
+
+internal data class MarkCookedActions(
+    val onClose: () -> Unit = {},
+    val onCookedChange: (Int) -> Unit = {},
+    val onEatenChange: (Int) -> Unit = {},
+    val onLeftoversChange: (Int) -> Unit = {},
+    val onToFreezerChange: (Int) -> Unit = {},
+    /** Opens the edit dialog for a line. */
+    val onEditAmount: (Long) -> Unit = {},
+    val onAmountChange: (Long, Double) -> Unit = { _, _ -> },
+    val onResetAmount: (Long) -> Unit = {},
+    val onDismissEdit: () -> Unit = {},
+    val onOptionalUsedChange: (Long, Boolean) -> Unit = { _, _ -> },
+    val onStapleLevelChange: (Long, Level?) -> Unit = { _, _ -> },
+    val onConfirm: () -> Unit = {},
+    val onUseOtherSlot: () -> Unit = {},
+    val onDismissDialog: () -> Unit = {},
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MarkCookedScreen(
+    state: MarkCookedUiState,
+    actions: MarkCookedActions,
+    modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+) {
+    val loaded = state as? MarkCookedUiState.Loaded
+    loaded?.editing?.let { EditAmountDialog(it, actions) }
+    loaded?.dialog?.let { CookDialogView(it, actions) }
+    Scaffold(
+        modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(stringResource(R.string.cook_title), modifier = Modifier.semantics { heading() })
+                        loaded?.let {
+                            Text(
+                                it.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = actions.onClose) {
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.action_close))
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (loaded != null) {
+                Surface(tonalElevation = 3.dp) {
+                    Button(
+                        onClick = actions.onConfirm,
+                        enabled = !loaded.saving,
+                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                    ) {
+                        Text(stringResource(R.string.cook_confirm))
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        if (loaded == null) {
+            Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Scaffold
+        }
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.padding(innerPadding),
+        ) {
+            item(key = "portions") { Portions(loaded, actions) }
+            ingredients(loaded, actions)
+            if (loaded.optional.isNotEmpty()) optional(loaded.optional, actions)
+            if (loaded.staples.isNotEmpty()) staples(loaded.staples, actions)
+            if (loaded.notDeducted.isNotEmpty()) notDeducted(loaded.notDeducted)
+        }
+    }
+}
+
+// ---- Portions ----
+
+@Composable
+private fun Portions(state: MarkCookedUiState.Loaded, actions: MarkCookedActions) {
+    val portions = state.portions
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionTitle(stringResource(R.string.cook_portions_title))
+        slotText(state)?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Stepper(stringResource(R.string.cook_portions_cooked), portions.cooked, 1, MarkCookedViewModel.MAX_PORTIONS, actions.onCookedChange)
+        if (portions.showLeftovers) {
+            Stepper(stringResource(R.string.cook_portions_eaten), portions.eaten, 0, portions.cooked, actions.onEatenChange)
+            Stepper(stringResource(R.string.cook_portions_leftovers), portions.leftovers, 0, portions.cooked, actions.onLeftoversChange)
+            if (portions.leftovers > 0) {
+                Stepper(stringResource(R.string.cook_portions_to_freezer), portions.toFreezer, 0, portions.leftovers, actions.onToFreezerChange)
+                Text(
+                    stringResource(R.string.cook_portions_split, portions.toFridge, portions.toFreezer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun slotText(state: MarkCookedUiState.Loaded): String? {
+    if (!state.portions.showLeftovers) return stringResource(R.string.cook_made_ahead)
+    val type = state.mealType ?: return null
+    return stringResource(
+        when {
+            state.planned && type == MealType.LUNCH -> R.string.cook_slot_planned_lunch
+            state.planned -> R.string.cook_slot_planned_dinner
+            type == MealType.LUNCH -> R.string.cook_slot_lunch
+            else -> R.string.cook_slot_dinner
+        },
+    )
+}
+
+@Composable
+private fun Stepper(label: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        IconButton(onClick = { onChange(value - 1) }, enabled = value > min) {
+            Icon(painterResource(R.drawable.ic_remove), contentDescription = stringResource(R.string.cook_portions_fewer, label))
+        }
+        val spoken = stringResource(R.string.cook_portions_value, label, value)
+        Text(
+            value.toString(),
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(min = 40.dp).semantics {
+                contentDescription = spoken
+                liveRegion = LiveRegionMode.Polite
+            },
+        )
+        IconButton(onClick = { onChange(value + 1) }, enabled = value < max) {
+            Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.cook_portions_more, label))
+        }
+    }
+}
+
+// ---- Ingredients ----
+
+private fun LazyListScope.ingredients(state: MarkCookedUiState.Loaded, actions: MarkCookedActions) {
+    item(key = "ingredients-title") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionTitle(stringResource(R.string.cook_section_ingredients))
+            Text(
+                stringResource(if (state.lines.isEmpty()) R.string.cook_ingredients_none else R.string.cook_ingredients_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    items(state.lines, key = { "line-${it.lineId}" }) { line ->
+        DeductLine(line, onClick = { actions.onEditAmount(line.lineId) })
+    }
+}
+
+@Composable
+private fun DeductLine(line: DeductLineView, onClick: () -> Unit, used: Boolean = true, trailing: @Composable (() -> Unit)? = null) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier.fillMaxWidth().clickable(enabled = used, onClick = onClick),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+            Text(line.text, style = MaterialTheme.typography.bodyLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val amount = if (used) {
+                    stringResource(R.string.cook_line_amount, line.amount)
+                } else {
+                    stringResource(R.string.cook_optional_would_use, line.amount)
+                }
+                Text(
+                    amount,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (used) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (line.edited) {
+                    Text(
+                        " · " + stringResource(R.string.cook_edited),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (used) {
+                    Icon(
+                        painterResource(R.drawable.ic_edit),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp).size(16.dp),
+                    )
+                }
+            }
+            if (line.allocations.isEmpty() && line.short != null && used) {
+                Text(
+                    stringResource(R.string.cook_none_in_stock),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            line.allocations.forEach { Allocation(it) }
+            if (used) {
+                line.short?.let {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painterResource(R.drawable.ic_error),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            stringResource(R.string.cook_short, it),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Allocation(allocation: AllocationView) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        val parts = listOfNotNull(
+            allocation.amount,
+            locationLabel(allocation.location),
+            allocation.useBy?.takeIf { allocation.source != AllocationSourceView.Expired }?.let { useByText(it) },
+        )
+        Text(
+            "• " + parts.joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        when (val source = allocation.source) {
+            AllocationSourceView.Expired -> Flag(
+                stringResource(R.string.cook_allocation_expired),
+                MaterialTheme.colorScheme.errorContainer,
+                MaterialTheme.colorScheme.onErrorContainer,
+            )
+            is AllocationSourceView.OtherMeal -> Flag(
+                stringResource(R.string.cook_allocation_other_meal, dayText(source.date), mealTypeLower(source.mealType)),
+                MaterialTheme.extendedColors.warning.colorContainer,
+                MaterialTheme.extendedColors.warning.onColorContainer,
+            )
+            AllocationSourceView.Free -> Unit
+        }
+        if (allocation.location == Location.FREEZER) {
+            Flag(
+                stringResource(R.string.cook_allocation_frozen),
+                MaterialTheme.colorScheme.secondaryContainer,
+                MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+        if (allocation.opens) {
+            Flag(
+                stringResource(R.string.cook_allocation_opens),
+                MaterialTheme.colorScheme.surfaceContainerHighest,
+                MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Flag(text: String, container: Color, content: Color) {
+    Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.small) {
+        Text(text, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+    }
+}
+
+// ---- Optional, staples, not deducted ----
+
+private fun LazyListScope.optional(lines: List<OptionalLineView>, actions: MarkCookedActions) {
+    item(key = "optional-title") { SectionTitle(stringResource(R.string.cook_section_optional)) }
+    items(lines, key = { "optional-${it.line.lineId}" }) { optional ->
+        val usedLabel = stringResource(R.string.cook_optional_used)
+        DeductLine(
+            optional.line,
+            onClick = { actions.onEditAmount(optional.line.lineId) },
+            used = optional.used,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(start = 8.dp)) {
+                Switch(
+                    checked = optional.used,
+                    onCheckedChange = { actions.onOptionalUsedChange(optional.line.lineId, it) },
+                    modifier = Modifier.semantics { contentDescription = "$usedLabel: ${optional.line.name}" },
+                )
+                Text(usedLabel, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+private fun LazyListScope.staples(staples: List<StapleView>, actions: MarkCookedActions) {
+    item(key = "staples-title") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionTitle(stringResource(R.string.cook_section_staples))
+            Text(
+                stringResource(R.string.cook_staples_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    items(staples, key = { "staple-${it.ingredientId}" }) { staple -> Staple(staple, actions) }
+}
+
+@Composable
+private fun Staple(staple: StapleView, actions: MarkCookedActions) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text(staple.name, style = MaterialTheme.typography.bodyLarge)
+            val current = staple.current
+            Text(
+                if (current == null) {
+                    stringResource(R.string.cook_staple_not_in_stock)
+                } else {
+                    stringResource(R.string.cook_staple_now, levelLabel(current))
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = when (current) {
+                    null, Level.OUT -> MaterialTheme.colorScheme.error
+                    Level.LOW -> MaterialTheme.extendedColors.warning.color
+                    Level.FULL -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+        if (staple.current != null) {
+            listOf(Level.LOW, Level.OUT).forEach { level ->
+                val selected = staple.chosen == level
+                FilterChip(
+                    selected = selected,
+                    onClick = { actions.onStapleLevelChange(staple.ingredientId, if (selected) null else level) },
+                    label = { Text(levelLabel(level)) },
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun LazyListScope.notDeducted(lines: List<NotDeductedView>) {
+    item(key = "not-deducted-title") { SectionTitle(stringResource(R.string.cook_section_not_deducted)) }
+    items(lines.withIndex().toList(), key = { "skipped-${it.index}" }) { (_, line) ->
+        Column {
+            Text(line.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(if (line.toTaste) R.string.cook_to_taste else R.string.cook_unconverted),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+// ---- Dialogs ----
+
+@Composable
+private fun EditAmountDialog(edit: EditAmountView, actions: MarkCookedActions) {
+    var text by rememberSaveable(edit.lineId) { mutableStateOf(plainNumber(edit.amount)) }
+    val amount = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+    AlertDialog(
+        onDismissRequest = actions.onDismissEdit,
+        title = { Text(stringResource(R.string.cook_edit_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(edit.text, style = MaterialTheme.typography.bodyLarge)
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text(stringResource(R.string.cook_edit_amount)) },
+                    suffix = edit.unit.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+                    isError = amount == null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+                Text(
+                    stringResource(R.string.cook_edit_recipe, edit.recipeAmountText),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = { actions.onResetAmount(edit.lineId) }) {
+                    Text(stringResource(R.string.cook_edit_reset))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { amount?.let { actions.onAmountChange(edit.lineId, it) } }, enabled = amount != null) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = actions.onDismissEdit) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+@Composable
+private fun CookDialogView(dialog: CookDialog, actions: MarkCookedActions) {
+    when (dialog) {
+        is CookDialog.SlotTaken -> AlertDialog(
+            onDismissRequest = actions.onDismissDialog,
+            title = { Text(stringResource(R.string.cook_slot_taken_title, mealTypeLower(dialog.taken))) },
+            text = { Text(stringResource(R.string.cook_slot_taken_body, mealTypeLower(dialog.taken), mealTypeLower(dialog.other))) },
+            confirmButton = {
+                TextButton(onClick = actions.onUseOtherSlot) {
+                    Text(stringResource(R.string.cook_slot_taken_confirm, mealTypeLower(dialog.other)))
+                }
+            },
+            dismissButton = { TextButton(onClick = actions.onDismissDialog) { Text(stringResource(R.string.action_cancel)) } },
+        )
+        CookDialog.NoFreeSlot, CookDialog.AlreadyCooked, CookDialog.MealNotFound -> AlertDialog(
+            onDismissRequest = actions.onDismissDialog,
+            text = {
+                Text(
+                    stringResource(
+                        when (dialog) {
+                            CookDialog.AlreadyCooked -> R.string.cook_already_cooked
+                            CookDialog.MealNotFound -> R.string.cook_meal_not_found
+                            else -> R.string.cook_no_free_slot
+                        },
+                    ),
+                )
+            },
+            confirmButton = { TextButton(onClick = actions.onDismissDialog) { Text(stringResource(R.string.action_ok)) } },
+        )
+    }
+}
+
+// ---- Helpers ----
+
+@Composable
+private fun SectionTitle(text: String) {
+    Column {
+        Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        HorizontalDivider(Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
+private fun levelLabel(level: Level): String = stringResource(
+    when (level) {
+        Level.FULL -> R.string.level_full
+        Level.LOW -> R.string.level_low
+        Level.OUT -> R.string.level_out
+    },
+)
+
+@Composable
+private fun mealTypeLower(type: MealType): String = stringResource(
+    when (type) {
+        MealType.LUNCH -> R.string.meal_type_lunch_lower
+        MealType.DINNER -> R.string.meal_type_dinner_lower
+    },
+)
+
+/** A weekday ("Fri"). */
+@Composable
+private fun dayText(date: LocalDate): String =
+    date.format(DateTimeFormatter.ofPattern("EEE", LocalConfiguration.current.locales[0]))
+
+/** [value] for the edit field: up to 2 decimals, no trailing zeros. */
+internal fun plainNumber(value: Double): String =
+    BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+// ---- Previews ----
+
+private val previewState = MarkCookedUiState.Loaded(
+    title = "Chicken stew",
+    mealType = MealType.DINNER,
+    planned = false,
+    portions = PortionsView(cooked = 6, eaten = 4, leftovers = 2, toFreezer = 1, showLeftovers = true),
+    lines = listOf(
+        DeductLineView(
+            lineId = 1,
+            name = "Chicken thighs",
+            text = "900 g chicken thighs",
+            amount = "900 g",
+            edited = false,
+            allocations = listOf(
+                AllocationView("600 g", Location.FRIDGE, UseByLabel.of(LocalDate.of(2026, 12, 9), LocalDate.of(2026, 12, 8)), AllocationSourceView.Free, false),
+                AllocationView(
+                    "300 g",
+                    Location.FREEZER,
+                    null,
+                    AllocationSourceView.OtherMeal(LocalDate.of(2026, 12, 11), MealType.DINNER),
+                    true,
+                ),
+            ),
+            short = null,
+        ),
+        DeductLineView(
+            lineId = 2,
+            name = "Canned tomatoes",
+            text = "3 canned tomatoes",
+            amount = "2",
+            edited = true,
+            allocations = listOf(AllocationView("1", Location.PANTRY, null, AllocationSourceView.Expired, false)),
+            short = "1",
+        ),
+    ),
+    optional = listOf(
+        OptionalLineView(
+            DeductLineView(3, "Sour cream", "100 ml sour cream (optional)", "100 ml", false, emptyList(), "100 ml"),
+            used = false,
+        ),
+    ),
+    staples = listOf(
+        StapleView(10, "Salt", Level.FULL, null),
+        StapleView(11, "Olive oil", Level.LOW, Level.OUT),
+        StapleView(12, "Cumin", null, null),
+    ),
+    notDeducted = listOf(NotDeductedView("Pepper, to taste", toTaste = true)),
+)
+
+@Preview(name = "Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Light", uiMode = Configuration.UI_MODE_NIGHT_NO)
+@Composable
+private fun MarkCookedScreenPreview() {
+    SousTheme {
+        MarkCookedScreen(state = previewState, actions = MarkCookedActions())
+    }
+}

@@ -100,6 +100,19 @@ data class RecipeCook(
     val pairedWith: List<String>,
 )
 
+/**
+ * One cooked meal, for the History screen: [mealId] cooked on [date] in its [mealType] slot (null
+ * when it has no cook slot) for [portions], with its [dishes], main first, then sides, then
+ * seasonings, each in dish order. Dishes keep the name they were cooked under.
+ */
+data class CookSession(
+    val mealId: Long,
+    val date: LocalDate,
+    val mealType: MealType?,
+    val portions: Int,
+    val dishes: List<MealDish>,
+)
+
 /** A recipe's cook history. */
 data class RecipeHistory(
     val timesCooked: Int,
