@@ -175,3 +175,17 @@ class InventoryFixture(val now: Instant = Instant.parse("2026-12-02T18:00:00Z"))
 fun AddItemResult.outcome(): AddOutcome = (this as AddItemResult.Added).outcome
 
 fun AddItemResult.problem(): AddProblem = (this as AddItemResult.Invalid).problem
+
+/** Stands for any saved action id (a fresh UUID) in an expected result; see `anyAction`. */
+const val ANY_ACTION = "<any action>"
+
+/** This result with a saved action id replaced by [ANY_ACTION], to compare with an expected result. */
+fun AdjustResult.anyAction(): AdjustResult = if (this is AdjustResult.Updated) copy(actionId = actionId?.let { ANY_ACTION }) else this
+
+fun SetUseByResult.anyAction(): SetUseByResult = if (this is SetUseByResult.Updated) copy(actionId = actionId?.let { ANY_ACTION }) else this
+
+fun MoveResult.anyAction(): MoveResult = if (this is MoveResult.Moved) copy(actionId = ANY_ACTION) else this
+
+fun MarkOpenedResult.anyAction(): MarkOpenedResult = if (this is MarkOpenedResult.Opened) copy(actionId = ANY_ACTION) else this
+
+fun AddItemsResult.anyAction(): AddItemsResult = if (this is AddItemsResult.Added) copy(actionId = ANY_ACTION) else this

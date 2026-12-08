@@ -56,7 +56,7 @@ class AdjustItemTest {
 
         val result = f.repository.setAmount(id, 1.2, "kg")
 
-        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertEquals(before.copy(amount = 1200.0), f.item(id))
         val event = f.events(id).last()
         assertEquals(EventType.ADJUST, event.type)
@@ -97,7 +97,7 @@ class AdjustItemTest {
 
         val result = f.repository.setAmount(id, 0.0, "cup")
 
-        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id))
         val event = f.lastEvent()
         assertEquals(EventType.ADJUST, event.type)
@@ -112,7 +112,7 @@ class AdjustItemTest {
 
         val result = f.repository.setAmount(id, 0.5, "kg")
 
-        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = null), result)
         assertEquals(1, f.count("inventory_event"))
     }
 
@@ -125,7 +125,7 @@ class AdjustItemTest {
 
         val result = f.repository.useSome(id, 0.25, "kg")
 
-        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertEquals(before.copy(amount = 750.0), f.item(id))
         val event = f.events(id).last()
         assertEquals(EventType.USE, event.type)
@@ -140,7 +140,7 @@ class AdjustItemTest {
 
         val result = f.repository.useSome(id, 500.0, "g")
 
-        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id))
         assertEquals(-300.0, f.lastEvent().amountDelta!!, 1e-9)
     }
@@ -151,7 +151,7 @@ class AdjustItemTest {
 
         val result = f.repository.useSome(id, 3.0, "clove")
 
-        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id))
     }
 
@@ -184,7 +184,7 @@ class AdjustItemTest {
 
         val result = f.repository.useAll(id)
 
-        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id))
         val event = f.lastEvent()
         assertEquals(EventType.USE, event.type)
@@ -204,7 +204,7 @@ class AdjustItemTest {
 
         val result = f.repository.setLevel(id, Level.LOW)
 
-        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertEquals(before.copy(level = Level.LOW), f.item(id))
         val event = f.events(id).last()
         assertEquals(EventType.ADJUST, event.type)

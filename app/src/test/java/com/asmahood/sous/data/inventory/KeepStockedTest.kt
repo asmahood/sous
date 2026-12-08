@@ -44,7 +44,7 @@ class KeepStockedTest {
 
         val result = f.repository.useSome(fridge, 200.0, "g")
 
-        assertEquals(AdjustResult.Updated(fridge, removed = false, lowOnStock = true), result)
+        assertEquals(AdjustResult.Updated(fridge, removed = false, lowOnStock = true, actionId = ANY_ACTION), result.anyAction())
         val entries = chickenEntries()
         assertEquals(2, entries.size)
         assertTrue(entries.all { it.lowOnStock })
@@ -67,7 +67,7 @@ class KeepStockedTest {
     fun `using the last batch reports low`() = runTest {
         val id = addChicken(600.0, Location.FRIDGE)
 
-        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = true), f.repository.useAll(id))
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = true, actionId = ANY_ACTION), f.repository.useAll(id).anyAction())
     }
 
     @Test

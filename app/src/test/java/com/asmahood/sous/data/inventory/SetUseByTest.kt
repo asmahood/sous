@@ -35,7 +35,7 @@ class SetUseByTest {
         val before = f.item(id)!!
         val date = f.today.plusDays(5)
 
-        assertEquals(SetUseByResult.Updated, f.repository.setUseBy(id, date))
+        assertEquals(SetUseByResult.Updated(ANY_ACTION), f.repository.setUseBy(id, date).anyAction())
 
         val after = f.item(id)!!
         assertEquals(before.copy(useBy = date, useByUserSet = true), after)
@@ -56,8 +56,8 @@ class SetUseByTest {
         val leftover = f.leftover()
         val date = f.today.plusDays(1)
 
-        assertEquals(SetUseByResult.Updated, f.repository.setUseBy(oil, date))
-        assertEquals(SetUseByResult.Updated, f.repository.setUseBy(leftover, date))
+        assertEquals(SetUseByResult.Updated(ANY_ACTION), f.repository.setUseBy(oil, date).anyAction())
+        assertEquals(SetUseByResult.Updated(ANY_ACTION), f.repository.setUseBy(leftover, date).anyAction())
 
         for (id in listOf(oil, leftover)) {
             val item = f.item(id)!!
@@ -83,7 +83,7 @@ class SetUseByTest {
         f.repository.setUseBy(id, f.today.plusDays(5))
         val events = f.events(id)
 
-        assertEquals(SetUseByResult.Updated, f.repository.setUseBy(id, f.today.plusDays(5)))
+        assertEquals(SetUseByResult.Updated(actionId = null), f.repository.setUseBy(id, f.today.plusDays(5)))
 
         assertEquals(events, f.events(id))
     }

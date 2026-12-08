@@ -68,7 +68,7 @@ class ThrowOutTest {
 
         val result = f.repository.throwOut(id, DiscardReason.SPOILED)
 
-        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id))
         val event = f.lastEvent()
         assertEquals(EventType.DISCARD, event.type)
@@ -89,7 +89,7 @@ class ThrowOutTest {
 
         val result = f.repository.throwOut(id, DiscardReason.EXPIRED, 0.25, "kg")
 
-        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertEquals(750.0, checkNotNull(f.item(id)?.amount), 1e-9)
         val event = f.events(id).last()
         assertEquals(EventType.DISCARD, event.type)
@@ -125,7 +125,7 @@ class ThrowOutTest {
 
         val result = f.repository.throwOut(id, DiscardReason.SPOILED, 1.0, "kg")
 
-        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id))
         assertEquals(-200.0, checkNotNull(f.lastEvent().amountDelta), 1e-9)
     }
@@ -136,7 +136,7 @@ class ThrowOutTest {
 
         val result = f.repository.throwOut(id, DiscardReason.SPOILED, 3.0, "clove")
 
-        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id))
     }
 
@@ -156,8 +156,8 @@ class ThrowOutTest {
         f.keepStocked(f.chicken, 300.0)
         val id = addChicken(grams = 500.0)
 
-        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false), f.repository.throwOut(id, DiscardReason.SPOILED, 100.0, "g"))
-        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = true), f.repository.throwOut(id, DiscardReason.SPOILED, 200.0, "g"))
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = ANY_ACTION), f.repository.throwOut(id, DiscardReason.SPOILED, 100.0, "g").anyAction())
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = true, actionId = ANY_ACTION), f.repository.throwOut(id, DiscardReason.SPOILED, 200.0, "g").anyAction())
     }
 
     // Level items
@@ -168,7 +168,7 @@ class ThrowOutTest {
 
         val result = f.repository.throwOut(id, DiscardReason.EXPIRED)
 
-        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertEquals(Level.OUT, f.item(id)?.level)
         val event = f.events(id).last()
         assertEquals(EventType.DISCARD, event.type)
@@ -187,7 +187,7 @@ class ThrowOutTest {
 
         val result = f.repository.throwOut(id, DiscardReason.EXPIRED)
 
-        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = null), result)
         assertEquals(1, f.count("inventory_event"))
     }
 
@@ -199,7 +199,7 @@ class ThrowOutTest {
 
         val result = f.repository.throwOut(id, DiscardReason.SPOILED)
 
-        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id))
         val event = f.lastEvent()
         assertEquals(EventType.DISCARD, event.type)
@@ -217,7 +217,7 @@ class ThrowOutTest {
 
         val result = f.repository.throwOut(id, DiscardReason.OTHER, 1.0)
 
-        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = false, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertEquals(2.0, checkNotNull(f.item(id)?.amount), 1e-9)
         assertEquals(-1.0, checkNotNull(f.events(id).last().amountDelta), 1e-9)
     }
@@ -228,7 +228,7 @@ class ThrowOutTest {
 
         val result = f.repository.throwOut(id, DiscardReason.EXPIRED, 5.0)
 
-        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false), result)
+        assertEquals(AdjustResult.Updated(id, removed = true, lowOnStock = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id))
         assertEquals(-2.0, checkNotNull(f.lastEvent().amountDelta), 1e-9)
     }

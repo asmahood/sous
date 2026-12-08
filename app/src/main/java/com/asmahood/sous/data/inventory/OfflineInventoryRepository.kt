@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.InventoryEventEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
+import com.asmahood.sous.data.db.mapper.toEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.db.relation.InventoryListRow
 import com.asmahood.sous.data.recipe.RecipeDefaults
@@ -86,7 +87,7 @@ class OfflineInventoryRepository @Inject constructor(
 
     override suspend fun addItem(add: InventoryAdd): AddItemResult =
         when (val result = addItems(listOf(add))) {
-            is AddItemsResult.Added -> AddItemResult.Added(result.outcomes.single())
+            is AddItemsResult.Added -> AddItemResult.Added(result.outcomes.single(), result.actionId)
             is AddItemsResult.Invalid -> AddItemResult.Invalid(result.problems.values.single())
         }
 
@@ -106,21 +107,22 @@ class OfflineInventoryRepository @Inject constructor(
                 .toMap()
             if (problems.isNotEmpty()) return@withTransaction AddItemsResult.Invalid(problems)
 
-            val actionId = UUID.randomUUID().toString()
+            val actionId = newActionId()
             val written = resolved.map { write((it as Resolved.Ready).item, now) }
             eventDao.insertAll(written.map { it.event(now, actionId) })
-            AddItemsResult.Added(written.map { it.outcome })
+            AddItemsResult.Added(written.map { it.outcome }, actionId)
         }
     }
 
     override suspend fun setUseBy(itemId: Long, useBy: LocalDate): SetUseByResult = db.withTransaction {
         val item = itemDao.getById(itemId) ?: return@withTransaction SetUseByResult.ItemNotFound
-        if (item.useBy == useBy && item.useByUserSet) return@withTransaction SetUseByResult.Updated
+        if (item.useBy == useBy && item.useByUserSet) return@withTransaction SetUseByResult.Updated(actionId = null)
         val now = clock.instant()
+        val actionId = newActionId()
         val updated = item.copy(useBy = useBy, useByUserSet = true)
         itemDao.update(updated)
-        eventDao.insertAll(listOf(updated.event(EventType.ADJUST, now, newActionId(), before = item)))
-        SetUseByResult.Updated
+        eventDao.insertAll(listOf(updated.event(EventType.ADJUST, now, actionId, before = item)))
+        SetUseByResult.Updated(actionId)
     }
 
     override suspend fun markOpened(itemId: Long, amount: Double?): MarkOpenedResult {
@@ -157,16 +159,16 @@ class OfflineInventoryRepository @Inject constructor(
                             now = now,
                             actionId = actionId,
                         )
-                        return@withTransaction MarkOpenedResult.Opened(target.id, checkNotNull(merged.useBy), target.location)
+                        return@withTransaction MarkOpenedResult.Opened(target.id, checkNotNull(merged.useBy), target.location, actionId)
                     }
                 amount != null && batchAmount != null && amount < batchAmount -> {
                     val partId = splitPart(item, opened, amount, EventType.OPEN, now, actionId)
-                    return@withTransaction MarkOpenedResult.Opened(partId, estimate.useBy, moveTo)
+                    return@withTransaction MarkOpenedResult.Opened(partId, estimate.useBy, moveTo, actionId)
                 }
             }
             itemDao.update(opened)
             eventDao.insertAll(listOf(opened.event(EventType.OPEN, now, actionId, before = item)))
-            MarkOpenedResult.Opened(item.id, estimate.useBy, moveTo)
+            MarkOpenedResult.Opened(item.id, estimate.useBy, moveTo, actionId)
         }
     }
 
@@ -285,7 +287,7 @@ class OfflineInventoryRepository @Inject constructor(
                     moved
                 }
             }
-            MoveResult.Moved(result.id, result.useBy, wasPastUseBy)
+            MoveResult.Moved(result.id, result.useBy, wasPastUseBy, actionId)
         }
     }
 
@@ -293,6 +295,45 @@ class OfflineInventoryRepository @Inject constructor(
      * The use-by of [item] moved to [to] on [today], estimated (not user-set); null when there is
      * no estimate there and the user must enter one.
      */
+    override suspend fun undo(actionId: String): UndoResult = db.withTransaction {
+        val events = eventDao.getForAction(actionId)
+        if (events.isEmpty()) return@withTransaction UndoResult.NotFound
+        // Only an event written before schema version 2 can have neither: it created an item that a
+        // later action has since deleted (which cleared its id).
+        val itemIds = events.map { it.inventoryItemId ?: it.itemSnapshot?.id ?: return@withTransaction UndoResult.Superseded }
+        val touched = itemIds.toSet()
+        val later = eventDao.getAfter(events.maxOf { it.id })
+        if (later.any { it.inventoryItemId in touched || it.itemSnapshot?.id in touched }) {
+            return@withTransaction UndoResult.Superseded
+        }
+
+        // Each item goes back to how it was before the action's first event about it: that event's
+        // snapshot, or gone when that event created it (a later event in the same action may have
+        // changed it again, like a bulk add updating a level item it added).
+        val restores = events.zip(itemIds).distinctBy { (_, itemId) -> itemId }.map { (event, itemId) ->
+            val snapshot = event.itemSnapshot?.toEntity()
+            val current = itemDao.getById(itemId)
+            val ingredientGone = snapshot?.ingredientId?.let { ingredientDao.getById(it) == null } ?: false
+            if (current == null && ingredientGone) return@withTransaction UndoResult.Superseded
+            current to snapshot
+        }
+        restores.forEach { (current, snapshot) ->
+            when {
+                snapshot == null -> current?.let { itemDao.delete(it) }
+                current == null -> itemDao.insert(withExistingParents(snapshot))
+                else -> itemDao.update(withExistingParents(snapshot))
+            }
+        }
+        eventDao.deleteForAction(actionId)
+        UndoResult.Undone
+    }
+
+    /** [item] with its meal and recipe cleared if they were deleted since, like their foreign keys do. */
+    private suspend fun withExistingParents(item: InventoryItemEntity): InventoryItemEntity = item.copy(
+        mealId = item.mealId?.takeIf { itemDao.mealExists(it) },
+        recipeId = item.recipeId?.takeIf { itemDao.recipeExists(it) },
+    )
+
     private suspend fun moveUseBy(item: InventoryItemEntity, ingredient: Ingredient?, to: Location, today: LocalDate): MoveUseBy? {
         if (ingredient == null) {
             val days = when (to) {
@@ -348,17 +389,23 @@ class OfflineInventoryRepository @Inject constructor(
                 is Change.To -> result.item.let { if (it.amount != null && it.amount < EMPTY) it.copy(amount = 0.0) else it }
             }
             if (after == item) {
-                return@withTransaction AdjustResult.Updated(item.id, removed = false, lowOnStock = ingredient?.let { lowOnStock(it) } ?: false)
+                return@withTransaction AdjustResult.Updated(
+                    item.id,
+                    removed = false,
+                    lowOnStock = ingredient?.let { lowOnStock(it) } ?: false,
+                    actionId = null,
+                )
             }
             val now = clock.instant()
             val wasUseSoon = UseByStatus.of(item.useBy, LocalDate.now(clock), useSoonWindowDays) == UseByStatus.USE_SOON
             val amountDelta = item.amount?.let { checkNotNull(after.amount) - it }
+            val actionId = newActionId()
             eventDao.insertAll(
                 listOf(
                     after.event(
                         type,
                         now,
-                        newActionId(),
+                        actionId,
                         before = item,
                         amountDelta = amountDelta,
                         wasUseSoon = wasUseSoon,
@@ -368,7 +415,7 @@ class OfflineInventoryRepository @Inject constructor(
             )
             val removed = after.amount == 0.0
             if (removed) itemDao.delete(item) else itemDao.update(after)
-            AdjustResult.Updated(item.id, removed, ingredient?.let { lowOnStock(it) } ?: false)
+            AdjustResult.Updated(item.id, removed, ingredient?.let { lowOnStock(it) } ?: false, actionId)
         }
     }
 

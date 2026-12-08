@@ -95,7 +95,7 @@ class ForeignKeyTest {
     }
 
     @Test
-    fun `events outlive their inventory item and ingredient`() {
+    fun `events outlive their inventory item and ingredient, keeping the item id`() {
         insertItem(kind = "INGREDIENT", column = "ingredient_id", id = ingredientId, amount = 1.0, level = null)
         sql.execSQL(
             "INSERT INTO inventory_event (occurred_at, type, inventory_item_id, ingredient_id, was_use_soon, action_id) " +
@@ -107,7 +107,7 @@ class ForeignKeyTest {
 
         assertEquals(
             1L,
-            count("SELECT COUNT(*) FROM inventory_event WHERE inventory_item_id IS NULL AND ingredient_id IS NULL"),
+            count("SELECT COUNT(*) FROM inventory_event WHERE inventory_item_id = 1 AND ingredient_id IS NULL"),
         )
     }
 

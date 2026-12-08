@@ -42,7 +42,7 @@ class MarkOpenedTest {
 
         val result = f.repository.markOpened(id)
 
-        assertEquals(MarkOpenedResult.Opened(id, f.today.plusDays(14), Location.FRIDGE), result)
+        assertEquals(MarkOpenedResult.Opened(id, f.today.plusDays(14), Location.FRIDGE, actionId = ANY_ACTION), result.anyAction())
         val after = f.item(id)!!
         assertEquals(
             before.copy(location = Location.FRIDGE, useBy = f.today.plusDays(14), openedAt = f.now),
@@ -65,7 +65,7 @@ class MarkOpenedTest {
 
         val result = f.repository.markOpened(id)
 
-        assertEquals(MarkOpenedResult.Opened(id, f.today.plusDays(14), movedTo = null), result)
+        assertEquals(MarkOpenedResult.Opened(id, f.today.plusDays(14), movedTo = null, actionId = ANY_ACTION), result.anyAction())
         assertEquals(Location.FRIDGE, f.item(id)!!.location)
         val event = f.events(id).last()
         assertNull(event.locationFrom)
@@ -79,7 +79,7 @@ class MarkOpenedTest {
 
         val result = f.repository.markOpened(id)
 
-        assertEquals(MarkOpenedResult.Opened(id, f.today.plusDays(3), Location.FRIDGE), result)
+        assertEquals(MarkOpenedResult.Opened(id, f.today.plusDays(3), Location.FRIDGE, actionId = ANY_ACTION), result.anyAction())
         assertEquals(f.today.plusDays(3), f.item(id)!!.useBy)
     }
 
@@ -199,8 +199,8 @@ class MarkOpenedTest {
         val wholeResult = f.repository.markOpened(whole, amount = 3.0)
         val moreResult = f.repository.markOpened(more, amount = 5.0)
 
-        assertEquals(MarkOpenedResult.Opened(whole, f.today.plusDays(5), Location.FRIDGE), wholeResult)
-        assertEquals(MarkOpenedResult.Opened(more, f.today.plusDays(5), Location.FRIDGE), moreResult)
+        assertEquals(MarkOpenedResult.Opened(whole, f.today.plusDays(5), Location.FRIDGE, actionId = ANY_ACTION), wholeResult.anyAction())
+        assertEquals(MarkOpenedResult.Opened(more, f.today.plusDays(5), Location.FRIDGE, actionId = ANY_ACTION), moreResult.anyAction())
         assertEquals(listOf(3.0, 2.0), f.items(f.cannedTomatoes).map { it.amount })
         assertEquals(2, f.items(f.cannedTomatoes).size)
     }
@@ -211,7 +211,7 @@ class MarkOpenedTest {
 
         val result = f.repository.markOpened(id, amount = 1.0)
 
-        assertEquals(MarkOpenedResult.Opened(id, f.today.plusDays(30), Location.FRIDGE), result)
+        assertEquals(MarkOpenedResult.Opened(id, f.today.plusDays(30), Location.FRIDGE, actionId = ANY_ACTION), result.anyAction())
         val item = f.items(f.soySauce).single()
         assertEquals(Location.FRIDGE, item.location)
         assertEquals(Level.LOW, item.level)
@@ -227,7 +227,7 @@ class MarkOpenedTest {
 
         val result = f.repository.markOpened(pantry)
 
-        assertEquals(MarkOpenedResult.Opened(fridge, f.today.plusDays(30), Location.FRIDGE), result)
+        assertEquals(MarkOpenedResult.Opened(fridge, f.today.plusDays(30), Location.FRIDGE, actionId = ANY_ACTION), result.anyAction())
         assertEquals(
             listOf(fridgeBefore.copy(level = Level.LOW, useBy = f.today.plusDays(30), openedAt = f.now)),
             f.items(f.soySauce),
@@ -238,7 +238,7 @@ class MarkOpenedTest {
         val events = f.actionEvents(adjust.actionId)
         assertEquals(listOf(EventType.OPEN, EventType.ADJUST), events.map { it.type })
         val open = events.first()
-        assertNull(open.inventoryItemId)
+        assertEquals(pantry, open.inventoryItemId)
         assertEquals(f.soySauce, open.ingredientId)
         assertEquals(pantryBefore.toModel(), open.itemSnapshot)
         assertEquals(Location.PANTRY, open.locationFrom)

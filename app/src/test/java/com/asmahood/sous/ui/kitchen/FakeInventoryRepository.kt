@@ -11,6 +11,7 @@ import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.MoveResult
 import com.asmahood.sous.data.inventory.SetUseByResult
+import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
@@ -23,7 +24,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
  * list) and single items from flows the test emits into.
  * [addItem] records the add in [adds] and returns what [onAdd] gives (added as a new batch by
  * default); [addItems] records the list in [batches] and returns what [onAddItems] gives;
- * [setUseBy] and [markOpened] record their calls and return [onSetUseBy] / [onMarkOpened].
+ * [setUseBy], [markOpened] and [undo] record their calls and return [onSetUseBy] / [onMarkOpened] /
+ * [onUndo].
  */
 class FakeInventoryRepository : InventoryRepository {
 
@@ -48,7 +50,7 @@ class FakeInventoryRepository : InventoryRepository {
     val adds = mutableListOf<InventoryAdd>()
 
     /** The result of each [addItem]; throw from it to fail the save. */
-    var onAdd: (InventoryAdd) -> AddItemResult = { AddItemResult.Added(AddOutcome.NewBatch(adds.size.toLong())) }
+    var onAdd: (InventoryAdd) -> AddItemResult = { AddItemResult.Added(AddOutcome.NewBatch(adds.size.toLong()), ACTION_ID) }
 
     override suspend fun addItem(add: InventoryAdd): AddItemResult {
         adds += add
@@ -60,7 +62,7 @@ class FakeInventoryRepository : InventoryRepository {
 
     /** The result of each [addItems]; throw from it to fail the save. */
     var onAddItems: (List<InventoryAdd>) -> AddItemsResult = { list ->
-        AddItemsResult.Added(list.indices.map { AddOutcome.NewBatch(it + 1L) })
+        AddItemsResult.Added(list.indices.map { AddOutcome.NewBatch(it + 1L) }, ACTION_ID)
     }
 
     override suspend fun addItems(adds: List<InventoryAdd>): AddItemsResult {
@@ -78,7 +80,7 @@ class FakeInventoryRepository : InventoryRepository {
     /** Calls to [setUseBy], in order. */
     val useBys = mutableListOf<Pair<Long, LocalDate>>()
 
-    var onSetUseBy: (Long, LocalDate) -> SetUseByResult = { _, _ -> SetUseByResult.Updated }
+    var onSetUseBy: (Long, LocalDate) -> SetUseByResult = { _, _ -> SetUseByResult.Updated(ACTION_ID) }
 
     override suspend fun setUseBy(itemId: Long, useBy: LocalDate): SetUseByResult {
         useBys += itemId to useBy
@@ -95,6 +97,16 @@ class FakeInventoryRepository : InventoryRepository {
         return onMarkOpened(itemId, amount)
     }
 
+    /** Calls to [undo], in order. */
+    val undos = mutableListOf<String>()
+
+    var onUndo: (String) -> UndoResult = { UndoResult.Undone }
+
+    override suspend fun undo(actionId: String): UndoResult {
+        undos += actionId
+        return onUndo(actionId)
+    }
+
     // Not used by the Kitchen tab yet.
     override suspend fun setAmount(itemId: Long, amount: Double, unit: String?): AdjustResult = unused()
     override suspend fun useSome(itemId: Long, amount: Double, unit: String?): AdjustResult = unused()
@@ -106,4 +118,9 @@ class FakeInventoryRepository : InventoryRepository {
         unused()
 
     private fun unused(): Nothing = throw UnsupportedOperationException("not used by these tests")
+
+    companion object {
+        /** The action id of every saved result by default. */
+        const val ACTION_ID = "action-1"
+    }
 }

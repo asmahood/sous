@@ -74,7 +74,7 @@ class ItemDetailViewModel @Inject constructor(
     /** Sets the item's use-by to [date], marked as set by the user. */
     fun onSetUseBy(date: LocalDate) = write {
         when (inventory.setUseBy(itemId.value, date)) {
-            SetUseByResult.Updated -> Unit
+            is SetUseByResult.Updated -> Unit
             SetUseByResult.ItemNotFound -> _messages.send(ItemDetailMessage.ItemGone)
         }
     }
