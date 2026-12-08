@@ -27,6 +27,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,7 +55,8 @@ class OfflineCookRepository @Inject constructor(
         val settings = settingsRepository.settings.first()
 
         return db.withTransaction {
-            val now = clock.instant()
+            // As stored (epoch millis), so the meal and items kept for undo match their rows.
+            val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
             val today = LocalDate.now(clock)
 
             val plannedMeal = plan.mealId?.let { id ->
