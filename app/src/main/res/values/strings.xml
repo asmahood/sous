@@ -199,7 +199,13 @@
     <string name="tags_msg_delete_failed">Couldn’t delete “%1$s”. It may have changed.</string>
 
     <string name="recipes_empty_title">No recipes yet</string>
-    <string name="recipes_empty_body">Tap New recipe to add your first one.</string>
+    <string name="recipes_empty_body">Your saved recipes show up here, with what you can make right now.</string>
+    <string name="recipes_add_first">Add your first recipe</string>
+    <string name="recipes_search_hint">Search recipes</string>
+    <string name="recipes_no_match">No recipes match “%1$s”</string>
+    <string name="recipes_badge_ready">Ready</string>
+    <string name="recipes_badge_almost">Almost</string>
+    <string name="recipes_badge_needs_shopping">Needs shopping</string>
     <string name="recipe_type_main">Main</string>
     <string name="recipe_type_side">Side</string>
     <string name="recipe_type_spice_rub">Spice rub</string>
