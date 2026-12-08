@@ -19,6 +19,7 @@ import com.asmahood.sous.data.db.dao.IngredientUsageDao
 import com.asmahood.sous.data.db.dao.InventoryEventDao
 import com.asmahood.sous.data.db.dao.InventoryItemDao
 import com.asmahood.sous.data.db.dao.KitchenStateDao
+import com.asmahood.sous.data.db.dao.RatingDao
 import com.asmahood.sous.data.db.dao.RecipeDao
 import com.asmahood.sous.data.db.dao.TagDao
 import com.asmahood.sous.data.db.entity.CategoryEntity
@@ -126,6 +127,7 @@ abstract class SousDatabase : RoomDatabase() {
     abstract fun inventoryEventDao(): InventoryEventDao
     abstract fun kitchenStateDao(): KitchenStateDao
     abstract fun cookDao(): CookDao
+    abstract fun ratingDao(): RatingDao
     abstract fun seedMergeDao(): SeedMergeDao
     abstract fun userDataDao(): UserDataDao
 

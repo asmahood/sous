@@ -2,9 +2,11 @@ package com.asmahood.sous.ui.today
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -40,7 +42,9 @@ class TodayScreenTest {
 
     private val openedItems = mutableListOf<Long>()
 
-    private fun show(state: TodayUiState, useSoon: UseSoonSummary? = null, leftovers: List<LeftoverLine> = emptyList()) {
+    private val eaten = mutableListOf<Long>()
+
+    private fun show(state: TodayUiState, useSoon: UseSoonSummary? = null, leftovers: List<LeftoverLine> = emptyList(), eatBusy: Boolean = false) {
         composeRule.setContent {
             SousTheme {
                 TodayScreen(
@@ -49,6 +53,8 @@ class TodayScreenTest {
                     onOpenUseSoon = { useSoonTaps++ },
                     leftovers = leftovers,
                     onOpenItem = { openedItems += it },
+                    onEat = { eaten += it },
+                    eatBusy = eatBusy,
                     onFilter = { filters += it },
                     onToggleExpanded = { toggled += it },
                     onOpenRecipe = { opened += it },
@@ -246,6 +252,24 @@ class TodayScreenTest {
         composeRule.onNodeWithText("Chili").performClick()
 
         assertEquals(listOf(8L, 7L), openedItems)
+    }
+
+    @Test
+    fun `eat 1 on a leftover row eats a portion without opening it`() {
+        show(loaded(*emptySections.toTypedArray()), leftovers = leftovers)
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_leftovers_eat_description, "Lentil soup")).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_leftovers_eat_description, "Chili")).performClick()
+
+        assertEquals(listOf(8L, 7L), eaten)
+        assertEquals(emptyList<Long>(), openedItems)
+    }
+
+    @Test
+    fun `eat 1 waits while a portion is being eaten`() {
+        show(loaded(*emptySections.toTypedArray()), leftovers = leftovers, eatBusy = true)
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_leftovers_eat_description, "Chili")).assertIsNotEnabled()
     }
 
     @Test

@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
@@ -33,6 +34,8 @@ import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.dao.CategoryDao
 import com.asmahood.sous.data.db.dao.IngredientDao
+import com.asmahood.sous.data.db.entity.InventoryItemEntity
+import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.data.inventory.AddItemResult
 import com.asmahood.sous.data.inventory.AddQuantity
 import com.asmahood.sous.data.inventory.InventoryAdd
@@ -793,5 +796,104 @@ class SousNavHostTest {
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
         composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
         composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
+    }
+    // ---- Eat a portion (#43 AC2) ------------------------------------------------------------------
+
+    /** Adds a leftover Chili of [portions] to the fridge, to use by tomorrow. */
+    private fun addChili(portions: Double): Long = runBlocking {
+        val now = java.time.Instant.now()
+        db.inventoryItemDao().insert(
+            InventoryItemEntity(
+                kind = InventoryKind.LEFTOVER,
+                ingredientId = null,
+                mealId = null,
+                recipeId = null,
+                name = "Chili",
+                location = Location.FRIDGE,
+                amount = portions,
+                level = null,
+                useBy = java.time.LocalDate.now().plusDays(1),
+                useByUserSet = false,
+                addedAt = now,
+                openedAt = null,
+                frozenAt = null,
+            ),
+        )
+    }
+
+    @Test
+    fun `eating the last portion of a leftover returns to the kitchen, whose snackbar undoes it`() {
+        addChili(1.0)
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        val row = hasText("Chili") and hasClickAction()
+        waitForNode(row)
+        composeRule.onNode(row).performClick()
+        val eat = hasText(string(R.string.item_detail_eat_portion)) and hasClickAction()
+        waitForNode(eat)
+        composeRule.onNode(eat).performScrollTo().performClick()
+
+        waitForNode(hasText("Ate 1 portion of chili"))
+        assertEquals(true, navController.currentDestination?.hasRoute<KitchenHome>())
+        composeRule.waitUntil(timeoutMillis = 5_000) { composeRule.onAllNodes(row).fetchSemanticsNodes().isEmpty() }
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+
+        waitForNode(row)
+    }
+
+    @Test
+    fun `eating some of a leftover stays on its item and offers the undo there`() {
+        addChili(3.0)
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        val row = hasText("Chili") and hasClickAction()
+        waitForNode(row)
+        composeRule.onNode(row).performClick()
+        val several = hasText(string(R.string.item_detail_eat_several)) and hasClickAction()
+        waitForNode(several)
+        composeRule.onNode(several).performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.item_detail_eat_more)).performClick()
+        composeRule.onNode(hasText(string(R.string.item_detail_eat_confirm)) and hasClickAction()).performClick()
+
+        waitForNode(hasText("Ate 1½ portions of chili"))
+        assertEquals(true, navController.currentDestination?.hasRoute<ItemDetail>())
+        waitForNode(hasText("1½"))
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+
+        waitForNode(hasText("3"))
+    }
+
+    @Test
+    fun `eat 1 in use soon eats the last portion and its snackbar undoes it`() {
+        addChili(1.0)
+        openUseSoon()
+        val card = hasText("Chili") and hasClickAction()
+        waitForNode(card)
+        composeRule.onNodeWithText(string(R.string.use_soon_action_used)).assertDoesNotExist()
+        composeRule.onNode(hasText(string(R.string.use_soon_action_eat)) and hasClickAction()).performClick()
+
+        waitForNode(hasText("Ate 1 portion of chili"))
+        composeRule.waitUntil(timeoutMillis = 5_000) { composeRule.onAllNodes(card).fetchSemanticsNodes().isEmpty() }
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+
+        waitForNode(card)
+    }
+
+    @Test
+    fun `eat 1 on today's leftovers card eats a portion and its snackbar undoes it`() {
+        addChili(2.0)
+        val eat = hasContentDescription(string(R.string.today_leftovers_eat_description, "Chili"))
+        waitForNode(eat)
+        waitForNode(hasText("2 portions"))
+        composeRule.onNode(eat).performClick()
+
+        waitForNode(hasText("Ate 1 portion of chili"))
+        waitForNode(hasText("1 portion"))
+        assertEquals(true, navController.currentDestination?.hasRoute<TodayHome>())
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+
+        waitForNode(hasText("2 portions"))
     }
 }
