@@ -99,6 +99,8 @@ fun RecipeDetailScreen(
     onDuplicated: (Long) -> Unit,
     onGone: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens History filtered to the recipe [Long]. */
+    onOpenHistory: (Long) -> Unit = {},
     viewModel: RecipeDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -140,6 +142,7 @@ fun RecipeDetailScreen(
             onConfirmDelete = viewModel::onConfirmDelete,
             onDismissDialog = viewModel::onDismissDialog,
             onPortionsChange = viewModel::onPortionsChange,
+            onOpenHistory = onOpenHistory,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -156,6 +159,8 @@ internal data class RecipeDetailActions(
     val onDismissDialog: () -> Unit = {},
     /** The portions control picked these portions. */
     val onPortionsChange: (Int) -> Unit = {},
+    /** "See all in History": History filtered to this recipe. */
+    val onOpenHistory: (Long) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -204,7 +209,7 @@ internal fun RecipeDetailScreen(
             }
             return@Scaffold
         }
-        RecipeDetailContent(loaded.recipe, actions.onPortionsChange, Modifier.padding(innerPadding))
+        RecipeDetailContent(loaded.recipe, actions.onPortionsChange, actions.onOpenHistory, Modifier.padding(innerPadding))
     }
 }
 
@@ -269,7 +274,12 @@ internal fun DeleteRecipeDialog(dialog: ConfirmDelete, onConfirm: () -> Unit, on
 }
 
 @Composable
-private fun RecipeDetailContent(recipe: RecipeDetailView, onPortionsChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun RecipeDetailContent(
+    recipe: RecipeDetailView,
+    onPortionsChange: (Int) -> Unit,
+    onOpenHistory: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var showAllCooks by rememberSaveable(recipe.id) { mutableStateOf(false) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -296,7 +306,12 @@ private fun RecipeDetailContent(recipe: RecipeDetailView, onPortionsChange: (Int
             item(key = "steps") { SectionTitle(stringResource(R.string.recipe_detail_steps)) }
             itemsIndexed(recipe.steps, key = { index, _ -> "step$index" }) { index, step -> Step(index + 1, step) }
         }
-        cookHistory(recipe.cookHistory, showAll = showAllCooks, onToggleShowAll = { showAllCooks = !showAllCooks })
+        cookHistory(
+            recipe.cookHistory,
+            showAll = showAllCooks,
+            onToggleShowAll = { showAllCooks = !showAllCooks },
+            onOpenHistory = { onOpenHistory(recipe.id) },
+        )
     }
 }
 
@@ -305,9 +320,15 @@ internal const val COOKS_SHOWN = 5
 
 /**
  * The cook history section (#46 AC1): how many times, then each cook newest first, the first
- * [COOKS_SHOWN] unless [showAll]; "Not cooked yet" when there are none.
+ * [COOKS_SHOWN] unless [showAll]; "Not cooked yet" when there are none. Ends with "See all in
+ * History", which opens History filtered to the recipe (#173).
  */
-private fun LazyListScope.cookHistory(history: CookHistoryView, showAll: Boolean, onToggleShowAll: () -> Unit) {
+private fun LazyListScope.cookHistory(
+    history: CookHistoryView,
+    showAll: Boolean,
+    onToggleShowAll: () -> Unit,
+    onOpenHistory: () -> Unit,
+) {
     item(key = "cookHistory") { SectionTitle(stringResource(R.string.recipe_detail_cook_history)) }
     if (history.entries.isEmpty()) {
         item(key = "notCooked") {
@@ -327,17 +348,20 @@ private fun LazyListScope.cookHistory(history: CookHistoryView, showAll: Boolean
     }
     val shown = if (showAll) history.entries else history.entries.take(COOKS_SHOWN)
     items(shown, key = { "cook${it.mealId}" }) { CookEntry(it) }
-    if (history.entries.size > COOKS_SHOWN) {
-        item(key = "showAllCooks") {
-            TextButton(onClick = onToggleShowAll) {
-                Text(
-                    if (showAll) {
-                        stringResource(R.string.recipe_detail_show_fewer_cooks)
-                    } else {
-                        stringResource(R.string.recipe_detail_show_all_cooks, history.entries.size)
-                    },
-                )
+    item(key = "cookHistoryActions") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (history.entries.size > COOKS_SHOWN) {
+                TextButton(onClick = onToggleShowAll) {
+                    Text(
+                        if (showAll) {
+                            stringResource(R.string.recipe_detail_show_fewer_cooks)
+                        } else {
+                            stringResource(R.string.recipe_detail_show_all_cooks, history.entries.size)
+                        },
+                    )
+                }
             }
+            TextButton(onClick = onOpenHistory) { Text(stringResource(R.string.recipe_detail_see_all_in_history)) }
         }
     }
 }

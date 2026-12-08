@@ -3,6 +3,7 @@ package com.asmahood.sous.engine.snapshot
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
@@ -314,6 +315,39 @@ class KitchenSnapshotTest {
         k.cooksOf(soupId).single().pairedWith shouldBe emptyList()
         k.cooksOf(soupId).single().rating shouldBe Rating.DOWN
         k.copy(planSlots = emptyList()).cooksOf(soupId).single().mealType shouldBe null
+    }
+
+    @Test
+    fun `cook sessions are every cooked meal newest first, main then sides then seasonings`() {
+        val k = kitchen {
+            val chili = recipe("Chili")
+            val rice = recipe("Rice", type = RecipeType.SIDE)
+            val slaw = recipe("Slaw", type = RecipeType.SIDE)
+            cooked(chili, on = today.minusDays(10), mealType = MealType.LUNCH, portions = 2, rating = Rating.MEH)
+            cooked(chili, on = today.minusDays(2), portions = 6, rating = Rating.UP, sides = listOf(rice, slaw))
+            cooked(rice, on = today.minusDays(2))
+            planned(chili, on = today.plusDays(1))
+        }
+        // A rub added to the second meal before its sides were: still listed last.
+        val withRub = k.copy(
+            mealDishes = listOf(MealDish(id = 0, mealId = 2, recipeId = null, recipeName = "Cajun rub", role = DishRole.SEASONING)) + k.mealDishes,
+        )
+
+        val sessions = withRub.cookSessions
+        sessions.map { it.mealId } shouldBe listOf(3L, 2L, 1L)
+        sessions[1].date shouldBe today.minusDays(2)
+        sessions[1].mealType shouldBe MealType.DINNER
+        sessions[1].portions shouldBe 6
+        sessions[1].dishes.map { it.recipeName to it.role } shouldBe listOf(
+            "Chili" to DishRole.MAIN,
+            "Rice" to DishRole.SIDE,
+            "Slaw" to DishRole.SIDE,
+            "Cajun rub" to DishRole.SEASONING,
+        )
+        sessions[1].dishes.first().rating shouldBe Rating.UP
+        sessions[2].mealType shouldBe MealType.LUNCH
+        withRub.copy(planSlots = emptyList()).cookSessions.first().mealType shouldBe null
+        emptyKitchen().cookSessions.shouldBeEmpty()
     }
 
     @Test

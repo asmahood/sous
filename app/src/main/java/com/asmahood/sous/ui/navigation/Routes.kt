@@ -83,7 +83,8 @@ import kotlinx.serialization.Serializable
  */
 @Serializable data class NewIngredient(val name: String = "")
 
-@Serializable data object History
+/** Every cook session (#173); with [recipeId], filtered to that recipe to start with. */
+@Serializable data class History(val recipeId: Long? = null)
 
 @Serializable data object Settings
 

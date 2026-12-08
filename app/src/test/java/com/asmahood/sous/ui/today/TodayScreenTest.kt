@@ -42,6 +42,8 @@ class TodayScreenTest {
 
     private val openedItems = mutableListOf<Long>()
 
+    private var historyTaps = 0
+
     private val eaten = mutableListOf<Long>()
 
     private fun show(state: TodayUiState, useSoon: UseSoonSummary? = null, leftovers: List<LeftoverLine> = emptyList(), eatBusy: Boolean = false) {
@@ -59,6 +61,7 @@ class TodayScreenTest {
                     onToggleExpanded = { toggled += it },
                     onOpenRecipe = { opened += it },
                     onNewRecipe = { newRecipeTaps++ },
+                    onOpenHistory = { historyTaps++ },
                 )
             }
         }
@@ -73,6 +76,14 @@ class TodayScreenTest {
         TodayUiState.Loaded(portions = 4, filter = filter, sections = sections.toList())
 
     private val emptySections = Bucket.entries.map { TodaySection(it, emptyList(), 0, expanded = false) }
+
+    @Test
+    fun `the top bar's History action opens History`() {
+        show(TodayUiState.NoRecipes)
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.history_title)).performClick()
+        assertEquals(1, historyTaps)
+    }
 
     @Test
     fun `no recipes offers to add one`() {
