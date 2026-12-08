@@ -480,6 +480,17 @@
     <string name="today_leftovers_eat">Eat 1</string>
     <!-- %s is the leftover ("Chili"). -->
     <string name="today_leftovers_eat_description">Eat a portion of %s</string>
+    <!-- %s is the meal ("Roast chicken + Cajun rub"). -->
+    <string name="today_rating_title">How was %s?</string>
+    <string name="today_rating_dismiss">Dismiss, rate later</string>
+    <!-- %s is the dish ("Chili"). -->
+    <string name="today_rating_up">Good: %s</string>
+    <string name="today_rating_meh">OK: %s</string>
+    <string name="today_rating_down">Not good: %s</string>
+    <string name="today_rating_rate_sides">Rate sides</string>
+    <string name="today_rating_hide_sides">Hide sides</string>
+    <string name="today_rating_save">Save</string>
+    <string name="today_rating_msg_dismissed">Rate it later from History</string>
     <string name="kitchen_no_matches_title">Nothing matches “%s”</string>
     <string name="kitchen_no_matches_body">Try another name, or check the other locations.</string>
     <string name="kitchen_no_matches_body_all">Try another name.</string>

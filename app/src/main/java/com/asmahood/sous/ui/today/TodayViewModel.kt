@@ -11,8 +11,11 @@ import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.rating.RateResult
+import com.asmahood.sous.data.rating.RatingRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.ui.components.UndoableAction
 import com.asmahood.sous.ui.kitchen.ateDone
 import com.asmahood.sous.ui.kitchen.onePortion
@@ -51,6 +54,10 @@ import kotlinx.coroutines.launch
  * A leftover's row eats a portion in one tap (#43 AC2), offered for undo; the last one removes it.
  * An item opened from the Leftovers card that is used up, eaten up or thrown out returns its change
  * here, which is offered for undo.
+ *
+ * Above them all, the rating card (#44 AC1, AC3, AC4) for the newest cooked meal not yet rated or
+ * dismissed; older ones wait their turn and stay rateable from History. It is part of the same
+ * load gate as the other cards.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -60,6 +67,7 @@ class TodayViewModel @Inject constructor(
     private val inventory: InventoryRepository,
     dayTicker: DayTicker,
     settings: SettingsRepository,
+    private val ratings: RatingRepository,
     @DefaultDispatcher dispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -87,10 +95,25 @@ class TodayViewModel @Inject constructor(
             CardLoad(entries.toLeftoverLines(today, s.useSoonWindowDays))
         }.stateIn(sharingScope, started, null)
 
+    /** The rating card for the newest unrated meal once loaded, null before. */
+    private val ratingCard: StateFlow<CardLoad<RatingCard?>?> =
+        ratings.unratedMeals
+            .map { meals -> CardLoad(meals.firstNotNullOfOrNull { it.toRatingCard() }) }
+            .stateIn(sharingScope, started, null)
+
+    private val cardsLoaded: Flow<Boolean> =
+        combine(useSoonCard, leftoversCard, ratingCard) { useSoon, leftovers, rating ->
+            useSoon != null && leftovers != null && rating != null
+        }
+
     val uiState: StateFlow<TodayUiState> =
-        combine(kitchenState.state, useSoonCard, leftoversCard, filter, expanded) { state, useSoon, leftovers, filter, expanded ->
-            if (useSoon == null || leftovers == null) TodayUiState.Loading else state.toTodayUiState(filter, expanded)
+        combine(kitchenState.state, cardsLoaded, filter, expanded) { state, loaded, filter, expanded ->
+            if (!loaded) TodayUiState.Loading else state.toTodayUiState(filter, expanded)
         }.stateIn(sharingScope, started, TodayUiState.Loading)
+
+    /** The rating card; null (hidden) until it loads and while no cooked meal waits for a rating. */
+    val rating: StateFlow<RatingCard?> =
+        ratingCard.map { it?.value }.stateIn(sharingScope, started, null)
 
     /** The Use soon card; null (hidden) until the list loads and while nothing needs using soon. */
     val useSoon: StateFlow<UseSoonSummary?> =
@@ -108,6 +131,10 @@ class TodayViewModel @Inject constructor(
 
     /** True while a portion is being eaten, so a second tap can't repeat it. */
     var busy by mutableStateOf(false)
+        private set
+
+    /** True while a rating or dismissal is being saved, so a second tap can't repeat it. */
+    var ratingBusy by mutableStateOf(false)
         private set
 
     /** The change offered for undo, until its snackbar goes; saved so it survives a restart. */
@@ -143,6 +170,35 @@ class TodayViewModel @Inject constructor(
                 _messages.send(TodayMessage.SaveFailed)
             } finally {
                 busy = false
+            }
+        }
+    }
+
+    /**
+     * Rates meal [mealId]'s dishes (dish id to rating): just the main from a thumb, or the main and
+     * any chosen sides from the expanded card. Saving closes the card.
+     */
+    fun onRate(mealId: Long, ratings: Map<Long, Rating>) {
+        if (ratings.isEmpty()) return
+        saveRating { this.ratings.rate(mealId, ratings) }
+    }
+
+    /** Closes meal [mealId]'s card without rating; it can still be rated from History. */
+    fun onDismissRating(mealId: Long) {
+        saveRating { ratings.dismiss(mealId).also { if (it == RateResult.Saved) _messages.send(TodayMessage.RatingDismissed) } }
+    }
+
+    /** Runs [save] unless one is already running. A meal that's gone or not cooked just leaves the card. */
+    private fun saveRating(save: suspend () -> RateResult) {
+        if (ratingBusy) return
+        ratingBusy = true
+        viewModelScope.launch {
+            try {
+                save()
+            } catch (e: SQLiteException) {
+                _messages.send(TodayMessage.SaveFailed)
+            } finally {
+                ratingBusy = false
             }
         }
     }

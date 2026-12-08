@@ -8,7 +8,10 @@ import com.asmahood.sous.data.inventory.UseSoonList
 import com.asmahood.sous.data.inventory.UseSoonQuantity
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.match.TonightCaveat
@@ -32,11 +35,13 @@ import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,21 +60,25 @@ class TodayViewModelTest {
     private val days = MutableStateFlow(today)
     private val inventory = FakeInventoryRepository()
     private val settings = FakeSettingsRepository()
-    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, mainDispatcherRule.dispatcher) }
+    private val ratings = FakeRatingRepository()
+    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher) }
 
     /**
-     * Runs [block] with the state flows subscribed. Unless [cardsLoaded] is false, the Use soon
-     * and Leftovers cards have loaded empty first (the list waits for them); tests can emit more.
+     * Runs [block] with the state flows subscribed. Unless [cardsLoaded] is false, the rating, Use
+     * soon and Leftovers cards have loaded empty first (the list waits for them); tests can emit more.
      */
     private fun runWithState(cardsLoaded: Boolean = true, block: suspend CoroutineScope.() -> Unit) = runTest {
         if (cardsLoaded) {
             emitUseSoon(emptyList())
             emitInventory()
+            ratings.unratedMeals.emit(emptyList())
         }
         val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
         val useSoonCollector = launch(mainDispatcherRule.dispatcher) { viewModel.useSoon.collect {} }
         val leftoversCollector = launch(mainDispatcherRule.dispatcher) { viewModel.leftovers.collect {} }
+        val ratingCollector = launch(mainDispatcherRule.dispatcher) { viewModel.rating.collect {} }
         block()
+        ratingCollector.cancel()
         collector.cancel()
         useSoonCollector.cancel()
         leftoversCollector.cancel()
@@ -93,7 +102,7 @@ class TodayViewModelTest {
     }
 
     @Test
-    fun `the list waits for both cards above it, so all three arrive together`() = runWithState(cardsLoaded = false) {
+    fun `the list waits for the cards above it, so they all arrive together`() = runWithState(cardsLoaded = false) {
         repository.state.value = kitchenState(listOf(suggestion(chicken)))
         assertEquals(TodayUiState.Loading, viewModel.uiState.value)
 
@@ -101,10 +110,14 @@ class TodayViewModelTest {
         assertEquals(TodayUiState.Loading, viewModel.uiState.value)
 
         emitInventory(leftover(2, "Chili", 3.0, today.plusDays(1)))
+        assertEquals(TodayUiState.Loading, viewModel.uiState.value)
+
+        ratings.unratedMeals.emit(listOf(unratedMeal(7, rateableDish(70, "Chili"))))
 
         assertEquals(listOf("Garlic chicken"), loaded.names(Bucket.READY))
         assertEquals(1, viewModel.useSoon.value?.count?.useSoon)
         assertEquals(listOf("Chili"), viewModel.leftovers.value.map { it.name })
+        assertEquals(7L, viewModel.rating.value?.mealId)
     }
 
     @Test
@@ -112,14 +125,17 @@ class TodayViewModelTest {
         repository.state.value = kitchenState(listOf(suggestion(chicken)))
         emitUseSoon(emptyList())
         emitInventory()
+        ratings.unratedMeals.emit(listOf(unratedMeal(7, rateableDish(70, "Chili"))))
 
         assertEquals(listOf("Garlic chicken"), loaded.names(Bucket.READY))
+        assertEquals(7L, viewModel.rating.value?.mealId)
     }
 
     @Test
     fun `no recipes also waits for the cards`() = runWithState(cardsLoaded = false) {
         repository.state.value = kitchenState(emptyList())
         emitInventory()
+        ratings.unratedMeals.emit(emptyList())
         assertEquals(TodayUiState.Loading, viewModel.uiState.value)
 
         emitUseSoon(emptyList())
@@ -155,7 +171,7 @@ class TodayViewModelTest {
 
     @Test
     fun `the switch survives a new view model`() = runTest {
-        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, mainDispatcherRule.dispatcher).onFilter(RecipeTypeFilter.SIDES)
+        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher).onFilter(RecipeTypeFilter.SIDES)
 
         assertEquals(RecipeTypeFilter.SIDES, savedStateHandle.get<RecipeTypeFilter>(TodayViewModel.KEY_FILTER))
         repository.state.value = kitchenState(listOf(suggestion(chicken), suggestion(rice)))
@@ -532,7 +548,7 @@ class TodayViewModelTest {
         viewModel.onUndoable(usedAll)
 
         assertEquals(usedAll, viewModel.undoAction)
-        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, mainDispatcherRule.dispatcher).undoAction)
+        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher).undoAction)
     }
 
     @Test
@@ -563,6 +579,123 @@ class TodayViewModelTest {
         viewModel.onUndoDismissed()
 
         assertNull(viewModel.undoAction)
-        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, mainDispatcherRule.dispatcher).undoAction)
+        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher).undoAction)
+    }
+
+    // The rating card (#44 AC1, AC3, AC4)
+
+    private val chili = unratedMeal(7, rateableDish(70, "Chili"))
+    private val roast = unratedMeal(
+        8,
+        rateableDish(80, "Roast chicken"),
+        rateableDish(81, "Cajun rub", DishRole.SEASONING),
+        rateableDish(82, "Roast potatoes", DishRole.SIDE),
+        rateableDish(83, "Green beans", DishRole.SIDE),
+    )
+
+    @Test
+    fun `no rating card until it loads, or when no meal waits for a rating`() = runWithState(cardsLoaded = false) {
+        assertNull(viewModel.rating.value)
+
+        ratings.unratedMeals.emit(emptyList())
+
+        assertNull(viewModel.rating.value)
+    }
+
+    @Test
+    fun `the card is the newest unrated meal only, and the next one follows when it goes`() = runWithState {
+        ratings.unratedMeals.emit(listOf(roast, chili))
+        assertEquals(8L, viewModel.rating.value?.mealId)
+
+        ratings.unratedMeals.emit(listOf(chili))
+        assertEquals(RatingCard(7, "Chili", RatingDish(70, "Chili"), emptyList()), viewModel.rating.value)
+
+        ratings.unratedMeals.emit(emptyList())
+        assertNull(viewModel.rating.value)
+    }
+
+    @Test
+    fun `the subject names the rub, and the sides wait to be expanded`() = runWithState {
+        ratings.unratedMeals.emit(listOf(roast))
+
+        assertEquals(
+            RatingCard(
+                mealId = 8,
+                subject = "Roast chicken + Cajun rub",
+                main = RatingDish(80, "Roast chicken"),
+                sides = listOf(RatingDish(82, "Roast potatoes"), RatingDish(83, "Green beans")),
+            ),
+            viewModel.rating.value,
+        )
+    }
+
+    @Test
+    fun `a meal of sides only is asked about its first side`() = runWithState {
+        ratings.unratedMeals.emit(listOf(unratedMeal(9, rateableDish(90, "Rice", DishRole.SIDE), rateableDish(91, "Slaw", DishRole.SIDE))))
+
+        assertEquals(RatingCard(9, "Rice", RatingDish(90, "Rice"), listOf(RatingDish(91, "Slaw"))), viewModel.rating.value)
+    }
+
+    @Test
+    fun `rate saves the given ratings`() = runWithState {
+        ratings.unratedMeals.emit(listOf(roast))
+
+        viewModel.onRate(8, mapOf(80L to Rating.UP, 83L to Rating.DOWN))
+
+        assertEquals(listOf(8L to mapOf<Long, Rating?>(80L to Rating.UP, 83L to Rating.DOWN)), ratings.rated)
+        assertFalse(viewModel.ratingBusy)
+    }
+
+    @Test
+    fun `rating nothing saves nothing`() = runWithState {
+        viewModel.onRate(8, emptyMap())
+
+        assertTrue(ratings.rated.isEmpty())
+    }
+
+    @Test
+    fun `dismiss closes the card and says it can be rated later`() = runWithState {
+        viewModel.onDismissRating(7)
+
+        assertEquals(listOf(7L), ratings.dismissed)
+        assertEquals(TodayMessage.RatingDismissed, viewModel.messages.first())
+    }
+
+    @Test
+    fun `a meal that's gone just leaves the card, with no message`() = runWithState {
+        ratings.onSave = { RateResult.MealNotFound }
+
+        viewModel.onDismissRating(7)
+        viewModel.onRate(7, mapOf(70L to Rating.MEH))
+
+        assertEquals(listOf(7L), ratings.dismissed)
+        assertEquals(listOf(7L to mapOf<Long, Rating?>(70L to Rating.MEH)), ratings.rated)
+        assertNull(withTimeoutOrNull(1_000) { viewModel.messages.first() })
+    }
+
+    @Test
+    fun `a failed rating says so and allows another try`() = runWithState {
+        ratings.onSave = { throw SQLiteException("disk full") }
+
+        viewModel.onRate(7, mapOf(70L to Rating.UP))
+
+        assertEquals(TodayMessage.SaveFailed, viewModel.messages.first())
+        assertFalse(viewModel.ratingBusy)
+    }
+
+    @Test
+    fun `a second tap while saving is ignored`() = runWithState {
+        val gate = CompletableDeferred<RateResult>()
+        ratings.onSave = { gate.await() }
+
+        viewModel.onRate(7, mapOf(70L to Rating.UP))
+        assertTrue(viewModel.ratingBusy)
+        viewModel.onRate(7, mapOf(70L to Rating.DOWN))
+        viewModel.onDismissRating(7)
+        gate.complete(RateResult.Saved)
+
+        assertEquals(listOf(7L to mapOf<Long, Rating?>(70L to Rating.UP)), ratings.rated)
+        assertTrue(ratings.dismissed.isEmpty())
+        assertFalse(viewModel.ratingBusy)
     }
 }
