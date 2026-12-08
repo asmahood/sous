@@ -56,6 +56,7 @@ import com.asmahood.sous.ui.components.Badge
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.components.UndoableAction
 import com.asmahood.sous.ui.ingredient.locationLabel
+import com.asmahood.sous.ui.kitchen.MadeAheadBadge
 import com.asmahood.sous.ui.kitchen.Quantity
 import com.asmahood.sous.ui.kitchen.UseByDatePickerDialog
 import com.asmahood.sous.ui.kitchen.UseByDisplay
@@ -267,6 +268,7 @@ private fun UseSoonCard(row: UseSoonRow, past: Boolean, busy: Boolean, actions: 
                         content = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
                 }
+                if (row.isPrepared) MadeAheadBadge()
             }
             Text(
                 text = listOf(locationLabel(row.location), amountText(row)).joinToString(" · "),
@@ -328,6 +330,7 @@ private fun ThrowOutDialog(request: ThrowOutRequest, busy: Boolean, actions: Use
                 Text(
                     stringResource(
                         when {
+                            row.isPrepared -> R.string.item_detail_throw_out_prepared_hint
                             row.isLevel -> R.string.item_detail_throw_out_level_hint
                             row.isLeftover -> R.string.use_soon_throw_out_all_portions
                             else -> R.string.use_soon_throw_out_all
@@ -425,13 +428,15 @@ private fun previewRow(
     location: Location = Location.FRIDGE,
     quantity: Quantity? = Quantity.Amount("500 g"),
     portions: String? = null,
+    prepared: Boolean = false,
 ): UseSoonRow {
     val useBy = previewToday.plusDays(days)
     return UseSoonRow(
         itemId = id,
         name = name,
         isLeftover = portions != null,
-        isLevel = quantity is Quantity.AtLevel,
+        isLevel = quantity is Quantity.AtLevel && !prepared,
+        isPrepared = prepared,
         location = location,
         quantity = quantity,
         portions = portions,
@@ -445,6 +450,7 @@ private val previewState = UseSoonUiState.Loaded(
         previewRow(1, "Chicken thighs", 0),
         previewRow(2, "Chili", 1, portions = "2", quantity = null),
         previewRow(3, "Cream", 2, quantity = Quantity.AtLevel(Level.LOW)),
+        previewRow(5, "Garlic herb marinade", 2, quantity = Quantity.AtLevel(Level.FULL), prepared = true),
     ),
     pastUseBy = listOf(previewRow(4, "Spinach", -2, quantity = Quantity.Amount("200 g"))),
     today = previewToday,

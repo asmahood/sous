@@ -27,19 +27,20 @@ data class UseSoonCount(val useSoon: Int, val pastUseBy: Int) {
 }
 
 /**
- * One inventory item in the use-soon list: an ingredient batch, a level item or a leftover. Items
+ * One inventory item in the use-soon list: an ingredient batch, a level item, a leftover or a
+ * prepared item. Items
  * are not grouped per ingredient, so each row has its own use-by and the screen's actions take
  * its [itemId].
  */
 data class UseSoonItem(
     val itemId: Long,
-    /** [InventoryKind.INGREDIENT] or [InventoryKind.LEFTOVER]. */
+    /** [InventoryKind.INGREDIENT], [InventoryKind.LEFTOVER] or [InventoryKind.PREPARED]. */
     val kind: InventoryKind,
-    /** The catalog ingredient; null for leftovers. */
+    /** The catalog ingredient; null for leftovers and prepared items. */
     val ingredientId: Long?,
     /** The meal a leftover came from; null for ingredients and once the meal has been deleted. */
     val mealId: Long?,
-    /** The ingredient's name, or the leftover's label. */
+    /** The ingredient's name, or the leftover's or prepared item's label. */
     val name: String,
     val location: Location,
     val quantity: UseSoonQuantity,
@@ -55,7 +56,7 @@ sealed interface UseSoonQuantity {
     /** An exact ingredient batch: [amount] in [baseUnit]; [eachUnitName] names one [BaseUnit.EACH] ("egg"). */
     data class Amount(val amount: Double, val baseUnit: BaseUnit, val eachUnitName: String?) : UseSoonQuantity
 
-    /** A level-tracked ingredient item; never [Level.OUT], which isn't listed. */
+    /** A level-tracked ingredient item or a prepared item; never [Level.OUT], which isn't listed. */
     data class AtLevel(val level: Level) : UseSoonQuantity
 
     /** A leftover's portions. */

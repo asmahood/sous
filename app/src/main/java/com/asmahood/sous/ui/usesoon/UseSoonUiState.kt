@@ -14,7 +14,7 @@ sealed interface UseSoonUiState {
     data object Loading : UseSoonUiState
 
     data class Loaded(
-        /** Due today through the use-soon window, earliest first, leftovers included. */
+        /** Due today through the use-soon window, earliest first, leftovers and prepared items included. */
         val nextFewDays: List<UseSoonRow>,
         /** Already past the use-by, most overdue first; each needs a decision. */
         val pastUseBy: List<UseSoonRow>,
@@ -39,6 +39,8 @@ data class UseSoonRow(
     val isLeftover: Boolean,
     /** A level-tracked ingredient item: used or thrown out, it is set to Out rather than removed. */
     val isLevel: Boolean,
+    /** A spice rub or marinade made ahead: level-tracked, but used or thrown out it is removed. */
+    val isPrepared: Boolean = false,
     val location: Location,
     /** The batch's amount or level; null for leftovers, which have [portions]. */
     val quantity: Quantity?,

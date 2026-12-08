@@ -316,6 +316,28 @@ class ItemDetailScreenTest {
         composeRule.onNodeWithText(context.getString(R.string.item_detail_used_some)).assertDoesNotExist()
     }
 
+    @Test
+    fun `a prepared item shows the Made ahead badge, the level choice, Thrown out and Move`() {
+        val rub = item().copy(name = "Smoky BBQ rub", isPrepared = true, quantity = Quantity.AtLevel(Level.FULL), openAction = null, ingredientId = null)
+        show(ItemDetailUiState.Loaded(rub, adjust = AdjustOptions.AtLevel(Level.FULL, prepared = true)))
+
+        composeRule.onNodeWithText(context.getString(R.string.kitchen_made_ahead_badge)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.level_low)).assertIsDisplayed()
+        thrownOutButton().performScrollTo().assertIsDisplayed()
+        moveButton().performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_used_some)).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_recipes_using)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `throwing out a prepared item says all of it goes`() {
+        val rub = item().copy(name = "Smoky BBQ rub", isPrepared = true, quantity = Quantity.AtLevel(Level.FULL), openAction = null, ingredientId = null)
+        show(ItemDetailUiState.Loaded(rub, adjust = AdjustOptions.AtLevel(Level.FULL, prepared = true), throwOut = ThrowOutDialog()))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_throw_out_prepared_hint)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_throw_out_level_hint)).assertDoesNotExist()
+    }
+
     private fun chili(portions: String = "3") =
         item().copy(name = "Chili", isLeftover = true, quantity = null, portions = portions, openAction = null, ingredientId = null)
 

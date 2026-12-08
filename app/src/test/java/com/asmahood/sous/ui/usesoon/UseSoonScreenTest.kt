@@ -125,6 +125,26 @@ class UseSoonScreenTest {
     }
 
     @Test
+    fun `a prepared item shows the Made ahead badge and its level, with no Recipes`() {
+        val marinade = row(6, "Garlic herb marinade", 1, quantity = Quantity.AtLevel(Level.FULL)).copy(isLevel = false, isPrepared = true, ingredientId = null)
+        show(loaded(next = listOf(marinade)))
+
+        composeRule.onNodeWithText(string(R.string.kitchen_made_ahead_badge)).assertIsDisplayed()
+        composeRule.onNodeWithText("Fridge · Full").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.use_soon_action_recipes)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.use_soon_action_used)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `throwing out a prepared item says all of it goes`() {
+        val marinade = row(6, "Garlic herb marinade", 1, quantity = Quantity.AtLevel(Level.FULL)).copy(isLevel = false, isPrepared = true, ingredientId = null)
+        show(loaded(next = listOf(marinade)).copy(throwOut = ThrowOutRequest(marinade, null)))
+
+        composeRule.onNodeWithText(string(R.string.item_detail_throw_out_prepared_hint)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.item_detail_throw_out_level_hint)).assertDoesNotExist()
+    }
+
+    @Test
     fun `items due soon offer recipes, freeze, thrown out and used`() {
         show(loaded(next = listOf(row(1, "Chicken", 0))))
 

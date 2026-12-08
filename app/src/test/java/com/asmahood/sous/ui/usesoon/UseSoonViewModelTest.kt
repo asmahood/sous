@@ -72,7 +72,7 @@ class UseSoonViewModelTest {
     ) = UseSoonItem(
         itemId = id,
         kind = kind,
-        ingredientId = if (kind == InventoryKind.LEFTOVER) null else id,
+        ingredientId = if (kind == InventoryKind.INGREDIENT) id else null,
         mealId = null,
         name = name,
         location = location,
@@ -87,6 +87,7 @@ class UseSoonViewModelTest {
     private val cream = item(3, "Cream", today.plusDays(2), UseSoonQuantity.AtLevel(Level.LOW))
     private val peas = item(4, "Peas", today.plusDays(1), location = Location.FREEZER)
     private val spinach = item(5, "Spinach", today.minusDays(2))
+    private val marinade = item(6, "Garlic herb marinade", today.plusDays(1), UseSoonQuantity.AtLevel(Level.FULL), kind = InventoryKind.PREPARED)
 
     private suspend fun emit(useSoon: List<UseSoonItem> = emptyList(), past: List<UseSoonItem> = emptyList(), on: LocalDate = today) =
         inventory.useSoon(on).emit(UseSoonList(useSoon, past))
@@ -128,6 +129,39 @@ class UseSoonViewModelTest {
         assertEquals(chicken.ingredientId, c.ingredientId)
         assertNull(l.ingredientId)
         assertEquals(UseByStatus.EXPIRED, state.pastUseBy.single().useBy.status)
+    }
+
+    @Test
+    fun `a prepared item is a made-ahead row with its level and no Recipes`() = runWithState {
+        emit(useSoon = listOf(marinade, cream))
+
+        val (m, cr) = state.nextFewDays
+        assertTrue(m.isPrepared)
+        assertFalse(m.isLevel)
+        assertFalse(m.isLeftover)
+        assertEquals(Quantity.AtLevel(Level.FULL), m.quantity)
+        assertNull(m.ingredientId)
+        assertTrue(m.canFreeze)
+        assertFalse(cr.isPrepared)
+        assertTrue(cr.isLevel)
+    }
+
+    @Test
+    fun `used and thrown out a prepared item is used up, not set to Out`() = runWithState {
+        emit(useSoon = listOf(marinade))
+
+        viewModel.onUsed(6)
+        assertEquals(UseSoonDone.Adjusted(AdjustDone(AdjustAction.UsedAll, "Garlic herb marinade", lowOnStock = false, actionId = ACTION_ID)), done())
+
+        viewModel.onThrowOut(6)
+        viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
+        viewModel.onThrowOutConfirm()
+
+        assertEquals(listOf<Adjust>(Adjust.UseAll(6), Adjust.ThrowOut(6, DiscardReason.SPOILED, null, null)), inventory.adjusts)
+        assertEquals(
+            UseSoonDone.Adjusted(AdjustDone(AdjustAction.ThrewOut(null, DiscardReason.SPOILED, level = false), "Garlic herb marinade", false, ACTION_ID)),
+            done(),
+        )
     }
 
     @Test

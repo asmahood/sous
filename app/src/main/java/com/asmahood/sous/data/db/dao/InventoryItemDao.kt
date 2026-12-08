@@ -15,6 +15,7 @@ import com.asmahood.sous.data.db.entity.IngredientFtsEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.relation.InventoryListRow
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.RecipeType
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -48,11 +49,12 @@ interface InventoryItemDao {
     suspend fun getLeftoverKeepDays(mealId: Long): Int?
 
     /**
-     * Ingredient batches and leftovers that are in stock, at [location] or anywhere when null, in
-     * no particular order. Exact batches and leftovers at zero are left out; level items are kept
-     * at any level, Out included. With [matchExpressions] (FTS4 MATCH syntax, one per typed word)
-     * only ingredient batches whose ingredient matches every expression by name or alias are
-     * kept; leftovers are always returned and narrowed by the caller. Re-emits when items,
+     * Ingredient batches, leftovers and prepared items that are in stock, at [location] or
+     * anywhere when null, in no particular order. Exact batches and leftovers at zero are left
+     * out; level items are kept at any level, Out included. With [matchExpressions] (FTS4 MATCH
+     * syntax, one per typed word) only ingredient batches whose ingredient matches every
+     * expression by name or alias are kept; leftovers and prepared items are always returned and
+     * narrowed by the caller. Re-emits when items,
      * ingredients, categories, aliases or the search index change. Each ingredient row carries the
      * ingredient's total across every location, whatever [location] is, for the keep-stocked rule.
      */
@@ -69,7 +71,7 @@ interface InventoryItemDao {
             FROM inventory_item it
             LEFT JOIN ingredient ing ON ing.id = it.ingredient_id
             LEFT JOIN category c ON c.id = ing.category_id
-            WHERE it.kind IN ('INGREDIENT', 'LEFTOVER') AND (it.amount IS NULL OR it.amount > 0)
+            WHERE it.kind IN ('INGREDIENT', 'LEFTOVER', 'PREPARED') AND (it.amount IS NULL OR it.amount > 0)
             """.trimIndent(),
         )
         if (location != null) {
@@ -77,7 +79,7 @@ interface InventoryItemDao {
             args += location.name
         }
         if (matchExpressions.isNotEmpty()) {
-            sql.append(" AND (it.kind = 'LEFTOVER'")
+            sql.append(" AND (it.kind IN ('LEFTOVER', 'PREPARED')")
             matchExpressions.forEachIndexed { index, expression ->
                 sql.append(if (index == 0) " OR (" else " AND ")
                 sql.append("it.ingredient_id IN (SELECT rowid FROM ingredient_fts WHERE ingredient_fts MATCH ?)")
@@ -112,6 +114,10 @@ interface InventoryItemDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM meal WHERE id = :mealId)")
     suspend fun mealExists(mealId: Long): Boolean
+
+    /** The type of recipe [recipeId]; null once it is deleted. */
+    @Query("SELECT type FROM recipe WHERE id = :recipeId")
+    suspend fun getRecipeType(recipeId: Long): RecipeType?
 
     @Query("SELECT EXISTS(SELECT 1 FROM recipe WHERE id = :recipeId)")
     suspend fun recipeExists(recipeId: Long): Boolean

@@ -112,6 +112,18 @@ class KitchenViewModelTest {
         openedAt = null,
     )
 
+    private fun prepared(id: Long, name: String, useBy: LocalDate?, location: Location = Location.PANTRY, level: Level = Level.FULL) =
+        InventoryEntry.Prepared(
+            itemId = id,
+            recipeId = 5,
+            name = name,
+            location = location,
+            level = level,
+            useBy = useBy,
+            useByUserSet = false,
+            addedAt = now,
+        )
+
     private fun row(index: Int = 0) = state.rows[index] as KitchenRow.Ingredient
 
     @Test
@@ -336,6 +348,55 @@ class KitchenViewModelTest {
         assertNull(rows[1].useBy)
         assertEquals(Location.FRIDGE, rows[0].location)
     }
+    @Test
+    fun `prepared items show their level, location on All, and use-by`() = runWithState {
+        emitAll(
+            prepared(1, "Garlic herb marinade", today.plusDays(2), Location.FRIDGE, Level.LOW),
+            prepared(2, "Smoky BBQ rub", today.plusDays(180)),
+        )
+
+        assertEquals(
+            KitchenRow.Prepared(
+                key = "prepared-1",
+                name = "Garlic herb marinade",
+                location = Location.FRIDGE,
+                level = Level.LOW,
+                useBy = useByDisplay(today.plusDays(2), today, 2),
+                itemId = 1,
+            ),
+            state.rows[0],
+        )
+        assertEquals(UseByStatus.USE_SOON, state.rows[0].useBy?.status)
+        assertEquals(UseByStatus.FINE, state.rows[1].useBy?.status)
+
+        viewModel.onSelectTab(KitchenTab.PANTRY)
+        inventory.inventory(Location.PANTRY).emit(listOf(prepared(2, "Smoky BBQ rub", today.plusDays(180))))
+        assertNull(state.rows.single().location)
+    }
+
+    @Test
+    fun `prepared items get a Made ahead section after Leftovers, and sort in by use-by`() = runWithState {
+        emitAll(
+            ingredient(1, "Apples", listOf(batch(1, amount = 500.0, useBy = today.plusDays(10))), category = produce),
+            leftover(2, "Chili", 2.0, today.plusDays(2)),
+            prepared(3, "Garlic herb marinade", today.plusDays(1), Location.FRIDGE),
+            prepared(4, "Smoky BBQ rub", today.plusDays(180)),
+        )
+
+        assertEquals(
+            listOf(SectionHeader.Leftovers, SectionHeader.MadeAhead, SectionHeader.Category("Produce")),
+            state.sections.map { it.header },
+        )
+        assertEquals(
+            listOf(listOf("Chili"), listOf("Garlic herb marinade", "Smoky BBQ rub"), listOf("Apples")),
+            state.sections.map { section -> section.rows.map { it.name } },
+        )
+        assertEquals(state.sections.size, state.sections.map { it.key }.toSet().size)
+
+        viewModel.onSortChange(KitchenSort.USE_BY)
+        assertEquals(listOf("Garlic herb marinade", "Chili", "Apples", "Smoky BBQ rub"), names())
+    }
+
     private fun names() = state.rows.map { it.name }
 
     @Test

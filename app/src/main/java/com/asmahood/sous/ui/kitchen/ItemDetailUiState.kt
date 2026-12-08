@@ -16,7 +16,7 @@ sealed interface ItemDetailUiState {
         val item: ItemDetailView,
         /** True while a change is being saved, so a second tap can't repeat it. */
         val busy: Boolean = false,
-        /** How the item's amount, level or portions can be changed; null when it can't (prepared items). */
+        /** How the item's amount, level or portions can be changed; null when it can't. */
         val adjust: AdjustOptions? = null,
         /** The open Edit amount or Used some dialog, if any. */
         val dialog: AmountDialog? = null,
@@ -52,8 +52,11 @@ sealed interface AdjustOptions {
         val baseUnitName: String?,
     ) : AdjustOptions
 
-    /** A level item: Full, Low or Out in one tap. */
-    data class AtLevel(val level: Level) : AdjustOptions
+    /**
+     * A level item: Full, Low or Out in one tap. A [prepared] item (a rub or marinade made ahead)
+     * is used up at Out, so it leaves the kitchen instead of staying listed.
+     */
+    data class AtLevel(val level: Level, val prepared: Boolean = false) : AdjustOptions
 
     /** A leftover: eaten, thrown out or moved, all or some of its [portions]. */
     data class Leftover(val portions: Double) : AdjustOptions {
@@ -227,9 +230,11 @@ sealed interface AdjustAction {
 /** One inventory item as the item screen shows it. */
 data class ItemDetailView(
     val itemId: Long,
-    /** The ingredient's name, or the leftover's label. */
+    /** The ingredient's name, or the leftover's or prepared item's label. */
     val name: String,
     val isLeftover: Boolean,
+    /** A spice rub or marinade made ahead. */
+    val isPrepared: Boolean = false,
     val location: Location,
     /** The amount or level of an ingredient item; null for a leftover. */
     val quantity: Quantity?,

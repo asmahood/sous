@@ -1,7 +1,6 @@
 package com.asmahood.sous.data.inventory
 
 import com.asmahood.sous.data.catalog.assertThrowsIllegalArgument
-import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DiscardReason
@@ -308,32 +307,12 @@ class ThrowOutTest {
         val chicken = addChicken()
         val oil = addOil()
         val leftover = f.leftover()
-        val prepared = f.db.inventoryItemDao().insert(
-            InventoryItemEntity(
-                kind = InventoryKind.PREPARED,
-                ingredientId = null,
-                mealId = null,
-                recipeId = null,
-                name = "Smoky BBQ rub",
-                location = Location.PANTRY,
-                amount = null,
-                level = Level.FULL,
-                useBy = null,
-                useByUserSet = false,
-                addedAt = f.now,
-                openedAt = null,
-                frozenAt = null,
-            ),
-        )
-
         assertThrowsIllegalArgument { f.repository.throwOut(chicken, DiscardReason.OTHER, 0.0, "g") }
         assertThrowsIllegalArgument { f.repository.throwOut(chicken, DiscardReason.OTHER, -1.0, "g") }
         assertThrowsIllegalArgument { f.repository.throwOut(chicken, DiscardReason.OTHER, Double.NaN, "g") }
         assertThrowsIllegalArgument { f.repository.throwOut(oil, DiscardReason.OTHER, 1.0, null) }
         assertThrowsIllegalArgument { f.repository.throwOut(leftover, DiscardReason.OTHER, 1.0, "g") }
-        assertThrowsIllegalArgument { f.repository.throwOut(prepared, DiscardReason.OTHER) }
         assertThrowsIllegalArgument { f.repository.useSome(leftover, 1.0, null) }
-        assertThrowsIllegalArgument { f.repository.setLevel(prepared, Level.LOW) }
         assertEquals(2, f.count("inventory_event"))
     }
 }

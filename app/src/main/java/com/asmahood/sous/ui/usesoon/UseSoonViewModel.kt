@@ -124,7 +124,7 @@ class UseSoonViewModel @Inject constructor(
 
     // ---- Used ------------------------------------------------------------------------------------
 
-    /** Uses all of it: a batch or leftover is removed, a level item set to Out. */
+    /** Uses all of it: a batch, leftover or prepared item is removed, a level item set to Out. */
     fun onUsed(itemId: Long) {
         val row = row(itemId) ?: return
         adjust(row) { inventory.useAll(itemId) to AdjustAction.UsedAll }
@@ -334,7 +334,8 @@ internal fun UseSoonItem.toRow(today: LocalDate, status: UseByStatus): UseSoonRo
     itemId = itemId,
     name = name,
     isLeftover = kind == InventoryKind.LEFTOVER,
-    isLevel = quantity is UseSoonQuantity.AtLevel,
+    isLevel = quantity is UseSoonQuantity.AtLevel && kind == InventoryKind.INGREDIENT,
+    isPrepared = kind == InventoryKind.PREPARED,
     location = location,
     quantity = when (val q = quantity) {
         is UseSoonQuantity.Amount -> Quantity.Amount(formatAmount(q.amount, q.baseUnit, q.eachUnitName))

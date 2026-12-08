@@ -12,6 +12,7 @@ import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.ItemHistoryEvent
 import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.MoveResult
+import com.asmahood.sous.data.inventory.PreparedShelfLife
 import com.asmahood.sous.data.inventory.SetUseByResult
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.BaseUnit
@@ -281,12 +282,16 @@ class ItemDetailViewModel @Inject constructor(
         adjust(loaded.item.name) { inventory.useAll(loaded.item.itemId) to AdjustAction.UsedAll }
     }
 
-    /** Sets the level item to [level]; its current level does nothing. */
+    /**
+     * Sets the level item to [level]; its current level does nothing. A prepared item set to Out is
+     * used up: it is removed, so the screen closes.
+     */
     fun onSetLevel(level: Level) {
         val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
         val options = loaded.adjust as? AdjustOptions.AtLevel ?: return
         if (options.level == level) return
-        adjust(loaded.item.name) { inventory.setLevel(loaded.item.itemId, level) to AdjustAction.SetLevel(level) }
+        val action = if (options.prepared && level == Level.OUT) AdjustAction.UsedAll else AdjustAction.SetLevel(level)
+        adjust(loaded.item.name) { inventory.setLevel(loaded.item.itemId, level) to action }
     }
 
     // ---- Eat (#43 AC2) -----------------------------------------------------------------------------
@@ -384,7 +389,7 @@ class ItemDetailViewModel @Inject constructor(
         val whole = dialog.whole || options is AdjustOptions.AtLevel
         val amount = if (whole) null else dialog.parsedAmount ?: return
         val action = when {
-            options is AdjustOptions.AtLevel -> AdjustAction.ThrewOut(null, reason, level = true)
+            options is AdjustOptions.AtLevel -> AdjustAction.ThrewOut(null, reason, level = !options.prepared)
             amount == null -> AdjustAction.ThrewOut(null, reason)
             options is AdjustOptions.Leftover -> AdjustAction.ThrewOut(UnitFormatter.format(amount, null), reason, portions = amount)
             else -> AdjustAction.ThrewOut(
@@ -618,9 +623,10 @@ class ItemDetailViewModel @Inject constructor(
     }
 }
 
-/** How the item's stock can be changed: exact ingredient batches, level items and leftovers; null for prepared items. */
+/** How the item's stock can be changed: exact ingredient batches, level items, leftovers and prepared items. */
 internal fun InventoryItemDetail.adjustOptions(units: List<IngredientUnit>): AdjustOptions? {
     if (item.kind == InventoryKind.LEFTOVER) return AdjustOptions.Leftover(item.amount ?: 0.0)
+    if (item.kind == InventoryKind.PREPARED) return item.level?.let { AdjustOptions.AtLevel(it, prepared = true) }
     val ingredient = ingredient ?: return null
     if (item.kind != InventoryKind.INGREDIENT) return null
     val level = item.level
@@ -633,10 +639,12 @@ internal fun InventoryItemDetail.adjustOptions(units: List<IngredientUnit>): Adj
 
 /**
  * Whether moving the item to [to] on [today] needs a use-by from the user, as the repository works
- * it out: an ingredient with no shelf life there, or a leftover going to the pantry.
+ * it out: an ingredient with no shelf life there, a leftover going to the pantry, or a prepared
+ * item with no estimate there ([PreparedShelfLife]).
  */
 internal fun InventoryItemDetail.moveNeedsUseBy(to: Location, today: LocalDate): Boolean {
     if (item.kind == InventoryKind.LEFTOVER) return to == Location.PANTRY
+    if (item.kind == InventoryKind.PREPARED) return PreparedShelfLife.days(preparedType, to) == null
     val ingredient = ingredient ?: return false
     return ShelfLife.onMove(ingredient, to, today) is UseByEstimate.NotUsuallyStoredHere
 }
@@ -662,6 +670,7 @@ internal fun InventoryItemDetail.toView(today: LocalDate, useSoonWindowDays: Int
         itemId = item.id,
         name = ingredient?.name ?: item.name.orEmpty(),
         isLeftover = isLeftover,
+        isPrepared = item.kind == InventoryKind.PREPARED,
         location = item.location,
         quantity = when {
             isLeftover -> null

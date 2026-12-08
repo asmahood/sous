@@ -370,15 +370,11 @@ class MoveItemTest {
         val chicken = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val oil = addLevel(f.oil, Location.PANTRY)
         val leftover = f.leftover()
-        val prepared = f.db.inventoryItemDao().insert(
-            f.item(leftover)!!.copy(id = 0, kind = InventoryKind.PREPARED, name = "Smoky BBQ rub", location = Location.PANTRY),
-        )
 
         assertThrowsIllegalArgument { f.repository.move(chicken, Location.FRIDGE) }
         assertThrowsIllegalArgument { f.repository.move(chicken, Location.FREEZER, 0.0, "g") }
         assertThrowsIllegalArgument { f.repository.move(chicken, Location.FREEZER, Double.NaN, "g") }
         assertThrowsIllegalArgument { f.repository.move(oil, Location.FRIDGE, 1.0, null) }
         assertThrowsIllegalArgument { f.repository.move(leftover, Location.FREEZER, 1.0, "g") }
-        assertThrowsIllegalArgument { f.repository.move(prepared, Location.FRIDGE) }
     }
 }

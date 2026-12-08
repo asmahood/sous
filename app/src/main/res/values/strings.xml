@@ -452,6 +452,7 @@
     <string name="kitchen_low_on_stock">Low</string>
     <string name="kitchen_low_on_stock_description">Running low</string>
     <string name="kitchen_leftovers_badge">Leftovers</string>
+    <string name="kitchen_made_ahead_badge">Made ahead</string>
     <string name="kitchen_portion_one">%s portion</string>
     <string name="kitchen_portions">%s portions</string>
     <string name="kitchen_show_batches">Show batches</string>
@@ -468,6 +469,7 @@
     <string name="kitchen_sort_category">Category</string>
     <string name="kitchen_sort_use_by">Use-by date</string>
     <string name="kitchen_section_leftovers">Leftovers</string>
+    <string name="kitchen_section_made_ahead">Made ahead</string>
     <string name="today_leftovers_eat">Eat 1</string>
     <!-- %s is the leftover ("Chili"). -->
     <string name="today_leftovers_eat_description">Eat a portion of %s</string>
@@ -646,6 +648,7 @@
     <string name="item_detail_throw_out_amount">Amount thrown out</string>
     <string name="item_detail_throw_out_portions">Portions thrown out</string>
     <string name="item_detail_throw_out_level_hint">It will be set to Out.</string>
+    <string name="item_detail_throw_out_prepared_hint">All of it is thrown out.</string>
     <string name="item_detail_throw_out_reason">Reason</string>
     <string name="item_detail_reason_expired">Expired</string>
     <string name="item_detail_reason_spoiled">Spoiled</string>
