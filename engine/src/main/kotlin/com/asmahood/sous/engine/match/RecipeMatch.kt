@@ -1,0 +1,125 @@
+package com.asmahood.sous.engine.match
+
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.scaling.ScaledLine
+import com.asmahood.sous.engine.scaling.ScaledRecipe
+import java.time.LocalDate
+
+/*
+ * The result of [Matcher.match]. Amounts are in the ingredient's base unit;
+ * the UI formats them.
+ */
+
+/** How a recipe stands against what's in stock (#8 AC2, #29). */
+enum class Bucket {
+    /** Nothing missing. */
+    READY,
+
+    /** 1 to [Matcher.ALMOST_MAX_MISSING] ingredients missing. */
+    ALMOST,
+
+    /** More than [Matcher.ALMOST_MAX_MISSING] ingredients missing. */
+    NEEDS_SHOPPING,
+}
+
+/** Why a line is only checked for presence. */
+enum class PresenceCheck {
+    /** The line has no amount. */
+    TO_TASTE,
+
+    /** The line's unit has no known factor to the ingredient's base unit. */
+    UNCONVERTED,
+}
+
+/**
+ * One line's stock status (#8 AC1). Sealed so a substitute status (#30) can
+ * be added later.
+ */
+sealed interface LineStatus {
+
+    /** True if the line makes the recipe miss an ingredient (unless it's optional). */
+    val countsAsMissing: Boolean
+
+    /** Enough unreserved stock: [have] covers [needed]. */
+    data class InStock(val have: Double, val needed: Double, val baseUnit: BaseUnit) : LineStatus {
+        override val countsAsMissing: Boolean get() = false
+    }
+
+    /**
+     * Not quite enough, but [have] is within [Matcher.SLIGHTLY_SHORT_FRACTION]
+     * of [needed]: close enough to cook, so it isn't missing.
+     */
+    data class SlightlyShort(val have: Double, val needed: Double, val baseUnit: BaseUnit) : LineStatus {
+        override val countsAsMissing: Boolean get() = false
+    }
+
+    /** Some stock, but well short: "have 300 g of 800 g". Counts as missing. */
+    data class Short(val have: Double, val needed: Double, val baseUnit: BaseUnit) : LineStatus {
+        override val countsAsMissing: Boolean get() = true
+    }
+
+    /** No unreserved stock at all. */
+    data object Missing : LineStatus {
+        override val countsAsMissing: Boolean get() = true
+    }
+
+    /** A level-tracked staple at [level]; present unless [Level.OUT]. */
+    data class Staple(val level: Level) : LineStatus {
+        override val countsAsMissing: Boolean get() = level == Level.OUT
+    }
+
+    /** Some stock of the ingredient; the amount isn't checked ([reason]). */
+    data class Present(val reason: PresenceCheck) : LineStatus {
+        override val countsAsMissing: Boolean get() = false
+    }
+}
+
+/** [amount] of the line's ingredient is set aside for planned meal [mealId] on [date] ("300 g reserved for Thu"). */
+data class LineReservation(
+    val mealId: Long,
+    val date: LocalDate,
+    val mealType: MealType,
+    val amount: Double,
+)
+
+/** One scaled recipe line and how it stands. */
+data class LineMatch(
+    val line: ScaledLine,
+    val status: LineStatus,
+    /** Optional lines get a status but never count as missing. */
+    val optional: Boolean,
+    /** True when some of what the line uses is only in the freezer. */
+    val needsThaw: Boolean,
+    /** The ingredient's reservations for planned meals, in cooking order. */
+    val reserved: List<LineReservation>,
+) {
+    val ingredient: Ingredient get() = line.source.ingredient
+
+    val countsAsMissing: Boolean get() = !optional && status.countsAsMissing
+}
+
+/** Something that stands in the way of cooking the recipe tonight (#29 AC5). */
+sealed interface TonightCaveat {
+
+    /** [ingredients] are needed from the freezer and have to be thawed first. */
+    data class Thaw(val ingredients: List<Ingredient>) : TonightCaveat
+
+    /** The marinade needs [marinateMinHours], but only [hoursUntilDinner] are left. */
+    data class MarinadeWontFit(val marinateMinHours: Double, val hoursUntilDinner: Double) : TonightCaveat
+}
+
+/** A recipe at some portions, matched against what's available now. */
+data class RecipeMatch(
+    val recipe: ScaledRecipe,
+    /** In recipe order. */
+    val lines: List<LineMatch>,
+    /** The distinct ingredients that count as missing, in line order. */
+    val missing: List<Ingredient>,
+    val bucket: Bucket,
+    val caveats: List<TonightCaveat>,
+) {
+    val missingCount: Int get() = missing.size
+}
