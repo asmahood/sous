@@ -86,6 +86,7 @@ class KitchenViewModelTest {
         baseUnit: BaseUnit = BaseUnit.GRAM,
         eachUnitName: String? = null,
         category: CategoryRef = meat,
+        lowOnStock: Boolean = false,
     ) = InventoryEntry.Ingredient(
         ingredientId = id,
         name = name,
@@ -96,6 +97,7 @@ class KitchenViewModelTest {
         stock = batches.singleOrNull()?.level?.let { Stock.AtLevel(it) }
             ?: Stock.Amount(batches.sumOf { it.amount ?: 0.0 }),
         batches = batches,
+        lowOnStock = lowOnStock,
     )
 
     private fun leftover(id: Long, name: String, portions: Double, useBy: LocalDate?) = InventoryEntry.Leftover(
@@ -125,6 +127,26 @@ class KitchenViewModelTest {
 
         assertTrue(state.isLoaded)
         assertEquals(emptyList<KitchenRow>(), state.rows)
+    }
+
+    @Test
+    fun `a keep-stocked ingredient below its minimum is a low row, and stops being one once restocked`() = runWithState {
+        emitAll(ingredient(1, "Milk", listOf(batch(1, amount = 200.0)), lowOnStock = true))
+        assertTrue(row().lowOnStock)
+
+        emitAll(ingredient(1, "Milk", listOf(batch(1, amount = 1200.0)), lowOnStock = false))
+        assertFalse(row().lowOnStock)
+    }
+
+    @Test
+    fun `an ingredient low in two locations is low on both rows`() = runWithState {
+        emitAll(
+            ingredient(1, "Chicken", listOf(batch(1, amount = 100.0)), location = Location.FRIDGE, lowOnStock = true),
+            ingredient(1, "Chicken", listOf(batch(2, amount = 100.0)), location = Location.FREEZER, lowOnStock = true),
+            ingredient(2, "Olive oil", listOf(batch(3, level = Level.LOW)), location = Location.PANTRY, category = pantry),
+        )
+
+        assertEquals(listOf(true, true, false), state.rows.map { (it as KitchenRow.Ingredient).lowOnStock })
     }
 
     @Test

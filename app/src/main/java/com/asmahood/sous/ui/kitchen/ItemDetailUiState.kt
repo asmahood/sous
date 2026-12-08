@@ -208,6 +208,11 @@ data class ItemDetailView(
     val openAction: OpenAction?,
     /** The catalog ingredient, for Recipes using this; null for a leftover. */
     val ingredientId: Long? = null,
+    /**
+     * The keep-stocked minimum as it reads ("500 g") when the ingredient is below it; null when it
+     * isn't low (or isn't kept stocked).
+     */
+    val lowOnStockMin: String? = null,
 )
 
 /** What opening an item does. */

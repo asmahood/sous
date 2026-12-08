@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -101,13 +102,43 @@ class KitchenScreenTest {
         expanded: Boolean = false,
         itemId: Long? = if (batches.size > 1) null else 1,
         opened: Boolean = false,
-    ) = KitchenRow.Ingredient("ingredient-$name", name, location, quantity, useBy, batches, expanded, itemId, opened)
+        lowOnStock: Boolean = false,
+    ) = KitchenRow.Ingredient("ingredient-$name", name, location, quantity, useBy, batches, expanded, itemId, opened, lowOnStock)
 
     private fun loaded(vararg rows: KitchenRow, tab: KitchenTab = KitchenTab.ALL) = KitchenUiState(
         isLoaded = true,
         selected = tab,
         sections = if (rows.isEmpty()) emptyList() else listOf(KitchenSection("section-all", null, rows.toList())),
     )
+
+    @Test
+    fun `a keep-stocked ingredient below its minimum shows a Low pill after its amount`() {
+        show(loaded(ingredient("Milk", quantity = Quantity.Amount("500 ml"), location = Location.FRIDGE, lowOnStock = true)))
+
+        composeRule.onNodeWithText("500 ml").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_low_on_stock_description)).assertIsDisplayed()
+        composeRule.onNodeWithText("· Fridge").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a level item at Low reads Low as its amount, with no pill`() {
+        show(loaded(ingredient("Olive oil", quantity = Quantity.AtLevel(Level.LOW), location = Location.PANTRY)))
+
+        composeRule.onNodeWithText("Low · Pantry").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.kitchen_low_on_stock_description)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an expanded low ingredient shows the pill once, not on its batches`() {
+        val batches = listOf(
+            BatchRow(10, Quantity.Amount("100 g"), null, opened = false),
+            BatchRow(11, Quantity.Amount("150 g"), null, opened = false),
+        )
+        show(loaded(ingredient("Chicken", quantity = Quantity.Amount("250 g"), batches = batches, expanded = true, lowOnStock = true)))
+
+        composeRule.onAllNodesWithContentDescription(context.getString(R.string.kitchen_low_on_stock_description)).assertCountEquals(1)
+        composeRule.onNodeWithText("100 g").assertIsDisplayed()
+    }
 
     @Test
     fun `tabs switch location`() {

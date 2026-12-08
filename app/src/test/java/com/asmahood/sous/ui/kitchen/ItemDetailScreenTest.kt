@@ -111,6 +111,26 @@ class ItemDetailScreenTest {
     }
 
     @Test
+    fun `a keep-stocked ingredient below its minimum says it is running low under the amount`() {
+        show(
+            ItemDetailUiState.Loaded(
+                item().copy(quantity = Quantity.Amount("200 g"), lowOnStockMin = "500 g"),
+                adjust = AdjustOptions.Exact(200.0, listOf("g"), "g"),
+            ),
+        )
+
+        composeRule.onNodeWithText("200 g").assertIsDisplayed()
+        composeRule.onNodeWithText("Running low · keep at least 500 g").assertIsDisplayed()
+    }
+
+    @Test
+    fun `no running-low line when the ingredient isn't low`() {
+        show(ItemDetailUiState.Loaded(item()))
+
+        composeRule.onNodeWithText("Running low", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `a use-by in another year shows the year`() {
         show(ItemDetailUiState.Loaded(item(useBy = LocalDate.of(2027, 12, 2))))
 
