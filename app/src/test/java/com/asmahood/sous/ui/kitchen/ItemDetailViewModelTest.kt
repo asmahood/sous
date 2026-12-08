@@ -170,6 +170,7 @@ class ItemDetailViewModelTest {
                 useByDisplay = UseByDisplay(UseByStatus.USE_SOON, UseByLabel.of(today.plusDays(1), today)!!),
                 useByUserSet = true,
                 openAction = OpenAction.OPEN_ONE,
+                ingredientId = cans.id,
             ),
             loaded,
         )
@@ -193,6 +194,7 @@ class ItemDetailViewModelTest {
         assertNull(loaded.quantity)
         assertEquals("1½", loaded.portions)
         assertNull(loaded.openAction)
+        assertNull(loaded.ingredientId)
     }
 
     @Test

@@ -62,6 +62,8 @@ class UseSoonScreenTest {
         portions = portions,
         useByDate = today.plusDays(days),
         useBy = UseByDisplay(if (days < 0) UseByStatus.EXPIRED else UseByStatus.USE_SOON, UseByLabel.of(today.plusDays(days), today)!!),
+        // Distinct from the item id, so the Recipes action is seen passing the ingredient's.
+        ingredientId = if (portions != null) null else INGREDIENT_ID_OFFSET + id,
     )
 
     private fun show(state: UseSoonUiState) {
@@ -133,7 +135,15 @@ class UseSoonScreenTest {
         ).forEach { composeRule.onNode(hasText(string(it)) and hasClickAction()).performClick() }
         composeRule.onNodeWithText(string(R.string.use_soon_action_still_good)).assertDoesNotExist()
 
-        assertEquals(listOf("recipes 1", "freeze 1", "throw out 1", "used 1"), calls)
+        assertEquals(listOf("recipes 101", "freeze 1", "throw out 1", "used 1"), calls)
+    }
+
+    @Test
+    fun `leftovers due soon have no recipes action`() {
+        show(loaded(next = listOf(row(2, "Chili", 1, quantity = null, portions = "2"))))
+
+        composeRule.onNode(hasText(string(R.string.use_soon_action_used)) and hasClickAction()).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.use_soon_action_recipes)).assertDoesNotExist()
     }
 
     @Test
@@ -193,5 +203,9 @@ class UseSoonScreenTest {
 
         composeRule.onNodeWithText(string(R.string.item_detail_freezer_warning_title)).assertIsDisplayed()
         composeRule.onNodeWithText("Spinach was due to be used by 6 Dec", substring = true).assertIsDisplayed()
+    }
+
+    private companion object {
+        const val INGREDIENT_ID_OFFSET = 100L
     }
 }

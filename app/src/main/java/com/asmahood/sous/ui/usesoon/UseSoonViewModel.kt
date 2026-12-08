@@ -331,4 +331,5 @@ internal fun UseSoonItem.toRow(today: LocalDate, status: UseByStatus): UseSoonRo
     portions = (quantity as? UseSoonQuantity.Portions)?.let { UnitFormatter.format(it.portions, null) },
     useByDate = useBy,
     useBy = UseByDisplay(status, checkNotNull(UseByLabel.of(useBy, today))),
+    ingredientId = ingredientId,
 )
