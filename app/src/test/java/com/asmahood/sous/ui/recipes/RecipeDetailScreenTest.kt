@@ -90,6 +90,7 @@ class RecipeDetailScreenTest {
                         onDismissDialog = { calls += "dismiss" },
                         onPortionsChange = { calls += "portions($it)" },
                         onOpenHistory = { calls += "history($it)" },
+                        onCookedIt = { id, portions -> calls += "cookedIt($id, $portions)" },
                     ),
                 )
             }
@@ -282,6 +283,20 @@ class RecipeDetailScreenTest {
         composeRule.onNodeWithText(string(R.string.recipe_detail_see_all_in_history)).performClick()
 
         assertEquals(listOf("history(7)"), calls)
+    }
+
+    @Test
+    fun `Cooked it opens the review at the chosen portions`() {
+        show(recipe.copy(portions = 6))
+        composeRule.onNodeWithText(string(R.string.recipe_action_cooked_it)).performClick()
+
+        assertEquals(listOf("cookedIt(7, 6)"), calls)
+    }
+
+    @Test
+    fun `no Cooked it while Duplicate or Delete is working`() {
+        show(RecipeDetailUiState.Loaded(recipe, busy = true))
+        composeRule.onNodeWithText(string(R.string.recipe_action_cooked_it)).assertDoesNotExist()
     }
 
     @Test

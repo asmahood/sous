@@ -326,6 +326,7 @@
     <string name="recipe_form_discard_edit_text">Your changes will be lost.</string>
     <string name="recipe_form_more">More options</string>
     <string name="recipe_action_edit">Edit</string>
+    <string name="recipe_action_cooked_it">Cooked it</string>
     <string name="recipe_detail_photo">Photo of %1$s</string>
     <string name="recipe_detail_serves">Serves %1$d</string>
     <string name="recipe_detail_prep">Prep %1$d min</string>
@@ -761,6 +762,7 @@
     <string name="today_show_fewer">Show fewer</string>
     <!-- %s lists the missing ingredients ("lemon, parsley"). -->
     <string name="today_missing">Missing: %s</string>
+    <string name="today_cooked_it_card">Cooked it: %s</string>
     <plurals name="today_to_buy">
         <item quantity="one">%d to buy</item>
         <item quantity="other">%d to buy</item>

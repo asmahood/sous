@@ -137,6 +137,11 @@ fun SousNavHost(
                             }
                         },
                         onOpenHistory = dropUnlessResumed { navController.navigate(History()) },
+                        onCookedIt = { id, portions ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.openMarkCooked(id, portions)
+                            }
+                        },
                         viewModel = viewModel,
                     )
                 }
@@ -270,6 +275,11 @@ fun SousNavHost(
                             navController.navigate(History(recipeId = id))
                         }
                     },
+                    onCookedIt = { id, portions ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.openMarkCooked(id, portions)
+                        }
+                    },
                 )
             }
             composable<History> { entry ->
@@ -338,7 +348,7 @@ fun SousNavHost(
                     viewModel = viewModel,
                 )
             }
-            // The Cooked it buttons (#167) open it; until then debug builds open it by deep link.
+            // Cooked it on a recipe's detail or a Today suggestion opens it; debug builds also open it by deep link.
             composable<MarkCooked>(deepLinks = debugDeepLinks<MarkCooked>(MARK_COOKED_DEEP_LINK)) {
                 MarkCookedScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },
@@ -420,6 +430,14 @@ internal fun NavHostController.navigateToTab(tab: TopLevelTab) {
  */
 internal fun NavHostController.openRecipe(recipeId: Long) {
     navigate(RecipeDetail(recipeId))
+}
+
+/**
+ * Opens the Mark as cooked review of recipe [recipeId] at [portions] over the current screen
+ * (recipe detail, Today). Confirming or closing it returns there; the shell offers the undo.
+ */
+internal fun NavHostController.openMarkCooked(recipeId: Long, portions: Int) {
+    navigate(MarkCooked(recipeId = recipeId, portions = portions))
 }
 
 /**

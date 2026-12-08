@@ -77,6 +77,8 @@ fun TodayScreen(
     onOpenItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onOpenHistory: () -> Unit = {},
+    /** A suggestion's Cooked it: the Mark as cooked review of recipe [Long] at dinner portions [Int]. */
+    onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -125,6 +127,7 @@ fun TodayScreen(
         onOpenRecipe = onOpenRecipe,
         onNewRecipe = onNewRecipe,
         onOpenHistory = onOpenHistory,
+        onCookedIt = onCookedIt,
         modifier = modifier,
     )
 }
@@ -157,6 +160,8 @@ internal fun TodayScreen(
     ratingBusy: Boolean = false,
     /** The top bar's History action (#173). */
     onOpenHistory: () -> Unit = {},
+    /** A suggestion's Cooked it: recipe id and the portions it was matched at. */
+    onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -215,7 +220,7 @@ internal fun TodayScreen(
                 if (leftovers.isNotEmpty()) {
                     item(key = "leftovers") { LeftoversCard(leftovers, onOpenItem, onEat, eatBusy) }
                 }
-                whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe)
+                whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe, onCookedIt)
             }
         }
     }
@@ -227,6 +232,7 @@ private fun LazyListScope.whatCanIMake(
     onFilter: (RecipeTypeFilter) -> Unit,
     onToggleExpanded: (Bucket) -> Unit,
     onOpenRecipe: (Long) -> Unit,
+    onCookedIt: (Long, Int) -> Unit,
 ) {
     item(key = "what-can-i-make") {
         Column(Modifier.padding(top = 8.dp)) {
@@ -255,7 +261,12 @@ private fun LazyListScope.whatCanIMake(
             }
         }
         items(section.cards, key = { "card-${it.recipeId}" }) { card ->
-            RecipeCardItem(card, onClick = { onOpenRecipe(card.recipeId) })
+            RecipeCardItem(
+                card,
+                onClick = { onOpenRecipe(card.recipeId) },
+                // Cooked at the portions the suggestions are matched at: today's dinner.
+                onCookedIt = { onCookedIt(card.recipeId, state.portions) },
+            )
         }
         if (section.canExpand) {
             item(key = "more-${section.bucket}") {
@@ -310,7 +321,7 @@ private fun SectionHeader(section: TodaySection) {
 }
 
 @Composable
-private fun RecipeCardItem(card: RecipeCard, onClick: () -> Unit) {
+private fun RecipeCardItem(card: RecipeCard, onClick: () -> Unit, onCookedIt: () -> Unit) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -338,6 +349,13 @@ private fun RecipeCardItem(card: RecipeCard, onClick: () -> Unit) {
                     )
                 }
                 card.caveats.forEach { CaveatLine(it) }
+            }
+            IconButton(onClick = onCookedIt, modifier = Modifier.align(Alignment.CenterVertically)) {
+                Icon(
+                    painterResource(R.drawable.ic_check),
+                    contentDescription = stringResource(R.string.today_cooked_it_card, card.name),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }

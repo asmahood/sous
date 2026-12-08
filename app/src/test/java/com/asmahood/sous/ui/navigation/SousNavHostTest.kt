@@ -52,6 +52,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.SaveRecipeResult
+import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.data.db.ingredient
 import com.asmahood.sous.data.db.mapper.toModel
@@ -657,6 +658,74 @@ class SousNavHostTest {
 
         waitForNode(hasText(string(R.string.cook_undo_msg, "Garlic chicken")))
         composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 5_000) { mealCount() == 1 }
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { mealCount() == 0 }
+    }
+
+    @Test
+    fun `cooked it on a recipe's detail opens the review at the chosen portions, and confirming returns to the detail with the undo`() {
+        val id = openSavedRecipe()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_portions_more)).performClick()
+        val cookedIt = hasText(string(R.string.recipe_action_cooked_it)) and hasClickAction()
+
+        // Closing the review cooks nothing and returns to the detail.
+        composeRule.onNode(cookedIt).performClick()
+        waitForNode(title(R.string.cook_title))
+        assertEquals(MarkCooked(recipeId = id, portions = 5), navController.currentBackStackEntry?.toRoute<MarkCooked>())
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+        waitForNode(hasText("Garlic chicken") and isHeading())
+        assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
+        assertEquals(0, mealCount())
+
+        waitForNode(cookedIt)
+        composeRule.onNode(cookedIt).performClick()
+        val confirm = hasText(string(R.string.cook_confirm)) and hasClickAction()
+        waitForNode(confirm)
+        composeRule.onNode(confirm).performClick()
+
+        waitForNode(hasText(string(R.string.cook_undo_msg, "Garlic chicken")))
+        assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
+        composeRule.waitUntil(timeoutMillis = 5_000) { mealCount() == 1 }
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { mealCount() == 0 }
+    }
+
+    @Test
+    fun `cooked it on a Today suggestion opens the review at dinner portions, and confirming returns to Today with the undo`() {
+        val id = runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            val draft = RecipeDraft(
+                name = "Garlic chicken",
+                type = RecipeType.MAIN,
+                servings = 4,
+                lines = listOf(IngredientLineDraft("1 bulb garlic", garlic, 1.0, "bulb")),
+            )
+            (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
+        }
+        val cookedIt = hasContentDescription(string(R.string.today_cooked_it_card, "Garlic chicken")) and hasClickAction()
+        waitForNode(cookedIt)
+        // The card sits low on the small test screen, partly under the bottom bar.
+        composeRule.onNode(hasScrollAction()).performScrollToNode(cookedIt)
+        composeRule.onNode(cookedIt).performClick()
+
+        waitForNode(title(R.string.cook_title))
+        // Today's dinner portions, the portions the suggestions are matched at.
+        assertEquals(
+            MarkCooked(recipeId = id, portions = Settings.DEFAULT_DINNER_PORTIONS),
+            navController.currentBackStackEntry?.toRoute<MarkCooked>(),
+        )
+        val confirm = hasText(string(R.string.cook_confirm)) and hasClickAction()
+        waitForNode(confirm)
+        composeRule.onNode(confirm).performClick()
+
+        waitForNode(hasText(string(R.string.cook_undo_msg, "Garlic chicken")))
+        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
         composeRule.waitUntil(timeoutMillis = 5_000) { mealCount() == 1 }
 
         composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
