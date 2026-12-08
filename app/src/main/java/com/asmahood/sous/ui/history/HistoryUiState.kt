@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.history
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Rating
+import java.time.Instant
 import java.time.LocalDate
 
 sealed interface HistoryUiState {
@@ -22,11 +23,13 @@ sealed interface HistoryUiState {
 
 /**
  * One cook session: meal [mealId] cooked on [date] for [mealType] (null when it isn't on the
- * plan) and [portions], with its [dishes]: the main, sides, then seasonings.
+ * plan) and [portions], with its [dishes]: the main, sides, then seasonings. [cookedAt] is when it
+ * was marked cooked, null if never recorded.
  */
 data class HistoryEntryView(
     val mealId: Long,
     val date: LocalDate,
+    val cookedAt: Instant? = null,
     val mealType: MealType?,
     val portions: Int,
     val dishes: List<HistoryDishView>,
@@ -49,8 +52,23 @@ data class HistoryDishView(
     val rateable: Boolean get() = role == DishRole.MAIN || role == DishRole.SIDE
 }
 
+/**
+ * The confirmation to delete cook [mealId]. [canRestore] offers to restore its inventory;
+ * [expired] says the window to restore passed while the confirmation was open.
+ */
+data class DeleteDialog(val mealId: Long, val canRestore: Boolean, val expired: Boolean = false)
+
 /** One-off messages for a snackbar. */
 enum class HistoryMessage {
-    /** The cook was deleted (or un-cooked) before its rating was saved. */
+    /** The cook was deleted (or un-cooked) before its rating was saved, or before it was deleted. */
     COOK_GONE,
+
+    /** The cook was deleted; the inventory is as it was. */
+    DELETED,
+
+    /** The cook was deleted and everything it changed in the inventory put back. */
+    DELETED_RESTORED,
+
+    /** The cook was deleted; some of what it changed had changed since and was left as it is. */
+    DELETED_PARTLY_RESTORED,
 }

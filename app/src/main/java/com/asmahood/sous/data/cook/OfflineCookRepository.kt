@@ -8,6 +8,7 @@ import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
+import com.asmahood.sous.data.db.mapper.toEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.UndoResult
@@ -23,6 +24,7 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -44,6 +46,7 @@ class OfflineCookRepository @Inject constructor(
     private val cookDao = db.cookDao()
     private val itemDao = db.inventoryItemDao()
     private val eventDao = db.inventoryEventDao()
+    private val ingredientDao = db.ingredientDao()
 
     override suspend fun markCooked(request: MarkCooked): MarkCookedResult {
         val plan = request.plan
@@ -221,6 +224,112 @@ class OfflineCookRepository @Inject constructor(
         UndoResult.Undone
     }
 
+    override suspend fun deleteCook(mealId: Long, restoreInventory: Boolean): DeleteCookResult = db.withTransaction {
+        val meal = cookDao.getMeal(mealId)
+        if (meal == null || meal.status != MealStatus.COOKED) return@withTransaction DeleteCookResult.NotFound
+        val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        var deleted = DeleteCookResult.Deleted()
+        if (restoreInventory) {
+            val cookedAt = meal.cookedAt
+            if (cookedAt == null || Duration.between(cookedAt, now) >= CookRepository.RESTORE_WINDOW) {
+                return@withTransaction DeleteCookResult.RestoreExpired
+            }
+            eventDao.findCookAction(mealId, cookedAt, COOK_EVENT_TYPES)?.let { deleted = restoreInventory(it, now) }
+        }
+        // Its dishes (with their ratings) and slot go with it; events and leftovers lose the link.
+        cookDao.deleteMeal(meal)
+        deleted
+    }
+
+    /**
+     * Puts back what cook action [actionId] changed, item by item, as far as later actions allow
+     * (see [CookRepository.deleteCook]). Runs inside the delete's transaction.
+     */
+    private suspend fun restoreInventory(actionId: String, now: Instant): DeleteCookResult.Deleted {
+        val events = eventDao.getForAction(actionId)
+        if (events.isEmpty()) return DeleteCookResult.Deleted()
+        val later = eventDao.getAfter(events.maxOf { it.id })
+        val restoreActionId = UUID.randomUUID().toString()
+        val reverted = mutableListOf<Long>()
+        val adjustments = mutableListOf<InventoryEventEntity>()
+        var restored = 0
+        var leftAsIs = 0
+        // Grouped in the order written: an item's first event holds it as it was before the cook.
+        events.groupBy { it.inventoryItemId ?: it.itemSnapshot?.id }.forEach { (itemId, itemEvents) ->
+            val touchedSince = later.any { it.inventoryItemId == itemId || it.itemSnapshot?.id == itemId }
+            val putBack = when {
+                // Only an event written before schema version 2 has neither: its item is long gone.
+                itemId == null -> false
+                !touchedSince -> revertExactly(itemId, itemEvents.first().itemSnapshot?.toEntity())
+                    .also { if (it) reverted += itemEvents.map { event -> event.id } }
+                else -> addBackDeducted(itemId, itemEvents, now, restoreActionId)?.also { adjustments += it } != null
+            }
+            if (putBack) restored++ else leftAsIs++
+        }
+        if (reverted.isNotEmpty()) eventDao.deleteByIds(reverted)
+        if (adjustments.isNotEmpty()) eventDao.insertAll(adjustments)
+        return DeleteCookResult.Deleted(restored, leftAsIs)
+    }
+
+    /**
+     * Item [itemId], untouched since the cook, back to [before] (null: the cook added it, so it
+     * goes), as [InventoryRepository.undo] does. False when it can't come back: a used-up batch
+     * whose ingredient has since been deleted.
+     */
+    private suspend fun revertExactly(itemId: Long, before: InventoryItemEntity?): Boolean {
+        val current = itemDao.getById(itemId)
+        when {
+            before == null -> current?.let { itemDao.delete(it) }
+            current == null -> {
+                val ingredientId = before.ingredientId
+                if (ingredientId != null && ingredientDao.getById(ingredientId) == null) return false
+                itemDao.insert(withExistingParents(before))
+            }
+            else -> itemDao.update(withExistingParents(before))
+        }
+        return true
+    }
+
+    /**
+     * Adds what the cook deducted from batch [itemId], changed since, back to what it holds now;
+     * returns the ADJUST event, or null when there is nothing to add back to (not a deducted
+     * batch, or gone since).
+     */
+    private suspend fun addBackDeducted(
+        itemId: Long,
+        itemEvents: List<InventoryEventEntity>,
+        now: Instant,
+        restoreActionId: String,
+    ): InventoryEventEntity? {
+        val deducted = itemEvents.filter { it.type == EventType.COOK }.sumOf { -(it.amountDelta ?: 0.0) }
+        val current = itemDao.getById(itemId) ?: return null
+        val amount = current.amount ?: return null
+        if (deducted <= 0.0) return null
+        val after = current.copy(amount = amount + deducted)
+        itemDao.update(after)
+        return InventoryEventEntity(
+            occurredAt = now,
+            type = EventType.ADJUST,
+            inventoryItemId = after.id,
+            ingredientId = after.ingredientId,
+            mealId = null,
+            amountDelta = deducted,
+            levelAfter = after.level,
+            locationFrom = null,
+            locationTo = null,
+            discardReason = null,
+            wasUseSoon = false,
+            itemSnapshot = current.toModel(),
+            actionId = restoreActionId,
+        )
+    }
+
+    /** [item] with its meal and recipe cleared if they were deleted since, like their foreign keys do. */
+    private suspend fun withExistingParents(item: InventoryItemEntity): InventoryItemEntity = item.copy(
+        mealId = item.mealId?.takeIf { itemDao.mealExists(it) },
+        recipeId = item.recipeId?.takeIf { itemDao.recipeExists(it) },
+    )
+
     private suspend fun addLeftovers(
         leftovers: Leftovers,
         mealId: Long,
@@ -334,6 +443,9 @@ class OfflineCookRepository @Inject constructor(
 
         /** Recipe types that, cooked on their own, are a made-ahead batch rather than a meal. */
         private val MADE_AHEAD_TYPES = setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE)
+
+        /** The event types a cook writes. */
+        private val COOK_EVENT_TYPES = listOf(EventType.COOK, EventType.OPEN, EventType.ADD)
 
         fun roleOf(type: RecipeType): DishRole = when (type) {
             RecipeType.MAIN -> DishRole.MAIN

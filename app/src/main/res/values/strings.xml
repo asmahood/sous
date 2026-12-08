@@ -385,6 +385,15 @@
     <!-- %s is a recipe name. -->
     <string name="history_open_recipe">Open %s</string>
     <string name="history_cook_gone">That cook is no longer in history</string>
+    <string name="history_delete_title">Delete this cook?</string>
+    <string name="history_delete_body">It’s removed from your history with its ratings.</string>
+    <string name="history_delete_restore">Restore inventory</string>
+    <string name="history_delete_restore_help">Puts back what it used and removes leftovers it added, unless they’ve changed since.</string>
+    <string name="history_delete_inventory_stays">Inventory stays as it is.</string>
+    <string name="history_delete_expired">The 24 hours to restore have passed.</string>
+    <string name="history_deleted">Cook deleted</string>
+    <string name="history_deleted_restored">Cook deleted, inventory restored</string>
+    <string name="history_deleted_partly_restored">Cook deleted. Some items had changed since and were left as they are.</string>
     <string name="meal_type_lunch">Lunch</string>
     <string name="meal_type_dinner">Dinner</string>
     <string name="recipe_detail_ingredients">Ingredients</string>

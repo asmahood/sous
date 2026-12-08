@@ -4,6 +4,8 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import com.asmahood.sous.data.db.entity.InventoryEventEntity
+import com.asmahood.sous.engine.model.EventType
+import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -32,6 +34,20 @@ interface InventoryEventDao {
     /** Every event written after the event with [eventId], oldest first. */
     @Query("SELECT * FROM inventory_event WHERE id > :eventId ORDER BY id")
     suspend fun getAfter(eventId: Long): List<InventoryEventEntity>
+
+    /**
+     * The action id of the cook of meal [mealId] at [cookedAt]: its COOK, OPEN and ADD events all
+     * carry the meal and the cook time. Null when the cook changed nothing in the inventory.
+     */
+    @Query(
+        "SELECT action_id FROM inventory_event WHERE meal_id = :mealId AND occurred_at = :cookedAt " +
+            "AND type IN (:types) ORDER BY id LIMIT 1",
+    )
+    suspend fun findCookAction(mealId: Long, cookedAt: Instant, types: Collection<EventType>): String?
+
+    /** Deletes the events with [ids], when what they record is reverted. */
+    @Query("DELETE FROM inventory_event WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: Collection<Long>)
 
     /** Deletes the events of one user action, when it is undone. */
     @Query("DELETE FROM inventory_event WHERE action_id = :actionId")
