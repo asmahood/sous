@@ -85,6 +85,17 @@ class UndoCookTest {
     }
 
     @Test
+    fun `a cook at a time finer than a millisecond is undone`() = runBlocking {
+        // The device clock can be finer than the database, which keeps epoch millis.
+        f.clock.now = Instant.parse("2026-12-02T12:00:00.123456789Z")
+        val rowsBefore = rows()
+        val result = cook(MarkCooked(plan(CookDish(f.garlicChicken, 4)), portions = 4, leftovers = Leftovers(2)))
+
+        assertEquals(UndoResult.Undone, repository.undoCook(result))
+        assertEquals(rowsBefore, rows())
+    }
+
+    @Test
     fun `a planned meal goes back to planned with its portions, dishes and slot`() = runBlocking {
         val mealId = f.meals.plannedMeal(f.garlicChicken, "Garlic chicken", f.today.plusDays(1))
         val mealBefore = checkNotNull(cookDao.getMeal(mealId))

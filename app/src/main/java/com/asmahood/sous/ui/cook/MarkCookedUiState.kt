@@ -1,0 +1,140 @@
+package com.asmahood.sous.ui.cook
+
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.shelflife.UseByLabel
+import java.time.LocalDate
+
+sealed interface MarkCookedUiState {
+
+    data object Loading : MarkCookedUiState
+
+    /** The recipe or planned meal is gone (or the meal is already cooked): the screen leaves. */
+    data object Gone : MarkCookedUiState
+
+    data class Loaded(
+        /** The recipe's name, or the planned meal's dishes ("Chili & Rice"). */
+        val title: String,
+        /** Today's slot the cook fills; null for a made-ahead rub or marinade, which takes none. */
+        val mealType: MealType?,
+        /** Cooking a planned meal rather than a recipe off-plan. */
+        val planned: Boolean,
+        val portions: PortionsView,
+        /** Exact lines that deduct (required ones), in dish then line order. */
+        val lines: List<DeductLineView>,
+        /** Optional lines, used or not, with what they take or would take. */
+        val optional: List<OptionalLineView>,
+        val staples: List<StapleView>,
+        /** "To taste" and unconverted lines of exact ingredients: listed, never deducted. */
+        val notDeducted: List<NotDeductedView>,
+        /** The amount being edited, for the edit dialog. */
+        val editing: EditAmountView? = null,
+        val dialog: CookDialog? = null,
+        /** Saving: Confirm is disabled. */
+        val saving: Boolean = false,
+    ) : MarkCookedUiState {
+        /** Any deducted line comes up short. */
+        val hasShortfall: Boolean get() = lines.any { it.short != null } || optional.any { it.used && it.line.short != null }
+    }
+}
+
+/**
+ * Portions cooked, eaten now and left over (#42 AC1, AC3). [showLeftovers] is false for a rub or
+ * marinade on its own, which leaves none.
+ */
+data class PortionsView(
+    val cooked: Int,
+    val eaten: Int,
+    val leftovers: Int,
+    val toFreezer: Int,
+    val showLeftovers: Boolean,
+) {
+    val toFridge: Int get() = leftovers - toFreezer
+}
+
+/** One exact line: the recipe text, the amount to deduct and where it comes from. */
+data class DeductLineView(
+    /** The recipe line id: the key for edits. */
+    val lineId: Long,
+    val name: String,
+    /** The line as the recipe reads at these portions ("400 g chicken thighs"). */
+    val text: String,
+    /** The amount to deduct, readable ("400 g"). */
+    val amount: String,
+    /** The user changed the amount from the recipe's. */
+    val edited: Boolean,
+    val allocations: List<AllocationView>,
+    /** What no stock covers ("200 g"); null when covered. */
+    val short: String?,
+)
+
+/** [amount] from one batch. */
+data class AllocationView(
+    val amount: String,
+    val location: Location,
+    val useBy: UseByLabel?,
+    val source: AllocationSourceView,
+    /** The batch is left partly used and gets marked Opened. */
+    val opens: Boolean,
+)
+
+sealed interface AllocationSourceView {
+    /** Reserved for this meal, or no one's. */
+    data object Free : AllocationSourceView
+
+    /** Reserved for another planned meal, which may now come up short. */
+    data class OtherMeal(val date: LocalDate, val mealType: MealType) : AllocationSourceView
+
+    /** Past its use-by. */
+    data object Expired : AllocationSourceView
+}
+
+data class OptionalLineView(val line: DeductLineView, val used: Boolean)
+
+/** A staple the meal uses, at [current] (null: none in stock), and the level the user set, if any. */
+data class StapleView(
+    val ingredientId: Long,
+    val name: String,
+    val current: Level?,
+    /** [Level.LOW] or [Level.OUT] once tapped; null leaves it unchanged. */
+    val chosen: Level?,
+)
+
+data class NotDeductedView(val text: String, val toTaste: Boolean)
+
+/** The edit dialog's line: amounts in the ingredient's base unit ([unit], "g", "ml", "eggs" or ""). */
+data class EditAmountView(
+    val lineId: Long,
+    val name: String,
+    val text: String,
+    val unit: String,
+    val amount: Double,
+    val recipeAmount: Double,
+    val recipeAmountText: String,
+)
+
+sealed interface CookDialog {
+    /** Today's [taken] slot already holds something: offer [other] instead. */
+    data class SlotTaken(val taken: MealType, val other: MealType) : CookDialog
+
+    /** Both of today's slots are taken: nothing can be saved off-plan. */
+    data object NoFreeSlot : CookDialog
+
+    /** The planned meal was marked cooked elsewhere. OK closes the screen. */
+    data object AlreadyCooked : CookDialog
+
+    /** The planned meal is gone. OK closes the screen. */
+    data object MealNotFound : CookDialog
+}
+
+sealed interface MarkCookedEvent {
+    /** Saved: close; the shell offers the undo. */
+    data object Done : MarkCookedEvent
+
+    /** The kitchen changed since the plan was made: it's been planned again; check and confirm. */
+    data object Replanned : MarkCookedEvent
+
+    /** Saving failed. */
+    data object SaveFailed : MarkCookedEvent
+}

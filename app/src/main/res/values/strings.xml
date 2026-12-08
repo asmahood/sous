@@ -766,4 +766,71 @@
     <string name="today_no_recipes_title">No recipes yet</string>
     <string name="today_no_recipes_body">Add a recipe and Sous will tell you what you can make with what’s in your kitchen.</string>
     <string name="today_add_recipe">Add a recipe</string>
+    <!-- Mark as cooked review (#41) -->
+    <string name="cook_title">Mark as cooked</string>
+    <string name="cook_confirm">Mark cooked</string>
+    <string name="cook_portions_title">Portions</string>
+    <string name="cook_portions_cooked">Cooked</string>
+    <string name="cook_portions_eaten">Eaten now</string>
+    <string name="cook_portions_leftovers">Leftovers</string>
+    <string name="cook_portions_to_freezer">To the freezer</string>
+    <!-- %1$d portions go to the fridge, %2$d to the freezer. -->
+    <string name="cook_portions_split">%1$d to the fridge · %2$d to the freezer</string>
+    <!-- Stepper buttons: %s is the row's label ("Eaten now"). -->
+    <string name="cook_portions_fewer">Fewer: %s</string>
+    <string name="cook_portions_more">More: %s</string>
+    <!-- Spoken value of a stepper: %1$s is the row's label, %2$d its number. -->
+    <string name="cook_portions_value">%1$s: %2$d</string>
+    <string name="cook_slot_lunch">Today’s lunch</string>
+    <string name="cook_slot_dinner">Today’s dinner</string>
+    <string name="cook_slot_planned_lunch">Planned lunch</string>
+    <string name="cook_slot_planned_dinner">Planned dinner</string>
+    <string name="cook_made_ahead">Made ahead: it goes into the kitchen at Full</string>
+    <string name="cook_section_ingredients">Ingredients used</string>
+    <string name="cook_section_optional">Optional</string>
+    <string name="cook_section_staples">Staples</string>
+    <string name="cook_section_not_deducted">Not deducted</string>
+    <string name="cook_ingredients_hint">Tap an ingredient to change how much you used.</string>
+    <string name="cook_ingredients_none">Nothing exact to deduct.</string>
+    <string name="cook_staples_hint">Unchanged unless you tap Low or Out.</string>
+    <string name="cook_edited">Edited</string>
+    <!-- %s is the amount to deduct ("400 g"). -->
+    <string name="cook_line_amount">Uses %s</string>
+    <!-- %1$s is a day ("Fri"), %2$s a meal ("dinner"). -->
+    <string name="cook_allocation_other_meal">Reserved for %1$s %2$s</string>
+    <string name="cook_allocation_expired">Expired</string>
+    <string name="cook_allocation_frozen">Frozen</string>
+    <string name="cook_allocation_opens">Rest marked opened</string>
+    <!-- %s is the amount no stock covers ("200 g"). -->
+    <string name="cook_short">Short %s: the item goes to zero</string>
+    <string name="cook_none_in_stock">None in stock</string>
+    <string name="cook_optional_used">Used</string>
+    <!-- %s is the would-be amount ("2 tbsp"). -->
+    <string name="cook_optional_would_use">Would use %s</string>
+    <string name="cook_staple_not_in_stock">Not in stock</string>
+    <!-- %s is the staple's level now ("Full"). -->
+    <string name="cook_staple_now">Now %s</string>
+    <string name="cook_to_taste">To taste</string>
+    <string name="cook_unconverted">No amount to deduct</string>
+    <string name="cook_edit_title">Amount used</string>
+    <!-- %s is the recipe's amount ("400 g"). -->
+    <string name="cook_edit_recipe">Recipe says %s</string>
+    <string name="cook_edit_amount">Amount</string>
+    <string name="cook_edit_reset">Reset to recipe</string>
+    <!-- %s is today's slot that's taken ("dinner"). -->
+    <string name="cook_slot_taken_title">Today’s %s is taken</string>
+    <!-- %1$s is the taken slot ("dinner"), %2$s the other ("lunch"). -->
+    <string name="cook_slot_taken_body">Today’s %1$s already has a meal on the plan. Log this as today’s %2$s instead?</string>
+    <!-- %s is the other slot ("lunch"). -->
+    <string name="cook_slot_taken_confirm">Log as %s</string>
+    <string name="cook_no_free_slot">Today’s lunch and dinner are both on the plan, so this can’t be logged as an extra meal.</string>
+    <string name="cook_already_cooked">This meal is already marked cooked.</string>
+    <string name="cook_meal_not_found">This meal is no longer on the plan.</string>
+    <string name="cook_msg_replanned">Your kitchen changed since this opened. The amounts are updated: check them and confirm again.</string>
+    <string name="cook_msg_save_failed">Couldn’t save. Try again.</string>
+    <!-- Undo snackbar after marking: %s is what was cooked ("Chili"). -->
+    <string name="cook_undo_msg">Marked %s cooked</string>
+    <string name="cook_undo_msg_superseded">Can’t undo: the kitchen or the meal has changed since</string>
+    <string name="meal_type_lunch_lower">lunch</string>
+    <string name="meal_type_dinner_lower">dinner</string>
 </resources>

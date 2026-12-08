@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** Leftover portions of a cook: [portions] in all, [toFreezer] of them straight to the freezer. */
 data class Leftovers(val portions: Int = 0, val toFreezer: Int = 0) {
@@ -154,4 +155,16 @@ interface CookRepository {
      * has since been edited or any dish rated. Both change nothing.
      */
     suspend fun undoCook(cooked: MarkCookedResult.Cooked): UndoResult
+}
+
+/** Hours before dinner time from which an unplanned cook counts as dinner. */
+private const val DINNER_WINDOW_HOURS = 3L
+
+/**
+ * The slot an unplanned cook fills when [MarkCooked.mealType] is null: lunch before [dinnerTime]
+ * minus 3 hours, else dinner.
+ */
+fun defaultCookMealType(now: LocalTime, dinnerTime: LocalTime): MealType {
+    val cutoff = dinnerTime.minusHours(DINNER_WINDOW_HOURS)
+    return if (cutoff < dinnerTime && now < cutoff) MealType.LUNCH else MealType.DINNER
 }
