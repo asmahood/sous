@@ -8,6 +8,7 @@ import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.db.relation.InventoryListRow
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryKind
@@ -160,7 +161,7 @@ class OfflineInventoryRepository @Inject constructor(
         return adjust(itemId, EventType.ADJUST) { item, ingredient ->
             requireExact(item)
             if (amount == 0.0) return@adjust Change.To(item.copy(amount = 0.0))
-            when (val converted = toBase(amount, unit, ingredient)) {
+            when (val converted = toBase(amount, unit, checkNotNull(ingredient))) {
                 is ConversionResult.Converted -> Change.To(item.copy(amount = converted.amount))
                 is ConversionResult.NeedsConversion -> Change.Problem(converted.unit, converted.baseUnit)
             }
@@ -171,7 +172,7 @@ class OfflineInventoryRepository @Inject constructor(
         require(amount.isFinite() && amount > 0) { "amount must be positive, was $amount" }
         return adjust(itemId, EventType.USE) { item, ingredient ->
             val batchAmount = requireExact(item)
-            when (val converted = toBase(amount, unit, ingredient)) {
+            when (val converted = toBase(amount, unit, checkNotNull(ingredient))) {
                 is ConversionResult.Converted -> Change.To(item.copy(amount = (batchAmount - converted.amount).coerceAtLeast(0.0)))
                 is ConversionResult.NeedsConversion -> Change.Problem(converted.unit, converted.baseUnit)
             }
@@ -188,39 +189,79 @@ class OfflineInventoryRepository @Inject constructor(
         Change.To(item.copy(level = level))
     }
 
+    override suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double?, unit: String?): AdjustResult {
+        require(amount == null || (amount.isFinite() && amount > 0)) { "amount must be positive, was $amount" }
+        return adjust(itemId, EventType.DISCARD, discardReason = reason, allowLeftover = true) { item, ingredient ->
+            when {
+                item.level != null -> {
+                    require(amount == null) { "item ${item.id} is level-tracked: it is thrown out whole" }
+                    Change.To(item.copy(level = Level.OUT))
+                }
+                amount == null -> Change.To(item.copy(amount = 0.0))
+                ingredient == null -> {
+                    require(unit == null) { "leftover ${item.id} is thrown out in portions, not $unit" }
+                    Change.To(item.copy(amount = (checkNotNull(item.amount) - amount).coerceAtLeast(0.0)))
+                }
+                else -> when (val converted = toBase(amount, unit, ingredient)) {
+                    is ConversionResult.Converted ->
+                        Change.To(item.copy(amount = (checkNotNull(item.amount) - converted.amount).coerceAtLeast(0.0)))
+                    is ConversionResult.NeedsConversion -> Change.Problem(converted.unit, converted.baseUnit)
+                }
+            }
+        }
+    }
+
     /**
      * Applies [change] to ingredient item [itemId] as one action: one transaction, a new action id
-     * and one [type] event with the item as it was and whether it was in the use-soon window. An
-     * exact batch left at (about) zero is removed. A change that leaves the item as it is saves
-     * nothing.
+     * and one [type] event with the item as it was, whether it was in the use-soon window and
+     * [discardReason]. An item left at (about) zero amount is removed. A change that leaves the
+     * item as it is saves nothing. With [allowLeftover], [itemId] may also be a leftover, which
+     * has no ingredient and is never low on stock.
      */
     private suspend fun adjust(
         itemId: Long,
         type: EventType,
-        change: suspend (item: InventoryItemEntity, ingredient: Ingredient) -> Change,
+        discardReason: DiscardReason? = null,
+        allowLeftover: Boolean = false,
+        change: suspend (item: InventoryItemEntity, ingredient: Ingredient?) -> Change,
     ): AdjustResult {
         val useSoonWindowDays = settingsRepository.settings.first().useSoonWindowDays
         return db.withTransaction {
             val item = itemDao.getById(itemId) ?: return@withTransaction AdjustResult.ItemNotFound
-            require(item.kind == InventoryKind.INGREDIENT) { "item $itemId is a ${item.kind}, not an ingredient item" }
-            val ingredient = ingredientDao.getById(checkNotNull(item.ingredientId))?.toModel()
-                ?: return@withTransaction AdjustResult.ItemNotFound
+            val leftover = allowLeftover && item.kind == InventoryKind.LEFTOVER
+            require(item.kind == InventoryKind.INGREDIENT || leftover) { "item $itemId is a ${item.kind}, not an ingredient item" }
+            val ingredient = if (leftover) {
+                null
+            } else {
+                ingredientDao.getById(checkNotNull(item.ingredientId))?.toModel()
+                    ?: return@withTransaction AdjustResult.ItemNotFound
+            }
             val after = when (val result = change(item, ingredient)) {
                 is Change.Problem -> return@withTransaction AdjustResult.NeedsConversion(result.unit, result.baseUnit)
                 is Change.To -> result.item.let { if (it.amount != null && it.amount < EMPTY) it.copy(amount = 0.0) else it }
             }
             if (after == item) {
-                return@withTransaction AdjustResult.Updated(item.id, removed = false, lowOnStock = lowOnStock(ingredient))
+                return@withTransaction AdjustResult.Updated(item.id, removed = false, lowOnStock = ingredient?.let { lowOnStock(it) } ?: false)
             }
             val now = clock.instant()
             val wasUseSoon = UseByStatus.of(item.useBy, LocalDate.now(clock), useSoonWindowDays) == UseByStatus.USE_SOON
             val amountDelta = item.amount?.let { checkNotNull(after.amount) - it }
             eventDao.insertAll(
-                listOf(after.event(type, now, newActionId(), before = item, amountDelta = amountDelta, wasUseSoon = wasUseSoon)),
+                listOf(
+                    after.event(
+                        type,
+                        now,
+                        newActionId(),
+                        before = item,
+                        amountDelta = amountDelta,
+                        wasUseSoon = wasUseSoon,
+                        discardReason = discardReason,
+                    ),
+                ),
             )
             val removed = after.amount == 0.0
             if (removed) itemDao.delete(item) else itemDao.update(after)
-            AdjustResult.Updated(item.id, removed, lowOnStock(ingredient))
+            AdjustResult.Updated(item.id, removed, ingredient?.let { lowOnStock(it) } ?: false)
         }
     }
 
@@ -302,6 +343,7 @@ class OfflineInventoryRepository @Inject constructor(
         from: InventoryItemEntity? = before,
         amountDelta: Double? = null,
         wasUseSoon: Boolean = false,
+        discardReason: DiscardReason? = null,
     ): InventoryEventEntity {
         val moved = from != null && from.location != location
         return InventoryEventEntity(
@@ -314,7 +356,7 @@ class OfflineInventoryRepository @Inject constructor(
             levelAfter = level,
             locationFrom = if (moved) from?.location else null,
             locationTo = if (moved) location else null,
-            discardReason = null,
+            discardReason = discardReason,
             wasUseSoon = wasUseSoon,
             itemSnapshot = before?.toModel(),
             actionId = actionId,

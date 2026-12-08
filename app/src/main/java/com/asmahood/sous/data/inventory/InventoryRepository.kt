@@ -1,6 +1,7 @@
 package com.asmahood.sous.data.inventory
 
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import java.time.LocalDate
@@ -241,4 +242,22 @@ interface InventoryRepository {
      * @throws IllegalArgumentException if the item isn't a level-tracked ingredient item
      */
     suspend fun setLevel(itemId: Long, level: Level): AdjustResult
+
+    /**
+     * Throws out all or part of item [itemId] for [reason]: all of it when [amount] is null.
+     * Writes one DISCARD event (the waste record) under a new action id: the reason, the amount
+     * delta, the item as it was and whether it was in the use-soon window.
+     *
+     * - Exact ingredient batch: [amount] in [unit], converted like [useSome]. Throwing out at least
+     *   what the batch holds empties it, and a batch that reaches zero is removed. The delta is
+     *   minus the base units actually thrown out.
+     * - Level ingredient item: always whole; it is set to Out and stays listed. The event has no
+     *   amount delta and a level after of Out. An item already Out saves nothing.
+     * - Leftover: [amount] in portions ([unit] must be null); at zero it is removed. The delta is
+     *   minus the portions thrown out. [AdjustResult.Updated.lowOnStock] is always false.
+     *
+     * @throws IllegalArgumentException if [amount] isn't positive and finite, an [amount] is given
+     *   for a level item, a [unit] for a leftover, or the item is a prepared item
+     */
+    suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double? = null, unit: String? = null): AdjustResult
 }
