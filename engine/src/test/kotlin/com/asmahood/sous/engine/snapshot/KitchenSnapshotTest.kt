@@ -1,0 +1,319 @@
+package com.asmahood.sous.engine.snapshot
+
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.shelflife.UseByStatus
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.doubles.plusOrMinus
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+import org.junit.jupiter.api.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+class KitchenSnapshotTest {
+
+    private val today = FIXTURE_TODAY
+
+    // ---- Time and settings ----
+
+    @Test
+    fun `today and the time of day are local to the zone`() {
+        val k = emptyKitchen().copy(now = Instant.parse("2026-12-08T03:30:00Z"))
+        k.today shouldBe LocalDate.of(2026, 12, 8)
+        k.currentTime shouldBe LocalTime.of(3, 30)
+
+        val toronto = k.copy(zone = ZoneId.of("America/Toronto"))
+        toronto.today shouldBe LocalDate.of(2026, 12, 7)
+        toronto.currentTime shouldBe LocalTime.of(22, 30)
+    }
+
+    @Test
+    fun `portions come from the slot when it sets them, else the meal type default`() {
+        lateinit var dish: Recipe
+        val k = kitchen {
+            settings { copy(dinnerPortions = 4, lunchPortions = 1) }
+            dish = recipe("Soup")
+            planned(dish, on = today, MealType.DINNER, portions = 6)
+            planned(dish, on = today.plusDays(1), MealType.DINNER)
+            skip(today.plusDays(2), MealType.LUNCH)
+        }
+        k.portionsFor(today, MealType.DINNER) shouldBe 6
+        k.portionsFor(today.plusDays(1), MealType.DINNER) shouldBe 4
+        k.portionsFor(today.plusDays(2), MealType.LUNCH) shouldBe 1
+        k.portionsFor(today.plusDays(9), MealType.LUNCH) shouldBe 1
+    }
+
+    // ---- Catalog and recipe lines ----
+
+    @Test
+    fun `catalog lookups`() {
+        var garlicId = 0L
+        val k = kitchen {
+            val garlic = ingredient("Garlic")
+            garlicId = garlic.id
+            unit(garlic, "clove", 5.0)
+            ingredient("Onion")
+        }
+        k.ingredient(1)?.name shouldBe "Garlic"
+        k.ingredient(99) shouldBe null
+        k.unitsOf(garlicId).map { it.unit } shouldBe listOf("clove")
+        k.unitsOf(2).shouldBeEmpty()
+    }
+
+    @Test
+    fun `lines are in order with amounts in base units`() {
+        lateinit var stew: Recipe
+        val k = kitchen {
+            val beef = ingredient("Beef")
+            val garlic = ingredient("Garlic")
+            unit(garlic, "clove", 5.0)
+            val egg = ingredient("Egg", baseUnit = BaseUnit.EACH, eachUnitName = "egg")
+            val salt = staple("Salt")
+            stew = recipe("Stew") {
+                line(beef, 1.5, "kg")
+                line(garlic, 3.0, "clove")
+                line(egg, 2.0)
+                line(salt)
+                line(garlic, 1.0, "cup", optional = true)
+            }
+        }
+
+        val lines = k.linesOf(stew.id)
+        lines.map { it.ingredient.name } shouldBe listOf("Beef", "Garlic", "Egg", "Salt", "Garlic")
+        (lines[0].amount as LineAmount.Base).amount shouldBe (1500.0 plusOrMinus 1e-9)
+        lines[0].amount.shouldBeInstanceOf<LineAmount.Base>().baseUnit shouldBe BaseUnit.GRAM
+        lines[1].amount shouldBe LineAmount.Base(15.0, BaseUnit.GRAM)
+        lines[2].amount shouldBe LineAmount.Base(2.0, BaseUnit.EACH)
+        lines[3].amount shouldBe LineAmount.ToTaste
+        lines[4].amount shouldBe LineAmount.Unconverted("cup")
+        lines.map { it.optional } shouldBe listOf(false, false, false, false, true)
+        k.linesOf(99).shouldBeEmpty()
+    }
+
+    @Test
+    fun `lines sort by position and skip a missing ingredient`() {
+        lateinit var dish: Recipe
+        val base = kitchen {
+            val a = ingredient("A")
+            val b = ingredient("B")
+            dish = recipe("Dish") {
+                line(a, 1.0)
+                line(b, 2.0)
+            }
+        }
+        val reordered = base.copy(
+            recipeIngredients = base.recipeIngredients.reversed().mapIndexed { i, line -> line.copy(position = i) },
+        )
+        reordered.linesOf(dish.id).map { it.ingredient.name } shouldBe listOf("B", "A")
+
+        val dangling = base.copy(ingredients = base.ingredients.filter { it.name != "A" })
+        dangling.linesOf(dish.id).map { it.ingredient.name } shouldBe listOf("B")
+    }
+
+    @Test
+    fun `recipe and cuisine lookups`() {
+        lateinit var tacos: Recipe
+        var mexicanId = 0L
+        val k = kitchen {
+            val mexican = cuisine("Mexican")
+            mexicanId = mexican.id
+            tacos = recipe("Tacos", cuisines = listOf(mexican, cuisine("Tex-Mex")))
+        }
+        k.recipe(tacos.id)?.name shouldBe "Tacos"
+        k.recipe(99) shouldBe null
+        k.cuisinesOf(tacos.id) shouldBe setOf(mexicanId, 2L)
+        k.cuisinesOf(99) shouldBe emptySet()
+    }
+
+    // ---- Inventory ----
+
+    @Test
+    fun `batches, leftovers and use-by status`() {
+        var milkId = 0L
+        val k = kitchen {
+            val milk = ingredient("Milk", baseUnit = BaseUnit.MILLILITRE)
+            milkId = milk.id
+            stock(milk, 1000.0, useBy = today.plusDays(1))
+            stock(milk, 500.0, useBy = today.minusDays(1))
+            stock(staple("Salt"), level = Level.LOW)
+            leftover("Chili", 3.0, useBy = today.plusDays(5))
+        }
+
+        val milk = k.batchesOf(milkId)
+        milk.map { it.amount } shouldBe listOf(1000.0, 500.0)
+        k.batchesOf(2).single().level shouldBe Level.LOW
+        k.batchesOf(99).shouldBeEmpty()
+        k.leftovers.map { it.name } shouldBe listOf("Chili")
+
+        k.useByStatus(milk[0]) shouldBe UseByStatus.USE_SOON
+        k.useByStatus(milk[1]) shouldBe UseByStatus.EXPIRED
+        k.useByStatus(k.leftovers.single()) shouldBe UseByStatus.FINE
+        k.useByStatus(k.batchesOf(2).single()) shouldBe UseByStatus.FINE
+        k.copy(settings = k.settings.copy(useSoonWindowDays = 5)).useByStatus(k.leftovers.single()) shouldBe
+            UseByStatus.USE_SOON
+    }
+
+    // ---- Plan ----
+
+    @Test
+    fun `planned cook meals from today in cooking order`() {
+        val k = kitchen {
+            val soup = recipe("Soup")
+            val salad = recipe("Salad", type = RecipeType.SIDE)
+            planned(soup, on = today.plusDays(1), MealType.DINNER, sides = listOf(salad))
+            planned(soup, on = today.plusDays(1), MealType.LUNCH)
+            planned(soup, on = today, MealType.DINNER)
+            planned(soup, on = today.minusDays(1), MealType.DINNER)
+            cooked(soup, on = today.plusDays(2))
+        }
+
+        val planned = k.plannedCookMeals()
+        planned.map { it.slot.date to it.slot.mealType } shouldBe listOf(
+            today to MealType.DINNER,
+            today.plusDays(1) to MealType.LUNCH,
+            today.plusDays(1) to MealType.DINNER,
+        )
+        planned.last().dishes.map { it.role } shouldBe listOf(DishRole.MAIN, DishRole.SIDE)
+        k.plannedCookMeals(from = today.minusDays(1)).size shouldBe 4
+        k.plannedCookMeals(from = today.plusDays(2)).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a planned meal without a cook slot is not on the plan`() {
+        val k = kitchen { planned(recipe("Soup"), on = today) }
+        val unslotted = k.copy(planSlots = emptyList())
+        unslotted.plannedCookMeals().shouldBeEmpty()
+        unslotted.cookSlotOf(1) shouldBe null
+        k.cookSlotOf(1)?.date shouldBe today
+    }
+
+    @Test
+    fun `meal date is the cook slot's date, else the local cooked date`() {
+        val k = kitchen {
+            val soup = recipe("Soup")
+            val meal = cooked(soup, on = today.minusDays(2))
+            leftoversSlot(meal, on = today.minusDays(1))
+        }
+        val meal = k.meals.single()
+        k.mealDate(meal) shouldBe today.minusDays(2)
+
+        // No slot: cooked 2026-12-05T18:00Z is still the 5th in UTC, the 6th in Tokyo.
+        val unslotted = k.copy(planSlots = emptyList())
+        unslotted.mealDate(meal) shouldBe today.minusDays(2)
+        unslotted.copy(zone = ZoneId.of("Asia/Tokyo")).mealDate(meal) shouldBe today.minusDays(1)
+
+        unslotted.mealDate(meal.copy(cookedAt = null)) shouldBe null
+    }
+
+    @Test
+    fun `dishes of a meal`() {
+        val k = kitchen {
+            planned(recipe("Soup"), on = today, sides = listOf(recipe("Bread")))
+        }
+        k.dishesOf(1).map { it.recipeName } shouldBe listOf("Soup", "Bread")
+        k.dishesOf(99).shouldBeEmpty()
+    }
+
+    // ---- History ----
+
+    @Test
+    fun `cooked dishes are newest first with the recipe's cuisine and protein`() {
+        var chiliId = 0L
+        val k = kitchen {
+            val mexican = cuisine("Mexican")
+            val chili = recipe("Chili", protein = Protein.BEEF, cuisines = listOf(mexican))
+            chiliId = chili.id
+            val rice = recipe("Rice", type = RecipeType.SIDE)
+            cooked(chili, on = today.minusDays(10), rating = Rating.MEH)
+            cooked(chili, on = today.minusDays(2), rating = Rating.UP, sides = listOf(rice))
+            planned(chili, on = today.plusDays(1))
+        }
+
+        k.cookedDishes.map { it.date to it.recipeName } shouldBe listOf(
+            today.minusDays(2) to "Chili",
+            today.minusDays(2) to "Rice",
+            today.minusDays(10) to "Chili",
+        )
+        val latest = k.cookedDishes.first()
+        latest.role shouldBe DishRole.MAIN
+        latest.rating shouldBe Rating.UP
+        latest.mainProtein shouldBe Protein.BEEF
+        latest.cuisineIds shouldBe setOf(1L)
+        latest.recipeId shouldBe chiliId
+        k.cookedDishes[1].mainProtein shouldBe null
+    }
+
+    @Test
+    fun `history counts cooks and keeps the latest rating given`() {
+        var chiliId = 0L
+        var newId = 0L
+        val k = kitchen {
+            val chili = recipe("Chili")
+            chiliId = chili.id
+            newId = recipe("New").id
+            cooked(chili, on = today.minusDays(20), rating = Rating.DOWN)
+            cooked(chili, on = today.minusDays(9), rating = Rating.UP)
+            cooked(chili, on = today.minusDays(1))
+        }
+
+        k.historyOf(chiliId) shouldBe RecipeHistory(
+            timesCooked = 3,
+            lastCookedOn = today.minusDays(1),
+            latestRating = Rating.UP,
+        )
+        k.historyOf(chiliId).neverCooked shouldBe false
+        k.historyOf(newId) shouldBe RecipeHistory.NEVER_COOKED
+        k.historyOf(newId).neverCooked shouldBe true
+    }
+
+    @Test
+    fun `a deleted recipe keeps its history by name only`() {
+        val k = kitchen {
+            cooked(recipe("Chili", protein = Protein.BEEF, cuisines = listOf(cuisine("Mexican"))), on = today.minusDays(1))
+        }
+        val deleted = k.copy(
+            recipes = emptyList(),
+            recipeCuisines = emptyList(),
+            mealDishes = k.mealDishes.map { it.copy(recipeId = null) },
+        )
+        val dish = deleted.cookedDishes.single()
+        dish.recipeName shouldBe "Chili"
+        dish.recipeId shouldBe null
+        dish.mainProtein shouldBe null
+        dish.cuisineIds shouldBe emptySet()
+        deleted.historyOf(1) shouldBe RecipeHistory.NEVER_COOKED
+    }
+
+    @Test
+    fun `a cooked meal with no date is left out of history`() {
+        val k = kitchen { cooked(recipe("Chili"), on = today.minusDays(1)) }
+        val undated = k.copy(planSlots = emptyList(), meals = k.meals.map { it.copy(cookedAt = null) })
+        undated.cookedDishes.shouldBeEmpty()
+        undated.meals.single().status shouldBe MealStatus.COOKED
+    }
+
+    @Test
+    fun `equal snapshots are equal`() {
+        val build = {
+            kitchen {
+                val beef = ingredient("Beef", trackingMode = TrackingMode.EXACT)
+                stock(beef, 500.0)
+                cooked(recipe("Chili") { line(beef, 500.0, "g") }, on = today.minusDays(1), leftovers = 2)
+            }
+        }
+        val a = build()
+        a.cookedDishes // force a lazy value: it must not affect equality
+        a shouldBe build()
+    }
+}
