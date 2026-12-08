@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -228,6 +229,7 @@ internal fun ItemDetailScreen(
                     item = state.item,
                     busy = state.busy,
                     adjustOptions = state.adjust,
+                    history = state.history,
                     today = today,
                     onSetUseBy = onSetUseBy,
                     onMarkOpened = onMarkOpened,
@@ -262,6 +264,7 @@ private fun ItemDetailContent(
     item: ItemDetailView,
     busy: Boolean,
     adjustOptions: AdjustOptions?,
+    history: List<HistoryEntry>,
     today: LocalDate,
     onSetUseBy: (LocalDate) -> Unit,
     onMarkOpened: () -> Unit,
@@ -347,8 +350,68 @@ private fun ItemDetailContent(
             }
             item.openAction?.let { action -> OpenButton(action, busy, onMarkOpened) }
         }
+
+        if (history.isNotEmpty()) HistorySection(history, mediumDate)
     }
 }
+
+/** The item's history, newest first: the [HISTORY_SHOWN] newest until Show all. */
+@Composable
+private fun HistorySection(history: List<HistoryEntry>, dateFormat: DateTimeFormatter) {
+    val resources = LocalContext.current.resources
+    val locale = LocalConfiguration.current.locales[0]
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val shown = if (showAll) history else history.take(HISTORY_SHOWN)
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text(
+            text = stringResource(R.string.item_history_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
+        )
+        shown.forEachIndexed { index, entry ->
+            if (entry.inherited && shown.getOrNull(index - 1)?.inherited != true) {
+                Text(
+                    text = stringResource(R.string.item_history_before_split),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    text = entry.kind.text(resources, locale),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (entry.inherited) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = entry.date.format(dateFormat),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (history.size > HISTORY_SHOWN) {
+            TextButton(onClick = { showAll = !showAll }, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Text(
+                    if (showAll) {
+                        stringResource(R.string.item_history_show_less)
+                    } else {
+                        stringResource(R.string.item_history_show_all, history.size)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** How many history lines show before Show all. */
+internal const val HISTORY_SHOWN = 10
 
 /** Mark opened, or Open one with a line saying the rest stay unopened. */
 @Composable

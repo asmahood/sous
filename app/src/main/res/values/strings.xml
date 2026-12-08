@@ -203,6 +203,29 @@
     <string name="recipes_add_first">Add your first recipe</string>
     <string name="recipes_search_hint">Search recipes</string>
     <string name="recipes_no_match">No recipes match “%1$s”</string>
+    <string name="recipes_no_filter_match">No recipes match these filters</string>
+    <string name="action_clear_filters">Clear filters</string>
+    <string name="action_sort">Sort, currently %1$s</string>
+    <string name="recipes_sort_name">Name</string>
+    <string name="recipes_sort_readiness">Readiness</string>
+    <string name="recipes_sort_rating">Rating</string>
+    <string name="recipes_sort_total_time">Total time</string>
+    <string name="recipes_sort_recently_cooked">Recently cooked</string>
+    <string name="recipes_sort_least_recently_cooked">Least recently cooked</string>
+    <string name="recipes_filter_type">Type</string>
+    <string name="recipes_filter_cuisine">Cuisine</string>
+    <string name="recipes_filter_protein">Main protein</string>
+    <string name="recipes_filter_tag">Tag</string>
+    <string name="recipes_filter_max_time">Max time</string>
+    <string name="recipes_filter_more">%1$s +%2$d</string>
+    <string name="recipes_filter_up_to">Up to %1$s</string>
+    <string name="recipes_filter_any_time">Any</string>
+    <string name="recipes_filter_clear_all">Clear all</string>
+    <string name="recipes_filter_clear">Clear</string>
+    <plurals name="recipes_filter_count">
+        <item quantity="one">%d recipe</item>
+        <item quantity="other">%d recipes</item>
+    </plurals>
     <string name="recipes_badge_ready">Ready</string>
     <string name="recipes_badge_almost">Almost</string>
     <string name="recipes_badge_needs_shopping">Needs shopping</string>
@@ -565,6 +588,52 @@
         <item quantity="one">%s portion</item>
         <item quantity="other">%s portions</item>
     </plurals>
+    <!-- Item history. Locations are lower case mid-sentence ("pantry"); amounts read "200 g" or "2 portions". -->
+    <string name="item_history_title">History</string>
+    <!-- %d is how many events there are in all. -->
+    <string name="item_history_show_all">Show all (%d)</string>
+    <string name="item_history_show_less">Show less</string>
+    <string name="item_history_before_split">Before it was split off</string>
+    <!-- %1$s is the amount ("500 g") or level ("at Full"), %2$s the location. -->
+    <string name="item_history_added_to">Added %1$s to the %2$s</string>
+    <string name="item_history_added">Added %s</string>
+    <string name="item_history_added_plain">Added</string>
+    <!-- %s is the level ("Full"). -->
+    <string name="item_history_at_level">at %s</string>
+    <string name="item_history_restocked">Restocked · %s</string>
+    <string name="item_history_restocked_plain">Restocked</string>
+    <string name="item_history_opened">Opened</string>
+    <string name="item_history_opened_moved">Opened and moved to the %s</string>
+    <!-- %1$s is the amount opened ("1 can"), split off the batch. -->
+    <string name="item_history_opened_part">Opened %1$s from the batch</string>
+    <string name="item_history_opened_part_moved">Opened %1$s from the batch, moved to the %2$s</string>
+    <string name="item_history_used_some">Used %s</string>
+    <string name="item_history_used_all">Used all</string>
+    <string name="item_history_amount_set">Amount set to %s</string>
+    <!-- %s is the level ("Low"). -->
+    <string name="item_history_level_set">Set to %s</string>
+    <!-- %s is the date ("Thu 10 Dec"). -->
+    <string name="item_history_use_by_set">Use-by set to %s</string>
+    <string name="item_history_use_by_changed">Use-by changed</string>
+    <!-- Part of this batch split off: %1$s is the amount ("200 g"), %2$s the location. -->
+    <string name="item_history_split_opened">%1$s opened</string>
+    <string name="item_history_split_opened_moved">%1$s opened and moved to the %2$s</string>
+    <string name="item_history_split_moved">%1$s moved to the %2$s</string>
+    <!-- Another level item merged into this one: %s is where it came from ("pantry"). -->
+    <string name="item_history_merged">Moved in from the %s</string>
+    <string name="item_history_merged_opened">Opened and moved in from the %s</string>
+    <!-- %1$s is where from, %2$s where to. -->
+    <string name="item_history_moved">Moved from the %1$s to the %2$s</string>
+    <!-- %1$s is the amount, split off another batch. -->
+    <string name="item_history_moved_part">Moved %1$s from the %2$s to the %3$s</string>
+    <string name="item_history_threw_out">Thrown out</string>
+    <string name="item_history_threw_out_some">Thrown out %s</string>
+    <!-- %1$s is the line above, %2$s the reason ("Expired"). -->
+    <string name="item_history_with_reason">%1$s · %2$s</string>
+    <string name="item_history_cooked">Used in cooking</string>
+    <string name="item_history_cooked_some">Used %s in cooking</string>
+    <string name="item_history_eaten">Eaten</string>
+    <string name="item_history_eaten_some">Ate %s</string>
     <string name="undo_msg_already_undone">Already undone</string>
     <string name="undo_msg_superseded">Can’t undo: the item has changed since</string>
     <string name="undo_msg_failed">Couldn’t undo. Try again.</string>

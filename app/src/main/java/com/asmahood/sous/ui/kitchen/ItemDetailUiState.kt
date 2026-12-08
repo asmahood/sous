@@ -26,6 +26,8 @@ sealed interface ItemDetailUiState {
         val move: MoveDialog? = null,
         /** The latest saved change, offered for undo until the snackbar goes. */
         val undo: AdjustDone? = null,
+        /** What happened to the item, newest first. */
+        val history: List<HistoryEntry> = emptyList(),
     ) : ItemDetailUiState
 }
 

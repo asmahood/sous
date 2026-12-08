@@ -2,23 +2,33 @@ package com.asmahood.sous.ui.recipes
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+// A phone-sized screen, so the filter chips leave room for the cards.
+@Config(qualifiers = "en-w411dp-h891dp")
 @RunWith(RobolectricTestRunner::class)
 class RecipesScreenTest {
 
@@ -31,6 +41,8 @@ class RecipesScreenTest {
     private val queries = mutableListOf<String>()
     private var newRecipeTaps = 0
     private var catalogTaps = 0
+    private val sorts = mutableListOf<RecipeSort>()
+    private val filterChanges = mutableListOf<RecipeFilters>()
 
     private fun show(state: RecipesUiState) {
         composeRule.setContent {
@@ -38,6 +50,8 @@ class RecipesScreenTest {
                 RecipesScreen(
                     state = state,
                     onQueryChange = { queries += it },
+                    onSortChange = { sorts += it },
+                    onFiltersChange = { filterChanges += it },
                     onOpenCatalog = { catalogTaps++ },
                     onNewRecipe = { newRecipeTaps++ },
                     onOpenRecipe = { opened += it },
@@ -185,5 +199,138 @@ class RecipesScreenTest {
         composeRule.onNodeWithContentDescription(text(R.string.action_open_catalog)).performClick()
 
         assertEquals(1, catalogTaps)
+    }
+
+    // ---- filters and sort ------------------------------------------------------
+
+    private val options = RecipeFilterOptions(
+        cuisines = listOf(NamedOption(1, "Italian"), NamedOption(2, "Mediterranean")),
+        proteins = listOf(Protein.CHICKEN),
+        tags = listOf(NamedOption(10, "Weeknight")),
+    )
+
+    private fun filtered(filters: RecipeFilters = RecipeFilters(), rows: List<RecipeRow> = this.rows, query: String = "") =
+        library(rows, query).copy(filters = filters, filterOptions = options)
+
+    private fun chip(field: FilterField) = composeRule.onNodeWithTag(filterChipTag(field))
+
+    @Test
+    fun `the sort menu shows the current sort and picks another`() {
+        show(filtered().copy(sort = RecipeSort.RATING))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_sort, text(R.string.recipes_sort_rating)))
+            .performClick()
+        composeRule.onNodeWithText(text(R.string.recipes_sort_least_recently_cooked)).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.recipes_sort_readiness)).performClick()
+
+        assertEquals(listOf(RecipeSort.READINESS), sorts)
+    }
+
+    @Test
+    fun `a chip per field on offer, named for the field when unset`() {
+        show(filtered())
+
+        chip(FilterField.TYPE).assertTextContains(text(R.string.recipes_filter_type)).assertIsNotSelected()
+        chip(FilterField.CUISINE).assertTextContains(text(R.string.recipes_filter_cuisine))
+        chip(FilterField.PROTEIN).assertExists()
+        chip(FilterField.TAG).assertExists()
+        chip(FilterField.MAX_TIME).assertTextContains(text(R.string.recipes_filter_max_time))
+        composeRule.onNodeWithText(text(R.string.recipes_filter_clear_all)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `fields with nothing to pick have no chip`() {
+        show(library(rows))
+
+        chip(FilterField.TYPE).assertExists()
+        chip(FilterField.MAX_TIME).assertExists()
+        chip(FilterField.CUISINE).assertDoesNotExist()
+        chip(FilterField.PROTEIN).assertDoesNotExist()
+        chip(FilterField.TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a set field's chip shows its choice`() {
+        show(filtered(RecipeFilters(cuisineIds = setOf(1, 2), types = setOf(RecipeType.SIDE), maxMinutes = 30)))
+
+        chip(FilterField.CUISINE).assertTextContains("Italian +1").assertIsSelected()
+        chip(FilterField.TYPE).assertTextContains(text(R.string.recipe_type_side)).assertIsSelected()
+        chip(FilterField.MAX_TIME).assertTextContains(context.getString(R.string.recipes_filter_up_to, "30 min"))
+        chip(FilterField.TAG).assertIsNotSelected()
+    }
+
+    @Test
+    fun `set fields lead the chip row, after clear all`() {
+        show(filtered(RecipeFilters(maxMinutes = 30)))
+
+        val clearAllRight = composeRule.onNodeWithText(text(R.string.recipes_filter_clear_all)).fetchSemanticsNode().boundsInRoot.right
+        val maxTimeLeft = chip(FilterField.MAX_TIME).fetchSemanticsNode().boundsInRoot.left
+        val typeLeft = chip(FilterField.TYPE).fetchSemanticsNode().boundsInRoot.left
+        assertTrue(clearAllRight <= maxTimeLeft)
+        assertTrue(maxTimeLeft < typeLeft)
+        chip(FilterField.MAX_TIME).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a chip opens its field's sheet and taps change the filters`() {
+        show(filtered(RecipeFilters(cuisineIds = setOf(1)), rows = rows.take(2)))
+
+        chip(FilterField.CUISINE).performScrollTo().performClick()
+
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.recipes_filter_count, 2, 2)).assertIsDisplayed()
+        composeRule.onNodeWithText("Mediterranean").performClick()
+        assertEquals(listOf(RecipeFilters(cuisineIds = setOf(1, 2))), filterChanges)
+
+        composeRule.onNodeWithText(text(R.string.recipes_filter_clear)).performClick()
+        assertEquals(RecipeFilters(), filterChanges.last())
+    }
+
+    @Test
+    fun `the max time sheet picks one limit`() {
+        show(filtered(RecipeFilters(maxMinutes = 30)))
+
+        chip(FilterField.MAX_TIME).performScrollTo().performClick()
+        composeRule.onNodeWithText("45 min").performClick()
+        composeRule.onNodeWithText(text(R.string.recipes_filter_any_time)).performClick()
+
+        assertEquals(listOf(RecipeFilters(maxMinutes = 45), RecipeFilters()), filterChanges)
+    }
+
+    @Test
+    fun `clear all clears every filter`() {
+        show(filtered(RecipeFilters(types = setOf(RecipeType.MAIN), tagIds = setOf(10))))
+
+        composeRule.onNodeWithText(text(R.string.recipes_filter_clear_all)).performClick()
+
+        assertEquals(listOf(RecipeFilters()), filterChanges)
+    }
+
+    @Test
+    fun `no match with filters offers to clear them`() {
+        show(filtered(RecipeFilters(types = setOf(RecipeType.MARINADE)), rows = emptyList()))
+
+        composeRule.onNodeWithText(text(R.string.recipes_no_filter_match)).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.action_clear_search)).assertDoesNotExist()
+        composeRule.onNodeWithText(text(R.string.action_clear_filters)).performClick()
+
+        assertEquals(listOf(RecipeFilters()), filterChanges)
+    }
+
+    @Test
+    fun `no match with a search and filters offers to clear both`() {
+        show(filtered(RecipeFilters(types = setOf(RecipeType.MARINADE)), rows = emptyList(), query = "pho"))
+
+        composeRule.onNodeWithText(context.getString(R.string.recipes_no_match, "pho")).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.action_clear_search)).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.action_clear_filters)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the empty library has no filters or sort`() {
+        show(RecipesUiState(isLoaded = true))
+
+        chip(FilterField.TYPE).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.action_sort, text(R.string.recipes_sort_name)))
+            .assertDoesNotExist()
     }
 }

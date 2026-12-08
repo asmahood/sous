@@ -197,6 +197,14 @@ interface InventoryRepository {
     fun observeItem(itemId: Long): Flow<InventoryItemDetail?>
 
     /**
+     * What happened to the item with [itemId], oldest first: its events, each with the other
+     * events of its action. A batch split off another (opening one, moving part) also has that
+     * batch's events from before the split, marked inherited. Undone actions leave no events.
+     * Re-emits when any event is written or undone; read-only.
+     */
+    fun observeHistory(itemId: Long): Flow<List<ItemHistoryEvent>>
+
+    /**
      * The use-soon list on [today]: every in-stock item with a use-by, classified with
      * [com.asmahood.sous.engine.shelflife.UseByStatus] and the use-soon window setting, one row per
      * item (not grouped per ingredient). Re-emits when the inventory, the catalog or the window

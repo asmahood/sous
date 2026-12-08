@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -29,7 +30,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -54,7 +59,10 @@ import com.asmahood.sous.ui.components.RecipeThumbnail
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.formatDuration
 
-/** Recipes tab home: the recipe library with a name search, a New recipe button, and the way into the catalog. */
+/**
+ * Recipes tab home: the recipe library with a name search, filters and a sort, a New recipe button,
+ * and the way into the catalog.
+ */
 @Composable
 fun RecipesScreen(
     onOpenCatalog: () -> Unit,
@@ -69,6 +77,8 @@ fun RecipesScreen(
         // The field shows the query as typed, without waiting for the list to catch up.
         state = state.copy(query = query),
         onQueryChange = viewModel::onQueryChange,
+        onSortChange = viewModel::onSortChange,
+        onFiltersChange = viewModel::onFiltersChange,
         onOpenCatalog = onOpenCatalog,
         onNewRecipe = onNewRecipe,
         onOpenRecipe = onOpenRecipe,
@@ -81,11 +91,23 @@ fun RecipesScreen(
 internal fun RecipesScreen(
     state: RecipesUiState,
     onQueryChange: (String) -> Unit,
+    onSortChange: (RecipeSort) -> Unit,
+    onFiltersChange: (RecipeFilters) -> Unit,
     onOpenCatalog: () -> Unit,
     onNewRecipe: () -> Unit,
     onOpenRecipe: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var openField by rememberSaveable { mutableStateOf<FilterField?>(null) }
+    val listState = rememberLazyListState()
+    // A new order starts from the top; coming back to the tab keeps the scroll position.
+    var listedSort by rememberSaveable { mutableStateOf(state.sort) }
+    LaunchedEffect(state.sort) {
+        if (state.sort != listedSort) {
+            listedSort = state.sort
+            listState.scrollToItem(0)
+        }
+    }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -95,6 +117,7 @@ internal fun RecipesScreen(
                     Text(stringResource(R.string.tab_recipes), modifier = Modifier.semantics { heading() })
                 },
                 actions = {
+                    if (state.hasRecipes) SortMenuButton(state.sort, onSortChange)
                     IconButton(onClick = onOpenCatalog) {
                         Icon(
                             painter = painterResource(R.drawable.ic_nutrition),
@@ -120,13 +143,26 @@ internal fun RecipesScreen(
             }
             !state.hasRecipes -> EmptyRecipes(onNewRecipe, contentModifier)
             else -> Column(contentModifier) {
-                // #155's filter and sort controls go alongside the search box.
                 SearchField(state.query, onQueryChange)
+                FilterChipRow(
+                    filters = state.filters,
+                    options = state.filterOptions,
+                    onOpenField = { openField = it },
+                    onClearAll = { onFiltersChange(RecipeFilters()) },
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
                 if (state.recipes.isEmpty()) {
-                    NoMatch(state.query.trim(), onClear = { onQueryChange("") }, Modifier.fillMaxSize())
+                    NoMatch(
+                        query = state.query.trim(),
+                        filtered = state.filters.isActive,
+                        onClearSearch = { onQueryChange("") },
+                        onClearFilters = { onFiltersChange(RecipeFilters()) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
+                        state = listState,
                         // Bottom padding keeps the last card clear of the FAB.
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -138,6 +174,16 @@ internal fun RecipesScreen(
                 }
             }
         }
+    }
+    openField?.takeIf { state.hasRecipes }?.let { field ->
+        FilterSheet(
+            field = field,
+            filters = state.filters,
+            options = state.filterOptions,
+            resultCount = state.recipes.size,
+            onFiltersChange = onFiltersChange,
+            onDismiss = { openField = null },
+        )
     }
 }
 
@@ -256,19 +302,32 @@ private fun EmptyRecipes(onNewRecipe: () -> Unit, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun NoMatch(query: String, onClear: () -> Unit, modifier: Modifier = Modifier) {
+private fun NoMatch(
+    query: String,
+    filtered: Boolean,
+    onClearSearch: () -> Unit,
+    onClearFilters: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier.padding(horizontal = 32.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = stringResource(R.string.recipes_no_match, query),
+            text = if (query.isNotEmpty()) {
+                stringResource(R.string.recipes_no_match, query)
+            } else {
+                stringResource(R.string.recipes_no_filter_match)
+            },
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        TextButton(onClick = onClear) { Text(stringResource(R.string.action_clear_search)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (query.isNotEmpty()) TextButton(onClick = onClearSearch) { Text(stringResource(R.string.action_clear_search)) }
+            if (filtered) TextButton(onClick = onClearFilters) { Text(stringResource(R.string.action_clear_filters)) }
+        }
     }
 }
 
@@ -290,7 +349,19 @@ private val previewRows = listOf(
 @Composable
 private fun RecipesScreenPreview() {
     SousTheme {
-        RecipesScreen(RecipesUiState(isLoaded = true, hasRecipes = true, recipes = previewRows), {}, {}, {}, {})
+        RecipesScreen(
+            RecipesUiState(
+                isLoaded = true,
+                hasRecipes = true,
+                recipes = previewRows,
+                sort = RecipeSort.READINESS,
+                filters = RecipeFilters(cuisineIds = setOf(1, 2)),
+                filterOptions = RecipeFilterOptions(
+                    cuisines = listOf(NamedOption(1, "Italian"), NamedOption(2, "Mediterranean"), NamedOption(3, "Japanese")),
+                ),
+            ),
+            {}, {}, {}, {}, {}, {},
+        )
     }
 }
 
@@ -298,7 +369,10 @@ private fun RecipesScreenPreview() {
 @Composable
 private fun RecipesScreenNoMatchPreview() {
     SousTheme {
-        RecipesScreen(RecipesUiState(isLoaded = true, query = "pho", hasRecipes = true), {}, {}, {}, {})
+        RecipesScreen(
+            RecipesUiState(isLoaded = true, query = "pho", hasRecipes = true, filters = RecipeFilters(maxMinutes = 15)),
+            {}, {}, {}, {}, {}, {},
+        )
     }
 }
 
@@ -306,6 +380,6 @@ private fun RecipesScreenNoMatchPreview() {
 @Composable
 private fun RecipesScreenEmptyPreview() {
     SousTheme {
-        RecipesScreen(RecipesUiState(isLoaded = true), {}, {}, {}, {})
+        RecipesScreen(RecipesUiState(isLoaded = true), {}, {}, {}, {}, {}, {})
     }
 }

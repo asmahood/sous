@@ -85,6 +85,11 @@ class OfflineInventoryRepository @Inject constructor(
             }
         }.distinctUntilChanged()
 
+    override fun observeHistory(itemId: Long): Flow<List<ItemHistoryEvent>> =
+        eventDao.observeForItemActions(itemId).map { events ->
+            itemHistory(itemId, events.map { it.toModel() }) { id -> eventDao.getForItemActions(id).map { it.toModel() } }
+        }.distinctUntilChanged()
+
     override fun observeUseSoon(today: LocalDate): Flow<UseSoonList> = combine(
         itemDao.observeInStock(location = null, matchExpressions = emptyList()),
         settingsRepository.settings.map { it.useSoonWindowDays }.distinctUntilChanged(),
