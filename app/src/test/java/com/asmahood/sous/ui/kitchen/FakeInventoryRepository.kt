@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
  * default); [addItems] records the list in [batches] and returns what [onAddItems] gives;
  * [setUseBy], [markOpened] and [undo] record their calls and return [onSetUseBy] / [onMarkOpened] /
  * [onUndo]; [setAmount], [useSome], [useAll] and [setLevel] record theirs in [adjusts] and return
- * [onAdjust].
+ * [onAdjust]; [move] records its calls in [moves] and returns [onMove].
  */
 class FakeInventoryRepository : InventoryRepository {
 
@@ -142,9 +142,20 @@ class FakeInventoryRepository : InventoryRepository {
         data class ThrowOut(override val itemId: Long, val reason: DiscardReason, val amount: Double?, val unit: String?) : Adjust
     }
 
-    // Not used by these screens yet.
-    override suspend fun move(itemId: Long, to: Location, amount: Double?, unit: String?, useBy: LocalDate?): MoveResult =
-        unused()
+    /** Calls to [move], in order. */
+    val moves = mutableListOf<Move>()
+
+    /** The result of each [move]; throw from it to fail the save. Moves the item whole, keeping its id, by default. */
+    var onMove: (Move) -> MoveResult = { MoveResult.Moved(it.itemId, useBy = null, wasPastUseBy = false, actionId = ACTION_ID) }
+
+    override suspend fun move(itemId: Long, to: Location, amount: Double?, unit: String?, useBy: LocalDate?): MoveResult {
+        val call = Move(itemId, to, amount, unit, useBy)
+        moves += call
+        return onMove(call)
+    }
+
+    /** One [move] call. */
+    data class Move(val itemId: Long, val to: Location, val amount: Double?, val unit: String?, val useBy: LocalDate?)
 
     override fun observeUseSoon(today: LocalDate): Flow<UseSoonList> = unused()
     override fun observeUseSoonCount(today: LocalDate): Flow<UseSoonCount> = unused()

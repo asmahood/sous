@@ -7,7 +7,9 @@ import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.engine.model.DiscardReason
+import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.ui.components.UndoableAction
+import java.time.LocalDate
 import java.util.Locale
 
 // Undo for item changes, shared by the item screen and the Kitchen tab it returns to.
@@ -35,8 +37,11 @@ internal suspend fun InventoryRepository.undoOrProblem(actionId: String): UndoPr
     UndoProblem.SAVE_FAILED
 }
 
-/** The change as its Undo snackbar offers it: "Used 200 g of milk", "Flour set to Low". */
-internal fun AdjustDone.toUndoable(resources: Resources, locale: Locale): UndoableAction {
+/**
+ * The change as its Undo snackbar offers it: "Used 200 g of milk", "Flour set to Low", "Moved chicken
+ * to the freezer · use by 7 Feb" (with the year when it isn't [today]'s).
+ */
+internal fun AdjustDone.toUndoable(resources: Resources, locale: Locale, today: LocalDate = LocalDate.now()): UndoableAction {
     val inSentence = nameInSentence(name, locale)
     val text = when (val a = action) {
         is AdjustAction.UsedSome -> if (a.namesItem) {
@@ -61,6 +66,24 @@ internal fun AdjustDone.toUndoable(resources: Resources, locale: Locale): Undoab
                 a.namesItem -> resources.getString(R.string.item_detail_msg_threw_out_count, a.amount, reason)
                 else -> resources.getString(R.string.item_detail_msg_threw_out_some, a.amount, inSentence, reason)
             }
+        }
+        is AdjustAction.Moved -> {
+            val to = resources.getString(a.to.labelRes).lowercase(locale)
+            val moved = when {
+                a.amount == null -> resources.getString(R.string.item_detail_msg_moved, inSentence, to)
+                a.portions != null -> resources.getString(
+                    R.string.item_detail_msg_moved_some,
+                    resources.getQuantityString(R.plurals.item_detail_portions_amount, if (a.portions <= 1.0) 1 else 2, a.amount),
+                    inSentence,
+                    to,
+                )
+                a.namesItem -> resources.getString(R.string.item_detail_msg_moved, a.amount, to)
+                else -> resources.getString(R.string.item_detail_msg_moved_some, a.amount, inSentence, to)
+            }
+            a.useBy?.let {
+                val date = useByDateText(it, withYear = it.year != today.year, locale = locale)
+                resources.getString(R.string.item_detail_msg_moved_use_by, moved, date)
+            } ?: moved
         }
     }
     val message = if (lowOnStock) resources.getString(R.string.item_detail_msg_running_low, text, name) else text
@@ -90,4 +113,12 @@ private val DiscardReason.messageLabel: Int
         DiscardReason.EXPIRED -> R.string.item_detail_msg_reason_expired
         DiscardReason.SPOILED -> R.string.item_detail_msg_reason_spoiled
         DiscardReason.OTHER -> R.string.item_detail_msg_reason_other
+    }
+
+/** A location's name as the app shows it: "Freezer". */
+internal val Location.labelRes: Int
+    @StringRes get() = when (this) {
+        Location.PANTRY -> R.string.location_pantry
+        Location.FRIDGE -> R.string.location_fridge
+        Location.FREEZER -> R.string.location_freezer
     }

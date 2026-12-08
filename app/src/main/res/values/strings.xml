@@ -506,6 +506,22 @@
     <!-- A level item, now Out: %1$s is the name mid-sentence ("olive oil"), %2$s the reason. -->
     <string name="item_detail_msg_threw_out_level">Threw out %1$s (%2$s)</string>
     <!-- %s is the portions ("1", "1½"). -->
+    <string name="item_detail_move">Move</string>
+    <string name="item_detail_move_to">To</string>
+    <string name="item_detail_move_amount">Amount to move</string>
+    <string name="item_detail_move_portions">Portions to move</string>
+    <string name="item_detail_move_level_hint">The whole item moves.</string>
+    <string name="item_detail_frozen">Frozen</string>
+    <string name="item_detail_freezer_warning_title">Freezing won’t make it safe</string>
+    <!-- %1$s is the item, %2$s its use-by ("5 Dec"). -->
+    <string name="item_detail_freezer_warning_body">%1$s was due to be used by %2$s. Freezing stops the clock but doesn’t undo spoilage.</string>
+    <string name="item_detail_freezer_warning_continue">Move anyway</string>
+    <!-- %1$s is the item ("chicken thighs") or a count of it ("2 cans"), %2$s the location ("freezer"). -->
+    <string name="item_detail_msg_moved">Moved %1$s to the %2$s</string>
+    <!-- %1$s is the amount ("250 g", "1 portion"), %2$s the item, %3$s the location. -->
+    <string name="item_detail_msg_moved_some">Moved %1$s of %2$s to the %3$s</string>
+    <!-- %1$s is the move message, %2$s the new use-by ("7 Feb"). -->
+    <string name="item_detail_msg_moved_use_by">%1$s · use by %2$s</string>
     <plurals name="item_detail_portions_amount">
         <item quantity="one">%s portion</item>
         <item quantity="other">%s portions</item>

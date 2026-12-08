@@ -22,6 +22,8 @@ sealed interface ItemDetailUiState {
         val dialog: AmountDialog? = null,
         /** The open Throw out dialog, if any. */
         val throwOut: ThrowOutDialog? = null,
+        /** The open Move dialog, if any. */
+        val move: MoveDialog? = null,
         /** The latest saved change, offered for undo until the snackbar goes. */
         val undo: AdjustDone? = null,
     ) : ItemDetailUiState
@@ -32,6 +34,9 @@ sealed interface AdjustOptions {
 
     /** Whether it can be thrown out: anything but a level item that is already Out. */
     val canThrowOut: Boolean get() = this !is AtLevel || level != Level.OUT
+
+    /** Whether it can be moved: the same items as [canThrowOut]. */
+    val canMove: Boolean get() = canThrowOut
 
     /** An exact batch: edit the amount, Used some, Used all. */
     data class Exact(
@@ -70,6 +75,32 @@ data class ThrowOutDialog(
     val canConfirm: Boolean get() = reason != null && (whole || parsedAmount != null)
 }
 
+/** The Move dialog as entered. */
+data class MoveDialog(
+    /** Null until a location other than the item's is picked. */
+    val to: Location? = null,
+    /** All of it; otherwise [amount] in [unit] (portions for a leftover). Level items always move whole. */
+    val whole: Boolean = true,
+    val amount: String = "",
+    /** Null is a plain count, or portions for a leftover. */
+    val unit: String? = null,
+    /** The use-by entered when [needsUseBy]. */
+    val useBy: LocalDate? = null,
+    /** [to] has no shelf life for the item, so the move needs a use-by (or another location). */
+    val needsUseBy: Boolean = false,
+    /** The item is past its use-by and going to the freezer: the warning shows instead of the dialog. */
+    val freezerWarning: Boolean = false,
+    /** The unit couldn't be converted when saving; [unconvertibleUnit] was the one sent. */
+    val conversionFailed: Boolean = false,
+    val unconvertibleUnit: String? = null,
+) {
+    /** The amount typed when it is positive, else null. */
+    val parsedAmount: Double?
+        get() = amount.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+
+    val canConfirm: Boolean get() = to != null && (whole || parsedAmount != null) && (!needsUseBy || useBy != null)
+}
+
 /** Which amount dialog is open. */
 enum class AmountDialogKind {
     /** Sets the batch to the amount entered ("Edit amount"); 0 removes it. */
@@ -105,6 +136,8 @@ data class AdjustDone(
     /** The ingredient's total is now under its keep-stocked minimum. */
     val lowOnStock: Boolean,
     val actionId: String,
+    /** The item the screen goes back to once the change is undone, when the change moved it to another. */
+    val restoreItemId: Long? = null,
 )
 
 /** What a saved change did, for its message. */
@@ -134,6 +167,19 @@ sealed interface AdjustAction {
         val portions: Double? = null,
         val level: Boolean = false,
     ) : AdjustAction
+
+    /**
+     * Moved [amount] ("200 g") to [to], all of it when [amount] is null; the moved stock is now used
+     * by [useBy] (null: it never expires). [namesItem] as for [UsedSome]; [portions] is set for part
+     * of a leftover, whose [amount] is the portions.
+     */
+    data class Moved(
+        val amount: String?,
+        val to: Location,
+        val useBy: LocalDate?,
+        val namesItem: Boolean = false,
+        val portions: Double? = null,
+    ) : AdjustAction
 }
 
 /** One inventory item as the item screen shows it. */
@@ -149,6 +195,8 @@ data class ItemDetailView(
     val portions: String?,
     val addedOn: LocalDate,
     val openedOn: LocalDate?,
+    /** When it went into the freezer; null unless it is frozen. */
+    val frozenOn: LocalDate? = null,
     /** Null when the item never expires and no date has been set. */
     val useBy: LocalDate?,
     /** The use-by's status and relative label; null without a use-by or when the item is Out. */

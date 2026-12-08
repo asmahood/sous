@@ -72,8 +72,8 @@ import kotlinx.coroutines.launch
 
 /**
  * One inventory item: its details and use-by, with Edit use-by, Mark opened and the stock changes
- * (edit amount, Used some, Used all, Full / Low / Out, Thrown out), each offered for undo. A change that removes
- * the item calls [onRemoved] with its undo, for the screen it returns to.
+ * (edit amount, Used some, Used all, Full / Low / Out, Thrown out) and Move, each offered for undo. A change
+ * that removes the item calls [onRemoved] with its undo, for the screen it returns to.
  */
 @Composable
 fun ItemDetailScreen(
@@ -100,7 +100,7 @@ fun ItemDetailScreen(
                 ItemDetailMessage.SaveFailed -> resources.getString(R.string.item_detail_msg_save_failed)
                 is ItemDetailMessage.UndoFailed -> resources.getString(message.problem.message)
                 is ItemDetailMessage.Removed -> {
-                    onRemoved(message.done.toUndoable(resources, locale))
+                    onRemoved(message.done.toUndoable(resources, locale, viewModel.today()))
                     return@collect
                 }
             }
@@ -108,7 +108,7 @@ fun ItemDetailScreen(
         }
     }
     val undo = (state as? ItemDetailUiState.Loaded)?.undo
-    val undoable = remember(undo, resources, locale) { undo?.toUndoable(resources, locale) }
+    val undoable = remember(undo, resources, locale) { undo?.toUndoable(resources, locale, viewModel.today()) }
     UndoSnackbarEffect(
         action = undoable,
         snackbarHostState = snackbarHostState,
@@ -139,6 +139,16 @@ fun ItemDetailScreen(
             onThrowOutReasonChange = viewModel::onThrowOutReasonChange,
             onThrowOutConfirm = viewModel::onThrowOutConfirm,
             onThrowOutDismiss = viewModel::onThrowOutDismiss,
+            onMove = viewModel::onMove,
+            onMoveLocationChange = viewModel::onMoveLocationChange,
+            onMoveWholeChange = viewModel::onMoveWholeChange,
+            onMoveAmountChange = viewModel::onMoveAmountChange,
+            onMoveUnitChange = viewModel::onMoveUnitChange,
+            onMoveUseByChange = viewModel::onMoveUseByChange,
+            onMoveConfirm = viewModel::onMoveConfirm,
+            onMoveDismiss = viewModel::onMoveDismiss,
+            onMoveWarningContinue = viewModel::onMoveWarningContinue,
+            onMoveWarningCancel = viewModel::onMoveWarningCancel,
         ),
     )
 }
@@ -160,6 +170,16 @@ internal class AdjustCallbacks(
     val onThrowOutReasonChange: (DiscardReason) -> Unit = {},
     val onThrowOutConfirm: () -> Unit = {},
     val onThrowOutDismiss: () -> Unit = {},
+    val onMove: () -> Unit = {},
+    val onMoveLocationChange: (Location) -> Unit = {},
+    val onMoveWholeChange: (Boolean) -> Unit = {},
+    val onMoveAmountChange: (String) -> Unit = {},
+    val onMoveUnitChange: (String?) -> Unit = {},
+    val onMoveUseByChange: (LocalDate) -> Unit = {},
+    val onMoveConfirm: () -> Unit = {},
+    val onMoveDismiss: () -> Unit = {},
+    val onMoveWarningContinue: () -> Unit = {},
+    val onMoveWarningCancel: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -224,6 +244,14 @@ internal fun ItemDetailScreen(
                 if (throwOut != null && options != null) {
                     ThrowOutEntryDialog(throwOut, options, busy = state.busy, callbacks = adjust)
                 }
+                val move = state.move
+                if (move != null && options != null) {
+                    if (move.freezerWarning) {
+                        FreezerWarningDialog(state.item, today = today, busy = state.busy, callbacks = adjust)
+                    } else {
+                        MoveEntryDialog(move, state.item, options, today = today, busy = state.busy, callbacks = adjust)
+                    }
+                }
             }
         }
     }
@@ -287,10 +315,10 @@ private fun ItemDetailContent(
             item.portions?.let { DetailRow(stringResource(R.string.item_detail_portions), it) }
             DetailRow(stringResource(R.string.item_detail_added), item.addedOn.format(mediumDate))
             item.openedOn?.let { DetailRow(stringResource(R.string.item_detail_opened), it.format(mediumDate)) }
+            item.frozenOn?.let { DetailRow(stringResource(R.string.item_detail_frozen), it.format(mediumDate)) }
         }
 
-        // Item actions, one block: Used some / Used all, then Thrown out, then Mark opened. Move
-        // (#141) goes beside Thrown out, making the second row two.
+        // Item actions, one block: Used some / Used all, then Thrown out / Move, then Mark opened.
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -309,6 +337,11 @@ private fun ItemDetailContent(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = adjust.onThrowOut, enabled = !busy, modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.item_detail_thrown_out))
+                    }
+                    if (adjustOptions.canMove) {
+                        FilledTonalButton(onClick = adjust.onMove, enabled = !busy, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.item_detail_move))
+                        }
                     }
                 }
             }
@@ -438,6 +471,122 @@ private fun ThrowOutEntryDialog(dialog: ThrowOutDialog, options: AdjustOptions, 
     )
 }
 
+/**
+ * Move: where to (not where it is), all or some of an exact batch (any unit it converts from) or a
+ * leftover (portions), a level item whole; and a use-by when the new location has no shelf life.
+ */
+@Composable
+private fun MoveEntryDialog(
+    dialog: MoveDialog,
+    item: ItemDetailView,
+    options: AdjustOptions,
+    today: LocalDate,
+    busy: Boolean,
+    callbacks: AdjustCallbacks,
+) {
+    AlertDialog(
+        onDismissRequest = callbacks.onMoveDismiss,
+        title = { Text(stringResource(R.string.item_detail_move)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.item_detail_move_to),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Location.entries.filter { it != item.location }.forEach { location ->
+                        FilterChip(
+                            selected = dialog.to == location,
+                            onClick = { callbacks.onMoveLocationChange(location) },
+                            label = { Text(locationLabel(location)) },
+                        )
+                    }
+                }
+                if (options is AdjustOptions.AtLevel) {
+                    Text(stringResource(R.string.item_detail_move_level_hint))
+                } else {
+                    WholeChoice(whole = dialog.whole, onSelect = callbacks.onMoveWholeChange)
+                    if (!dialog.whole) {
+                        when (options) {
+                            is AdjustOptions.Exact -> AmountUnitFields(
+                                amount = dialog.amount,
+                                unit = dialog.unit,
+                                units = options.units,
+                                baseUnitName = options.baseUnitName,
+                                onAmountChange = callbacks.onMoveAmountChange,
+                                onUnitChange = callbacks.onMoveUnitChange,
+                                conversionFailed = dialog.conversionFailed,
+                                unconvertibleUnit = dialog.unconvertibleUnit,
+                                amountLabel = stringResource(R.string.item_detail_move_amount),
+                            )
+                            else -> OutlinedTextField(
+                                value = dialog.amount,
+                                onValueChange = callbacks.onMoveAmountChange,
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.item_detail_move_portions)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                            )
+                        }
+                    }
+                }
+                val to = dialog.to
+                if (dialog.needsUseBy && to != null) {
+                    Text(
+                        text = stringResource(R.string.add_item_needs_use_by, item.name, locationLabel(to).lowercase()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    UseByField(useBy = dialog.useBy, today = today, onPick = callbacks.onMoveUseByChange)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = callbacks.onMoveConfirm, enabled = dialog.canConfirm && !busy) {
+                Text(stringResource(R.string.item_detail_move))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = callbacks.onMoveDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+/** Moving an item past its use-by into the freezer: freezing won't make it safe. */
+@Composable
+private fun FreezerWarningDialog(item: ItemDetailView, today: LocalDate, busy: Boolean, callbacks: AdjustCallbacks) {
+    val locale = LocalConfiguration.current.locales[0]
+    val useBy = item.useBy
+    AlertDialog(
+        onDismissRequest = callbacks.onMoveWarningCancel,
+        icon = { Icon(painterResource(R.drawable.ic_error), contentDescription = null) },
+        title = { Text(stringResource(R.string.item_detail_freezer_warning_title)) },
+        text = {
+            if (useBy != null) {
+                Text(
+                    stringResource(
+                        R.string.item_detail_freezer_warning_body,
+                        item.name,
+                        useByDateText(useBy, withYear = useBy.year != today.year, locale = locale),
+                    ),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = callbacks.onMoveWarningContinue, enabled = !busy) {
+                Text(stringResource(R.string.item_detail_freezer_warning_continue))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = callbacks.onMoveWarningCancel) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
 /** All / Some. */
 @Composable
 private fun WholeChoice(whole: Boolean, onSelect: (Boolean) -> Unit) {
@@ -525,13 +674,6 @@ private fun DetailRow(label: String, value: String, trailing: (@Composable () ->
     )
 }
 
-private val Location.labelRes: Int
-    get() = when (this) {
-        Location.PANTRY -> R.string.location_pantry
-        Location.FRIDGE -> R.string.location_fridge
-        Location.FREEZER -> R.string.location_freezer
-    }
-
 private val previewToday = LocalDate.of(2026, 12, 7)
 
 private fun previewItem(daysLeft: Long = 2) = ItemDetailView(
@@ -581,6 +723,60 @@ private fun ItemDetailThrowOutPreview() {
                 previewItem(daysLeft = -1).copy(name = "Chicken thighs", quantity = Quantity.Amount("500 g"), openAction = null),
                 adjust = AdjustOptions.Exact(500.0, listOf("g", "kg"), "g"),
                 throwOut = ThrowOutDialog(whole = false, amount = "200", unit = "g", reason = DiscardReason.EXPIRED),
+            ),
+            previewToday,
+            {},
+            {},
+            {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun ItemDetailMovePreview() {
+    SousTheme {
+        ItemDetailScreen(
+            ItemDetailUiState.Loaded(
+                previewItem(daysLeft = 1).copy(name = "Chicken thighs", location = Location.FRIDGE, quantity = Quantity.Amount("500 g"), openAction = null),
+                adjust = AdjustOptions.Exact(500.0, listOf("g", "kg"), "g"),
+                move = MoveDialog(to = Location.FREEZER, whole = false, amount = "250", unit = "g"),
+            ),
+            previewToday,
+            {},
+            {},
+            {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun ItemDetailMoveNeedsUseByPreview() {
+    SousTheme {
+        ItemDetailScreen(
+            ItemDetailUiState.Loaded(
+                previewItem(daysLeft = 1).copy(name = "Chicken thighs", location = Location.FRIDGE, quantity = Quantity.Amount("500 g"), openAction = null),
+                adjust = AdjustOptions.Exact(500.0, listOf("g", "kg"), "g"),
+                move = MoveDialog(to = Location.PANTRY, needsUseBy = true),
+            ),
+            previewToday,
+            {},
+            {},
+            {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun ItemDetailFreezerWarningPreview() {
+    SousTheme {
+        ItemDetailScreen(
+            ItemDetailUiState.Loaded(
+                previewItem(daysLeft = -2).copy(name = "Chicken thighs", location = Location.FRIDGE, quantity = Quantity.Amount("500 g"), openAction = null),
+                adjust = AdjustOptions.Exact(500.0, listOf("g", "kg"), "g"),
+                move = MoveDialog(to = Location.FREEZER, freezerWarning = true),
             ),
             previewToday,
             {},

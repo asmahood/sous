@@ -10,15 +10,18 @@ import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryItemDetail
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.MarkOpenedResult
+import com.asmahood.sous.data.inventory.MoveResult
 import com.asmahood.sous.data.inventory.SetUseByResult
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.OpenedEstimate
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.shelflife.ShelfLife
+import com.asmahood.sous.engine.shelflife.UseByEstimate
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.engine.units.UnitNames
 import com.asmahood.sous.ui.navigation.ItemDetail
@@ -52,6 +55,10 @@ import kotlinx.coroutines.launch
  * a level item set to Full, Low or Out. Any item but a prepared one can be thrown out (AC3): all or
  * part of a batch or leftover, a level item whole, for a reason. Each saved change is offered for
  * undo (AC5); a change that removes the item closes the screen and hands its undo to the Kitchen tab.
+ *
+ * It can be moved (#23): all or part of it to another location, with a use-by asked for where there
+ * is no shelf life, and a warning first when it is past its use-by and going into the freezer. The
+ * screen then follows the moved stock, and undoing the move returns to the item it started from.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -101,7 +108,38 @@ class ItemDetailViewModel @Inject constructor(
     private val throwOutDialog = combine(throwOutEntry, throwOutConversion) { entry, failure ->
         entry?.copy(conversionFailed = failure != null, unconvertibleUnit = failure?.unit)
     }
-    private val dialogs = combine(dialog, throwOutDialog) { amount, throwOut -> amount to throwOut }
+
+    /** The open Move dialog; saved like the amount dialog. */
+    private val moveConversion = MutableStateFlow<ConversionFailure?>(null)
+
+    /** A location the repository said needs a use-by, though the dialog didn't expect it to. */
+    private val moveUseByRequired = MutableStateFlow<Location?>(null)
+    private val moveFields = combine(
+        savedStateHandle.getStateFlow(KEY_MOVE_OPEN, false),
+        savedStateHandle.getStateFlow<String?>(KEY_MOVE_TO, null),
+        savedStateHandle.getStateFlow(KEY_MOVE_WHOLE, true),
+        savedStateHandle.getStateFlow(KEY_MOVE_AMOUNT, ""),
+        savedStateHandle.getStateFlow<String?>(KEY_MOVE_UNIT, null),
+    ) { open, to, whole, amount, unit ->
+        if (open) MoveDialog(Location.entries.firstOrNull { it.name == to }, whole, amount, unit) else null
+    }
+    private val moveDialog = combine(
+        moveFields,
+        savedStateHandle.getStateFlow<Long?>(KEY_MOVE_USE_BY, null),
+        savedStateHandle.getStateFlow(KEY_MOVE_WARNING, false),
+        moveConversion,
+        moveUseByRequired,
+    ) { fields, useBy, warning, failure, required ->
+        fields?.copy(
+            useBy = useBy?.let(LocalDate::ofEpochDay),
+            // Set below from the item; the repository's answer stands in for a stale estimate.
+            needsUseBy = required != null && required == fields.to,
+            freezerWarning = warning,
+            conversionFailed = failure != null,
+            unconvertibleUnit = failure?.unit,
+        )
+    }
+    private val dialogs = combine(dialog, throwOutDialog, moveDialog) { amount, throwOut, move -> Triple(amount, throwOut, move) }
 
     private val undo = MutableStateFlow<AdjustDone?>(null)
 
@@ -117,7 +155,7 @@ class ItemDetailViewModel @Inject constructor(
         }
 
     val uiState: StateFlow<ItemDetailUiState> =
-        combine(itemWithUnits, settings.settings, busy, dialogs, undo) { (detail, units), s, isBusy, (openDialog, throwOut), done ->
+        combine(itemWithUnits, settings.settings, busy, dialogs, undo) { (detail, units), s, isBusy, (openDialog, throwOut, move), done ->
             if (detail == null) {
                 ItemDetailUiState.Gone
             } else {
@@ -128,6 +166,14 @@ class ItemDetailViewModel @Inject constructor(
                     adjust = adjust,
                     dialog = openDialog.takeIf { adjust is AdjustOptions.Exact },
                     throwOut = throwOut.takeIf { adjust?.canThrowOut == true },
+                    move = move?.takeIf { adjust?.canMove == true && it.to != detail.item.location }?.let { dialog ->
+                        val to = dialog.to
+                        dialog.copy(
+                            // A level item always moves whole.
+                            whole = dialog.whole || adjust is AdjustOptions.AtLevel,
+                            needsUseBy = dialog.needsUseBy || (to != null && detail.moveNeedsUseBy(to, LocalDate.now(clock))),
+                        )
+                    },
                     undo = done,
                 )
             }
@@ -285,13 +331,133 @@ class ItemDetailViewModel @Inject constructor(
         adjust(loaded.item.name) { inventory.throwOut(itemId, reason, amount, unit) to action }
     }
 
+    // ---- Move (#23) -------------------------------------------------------------------------------
+
+    /** Opens Move: all of it, no location picked yet. */
+    fun onMove() {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        val options = loaded.adjust ?: return
+        if (!options.canMove) return
+        savedStateHandle[KEY_MOVE_TO] = null
+        savedStateHandle[KEY_MOVE_WHOLE] = true
+        savedStateHandle[KEY_MOVE_AMOUNT] = ""
+        savedStateHandle[KEY_MOVE_UNIT] = (options as? AdjustOptions.Exact)?.units?.firstOrNull()
+        savedStateHandle[KEY_MOVE_USE_BY] = null
+        savedStateHandle[KEY_MOVE_WARNING] = false
+        moveConversion.value = null
+        moveUseByRequired.value = null
+        savedStateHandle[KEY_MOVE_OPEN] = true
+    }
+
+    /** Picks where it goes; the item's own location can't be picked. */
+    fun onMoveLocationChange(to: Location) {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        if (to == loaded.item.location) return
+        savedStateHandle[KEY_MOVE_TO] = to.name
+    }
+
+    /** All of it, or some (exact batches and leftovers only). */
+    fun onMoveWholeChange(whole: Boolean) {
+        savedStateHandle[KEY_MOVE_WHOLE] = whole
+    }
+
+    fun onMoveAmountChange(text: String) {
+        savedStateHandle[KEY_MOVE_AMOUNT] = text.filter { it.isDigit() || it == '.' || it == ',' }.take(MAX_AMOUNT_LENGTH)
+    }
+
+    fun onMoveUnitChange(unit: String?) {
+        savedStateHandle[KEY_MOVE_UNIT] = unit
+        moveConversion.value = null
+    }
+
+    /** The use-by for a location with no shelf life for the item. */
+    fun onMoveUseByChange(date: LocalDate) {
+        savedStateHandle[KEY_MOVE_USE_BY] = date.toEpochDay()
+    }
+
+    fun onMoveDismiss() {
+        savedStateHandle[KEY_MOVE_OPEN] = false
+        savedStateHandle[KEY_MOVE_WARNING] = false
+        moveConversion.value = null
+        moveUseByRequired.value = null
+    }
+
+    /**
+     * Moves it as entered; first, an item past its use-by going into the freezer is warned that
+     * freezing won't make it safe (the move waits for [onMoveWarningContinue]).
+     */
+    fun onMoveConfirm() = saveMove(warned = false)
+
+    /** Moves it anyway after the freezer warning. */
+    fun onMoveWarningContinue() = saveMove(warned = true)
+
+    /** Back from the freezer warning to the dialog, as entered. */
+    fun onMoveWarningCancel() {
+        savedStateHandle[KEY_MOVE_WARNING] = false
+    }
+
+    private fun saveMove(warned: Boolean) {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        val dialog = loaded.move ?: return
+        if (!dialog.canConfirm) return
+        val to = dialog.to ?: return
+        val options = loaded.adjust ?: return
+        val item = loaded.item
+        if (!warned && to == Location.FREEZER && item.useBy?.isBefore(today()) == true) {
+            savedStateHandle[KEY_MOVE_WARNING] = true
+            return
+        }
+        val whole = dialog.whole || options is AdjustOptions.AtLevel
+        val amount = if (whole) null else dialog.parsedAmount ?: return
+        val unit = if (amount != null && options is AdjustOptions.Exact) dialog.unit else null
+        write {
+            when (val result = inventory.move(item.itemId, to, amount, unit, dialog.useBy.takeIf { dialog.needsUseBy })) {
+                is MoveResult.Moved -> {
+                    onMoveDismiss()
+                    val action = when {
+                        amount == null -> AdjustAction.Moved(null, to, result.useBy)
+                        options is AdjustOptions.Leftover -> AdjustAction.Moved(UnitFormatter.format(amount, null), to, result.useBy, portions = amount)
+                        else -> AdjustAction.Moved(
+                            UnitFormatter.format(amount, unit),
+                            to,
+                            result.useBy,
+                            namesItem = unit != null && UnitNames.normalise(unit) == UnitNames.normalise(item.name),
+                        )
+                    }
+                    savedStateHandle[KEY_ITEM_ID] = result.itemId
+                    undo.value = AdjustDone(action, item.name, lowOnStock = false, result.actionId, restoreItemId = item.itemId)
+                }
+                // The catalog changed since the dialog worked it out: ask for a use-by after all.
+                is MoveResult.NeedsUseBy -> {
+                    savedStateHandle[KEY_MOVE_WARNING] = false
+                    moveUseByRequired.value = result.location
+                }
+                is MoveResult.NeedsConversion -> {
+                    savedStateHandle[KEY_MOVE_WARNING] = false
+                    moveConversion.value = ConversionFailure(unit)
+                }
+                MoveResult.ItemNotFound -> {
+                    onMoveDismiss()
+                    _messages.send(ItemDetailMessage.ItemGone)
+                }
+            }
+        }
+    }
+
     // ---- Undo (#22 AC5) ----------------------------------------------------------------------------
 
-    /** Undoes [actionId]; says so when it can't. */
+    /**
+     * Undoes [actionId]; says so when it can't. Undoing a move goes back to the item it started
+     * from, since the one shown may have been split off by it.
+     */
     fun onUndo(actionId: String) {
+        val restoreItemId = undo.value?.takeIf { it.actionId == actionId }?.restoreItemId
         undo.value = null
         viewModelScope.launch {
-            inventory.undoOrProblem(actionId)?.let { _messages.send(ItemDetailMessage.UndoFailed(it)) }
+            when (val problem = inventory.undoOrProblem(actionId)) {
+                null -> restoreItemId?.let { savedStateHandle[KEY_ITEM_ID] = it }
+                else -> _messages.send(ItemDetailMessage.UndoFailed(problem))
+            }
         }
     }
 
@@ -369,6 +535,13 @@ class ItemDetailViewModel @Inject constructor(
         const val KEY_THROW_OUT_AMOUNT = "throw_out_amount"
         const val KEY_THROW_OUT_UNIT = "throw_out_unit"
         const val KEY_THROW_OUT_REASON = "throw_out_reason"
+        const val KEY_MOVE_OPEN = "move_open"
+        const val KEY_MOVE_TO = "move_to"
+        const val KEY_MOVE_WHOLE = "move_whole"
+        const val KEY_MOVE_AMOUNT = "move_amount"
+        const val KEY_MOVE_UNIT = "move_unit"
+        const val KEY_MOVE_USE_BY = "move_use_by"
+        const val KEY_MOVE_WARNING = "move_freezer_warning"
         const val MAX_AMOUNT_LENGTH = 9
     }
 }
@@ -384,6 +557,16 @@ internal fun InventoryItemDetail.adjustOptions(units: List<IngredientUnit>): Adj
     } else {
         AdjustOptions.Exact(item.amount ?: 0.0, addItemUnits(ingredient, units), baseUnitName(ingredient))
     }
+}
+
+/**
+ * Whether moving the item to [to] on [today] needs a use-by from the user, as the repository works
+ * it out: an ingredient with no shelf life there, or a leftover going to the pantry.
+ */
+internal fun InventoryItemDetail.moveNeedsUseBy(to: Location, today: LocalDate): Boolean {
+    if (item.kind == InventoryKind.LEFTOVER) return to == Location.PANTRY
+    val ingredient = ingredient ?: return false
+    return ShelfLife.onMove(ingredient, to, today) is UseByEstimate.NotUsuallyStoredHere
 }
 
 /** An amount as the dialog prefills it: "250", "1.5", no trailing zeros. */
@@ -416,6 +599,7 @@ internal fun InventoryItemDetail.toView(today: LocalDate, useSoonWindowDays: Int
         portions = if (isLeftover) UnitFormatter.format(item.amount ?: 0.0, null) else null,
         addedOn = item.addedAt.atZone(zone).toLocalDate(),
         openedOn = item.openedAt?.atZone(zone)?.toLocalDate(),
+        frozenOn = item.frozenAt?.takeIf { item.location == Location.FREEZER }?.atZone(zone)?.toLocalDate(),
         useBy = item.useBy,
         useByDisplay = if (level == Level.OUT) null else useByDisplay(item.useBy, today, useSoonWindowDays),
         useByUserSet = item.useByUserSet,

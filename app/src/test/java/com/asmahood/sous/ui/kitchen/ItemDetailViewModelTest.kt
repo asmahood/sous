@@ -7,6 +7,7 @@ import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryItemDetail
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.data.inventory.MarkOpenedResult
+import com.asmahood.sous.data.inventory.MoveResult
 import com.asmahood.sous.data.inventory.SetUseByResult
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
@@ -24,6 +25,7 @@ import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.kitchen.FakeInventoryRepository.Adjust
+import com.asmahood.sous.ui.kitchen.FakeInventoryRepository.Move
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -97,11 +99,15 @@ class ItemDetailViewModelTest {
         useBy: LocalDate? = today.plusDays(700),
         useByUserSet: Boolean = false,
         opened: Boolean = false,
+        frozenAt: Instant? = null,
+        kind: InventoryKind = InventoryKind.INGREDIENT,
+        name: String? = null,
     ) = InventoryItemDetail(
         InventoryItem(
             id = id,
-            kind = InventoryKind.INGREDIENT,
+            kind = kind,
             ingredientId = ingredient?.id,
+            name = name,
             location = location,
             amount = amount,
             level = level,
@@ -109,6 +115,7 @@ class ItemDetailViewModelTest {
             useByUserSet = useByUserSet,
             addedAt = now.minusSeconds(3 * 86_400),
             openedAt = if (opened) now else null,
+            frozenAt = frozenAt,
         ),
         ingredient,
     )
@@ -714,6 +721,321 @@ class ItemDetailViewModelTest {
         assertEquals(
             ThrowOutDialog(false, "40", "ml", DiscardReason.SPOILED),
             (restored.uiState.value as ItemDetailUiState.Loaded).throwOut,
+        )
+        collector.cancel()
+    }
+
+    // ---- Move (#23) ------------------------------------------------------------------------------
+
+    /** Chicken: fridge 2 days, freezer 270, not kept in the pantry. */
+    private val freezable = chicken.copy(usualLocation = Location.FRIDGE, pantryDays = null, fridgeDays = 2, freezerDays = 270)
+
+    @Test
+    fun `everything but an Out level item and a prepared item can be moved`() = runWithState {
+        show(item())
+        assertTrue(loadedState.adjust!!.canMove)
+        show(item(ingredient = soySauce, amount = null, level = Level.LOW))
+        assertTrue(loadedState.adjust!!.canMove)
+        show(leftover())
+        assertTrue(loadedState.adjust!!.canMove)
+
+        show(item(ingredient = soySauce, amount = null, level = Level.OUT))
+        assertFalse(loadedState.adjust!!.canMove)
+        viewModel.onMove()
+        assertNull(loadedState.move)
+
+        show(item(ingredient = null, amount = null, level = Level.FULL, kind = InventoryKind.PREPARED, name = "Pizza dough"))
+        assertNull(loadedState.adjust)
+        viewModel.onMove()
+        assertNull(loadedState.move)
+    }
+
+    @Test
+    fun `move opens for all of it with no location, and its own location can't be picked`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+        viewModel.onMove()
+        assertEquals(MoveDialog(to = null, whole = true, amount = "", unit = "g"), loadedState.move)
+        assertFalse(loadedState.move!!.canConfirm)
+
+        viewModel.onMoveLocationChange(Location.FRIDGE)
+        assertNull(loadedState.move!!.to)
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        assertTrue(loadedState.move!!.canConfirm)
+
+        viewModel.onMoveDismiss()
+        assertNull(loadedState.move)
+        assertTrue(inventory.moves.isEmpty())
+    }
+
+    @Test
+    fun `moving all of it follows the moved item and offers its undo`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+        inventory.onMove = { MoveResult.Moved(ITEM_ID, today.plusDays(270), wasPastUseBy = false, actionId = "move-1") }
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveConfirm()
+
+        assertEquals(listOf(Move(ITEM_ID, Location.FREEZER, null, null, null)), inventory.moves)
+        assertNull(loadedState.move)
+        assertEquals(
+            AdjustDone(AdjustAction.Moved(null, Location.FREEZER, today.plusDays(270)), "Chicken thigh", false, "move-1", restoreItemId = ITEM_ID),
+            loadedState.undo,
+        )
+
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FREEZER, useBy = today.plusDays(270), frozenAt = now))
+        assertEquals(Location.FREEZER, loaded.location)
+        assertEquals(today.plusDays(270), loaded.useBy)
+        assertEquals(today, loaded.frozenOn)
+    }
+
+    @Test
+    fun `moving some sends the amount and unit and follows the new batch`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+        inventory.onMove = { MoveResult.Moved(NEW_ID, today.plusDays(270), wasPastUseBy = false, actionId = "move-2") }
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveWholeChange(false)
+        assertFalse(loadedState.move!!.canConfirm)
+        viewModel.onMoveAmountChange("0.25")
+        viewModel.onMoveUnitChange("kg")
+        viewModel.onMoveConfirm()
+
+        assertEquals(listOf(Move(ITEM_ID, Location.FREEZER, 0.25, "kg", null)), inventory.moves)
+        assertEquals(
+            AdjustDone(AdjustAction.Moved("250 g", Location.FREEZER, today.plusDays(270)), "Chicken thigh", false, "move-2", restoreItemId = ITEM_ID),
+            loadedState.undo,
+        )
+        // Still the old item until the new batch emits.
+        show(item(id = NEW_ID, ingredient = freezable, amount = 250.0, location = Location.FREEZER, useBy = today.plusDays(270), frozenAt = now), id = NEW_ID)
+        assertEquals(NEW_ID, loaded.itemId)
+        assertEquals(today, loaded.frozenOn)
+    }
+
+    @Test
+    fun `undoing a move goes back to the item it started from`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+        inventory.onMove = { MoveResult.Moved(NEW_ID, today.plusDays(270), wasPastUseBy = false, actionId = "move-3") }
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveWholeChange(false)
+        viewModel.onMoveAmountChange("250")
+        viewModel.onMoveConfirm()
+        show(item(id = NEW_ID, ingredient = freezable, amount = 250.0, location = Location.FREEZER, frozenAt = now), id = NEW_ID)
+        assertEquals(NEW_ID, loaded.itemId)
+
+        viewModel.onUndo("move-3")
+        // The split-off batch is deleted by the undo; the screen shows the original again.
+        show(null, id = NEW_ID)
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+
+        assertEquals(listOf("move-3"), inventory.undos)
+        assertEquals(ITEM_ID, loaded.itemId)
+        assertEquals(500.0, (loadedState.adjust as AdjustOptions.Exact).amount, 0.0)
+        assertNull(loadedState.undo)
+    }
+
+    @Test
+    fun `an undo that fails stays on the moved item and says why`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+        inventory.onMove = { MoveResult.Moved(NEW_ID, today.plusDays(270), wasPastUseBy = false, actionId = "move-4") }
+        inventory.onUndo = { UndoResult.Superseded }
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveConfirm()
+        show(item(id = NEW_ID, ingredient = freezable, amount = 500.0, location = Location.FREEZER, frozenAt = now), id = NEW_ID)
+
+        viewModel.onUndo("move-4")
+
+        assertEquals(NEW_ID, loaded.itemId)
+        assertEquals(listOf(ItemDetailMessage.UndoFailed(UndoProblem.SUPERSEDED)), messages)
+    }
+
+    @Test
+    fun `a level item moves whole, and following it lands on the one it merged into`() = runWithState {
+        val soySauce = soySauce.copy(fridgeDays = 180)
+        show(item(ingredient = soySauce, amount = null, level = Level.LOW))
+        inventory.onMove = { MoveResult.Moved(NEW_ID, today.plusDays(700), wasPastUseBy = false, actionId = "move-5") }
+        viewModel.onMove()
+        assertNull(loadedState.move!!.unit)
+        viewModel.onMoveLocationChange(Location.FRIDGE)
+        // A level item has no "some".
+        viewModel.onMoveWholeChange(false)
+        assertTrue(loadedState.move!!.whole)
+        viewModel.onMoveConfirm()
+
+        assertEquals(listOf(Move(ITEM_ID, Location.FRIDGE, null, null, null)), inventory.moves)
+        show(item(id = NEW_ID, ingredient = soySauce, amount = null, level = Level.LOW, location = Location.FRIDGE), id = NEW_ID)
+        assertEquals(NEW_ID, loaded.itemId)
+    }
+
+    @Test
+    fun `a leftover moves in portions, without a unit`() = runWithState {
+        show(leftover())
+        inventory.onMove = { MoveResult.Moved(NEW_ID, today.plusDays(90), wasPastUseBy = false, actionId = "move-6") }
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveWholeChange(false)
+        viewModel.onMoveAmountChange("1")
+        viewModel.onMoveConfirm()
+
+        assertEquals(listOf(Move(ITEM_ID, Location.FREEZER, 1.0, null, null)), inventory.moves)
+        assertEquals(AdjustAction.Moved("1", Location.FREEZER, today.plusDays(90), portions = 1.0), loadedState.undo!!.action)
+    }
+
+    @Test
+    fun `a location with no shelf life asks for a use-by, today onwards, or another location`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.PANTRY)
+        assertTrue(loadedState.move!!.needsUseBy)
+        assertFalse(loadedState.move!!.canConfirm)
+
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        assertFalse(loadedState.move!!.needsUseBy)
+
+        viewModel.onMoveLocationChange(Location.PANTRY)
+        viewModel.onMoveUseByChange(today.plusDays(1))
+        assertTrue(loadedState.move!!.canConfirm)
+        viewModel.onMoveConfirm()
+
+        assertEquals(listOf(Move(ITEM_ID, Location.PANTRY, null, null, today.plusDays(1))), inventory.moves)
+    }
+
+    @Test
+    fun `a leftover needs a use-by in the pantry only`() = runWithState {
+        show(leftover())
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        assertFalse(loadedState.move!!.needsUseBy)
+        viewModel.onMoveLocationChange(Location.PANTRY)
+        assertTrue(loadedState.move!!.needsUseBy)
+    }
+
+    @Test
+    fun `a use-by entered for a location that doesn't need one isn't sent`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.PANTRY)
+        viewModel.onMoveUseByChange(today.plusDays(1))
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveConfirm()
+
+        assertEquals(listOf(Move(ITEM_ID, Location.FREEZER, null, null, null)), inventory.moves)
+    }
+
+    @Test
+    fun `when the repository needs a use-by after all, the dialog asks for one`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+        inventory.onMove = { MoveResult.NeedsUseBy(it.to) }
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveConfirm()
+
+        assertTrue(loadedState.move!!.needsUseBy)
+        assertFalse(loadedState.move!!.canConfirm)
+        assertNull(loadedState.undo)
+
+        inventory.onMove = { MoveResult.Moved(ITEM_ID, it.useBy, wasPastUseBy = false, actionId = "move-7") }
+        viewModel.onMoveUseByChange(today.plusDays(30))
+        viewModel.onMoveConfirm()
+        assertEquals(Move(ITEM_ID, Location.FREEZER, null, null, today.plusDays(30)), inventory.moves.last())
+        assertNull(loadedState.move)
+    }
+
+    @Test
+    fun `moving into the freezer past its use-by warns first, and cancel saves nothing`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.minusDays(1)))
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveConfirm()
+
+        assertTrue(loadedState.move!!.freezerWarning)
+        assertTrue(inventory.moves.isEmpty())
+
+        viewModel.onMoveWarningCancel()
+        assertEquals(MoveDialog(to = Location.FREEZER, unit = "g"), loadedState.move)
+        assertTrue(inventory.moves.isEmpty())
+    }
+
+    @Test
+    fun `continuing past the freezer warning moves it`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.minusDays(1)))
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveConfirm()
+        viewModel.onMoveWarningContinue()
+
+        assertEquals(listOf(Move(ITEM_ID, Location.FREEZER, null, null, null)), inventory.moves)
+        assertNull(loadedState.move)
+    }
+
+    @Test
+    fun `no warning for the fridge, or for the freezer on its use-by day`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.PANTRY, useBy = today.minusDays(1)))
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FRIDGE)
+        viewModel.onMoveConfirm()
+        assertEquals(1, inventory.moves.size)
+
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today))
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveConfirm()
+        assertEquals(2, inventory.moves.size)
+    }
+
+    @Test
+    fun `a move unit that no longer converts keeps the dialog open with the unit in error`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+        inventory.onMove = { MoveResult.NeedsConversion("cup", BaseUnit.GRAM) }
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveWholeChange(false)
+        viewModel.onMoveAmountChange("1")
+        viewModel.onMoveUnitChange("cup")
+        viewModel.onMoveConfirm()
+
+        assertTrue(loadedState.move!!.conversionFailed)
+        assertEquals("cup", loadedState.move!!.unconvertibleUnit)
+        viewModel.onMoveUnitChange("g")
+        assertFalse(loadedState.move!!.conversionFailed)
+    }
+
+    @Test
+    fun `moving an item that's gone closes the dialog and says so`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.plusDays(2)))
+        inventory.onMove = { MoveResult.ItemNotFound }
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        viewModel.onMoveConfirm()
+
+        assertNull(loadedState.move)
+        assertEquals(listOf(ItemDetailMessage.ItemGone), messages)
+    }
+
+    @Test
+    fun `the frozen date shows only while it is in the freezer`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FREEZER, frozenAt = now.minusSeconds(86_400)))
+        assertEquals(today.minusDays(1), loaded.frozenOn)
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE))
+        assertNull(loaded.frozenOn)
+    }
+
+    @Test
+    fun `the open move dialog survives a restart`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.minusDays(1)))
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.PANTRY)
+        viewModel.onMoveWholeChange(false)
+        viewModel.onMoveAmountChange("200")
+        viewModel.onMoveUseByChange(today.plusDays(3))
+
+        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC))
+        val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.minusDays(1)))
+        assertEquals(
+            MoveDialog(Location.PANTRY, whole = false, amount = "200", unit = "g", useBy = today.plusDays(3), needsUseBy = true),
+            (restored.uiState.value as ItemDetailUiState.Loaded).move,
         )
         collector.cancel()
     }
