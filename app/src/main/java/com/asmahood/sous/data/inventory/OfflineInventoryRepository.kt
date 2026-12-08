@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -56,14 +57,16 @@ class OfflineInventoryRepository @Inject constructor(
     override fun observeInventory(location: Location?, query: String): Flow<List<InventoryEntry>> {
         val parsed = IngredientQuery.parse(query)
         return itemDao.observeInStock(location, parsed.matchExpressions()).map { rows ->
-            val leftovers = rows.filter { it.item.kind == InventoryKind.LEFTOVER }
+            // Leftovers and prepared items have no catalog ingredient: the search matches their label.
+            val labelled = rows.filter { it.item.kind != InventoryKind.INGREDIENT }
                 .filter { parsed.isEmpty || parsed.nameRank(it.item.name.orEmpty()) < NAME_RANK_ALIAS }
-                .map { it.toLeftover() }
+            val leftovers = labelled.filter { it.item.kind == InventoryKind.LEFTOVER }.map { it.toLeftover() }
+            val prepared = labelled.filter { it.item.kind == InventoryKind.PREPARED }.map { it.toPrepared() }
             val ingredients = rows.filter { it.item.kind == InventoryKind.INGREDIENT }
                 .groupBy { it.item.ingredientId to it.item.location }
                 .values
                 .map { it.toIngredientEntry() }
-            (ingredients + leftovers).sortedWith(ENTRY_ORDER)
+            (ingredients + leftovers + prepared).sortedWith(ENTRY_ORDER)
         }
     }
 
@@ -72,6 +75,9 @@ class OfflineInventoryRepository @Inject constructor(
             val ingredientId = item?.ingredientId
             when {
                 item == null -> flowOf(null)
+                item.kind == InventoryKind.PREPARED -> flow {
+                    emit(InventoryItemDetail(item.toModel(), ingredient = null, preparedType = item.recipeId?.let { itemDao.getRecipeType(it) }))
+                }
                 ingredientId == null -> flowOf(InventoryItemDetail(item.toModel(), ingredient = null))
                 // The ingredient can't be deleted while it is in stock; null only in a race with the item's deletion.
                 else -> combine(
@@ -215,18 +221,18 @@ class OfflineInventoryRepository @Inject constructor(
         }
     }
 
-    override suspend fun useAll(itemId: Long): AdjustResult = adjust(itemId, EventType.USE, allowLeftover = true) { item, _ ->
+    override suspend fun useAll(itemId: Long): AdjustResult = adjust(itemId, EventType.USE, allowLeftover = true, allowPrepared = true) { item, _ ->
         if (item.level != null) Change.To(item.copy(level = Level.OUT)) else Change.To(item.copy(amount = 0.0))
     }
 
-    override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = adjust(itemId, EventType.ADJUST) { item, _ ->
+    override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = adjust(itemId, EventType.ADJUST, allowPrepared = true) { item, _ ->
         require(item.level != null) { "item ${item.id} is exact-tracked: set an amount, not a level" }
         Change.To(item.copy(level = level))
     }
 
     override suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double?, unit: String?): AdjustResult {
         require(amount == null || (amount.isFinite() && amount > 0)) { "amount must be positive, was $amount" }
-        return adjust(itemId, EventType.DISCARD, discardReason = reason, allowLeftover = true) { item, ingredient ->
+        return adjust(itemId, EventType.DISCARD, discardReason = reason, allowLeftover = true, allowPrepared = true) { item, ingredient ->
             when {
                 item.level != null -> {
                     require(amount == null) { "item ${item.id} is level-tracked: it is thrown out whole" }
@@ -258,7 +264,6 @@ class OfflineInventoryRepository @Inject constructor(
         require(amount == null || (amount.isFinite() && amount > 0)) { "amount must be positive, was $amount" }
         return db.withTransaction {
             val item = itemDao.getById(itemId) ?: return@withTransaction MoveResult.ItemNotFound
-            require(item.kind != InventoryKind.PREPARED) { "item $itemId is a prepared item" }
             require(item.location != to) { "item $itemId is already in the $to" }
             require(item.level == null || amount == null) { "item $itemId is level-tracked: it moves whole" }
             val ingredient = if (item.kind == InventoryKind.INGREDIENT) {
@@ -293,7 +298,12 @@ class OfflineInventoryRepository @Inject constructor(
                 useByUserSet = newUseBy.userSet,
                 frozenAt = if (to == Location.FREEZER) now else null,
             )
-            val levelTarget = if (item.level != null) itemDao.getLevelItem(checkNotNull(item.ingredientId), to) else null
+            // Prepared items are level-tracked but each is its own item: they never merge.
+            val levelTarget = if (item.kind == InventoryKind.INGREDIENT && item.level != null) {
+                itemDao.getLevelItem(checkNotNull(item.ingredientId), to)
+            } else {
+                null
+            }
             val rest = movedAmount?.let { checkNotNull(item.amount) - it }
             val result = when {
                 levelTarget != null -> mergeLevel(
@@ -362,6 +372,11 @@ class OfflineInventoryRepository @Inject constructor(
     )
 
     private suspend fun moveUseBy(item: InventoryItemEntity, ingredient: Ingredient?, to: Location, today: LocalDate): MoveUseBy? {
+        if (item.kind == InventoryKind.PREPARED) {
+            val type = item.recipeId?.let { itemDao.getRecipeType(it) }
+            val days = PreparedShelfLife.days(type, to) ?: return null
+            return MoveUseBy(today.plusDays(days.toLong()), userSet = false)
+        }
         if (ingredient == null) {
             val days = when (to) {
                 Location.PANTRY -> return null
@@ -390,22 +405,28 @@ class OfflineInventoryRepository @Inject constructor(
      * Applies [change] to ingredient item [itemId] as one action: one transaction, a new action id
      * and one [type] event with the item as it was, whether it was in the use-soon window and
      * [discardReason]. An item left at (about) zero amount is removed. A change that leaves the
-     * item as it is saves nothing. With [allowLeftover], [itemId] may also be a leftover, which
-     * has no ingredient and is never low on stock.
+     * item as it is saves nothing. With [allowLeftover], [itemId] may also be a leftover, and with
+     * [allowPrepared] a prepared item; neither has an ingredient or is ever low on stock. A
+     * prepared item left at Out is used up: it is removed, and an [EventType.ADJUST] to Out is
+     * written as an [EventType.USE].
      */
     private suspend fun adjust(
         itemId: Long,
         type: EventType,
         discardReason: DiscardReason? = null,
         allowLeftover: Boolean = false,
+        allowPrepared: Boolean = false,
         change: suspend (item: InventoryItemEntity, ingredient: Ingredient?) -> Change,
     ): AdjustResult {
         val useSoonWindowDays = settingsRepository.settings.first().useSoonWindowDays
         return db.withTransaction {
             val item = itemDao.getById(itemId) ?: return@withTransaction AdjustResult.ItemNotFound
             val leftover = allowLeftover && item.kind == InventoryKind.LEFTOVER
-            require(item.kind == InventoryKind.INGREDIENT || leftover) { "item $itemId is a ${item.kind}, not an ingredient item" }
-            val ingredient = if (leftover) {
+            val prepared = allowPrepared && item.kind == InventoryKind.PREPARED
+            require(item.kind == InventoryKind.INGREDIENT || leftover || prepared) {
+                "item $itemId is a ${item.kind}, not an ingredient item"
+            }
+            val ingredient = if (leftover || prepared) {
                 null
             } else {
                 ingredientDao.getById(checkNotNull(item.ingredientId))?.toModel()
@@ -426,11 +447,12 @@ class OfflineInventoryRepository @Inject constructor(
             val now = clock.instant()
             val wasUseSoon = UseByStatus.of(item.useBy, LocalDate.now(clock), useSoonWindowDays) == UseByStatus.USE_SOON
             val amountDelta = item.amount?.let { checkNotNull(after.amount) - it }
+            val usedUp = prepared && after.level == Level.OUT
             val actionId = newActionId()
             eventDao.insertAll(
                 listOf(
                     after.event(
-                        type,
+                        if (usedUp && type == EventType.ADJUST) EventType.USE else type,
                         now,
                         actionId,
                         before = item,
@@ -440,7 +462,7 @@ class OfflineInventoryRepository @Inject constructor(
                     ),
                 ),
             )
-            val removed = after.amount == 0.0
+            val removed = after.amount == 0.0 || usedUp
             if (removed) itemDao.delete(item) else itemDao.update(after)
             AdjustResult.Updated(item.id, removed, ingredient?.let { lowOnStock(it) } ?: false, actionId)
         }
@@ -659,11 +681,26 @@ class OfflineInventoryRepository @Inject constructor(
         openedAt = item.openedAt,
     )
 
+    private fun InventoryListRow.toPrepared() = InventoryEntry.Prepared(
+        itemId = item.id,
+        recipeId = item.recipeId,
+        name = checkNotNull(item.name) { "prepared item ${item.id} has no name" },
+        location = item.location,
+        level = checkNotNull(item.level) { "prepared item ${item.id} has no level" },
+        useBy = item.useBy,
+        useByUserSet = item.useByUserSet,
+        addedAt = item.addedAt,
+    )
+
     /** The row as a use-soon item, or null when it can't be in the list: no use-by, or an Out level item. */
     private fun InventoryListRow.toUseSoonItem(): UseSoonItem? {
         val useBy = item.useBy ?: return null
         val quantity = when (item.kind) {
             InventoryKind.LEFTOVER -> UseSoonQuantity.Portions(checkNotNull(item.amount) { "leftover ${item.id} has no portions" })
+            InventoryKind.PREPARED -> when (val level = checkNotNull(item.level) { "prepared item ${item.id} has no level" }) {
+                Level.OUT -> return null
+                else -> UseSoonQuantity.AtLevel(level)
+            }
             InventoryKind.INGREDIENT -> when (val level = item.level) {
                 Level.OUT -> return null
                 null -> UseSoonQuantity.Amount(
@@ -673,14 +710,13 @@ class OfflineInventoryRepository @Inject constructor(
                 )
                 else -> UseSoonQuantity.AtLevel(level)
             }
-            else -> return null
         }
         return UseSoonItem(
             itemId = item.id,
             kind = item.kind,
             ingredientId = item.ingredientId,
             mealId = item.mealId,
-            name = checkNotNull(if (item.kind == InventoryKind.LEFTOVER) item.name else ingredientName) { "item ${item.id} has no name" },
+            name = checkNotNull(if (item.kind == InventoryKind.INGREDIENT) ingredientName else item.name) { "item ${item.id} has no name" },
             location = item.location,
             quantity = quantity,
             useBy = useBy,
@@ -793,6 +829,7 @@ class OfflineInventoryRepository @Inject constructor(
                 when (it) {
                     is InventoryEntry.Ingredient -> it.ingredientId
                     is InventoryEntry.Leftover -> it.itemId
+                    is InventoryEntry.Prepared -> it.itemId
                 }
             }
     }

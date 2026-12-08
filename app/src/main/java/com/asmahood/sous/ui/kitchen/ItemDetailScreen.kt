@@ -315,6 +315,7 @@ private fun ItemDetailContent(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
+        if (item.isPrepared) MadeAheadBadge(Modifier.padding(horizontal = 16.dp))
         UseByCard(item, today, onSetUseBy, Modifier.padding(horizontal = 16.dp))
 
         Column {
@@ -533,7 +534,11 @@ private fun ThrowOutEntryDialog(dialog: ThrowOutDialog, options: AdjustOptions, 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (options is AdjustOptions.AtLevel) {
-                    Text(stringResource(R.string.item_detail_throw_out_level_hint))
+                    Text(
+                        stringResource(
+                            if (options.prepared) R.string.item_detail_throw_out_prepared_hint else R.string.item_detail_throw_out_level_hint,
+                        ),
+                    )
                 } else {
                     WholeChoice(whole = dialog.whole, onSelect = callbacks.onThrowOutWholeChange)
                     if (!dialog.whole) {
@@ -875,6 +880,28 @@ private fun previewItem(daysLeft: Long = 2) = ItemDetailView(
 )
 
 private val previewExact = AdjustOptions.Exact(3.0, listOf("can"), "can")
+
+private fun previewPrepared() = previewItem(daysLeft = 2).copy(
+    name = "Garlic herb marinade",
+    isPrepared = true,
+    location = Location.FRIDGE,
+    quantity = Quantity.AtLevel(Level.FULL),
+    openAction = null,
+)
+
+@PreviewLightDark
+@Composable
+private fun ItemDetailPreparedPreview() {
+    SousTheme {
+        ItemDetailScreen(
+            ItemDetailUiState.Loaded(previewPrepared(), adjust = AdjustOptions.AtLevel(Level.FULL, prepared = true)),
+            previewToday,
+            {},
+            {},
+            {},
+        )
+    }
+}
 
 private fun previewLeftover() = previewItem(daysLeft = 1).copy(
     name = "Chili",

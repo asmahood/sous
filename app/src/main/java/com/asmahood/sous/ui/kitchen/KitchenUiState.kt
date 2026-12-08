@@ -18,7 +18,7 @@ data class KitchenUiState(
     val searching: Boolean = false,
     /** The trimmed search the shown list was loaded for; blank when not narrowed. */
     val query: String = "",
-    /** The list in [sort] order: one section per category (Leftovers first), or a single headerless one. */
+    /** The list in [sort] order: one section per category (Leftovers, then Made ahead, first), or a single headerless one. */
     val sections: List<KitchenSection> = emptyList(),
     /** The whole kitchen's use-soon count for the banner; null hides it (nothing due, or not loaded yet). */
     val useSoon: UseSoonCount? = null,
@@ -29,7 +29,7 @@ data class KitchenUiState(
 
 /** How the list is ordered. */
 enum class KitchenSort {
-    /** Grouped under category headers in store-section order, Leftovers first. */
+    /** Grouped under category headers in store-section order, Leftovers and Made ahead first. */
     CATEGORY,
 
     /** Soonest use-by first, then items that never expire, then Out staples. */
@@ -43,6 +43,9 @@ sealed interface SectionHeader {
     data class Category(val name: String) : SectionHeader
 
     data object Leftovers : SectionHeader
+
+    /** Prepared items: spice rubs and marinades made ahead. */
+    data object MadeAhead : SectionHeader
 }
 
 /** The location switch: one tab per location, and All. */
@@ -99,6 +102,16 @@ sealed interface KitchenRow {
         /** Whether [portions] reads as one portion, for the singular wording. */
         val singlePortion: Boolean get() = portions == "1"
     }
+
+    /** A spice rub or marinade made ahead, at a level. */
+    data class Prepared(
+        override val key: String,
+        override val name: String,
+        override val location: Location?,
+        val level: Level,
+        override val useBy: UseByDisplay?,
+        val itemId: Long,
+    ) : KitchenRow
 }
 
 /** One batch inside an expanded ingredient row. */

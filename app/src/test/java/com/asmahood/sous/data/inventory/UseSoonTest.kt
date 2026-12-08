@@ -139,11 +139,8 @@ class UseSoonTest {
     }
 
     @Test
-    fun `items with no use-by, prepared items and empty batches never appear`() = runTest {
+    fun `items with no use-by and empty batches never appear`() = runTest {
         f.repository.addItem(InventoryAdd(f.salt, Location.PANTRY, AddQuantity.AtLevel(Level.FULL)))
-        val leftover = leftover("Rub", day(-1))
-        f.db.inventoryItemDao().insert(checkNotNull(f.item(leftover)).copy(id = 0, kind = InventoryKind.PREPARED, name = "Jerk rub"))
-        f.db.inventoryItemDao().delete(checkNotNull(f.item(leftover)))
         val empty = add(f.chicken, Location.FRIDGE, 100.0, day(1))
         f.db.inventoryItemDao().update(checkNotNull(f.item(empty)).copy(amount = 0.0))
 

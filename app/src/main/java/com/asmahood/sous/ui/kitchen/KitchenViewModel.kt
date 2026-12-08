@@ -214,21 +214,24 @@ internal data class EntryGroup(val key: String, val header: SectionHeader?, val 
  * Orders [entries] (in the repository's name, location order) for [sort]. Both sorts are stable,
  * so the repository's order breaks ties.
  *
- * - [KitchenSort.CATEGORY]: leftovers first under their own header, then one group per category
- *   by its sort order (then name).
+ * - [KitchenSort.CATEGORY]: leftovers first under their own header, then prepared items under
+ *   Made ahead, then one group per category by its sort order (then name).
  * - [KitchenSort.USE_BY]: one headerless group; earliest use-by first, then entries that never
  *   expire, then Out staples.
  */
 internal fun arrange(entries: List<InventoryEntry>, sort: KitchenSort): List<EntryGroup> = when (sort) {
     KitchenSort.CATEGORY -> {
         val leftovers = entries.filterIsInstance<InventoryEntry.Leftover>()
+        val prepared = entries.filterIsInstance<InventoryEntry.Prepared>()
         val byCategory = entries.filterIsInstance<InventoryEntry.Ingredient>()
             .groupBy { it.category }
             .entries
             .sortedWith(compareBy({ it.key.sortOrder }, { it.key.name }))
             .map { (category, items) -> EntryGroup("section-category-${category.id}", SectionHeader.Category(category.name), items) }
-        listOfNotNull(leftovers.takeIf { it.isNotEmpty() }?.let { EntryGroup(SECTION_LEFTOVERS, SectionHeader.Leftovers, it) }) +
-            byCategory
+        listOfNotNull(
+            leftovers.takeIf { it.isNotEmpty() }?.let { EntryGroup(SECTION_LEFTOVERS, SectionHeader.Leftovers, it) },
+            prepared.takeIf { it.isNotEmpty() }?.let { EntryGroup(SECTION_MADE_AHEAD, SectionHeader.MadeAhead, it) },
+        ) + byCategory
     }
     KitchenSort.USE_BY -> if (entries.isEmpty()) {
         emptyList()
@@ -241,6 +244,7 @@ internal fun arrange(entries: List<InventoryEntry>, sort: KitchenSort): List<Ent
 private fun InventoryEntry.sortableUseBy(): LocalDate? = earliestUseBy.takeIf { useByRank() == 0 }
 
 private const val SECTION_LEFTOVERS = "section-leftovers"
+private const val SECTION_MADE_AHEAD = "section-made-ahead"
 private const val SECTION_ALL = "section-all"
 
 /** 0: has a use-by; 1: never expires; 2: an Out staple, whatever its stored date. */
@@ -284,6 +288,14 @@ internal fun InventoryEntry.toRow(tab: KitchenTab, today: LocalDate, useSoonWind
             location = shownLocation,
             portions = UnitFormatter.format(portions, null),
             useBy = useByDisplay(useBy, today, useSoonWindowDays),
+        )
+        is InventoryEntry.Prepared -> KitchenRow.Prepared(
+            key = "prepared-$itemId",
+            name = name,
+            location = shownLocation,
+            level = level,
+            useBy = useByDisplay(useBy, today, useSoonWindowDays),
+            itemId = itemId,
         )
     }
 }

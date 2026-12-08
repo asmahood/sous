@@ -182,17 +182,21 @@ interface InventoryRepository {
      * blank. Re-emits when the inventory or the catalog changes.
      *
      * - Ingredient batches are grouped into one [InventoryEntry.Ingredient] per ingredient and
-     *   location, with their total; each leftover is its own [InventoryEntry.Leftover].
+     *   location, with their total; each leftover is its own [InventoryEntry.Leftover] and each
+     *   prepared item (a rub or marinade made ahead) its own [InventoryEntry.Prepared].
      * - Exact batches and leftovers at zero are left out; level items stay listed when Out.
+     *   Prepared items are removed at Out, so they are never listed Out.
      * - The search matches the start of words, ignoring accents and singular/plural, and every
-     *   typed word must match: ingredients by name or alias, leftovers by their label.
+     *   typed word must match: ingredients by name or alias, leftovers and prepared items by their
+     *   label.
      * - Entries are ordered by name, then location (pantry, fridge, freezer).
      */
     fun observeInventory(location: Location?, query: String = ""): Flow<List<InventoryEntry>>
 
     /**
-     * The item with [itemId] (any kind, at any amount) with its ingredient. Re-emits when the item
-     * or its ingredient changes; emits null once the item no longer exists.
+     * The item with [itemId] (any kind, at any amount) with its ingredient, or for a prepared item
+     * its recipe's type. Re-emits when the item or its ingredient changes; emits null once the
+     * item no longer exists.
      */
     fun observeItem(itemId: Long): Flow<InventoryItemDetail?>
 
@@ -210,8 +214,8 @@ interface InventoryRepository {
      * item (not grouped per ingredient). Re-emits when the inventory, the catalog or the window
      * setting changes.
      *
-     * - Listed: ingredient batches with an amount, level items that aren't Out, and leftovers with
-     *   portions. Prepared items and items with no use-by never appear.
+     * - Listed: ingredient batches with an amount, level items and prepared items that aren't Out,
+     *   and leftovers with portions. Items with no use-by never appear.
      * - [UseSoonList.useSoon]: use-by from [today] through [today] plus the window.
      *   [UseSoonList.pastUseBy]: use-by before [today]. Items due later are left out.
      * - Both lists are ordered by use-by (earliest first), then name, then location (pantry,
@@ -318,8 +322,8 @@ interface InventoryRepository {
      *   [AdjustResult.Updated.lowOnStock] is always false.
      * - Level ingredient item: set to Out and stays listed; the event has no amount delta and a
      *   level after of Out. An item already Out saves nothing.
-     *
-     * @throws IllegalArgumentException if the item is a prepared item
+     * - Prepared item: used up, so it is removed; the event has no amount delta and a level after
+     *   of Out. [AdjustResult.Updated.lowOnStock] is always false.
      */
     suspend fun useAll(itemId: Long): AdjustResult
 
@@ -327,7 +331,11 @@ interface InventoryRepository {
      * Sets the level item [itemId] to [level]; an Out item stays listed. Writes an ADJUST event
      * like [setAmount]. Setting the level it already has saves nothing.
      *
-     * @throws IllegalArgumentException if the item isn't a level-tracked ingredient item
+     * A prepared item set to Out is used up instead: it is removed and the event is a USE, like
+     * [useAll]. Full and Low are an ADJUST like any level item.
+     *
+     * @throws IllegalArgumentException if the item isn't a level-tracked ingredient item or a
+     *   prepared item
      */
     suspend fun setLevel(itemId: Long, level: Level): AdjustResult
 
@@ -343,9 +351,11 @@ interface InventoryRepository {
      *   amount delta and a level after of Out. An item already Out saves nothing.
      * - Leftover: [amount] in portions ([unit] must be null); at zero it is removed. The delta is
      *   minus the portions thrown out. [AdjustResult.Updated.lowOnStock] is always false.
+     * - Prepared item: always whole; it is removed. The event has no amount delta and a level
+     *   after of Out. [AdjustResult.Updated.lowOnStock] is always false.
      *
      * @throws IllegalArgumentException if [amount] isn't positive and finite, an [amount] is given
-     *   for a level item, a [unit] for a leftover, or the item is a prepared item
+     *   for a level or prepared item, or a [unit] for a leftover
      */
     suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double? = null, unit: String? = null): AdjustResult
 
@@ -362,9 +372,9 @@ interface InventoryRepository {
     suspend fun eatPortions(itemId: Long, portions: Double = 1.0): AdjustResult
 
     /**
-     * Moves all or part of item [itemId] (an ingredient batch, level item or leftover) to [to] as
-     * one action: one transaction and one action id, with each event holding the item as it was
-     * (or none for an item the move created), so it can be undone together.
+     * Moves all or part of item [itemId] (an ingredient batch, level item, leftover or prepared
+     * item) to [to] as one action: one transaction and one action id, with each event holding the
+     * item as it was (or none for an item the move created), so it can be undone together.
      *
      * - Use-by of the moved stock: the user's [useBy] if given (stored as user-set); else for an
      *   ingredient, today plus its shelf life at [to] (a user-set use-by is replaced; never-expiring
@@ -373,7 +383,7 @@ interface InventoryRepository {
      *   use-by from the user ([MoveResult.NeedsUseBy]). Leftovers keep in the fridge for the
      *   lowest "leftovers keep" days of their meal's recipes ([RecipeDefaults.LEFTOVERS_KEEP_DAYS]
      *   when unknown), in the freezer for [RecipeDefaults.LEFTOVERS_FREEZER_DAYS], and need a
-     *   use-by in the pantry.
+     *   use-by in the pantry. Prepared items keep as [PreparedShelfLife.days] says.
      * - Frozen date: moving into the freezer sets it to now; moving out of it clears it.
      * - Exact batch: [amount] in [unit], converted like [useSome]. Null, or at least the whole
      *   batch, moves the whole batch (a MOVE event). Less splits it: the moved part becomes a new
@@ -384,10 +394,11 @@ interface InventoryRepository {
      *   merge so there stays one per location: the existing item takes the moved item's level,
      *   the earlier use-by and the earlier opened time (ADJUST event), and the moved item is
      *   deleted (MOVE event).
+     * - Prepared item: always whole (a MOVE event); it never merges with another.
      *
      * @throws IllegalArgumentException if [to] is where the item already is, [amount] isn't
-     *   positive and finite, an [amount] is given for a level item, a [unit] for a leftover, or
-     *   the item is a prepared item
+     *   positive and finite, an [amount] is given for a level or prepared item, or a [unit] for a
+     *   leftover
      */
     suspend fun move(
         itemId: Long,

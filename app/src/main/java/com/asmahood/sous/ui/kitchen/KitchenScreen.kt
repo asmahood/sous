@@ -371,6 +371,7 @@ private fun LazyListScope.sectionHeader(key: String, header: SectionHeader) {
                 text = when (header) {
                     is SectionHeader.Category -> header.name
                     SectionHeader.Leftovers -> stringResource(R.string.kitchen_section_leftovers)
+                    SectionHeader.MadeAhead -> stringResource(R.string.kitchen_section_made_ahead)
                 },
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
@@ -391,6 +392,7 @@ private fun LazyListScope.kitchenRow(row: KitchenRow, onToggleExpanded: (String)
                 onOpen = { row.itemId?.let(onOpenItem) },
             )
             is KitchenRow.Leftover -> LeftoverRow(row, onOpen = { onOpenItem(row.itemId) })
+            is KitchenRow.Prepared -> PreparedRow(row, onOpen = { onOpenItem(row.itemId) })
         }
     }
     if (row is KitchenRow.Ingredient && row.expanded) {
@@ -456,6 +458,32 @@ private fun LeftoverRow(row: KitchenRow.Leftover, onOpen: () -> Unit) {
             }
         },
         supportingContent = { Details(details.joinToString(" · "), row.useBy) },
+    )
+}
+
+@Composable
+private fun PreparedRow(row: KitchenRow.Prepared, onOpen: () -> Unit) {
+    val details = listOfNotNull(stringResource(row.level.label), row.location?.let { locationLabel(it) })
+    ListItem(
+        modifier = Modifier.clickable(onClick = onOpen),
+        headlineContent = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                MadeAheadBadge()
+            }
+        },
+        supportingContent = { Details(details.joinToString(" · "), row.useBy) },
+    )
+}
+
+/** Marks a prepared item (a rub or marinade made ahead), coloured apart from the Leftovers badge. */
+@Composable
+internal fun MadeAheadBadge(modifier: Modifier = Modifier) {
+    Badge(
+        text = stringResource(R.string.kitchen_made_ahead_badge),
+        container = MaterialTheme.colorScheme.secondaryContainer,
+        content = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = modifier,
     )
 }
 
@@ -690,6 +718,15 @@ private val previewLeftover = KitchenRow.Leftover(
     itemId = 3,
 )
 
+private val previewRub = KitchenRow.Prepared(
+    key = "prepared-6",
+    name = "Smoky paprika rub",
+    location = Location.PANTRY,
+    level = Level.FULL,
+    useBy = previewUseBy(170),
+    itemId = 6,
+)
+
 private val previewOil = KitchenRow.Ingredient(
     key = "ingredient-4-PANTRY",
     name = "Olive oil",
@@ -714,6 +751,7 @@ private val previewSalt = KitchenRow.Ingredient(
 
 private val previewSections = listOf(
     KitchenSection("section-leftovers", SectionHeader.Leftovers, listOf(previewLeftover)),
+    KitchenSection("section-made-ahead", SectionHeader.MadeAhead, listOf(previewRub)),
     KitchenSection("section-category-1", SectionHeader.Category("Meat & fish"), listOf(previewChicken)),
     KitchenSection("section-category-2", SectionHeader.Category("Dairy & eggs"), listOf(previewEggs)),
     KitchenSection("section-category-3", SectionHeader.Category("Oils, spices & condiments"), listOf(previewOil, previewSalt)),
@@ -743,7 +781,7 @@ private fun KitchenScreenUseByPreview() {
                 isLoaded = true,
                 sort = KitchenSort.USE_BY,
                 sections = listOf(
-                    KitchenSection("section-all", null, listOf(previewChicken, previewLeftover, previewOil, previewEggs, previewSalt)),
+                    KitchenSection("section-all", null, listOf(previewChicken, previewLeftover, previewOil, previewEggs, previewRub, previewSalt)),
                 ),
             ),
             {},

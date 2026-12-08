@@ -9,7 +9,12 @@ import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.InventoryKind
+import com.asmahood.sous.data.db.entity.RecipeEntity
+import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.RecipeSource
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.Clock
@@ -144,6 +149,56 @@ class InventoryFixture(val now: Instant = Instant.parse("2026-12-02T18:00:00Z"))
                 frozenAt = null,
             ),
         )
+
+    /**
+     * Inserts a prepared item made from a new recipe [name] of [type] (a rub in the pantry for 180
+     * days, a marinade in the fridge for 3, like cooking one), at [level]. Returns the item's id.
+     */
+    suspend fun prepared(
+        name: String = "Smoky BBQ rub",
+        type: RecipeType = RecipeType.SPICE_RUB,
+        level: Level = Level.FULL,
+        useBy: LocalDate? = null,
+    ): Long {
+        val rub = type == RecipeType.SPICE_RUB
+        val recipeId = db.recipeDao().insert(
+            RecipeEntity(
+                name = name,
+                type = type,
+                servings = 1,
+                prepMinutes = null,
+                cookMinutes = null,
+                photoPath = null,
+                mainProtein = null,
+                leftoversKeepDays = null,
+                freezesWell = false,
+                seasoning = Seasoning.NONE,
+                marinateMinHours = null,
+                marinateMaxHours = null,
+                source = RecipeSource.MANUAL,
+                sourceUrl = null,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        return db.inventoryItemDao().insert(
+            InventoryItemEntity(
+                kind = InventoryKind.PREPARED,
+                ingredientId = null,
+                mealId = null,
+                recipeId = recipeId,
+                name = name,
+                location = if (rub) Location.PANTRY else Location.FRIDGE,
+                amount = null,
+                level = level,
+                useBy = useBy ?: today.plusDays(if (rub) 180 else 3),
+                useByUserSet = false,
+                addedAt = now,
+                openedAt = null,
+                frozenAt = null,
+            ),
+        )
+    }
 
     suspend fun item(id: Long): InventoryItemEntity? = db.inventoryItemDao().getById(id)
 

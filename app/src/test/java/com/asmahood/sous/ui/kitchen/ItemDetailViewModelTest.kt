@@ -24,6 +24,7 @@ import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.shelflife.UseByLabel
@@ -138,6 +139,22 @@ class ItemDetailViewModelTest {
             addedAt = now,
         ),
         ingredient = null,
+    )
+
+    /** A marinade made ahead, in the fridge at [level]; [type] null once its recipe is deleted. */
+    private fun prepared(level: Level = Level.FULL, type: RecipeType? = RecipeType.MARINADE) = InventoryItemDetail(
+        InventoryItem(
+            id = ITEM_ID,
+            kind = InventoryKind.PREPARED,
+            recipeId = 7,
+            name = "Garlic herb marinade",
+            location = Location.FRIDGE,
+            level = level,
+            useBy = today.plusDays(2),
+            addedAt = now,
+        ),
+        ingredient = null,
+        preparedType = type,
     )
 
     private fun show(detail: InventoryItemDetail?, id: Long = ITEM_ID) {
@@ -538,7 +555,7 @@ class ItemDetailViewModelTest {
     // ---- Throw out --------------------------------------------------------------------------------
 
     @Test
-    fun `everything but an Out level item and a prepared item can be thrown out`() = runWithState {
+    fun `everything but an Out level item can be thrown out`() = runWithState {
         show(item(ingredient = salsa, amount = 100.0))
         assertTrue(loadedState.adjust!!.canThrowOut)
         show(item(ingredient = soySauce, amount = null, level = Level.LOW))
@@ -551,11 +568,8 @@ class ItemDetailViewModelTest {
         viewModel.onThrowOut()
         assertNull(loadedState.throwOut)
 
-        val prepared = leftover().let { it.copy(item = it.item.copy(kind = InventoryKind.PREPARED, mealId = null, recipeId = 3, amount = null, level = Level.FULL)) }
-        show(prepared)
-        assertNull(loadedState.adjust)
-        viewModel.onThrowOut()
-        assertNull(loadedState.throwOut)
+        show(prepared())
+        assertTrue(loadedState.adjust!!.canThrowOut)
     }
 
     @Test
@@ -920,7 +934,7 @@ class ItemDetailViewModelTest {
     private val freezable = chicken.copy(usualLocation = Location.FRIDGE, pantryDays = null, fridgeDays = 2, freezerDays = 270)
 
     @Test
-    fun `everything but an Out level item and a prepared item can be moved`() = runWithState {
+    fun `everything but an Out level item can be moved`() = runWithState {
         show(item())
         assertTrue(loadedState.adjust!!.canMove)
         show(item(ingredient = soySauce, amount = null, level = Level.LOW))
@@ -933,10 +947,8 @@ class ItemDetailViewModelTest {
         viewModel.onMove()
         assertNull(loadedState.move)
 
-        show(item(ingredient = null, amount = null, level = Level.FULL, kind = InventoryKind.PREPARED, name = "Pizza dough"))
-        assertNull(loadedState.adjust)
-        viewModel.onMove()
-        assertNull(loadedState.move)
+        show(prepared())
+        assertTrue(loadedState.adjust!!.canMove)
     }
 
     @Test
@@ -1498,5 +1510,84 @@ class ItemDetailViewModelTest {
     private companion object {
         const val ITEM_ID = 7L
         const val NEW_ID = 8L
+    }
+
+    // ---- Prepared items (#175) ---------------------------------------------------------------------
+
+    @Test
+    fun `a prepared item shows its label and level with the level choice`() = runWithState {
+        show(prepared(level = Level.LOW))
+
+        assertTrue(loaded.isPrepared)
+        assertFalse(loaded.isLeftover)
+        assertEquals("Garlic herb marinade", loaded.name)
+        assertEquals(Quantity.AtLevel(Level.LOW), loaded.quantity)
+        assertNull(loaded.openAction)
+        assertNull(loaded.ingredientId)
+        assertEquals(AdjustOptions.AtLevel(Level.LOW, prepared = true), loadedState.adjust)
+    }
+
+    @Test
+    fun `setting a prepared item to Low keeps it, offering undo here`() = runWithState {
+        show(prepared())
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = false, actionId = "low-1") }
+
+        viewModel.onSetLevel(Level.LOW)
+
+        assertEquals(listOf(Adjust.SetLevel(ITEM_ID, Level.LOW)), inventory.adjusts)
+        assertEquals(AdjustDone(AdjustAction.SetLevel(Level.LOW), "Garlic herb marinade", false, "low-1"), loadedState.undo)
+    }
+
+    @Test
+    fun `setting a prepared item to Out uses it up, so the screen closes`() = runWithState {
+        show(prepared())
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = true, lowOnStock = false, actionId = "out-1") }
+
+        viewModel.onSetLevel(Level.OUT)
+
+        assertEquals(listOf(Adjust.SetLevel(ITEM_ID, Level.OUT)), inventory.adjusts)
+        assertEquals(listOf(ItemDetailMessage.Removed(AdjustDone(AdjustAction.UsedAll, "Garlic herb marinade", false, "out-1"))), messages)
+    }
+
+    @Test
+    fun `a prepared item is thrown out whole and leaves`() = runWithState {
+        show(prepared())
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = true, lowOnStock = false, actionId = "toss-9") }
+        viewModel.onThrowOut()
+        viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
+        viewModel.onThrowOutConfirm()
+
+        assertEquals(listOf(Adjust.ThrowOut(ITEM_ID, DiscardReason.SPOILED, null, null)), inventory.adjusts)
+        assertEquals(
+            listOf(ItemDetailMessage.Removed(AdjustDone(AdjustAction.ThrewOut(null, DiscardReason.SPOILED), "Garlic herb marinade", false, "toss-9"))),
+            messages,
+        )
+    }
+
+    @Test
+    fun `a prepared item's move needs a use-by where it has no estimate`() = runWithState {
+        show(prepared())
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.PANTRY)
+        assertTrue(loadedState.move!!.needsUseBy)
+        assertTrue(loadedState.move!!.whole)
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        assertFalse(loadedState.move!!.needsUseBy)
+
+        show(prepared(type = null))
+        viewModel.onMoveLocationChange(Location.PANTRY)
+        assertTrue(loadedState.move!!.needsUseBy)
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        assertFalse(loadedState.move!!.needsUseBy)
+    }
+
+    @Test
+    fun `moveNeedsUseBy follows the prepared shelf life`() {
+        assertFalse(prepared(type = RecipeType.SPICE_RUB).moveNeedsUseBy(Location.PANTRY, today))
+        assertFalse(prepared(type = RecipeType.SPICE_RUB).moveNeedsUseBy(Location.FRIDGE, today))
+        assertTrue(prepared(type = RecipeType.MARINADE).moveNeedsUseBy(Location.PANTRY, today))
+        assertFalse(prepared(type = RecipeType.MARINADE).moveNeedsUseBy(Location.FRIDGE, today))
+        assertTrue(prepared(type = null).moveNeedsUseBy(Location.FRIDGE, today))
+        assertFalse(prepared(type = null).moveNeedsUseBy(Location.FREEZER, today))
     }
 }

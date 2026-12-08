@@ -5,15 +5,16 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
 import java.time.Instant
 import java.time.LocalDate
 
-/** One row of the inventory list: an ingredient at one location, or a leftover. */
+/** One row of the inventory list: an ingredient at one location, a leftover or a prepared item. */
 sealed interface InventoryEntry {
     val location: Location
 
-    /** The ingredient's name, or the leftover's label. */
+    /** The ingredient's name, or the leftover's or prepared item's label. */
     val name: String
 
     /** The earliest use-by of the entry's batches; null when nothing in it expires. */
@@ -58,6 +59,21 @@ sealed interface InventoryEntry {
     ) : InventoryEntry {
         override val earliestUseBy: LocalDate? get() = useBy
     }
+
+    /** A spice rub or marinade made ahead; each is its own entry, level-tracked. */
+    data class Prepared(
+        val itemId: Long,
+        /** Null once the recipe has been deleted; [name] keeps its label. */
+        val recipeId: Long?,
+        override val name: String,
+        override val location: Location,
+        val level: Level,
+        val useBy: LocalDate?,
+        val useByUserSet: Boolean,
+        val addedAt: Instant,
+    ) : InventoryEntry {
+        override val earliestUseBy: LocalDate? get() = useBy
+    }
 }
 
 /** How much of an ingredient an [InventoryEntry.Ingredient] holds. */
@@ -89,8 +105,15 @@ data class CategoryRef(val id: Long, val name: String, val sortOrder: Int)
 /**
  * One inventory item with its catalog [ingredient]; [ingredient] is null for leftovers and prepared
  * items. [lowOnStock] is whether the ingredient is below its keep-stocked minimum (see [isLowOnStock]).
+ * [preparedType] is the recipe type of a prepared item ([RecipeType.SPICE_RUB] or
+ * [RecipeType.MARINADE]); null for other kinds and once the recipe has been deleted.
  */
-data class InventoryItemDetail(val item: InventoryItem, val ingredient: Ingredient?, val lowOnStock: Boolean = false)
+data class InventoryItemDetail(
+    val item: InventoryItem,
+    val ingredient: Ingredient?,
+    val lowOnStock: Boolean = false,
+    val preparedType: RecipeType? = null,
+)
 
 /**
  * The keep-stocked rule: an ingredient is low on stock when it is exact-tracked, has a

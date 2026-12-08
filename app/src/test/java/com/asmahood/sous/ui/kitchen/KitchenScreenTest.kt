@@ -244,6 +244,28 @@ class KitchenScreenTest {
     }
 
     @Test
+    fun `prepared items show a Made ahead badge, their level and location, and open on tap`() {
+        show(
+            KitchenUiState(
+                isLoaded = true,
+                sections = listOf(
+                    KitchenSection(
+                        "section-made-ahead",
+                        SectionHeader.MadeAhead,
+                        listOf(KitchenRow.Prepared("prepared-7", "Smoky BBQ rub", Location.PANTRY, Level.FULL, useBy(170), itemId = 7)),
+                    ),
+                ),
+            ),
+        )
+
+        composeRule.onAllNodesWithText(context.getString(R.string.kitchen_made_ahead_badge)).assertCountEquals(2)
+        composeRule.onNodeWithText("Full · Pantry").assertIsDisplayed()
+        composeRule.onNodeWithText("Smoky BBQ rub").performClick()
+
+        assertEquals(listOf(7L), opened)
+    }
+
+    @Test
     fun `several batches show their count and expand on tap`() {
         val batches = listOf(
             BatchRow(1, Quantity.Amount("400 g"), useBy(-1), opened = true),
