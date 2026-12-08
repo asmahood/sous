@@ -1,10 +1,15 @@
 package com.asmahood.sous.ui.today
 
+import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.score.ScoredRecipe
+import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.ui.kitchen.UseByDisplay
+import com.asmahood.sous.ui.kitchen.useByDisplay
+import java.time.LocalDate
 
 /** Which suggestions "What can I make" shows (#29 AC4). */
 enum class RecipeTypeFilter(val types: Set<RecipeType>) {
@@ -117,3 +122,32 @@ private fun ScoredRecipe.toCard(): RecipeCard {
         },
     )
 }
+
+/** A row of the Leftovers card (#29 AC3): "Chili · 3 portions · Use by tomorrow". */
+data class LeftoverLine(
+    val itemId: Long,
+    val name: String,
+    /** Formatted like a count: "2", "1½". */
+    val portions: String,
+    /** Null when it doesn't expire. */
+    val useBy: UseByDisplay?,
+) {
+    /** Whether [portions] reads as one portion, for the singular wording. */
+    val singlePortion: Boolean get() = portions == "1"
+}
+
+/**
+ * The leftovers among these entries as the Leftovers card lists them on [today]: earliest use-by
+ * first, then those that don't expire, then by name. Empty when there are none.
+ */
+internal fun List<InventoryEntry>.toLeftoverLines(today: LocalDate, useSoonWindowDays: Int): List<LeftoverLine> =
+    filterIsInstance<InventoryEntry.Leftover>()
+        .sortedWith(compareBy<InventoryEntry.Leftover, LocalDate?>(nullsLast()) { it.useBy }.thenBy { it.name.lowercase() })
+        .map { leftover ->
+            LeftoverLine(
+                itemId = leftover.itemId,
+                name = leftover.name,
+                portions = UnitFormatter.format(leftover.portions, null),
+                useBy = useByDisplay(leftover.useBy, today, useSoonWindowDays),
+            )
+        }

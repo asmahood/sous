@@ -57,6 +57,7 @@ import com.asmahood.sous.ui.setup.SetupScreen
 import com.asmahood.sous.ui.tags.CuisinesAndTagsScreen
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.TodayScreen
+import com.asmahood.sous.ui.today.TodayViewModel
 import com.asmahood.sous.ui.usesoon.UseSoonScreen
 import com.asmahood.sous.ui.usesoon.UseSoonViewModel
 
@@ -111,6 +112,9 @@ fun SousNavHost(
         ) {
             navigation<TodayGraph>(startDestination = TodayHome) {
                 composable<TodayHome> { entry ->
+                    val viewModel: TodayViewModel = hiltViewModel()
+                    // Used all on a leftover opened from here comes back with its undo.
+                    entry.UndoableResultEffect(viewModel::onUndoable)
                     TodayScreen(
                         onOpenRecipe = { id ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -119,6 +123,12 @@ fun SousNavHost(
                         },
                         onNewRecipe = dropUnlessResumed { navController.navigate(RecipeForm()) },
                         onOpenUseSoon = dropUnlessResumed { navController.navigate(UseSoon) },
+                        onOpenItem = { id ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(ItemDetail(id))
+                            }
+                        },
+                        viewModel = viewModel,
                     )
                 }
             }
