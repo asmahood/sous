@@ -1,7 +1,10 @@
 package com.asmahood.sous.data.db
 
+import android.content.Context
 import androidx.room.Database
+import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.room.TypeConverters
 import com.asmahood.sous.data.setup.UserDataDao
 import com.asmahood.sous.data.db.dao.CategoryDao
@@ -43,12 +46,31 @@ import com.asmahood.sous.data.db.entity.RecipeTagEntity
 import com.asmahood.sous.data.db.entity.SubstitutionEntity
 import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
 import com.asmahood.sous.data.db.entity.TagEntity
+import com.asmahood.sous.data.db.migration.ALL_MIGRATIONS
 import com.asmahood.sous.data.seed.SeedMergeDao
 
 /**
  * The app's database. Holds every table through 1.2 so later releases need no
  * migration for them. Reservations, availability and grocery shortfalls are
  * calculated, never stored.
+ *
+ * ## Changing the schema
+ *
+ * The app runs on a real phone with real data, so a schema change must never lose it. Room has no
+ * destructive fallback here: opening a database whose version has no migration path (up or down)
+ * throws `IllegalStateException` and leaves the file untouched. For every change to an entity:
+ *
+ * 1. Bump `version` below by exactly one, to N+1.
+ * 2. Write `MIGRATION_N_N+1` in `migration/Migrations.kt` and append it to `ALL_MIGRATIONS`.
+ * 3. Commit the exported `app/schemas/com.asmahood.sous.data.db.SousDatabase/N+1.json` (Room writes
+ *    it on build; the migration tests read it from the debug assets).
+ * 4. Add a case to `MigrationTest` that fills version N with data and checks it survives.
+ *    `MigrationCoverageTest` already fails if a step is missing or doesn't produce the exported
+ *    schema.
+ *
+ * Never add `fallbackToDestructiveMigration*` (not even on downgrade: an older debug build
+ * installed over a newer one would wipe the data), and never edit a migration or schema JSON that
+ * has shipped. Fix mistakes with a new version instead. Always open the database through [build].
  */
 @Database(
     entities = [
@@ -107,5 +129,19 @@ abstract class SousDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "sous.db"
+
+        /**
+         * The app's database, as the app opens it: [migrations] and no destructive fallback, so a
+         * missing migration fails loudly instead of wiping data. Tests pass their own [name] or
+         * [migrations].
+         */
+        fun build(
+            context: Context,
+            name: String = NAME,
+            migrations: Array<Migration> = ALL_MIGRATIONS,
+        ): SousDatabase =
+            Room.databaseBuilder(context, SousDatabase::class.java, name)
+                .addMigrations(*migrations)
+                .build()
     }
 }
