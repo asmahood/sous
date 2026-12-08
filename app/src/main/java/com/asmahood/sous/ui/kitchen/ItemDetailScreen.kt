@@ -4,11 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -42,15 +43,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -62,6 +67,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
+import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.components.Badge
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.components.UndoableAction
@@ -75,7 +81,8 @@ import kotlinx.coroutines.launch
 
 /**
  * One inventory item: its details and use-by, with Edit use-by, Mark opened and the stock changes
- * (edit amount, Used some, Used all, Full / Low / Out, Thrown out) and Move, each offered for undo. A change
+ * (edit amount, Used some, Used all, Full / Low / Out, Eat a portion / several, Thrown out) and Move,
+ * each offered for undo. A change
  * that removes the item calls [onRemoved] with its undo, for the screen it returns to.
  */
 @Composable
@@ -144,6 +151,12 @@ fun ItemDetailScreen(
             onThrowOutReasonChange = viewModel::onThrowOutReasonChange,
             onThrowOutConfirm = viewModel::onThrowOutConfirm,
             onThrowOutDismiss = viewModel::onThrowOutDismiss,
+            onEatPortion = viewModel::onEatPortion,
+            onEatSeveral = viewModel::onEatSeveral,
+            onEatDecrease = viewModel::onEatDecrease,
+            onEatIncrease = viewModel::onEatIncrease,
+            onEatConfirm = viewModel::onEatConfirm,
+            onEatDismiss = viewModel::onEatDismiss,
             onMove = viewModel::onMove,
             onMoveLocationChange = viewModel::onMoveLocationChange,
             onMoveWholeChange = viewModel::onMoveWholeChange,
@@ -175,6 +188,12 @@ internal class AdjustCallbacks(
     val onThrowOutReasonChange: (DiscardReason) -> Unit = {},
     val onThrowOutConfirm: () -> Unit = {},
     val onThrowOutDismiss: () -> Unit = {},
+    val onEatPortion: () -> Unit = {},
+    val onEatSeveral: () -> Unit = {},
+    val onEatDecrease: () -> Unit = {},
+    val onEatIncrease: () -> Unit = {},
+    val onEatConfirm: () -> Unit = {},
+    val onEatDismiss: () -> Unit = {},
     val onMove: () -> Unit = {},
     val onMoveLocationChange: (Location) -> Unit = {},
     val onMoveWholeChange: (Boolean) -> Unit = {},
@@ -251,6 +270,10 @@ internal fun ItemDetailScreen(
                 val options = state.adjust
                 if (throwOut != null && options != null) {
                     ThrowOutEntryDialog(throwOut, options, busy = state.busy, callbacks = adjust)
+                }
+                val eat = state.eat
+                if (eat != null) {
+                    EatSeveralDialog(eat, name = state.item.name, busy = state.busy, callbacks = adjust)
                 }
                 val move = state.move
                 if (move != null && options != null) {
@@ -333,7 +356,7 @@ private fun ItemDetailContent(
             item.frozenOn?.let { DetailRow(stringResource(R.string.item_detail_frozen), it.format(mediumDate)) }
         }
 
-        // Item actions, one block: Used some / Used all, then Thrown out / Move, then Mark opened,
+        // Item actions, one block: Used some / Used all (or Eat a portion / Eat several), then Thrown out / Move, then Mark opened,
         // then Recipes using this, which only navigates and so stays enabled while a change saves.
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -346,6 +369,18 @@ private fun ItemDetailContent(
                     }
                     FilledTonalButton(onClick = adjust.onUseAll, enabled = !busy, modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.item_detail_used_all))
+                    }
+                }
+            }
+            if (adjustOptions is AdjustOptions.Leftover) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = adjust.onEatPortion, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.item_detail_eat_portion))
+                    }
+                    if (adjustOptions.canEatSeveral) {
+                        FilledTonalButton(onClick = adjust.onEatSeveral, enabled = !busy, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.item_detail_eat_several))
+                        }
                     }
                 }
             }
@@ -548,6 +583,58 @@ private fun ThrowOutEntryDialog(dialog: ThrowOutDialog, options: AdjustOptions, 
         },
         dismissButton = {
             TextButton(onClick = callbacks.onThrowOutDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+/** Eat several: a stepper in half portions, up to all that's left. */
+@Composable
+private fun EatSeveralDialog(dialog: EatDialog, name: String, busy: Boolean, callbacks: AdjustCallbacks) {
+    AlertDialog(
+        onDismissRequest = callbacks.onEatDismiss,
+        title = { Text(stringResource(R.string.item_detail_eat_title, name)) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = callbacks.onEatDecrease, enabled = dialog.canDecrease && !busy) {
+                        Icon(painterResource(R.drawable.ic_remove), contentDescription = stringResource(R.string.item_detail_eat_fewer))
+                    }
+                    val spoken = pluralStringResource(
+                        R.plurals.item_detail_portions_amount,
+                        if (dialog.portions <= 1.0) 1 else 2,
+                        UnitFormatter.format(dialog.portions, null),
+                    )
+                    Text(
+                        text = UnitFormatter.format(dialog.portions, null),
+                        style = MaterialTheme.typography.headlineMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(min = 64.dp).semantics {
+                            contentDescription = spoken
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    )
+                    IconButton(onClick = callbacks.onEatIncrease, enabled = dialog.canIncrease && !busy) {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.item_detail_eat_more))
+                    }
+                }
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.item_detail_eat_left,
+                        if (dialog.left <= 1.0) 1 else 2,
+                        UnitFormatter.format(dialog.left, null),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = callbacks.onEatConfirm, enabled = dialog.canConfirm && !busy) {
+                Text(stringResource(R.string.item_detail_eat_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = callbacks.onEatDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
@@ -788,6 +875,43 @@ private fun previewItem(daysLeft: Long = 2) = ItemDetailView(
 )
 
 private val previewExact = AdjustOptions.Exact(3.0, listOf("can"), "can")
+
+private fun previewLeftover() = previewItem(daysLeft = 1).copy(
+    name = "Chili",
+    isLeftover = true,
+    location = Location.FRIDGE,
+    quantity = null,
+    portions = "3",
+    openAction = null,
+)
+
+@PreviewLightDark
+@Composable
+private fun ItemDetailLeftoverPreview() {
+    SousTheme {
+        ItemDetailScreen(
+            ItemDetailUiState.Loaded(previewLeftover(), adjust = AdjustOptions.Leftover(3.0)),
+            previewToday,
+            {},
+            {},
+            {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun ItemDetailEatSeveralPreview() {
+    SousTheme {
+        ItemDetailScreen(
+            ItemDetailUiState.Loaded(previewLeftover(), adjust = AdjustOptions.Leftover(3.0), eat = EatDialog(1.5, 3.0)),
+            previewToday,
+            {},
+            {},
+            {},
+        )
+    }
+}
 
 @PreviewLightDark
 @Composable

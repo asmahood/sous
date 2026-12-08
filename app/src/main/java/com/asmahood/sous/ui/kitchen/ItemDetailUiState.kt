@@ -24,6 +24,8 @@ sealed interface ItemDetailUiState {
         val throwOut: ThrowOutDialog? = null,
         /** The open Move dialog, if any. */
         val move: MoveDialog? = null,
+        /** The open Eat several dialog, if any (leftovers only). */
+        val eat: EatDialog? = null,
         /** The latest saved change, offered for undo until the snackbar goes. */
         val undo: AdjustDone? = null,
         /** What happened to the item, newest first. */
@@ -53,8 +55,43 @@ sealed interface AdjustOptions {
     /** A level item: Full, Low or Out in one tap. */
     data class AtLevel(val level: Level) : AdjustOptions
 
-    /** A leftover: only thrown out, all or some of its [portions]. */
-    data class Leftover(val portions: Double) : AdjustOptions
+    /** A leftover: eaten, thrown out or moved, all or some of its [portions]. */
+    data class Leftover(val portions: Double) : AdjustOptions {
+        /** Eat several is offered when more than one portion is left; otherwise it would be Eat a portion. */
+        val canEatSeveral: Boolean get() = portions > 1.0
+    }
+}
+
+/**
+ * The Eat several dialog: eat [portions] of the [left] there are. The stepper moves by half a
+ * portion, from half a portion (or all that's left, when that's less) up to all that's left.
+ */
+data class EatDialog(val portions: Double, val left: Double) {
+    private val least: Double get() = minOf(EAT_STEP, left)
+
+    val canDecrease: Boolean get() = portions > least
+    val canIncrease: Boolean get() = portions < left
+    val canConfirm: Boolean get() = portions > 0 && portions <= left
+
+    /** Half a portion more, up to all that's left. */
+    fun increased(): EatDialog = copy(portions = minOf(left, steps(portions) * EAT_STEP + EAT_STEP))
+
+    /** Half a portion less (to the half below, from an odd remainder), down to [least]. */
+    fun decreased(): EatDialog {
+        val onStep = steps(portions) * EAT_STEP
+        val lower = if (onStep < portions) onStep else onStep - EAT_STEP
+        return copy(portions = maxOf(least, lower))
+    }
+
+    /** Whole half-portions in [amount], allowing for rounding. */
+    private fun steps(amount: Double): Long = Math.floor(amount / EAT_STEP + 1e-9).toLong()
+
+    companion object {
+        const val EAT_STEP = 0.5
+
+        /** The dialog as it opens: one portion, or all that's left when that's less. */
+        fun opening(left: Double): EatDialog = EatDialog(minOf(1.0, left), left)
+    }
 }
 
 /** The Throw out dialog as entered. */
@@ -151,6 +188,9 @@ sealed interface AdjustAction {
     data class UsedSome(val amount: String, val namesItem: Boolean = false) : AdjustAction
 
     data object UsedAll : AdjustAction
+
+    /** Ate [portions] of a leftover; [amount] is them as they read ("1½"). */
+    data class Ate(val amount: String, val portions: Double) : AdjustAction
 
     /** Set the amount to [amount] ("500 g", as entered). */
     data class SetAmount(val amount: String) : AdjustAction

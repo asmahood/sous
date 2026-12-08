@@ -77,6 +77,7 @@ class UseSoonScreenTest {
                         onRecipes = { calls += "recipes $it" },
                         onFreeze = { calls += "freeze $it" },
                         onUsed = { calls += "used $it" },
+                        onEat = { calls += "eat $it" },
                         onThrowOut = { calls += "throw out $it" },
                         onStillGood = { calls += "still good $it" },
                         onThrowOutReasonChange = { calls += "reason $it" },
@@ -134,16 +135,30 @@ class UseSoonScreenTest {
             R.string.use_soon_action_used,
         ).forEach { composeRule.onNode(hasText(string(it)) and hasClickAction()).performClick() }
         composeRule.onNodeWithText(string(R.string.use_soon_action_still_good)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.use_soon_action_eat)).assertDoesNotExist()
 
         assertEquals(listOf("recipes 101", "freeze 1", "throw out 1", "used 1"), calls)
     }
 
     @Test
-    fun `leftovers due soon have no recipes action`() {
+    fun `leftovers due soon have no recipes action, and eat a portion instead of used`() {
         show(loaded(next = listOf(row(2, "Chili", 1, quantity = null, portions = "2"))))
 
-        composeRule.onNode(hasText(string(R.string.use_soon_action_used)) and hasClickAction()).assertIsDisplayed()
+        composeRule.onNode(hasText(string(R.string.use_soon_action_eat)) and hasClickAction()).performClick()
+        composeRule.onNodeWithText(string(R.string.use_soon_action_used)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.use_soon_action_recipes)).assertDoesNotExist()
+
+        assertEquals(listOf("eat 2"), calls)
+    }
+
+    @Test
+    fun `leftovers past their use-by eat a portion too`() {
+        show(loaded(past = listOf(row(2, "Chili", -1, quantity = null, portions = "2"))))
+
+        composeRule.onNode(hasText(string(R.string.use_soon_action_eat)) and hasClickAction()).performClick()
+        composeRule.onNodeWithText(string(R.string.use_soon_action_used)).assertDoesNotExist()
+
+        assertEquals(listOf("eat 2"), calls)
     }
 
     @Test

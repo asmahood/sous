@@ -3,12 +3,14 @@ package com.asmahood.sous.ui.today
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,10 +35,17 @@ import java.time.LocalDate
 
 /**
  * The Today tab's Leftovers card (#29 AC3): each leftover with its portions and use-by, worded and
- * coloured as on the Kitchen tab. Tapping one opens its item detail ([onOpenItem]).
+ * coloured as on the Kitchen tab. Tapping one opens its item detail ([onOpenItem]); its Eat 1
+ * button eats a portion ([onEat], #43 AC2), disabled while [busy].
  */
 @Composable
-fun LeftoversCard(leftovers: List<LeftoverLine>, onOpenItem: (Long) -> Unit, modifier: Modifier = Modifier) {
+fun LeftoversCard(
+    leftovers: List<LeftoverLine>,
+    onOpenItem: (Long) -> Unit,
+    onEat: (Long) -> Unit,
+    busy: Boolean,
+    modifier: Modifier = Modifier,
+) {
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -53,13 +63,13 @@ fun LeftoversCard(leftovers: List<LeftoverLine>, onOpenItem: (Long) -> Unit, mod
             )
         }
         Column(Modifier.padding(bottom = 4.dp)) {
-            leftovers.forEach { LeftoverRow(it, onClick = { onOpenItem(it.itemId) }) }
+            leftovers.forEach { LeftoverRow(it, busy = busy, onClick = { onOpenItem(it.itemId) }, onEat = { onEat(it.itemId) }) }
         }
     }
 }
 
 @Composable
-private fun LeftoverRow(line: LeftoverLine, onClick: () -> Unit) {
+private fun LeftoverRow(line: LeftoverLine, busy: Boolean, onClick: () -> Unit, onEat: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -89,11 +99,15 @@ private fun LeftoverRow(line: LeftoverLine, onClick: () -> Unit) {
                 }
             }
         }
-        Icon(
-            painterResource(R.drawable.ic_chevron_right),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        val eatDescription = stringResource(R.string.today_leftovers_eat_description, line.name)
+        FilledTonalButton(
+            onClick = onEat,
+            enabled = !busy,
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.semantics { contentDescription = eatDescription },
+        ) {
+            Text(stringResource(R.string.today_leftovers_eat))
+        }
     }
 }
 
@@ -121,6 +135,8 @@ private fun LeftoversCardPreview() {
                 previewLeftover(4, "Stock", "1", null),
             ),
             onOpenItem = {},
+            onEat = {},
+            busy = false,
             modifier = Modifier.padding(16.dp),
         )
     }
