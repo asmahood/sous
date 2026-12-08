@@ -1,0 +1,196 @@
+package com.asmahood.sous.ui.plan
+
+import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.plan.PlanEntry
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealDish
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.plan.LeftoverAllocator
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlin.math.roundToLong
+
+sealed interface PlanUiState {
+    data object Loading : PlanUiState
+
+    /** [weeks] from [today] on; [canLoadMore] while more weeks can be loaded below them. */
+    data class Week(val today: LocalDate, val weeks: List<WeekUi>, val canLoadMore: Boolean) : PlanUiState
+}
+
+/** Seven days from [start]; [index] 0 is the week starting today. */
+data class WeekUi(val index: Int, val start: LocalDate, val days: List<DayUi>)
+
+/** A day: its prep for later meals (#35 AC4), then its lunch and dinner. */
+data class DayUi(val date: LocalDate, val prep: List<PrepUi>, val lunch: SlotUi, val dinner: SlotUi)
+
+/** Prep a later meal needs today: thawing or starting a marinade. */
+sealed interface PrepUi {
+    /** The meal at [slot] draws [ingredients] from the freezer. */
+    data class Thaw(val ingredients: List<String>, val slot: SlotRef) : PrepUi
+
+    /** [recipe], cooked at [slot], must start marinating today. */
+    data class Marinate(val recipe: String, val slot: SlotRef) : PrepUi
+}
+
+/** Where a leftovers slot's meal was cooked. */
+sealed interface SessionRef {
+    /** At its cook slot on the plan. */
+    data class Slot(val slot: SlotRef) : SessionRef
+
+    /** Off the plan, on [date]. */
+    data class CookedOn(val date: LocalDate) : SessionRef
+
+    data object Unknown : SessionRef
+}
+
+/** One lunch or dinner (#35 AC2); [ref] is what a tap opens. */
+sealed interface SlotUi {
+    val ref: SlotRef
+
+    /**
+     * Meal [mealId] ([dishes], main first) cooks [portions] here; [eatsHere] is the slot's own portions when
+     * overridden (AC5). [leftoverSlots] eat its leftovers and [unassigned] portions have no slot
+     * (AC3). [accent] links it to its leftover slots: null when it has neither.
+     */
+    data class Cook(
+        override val ref: SlotRef,
+        val mealId: Long,
+        val dishes: List<String>,
+        val portions: Int,
+        val eatsHere: Int?,
+        val cooked: Boolean,
+        val leftoverSlots: List<SlotRef>,
+        val unassigned: Int,
+        val accent: Int?,
+    ) : SlotUi
+
+    /** Leftovers of meal [mealId] ([dishes]), cooked at [from]; [portions] when overridden (AC5). */
+    data class Leftovers(
+        override val ref: SlotRef,
+        val mealId: Long,
+        val dishes: List<String>,
+        val from: SessionRef,
+        val portions: Int?,
+        val accent: Int?,
+    ) : SlotUi
+
+    data class Skip(override val ref: SlotRef) : SlotUi
+
+    data class Empty(override val ref: SlotRef) : SlotUi
+}
+
+/** Lunch has no time setting; a marinade for lunch is timed against midday. */
+internal val LUNCH_TIME: LocalTime = LocalTime.NOON
+
+private const val DAYS_PER_WEEK = 7
+private const val MINUTES_PER_HOUR = 60.0
+
+/**
+ * [weeks] weeks of days from [today] with the plan's [entries] in them. [kitchen] links each
+ * session to its leftovers, counts unassigned portions and finds the prep.
+ */
+internal fun buildWeeks(today: LocalDate, weeks: Int, entries: List<PlanEntry>, kitchen: KitchenState): List<WeekUi> {
+    val snapshot = kitchen.snapshot
+    val byRef = entries.associateBy { SlotRef(it.slot.date, it.slot.mealType) }
+    val leftoverSlotsByMeal = snapshot.planSlots
+        .filter { it.kind == SlotKind.LEFTOVERS && it.mealId != null }
+        .sortedWith(compareBy({ it.date }, { it.mealType.ordinal }))
+        .groupBy({ it.mealId!! }, { SlotRef(it.date, it.mealType) })
+    val unassigned = HashMap<Long, Int>()
+    fun unassignedOf(mealId: Long) = unassigned.getOrPut(mealId) { LeftoverAllocator.unassignedPortions(snapshot, mealId) }
+
+    // Accents in order of first appearance, for sessions linked to leftovers.
+    val accents = LinkedHashMap<Long, Int>()
+    entries.sortedWith(compareBy({ it.slot.date }, { it.slot.mealType.ordinal })).forEach { entry ->
+        val mealId = entry.slot.mealId ?: return@forEach
+        val linked = when (entry.slot.kind) {
+            SlotKind.COOK -> leftoverSlotsByMeal[mealId].orEmpty().isNotEmpty() || unassignedOf(mealId) > 0
+            SlotKind.LEFTOVERS -> true
+            SlotKind.SKIP -> false
+        }
+        if (linked && mealId !in accents) accents[mealId] = accents.size
+    }
+
+    val prep = prepByDay(today, kitchen)
+
+    fun slot(date: LocalDate, mealType: MealType): SlotUi {
+        val ref = SlotRef(date, mealType)
+        val entry = byRef[ref] ?: return SlotUi.Empty(ref)
+        val mealId = entry.slot.mealId
+        val meal = entry.meal
+        return when (entry.slot.kind) {
+            SlotKind.SKIP -> SlotUi.Skip(ref)
+            SlotKind.COOK -> if (mealId == null || meal == null) SlotUi.Empty(ref) else SlotUi.Cook(
+                ref = ref,
+                mealId = mealId,
+                dishes = mealName(entry.dishes),
+                portions = meal.portions,
+                eatsHere = entry.slot.portions,
+                cooked = meal.status == MealStatus.COOKED,
+                leftoverSlots = leftoverSlotsByMeal[mealId].orEmpty(),
+                unassigned = unassignedOf(mealId),
+                accent = accents[mealId],
+            )
+            SlotKind.LEFTOVERS -> if (mealId == null || meal == null) SlotUi.Empty(ref) else SlotUi.Leftovers(
+                ref = ref,
+                mealId = mealId,
+                dishes = mealName(entry.dishes),
+                from = snapshot.cookSlotOf(mealId)?.let { SessionRef.Slot(SlotRef(it.date, it.mealType)) }
+                    ?: snapshot.mealDate(meal)?.let { SessionRef.CookedOn(it) }
+                    ?: SessionRef.Unknown,
+                portions = entry.slot.portions,
+                accent = accents[mealId],
+            )
+        }
+    }
+
+    return (0 until weeks).map { week ->
+        val start = today.plusDays(week.toLong() * DAYS_PER_WEEK)
+        WeekUi(
+            index = week,
+            start = start,
+            days = (0 until DAYS_PER_WEEK).map { offset ->
+                val date = start.plusDays(offset.toLong())
+                DayUi(date, prep[date].orEmpty(), slot(date, MealType.LUNCH), slot(date, MealType.DINNER))
+            },
+        )
+    }
+}
+
+/** The dishes' names, main first; seasonings aren't named. */
+internal fun mealName(dishes: List<MealDish>): List<String> =
+    dishes.filter { it.role != DishRole.SEASONING }.map { it.recipeName }
+
+/**
+ * Prep for the planned meals cooked from [today] on, by the day it's due: thawing the day before
+ * (#35 AC4), and a marinade on the day it must start when that's before the cook day. Prep due
+ * before today is due today.
+ */
+private fun prepByDay(today: LocalDate, kitchen: KitchenState): Map<LocalDate, List<PrepUi>> {
+    val snapshot = kitchen.snapshot
+    val result = LinkedHashMap<LocalDate, MutableList<PrepUi>>()
+    fun add(day: LocalDate, prep: PrepUi) {
+        result.getOrPut(maxOf(day, today)) { mutableListOf() } += prep
+    }
+    snapshot.plannedCookMeals(today).forEach { planned ->
+        val slot = SlotRef(planned.slot.date, planned.slot.mealType)
+        val thaw = kitchen.simulation.frozenDrawsOf(planned.meal.id)
+            .mapNotNull { snapshot.ingredient(it.ingredientId)?.name }
+            .distinct()
+        if (thaw.isNotEmpty()) add(slot.date.minusDays(1), PrepUi.Thaw(thaw, slot))
+
+        val main = planned.dishes.firstOrNull { it.role == DishRole.MAIN }
+        val recipe = main?.recipeId?.let { snapshot.recipe(it) }
+        val hours = recipe?.marinateMinHours
+        if (recipe != null && recipe.seasoning == Seasoning.MARINATED && hours != null) {
+            val mealTime = slot.date.atTime(if (slot.mealType == MealType.LUNCH) LUNCH_TIME else snapshot.settings.dinnerTime)
+            val start = mealTime.minusMinutes((hours * MINUTES_PER_HOUR).roundToLong()).toLocalDate()
+            if (start.isBefore(slot.date)) add(start, PrepUi.Marinate(main.recipeName, slot))
+        }
+    }
+    return result
+}
