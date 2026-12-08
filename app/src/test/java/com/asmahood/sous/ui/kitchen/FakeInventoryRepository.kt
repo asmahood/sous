@@ -12,6 +12,8 @@ import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.MoveResult
 import com.asmahood.sous.data.inventory.SetUseByResult
 import com.asmahood.sous.data.inventory.UndoResult
+import com.asmahood.sous.data.inventory.UseSoonCount
+import com.asmahood.sous.data.inventory.UseSoonList
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
@@ -116,6 +118,9 @@ class FakeInventoryRepository : InventoryRepository {
 
     override suspend fun move(itemId: Long, to: Location, amount: Double?, unit: String?, useBy: LocalDate?): MoveResult =
         unused()
+
+    override fun observeUseSoon(today: LocalDate): Flow<UseSoonList> = unused()
+    override fun observeUseSoonCount(today: LocalDate): Flow<UseSoonCount> = unused()
 
     private fun unused(): Nothing = throw UnsupportedOperationException("not used by these tests")
 
