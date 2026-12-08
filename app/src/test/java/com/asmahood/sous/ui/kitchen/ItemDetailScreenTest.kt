@@ -68,6 +68,12 @@ class ItemDetailScreenTest {
                         onThrowOutReasonChange = { calls += "reason $it" },
                         onThrowOutConfirm = { calls += "throw out confirm" },
                         onThrowOutDismiss = { calls += "throw out dismiss" },
+                        onEatPortion = { calls += "eat" },
+                        onEatSeveral = { calls += "eat several" },
+                        onEatDecrease = { calls += "fewer" },
+                        onEatIncrease = { calls += "more" },
+                        onEatConfirm = { calls += "eat confirm" },
+                        onEatDismiss = { calls += "eat dismiss" },
                         onMove = { calls += "move" },
                         onMoveLocationChange = { calls += "to $it" },
                         onMoveWholeChange = { calls += "move whole $it" },
@@ -308,6 +314,56 @@ class ItemDetailScreenTest {
         show(ItemDetailUiState.Loaded(chili, adjust = AdjustOptions.Leftover(2.0)))
         thrownOutButton().performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.item_detail_used_some)).assertDoesNotExist()
+    }
+
+    private fun chili(portions: String = "3") =
+        item().copy(name = "Chili", isLeftover = true, quantity = null, portions = portions, openAction = null, ingredientId = null)
+
+    @Test
+    fun `a leftover eats a portion or several`() {
+        show(ItemDetailUiState.Loaded(chili(), adjust = AdjustOptions.Leftover(3.0)))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_eat_portion)).performScrollTo().performClick()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_eat_several)).performScrollTo().performClick()
+
+        assertEquals(listOf("eat", "eat several"), calls)
+    }
+
+    @Test
+    fun `one portion left offers only eat a portion`() {
+        show(ItemDetailUiState.Loaded(chili("1"), adjust = AdjustOptions.Leftover(1.0)))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_eat_portion)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_eat_several)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an ingredient item has no eat actions`() {
+        show(ItemDetailUiState.Loaded(item(), adjust = exact))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_eat_portion)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `eat several steps the portions and eats them`() {
+        show(ItemDetailUiState.Loaded(chili(), adjust = AdjustOptions.Leftover(3.0), eat = EatDialog(1.5, 3.0)))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_eat_title, "Chili")).assertIsDisplayed()
+        composeRule.onNodeWithText("1½").assertIsDisplayed()
+        composeRule.onNodeWithText("3 portions left").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.item_detail_eat_fewer)).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.item_detail_eat_more)).performClick()
+        composeRule.onNode(hasText(context.getString(R.string.item_detail_eat_confirm)) and hasAnyAncestor(isDialog())).performClick()
+
+        assertEquals(listOf("fewer", "more", "eat confirm"), calls)
+    }
+
+    @Test
+    fun `eat several can't step past what's left`() {
+        show(ItemDetailUiState.Loaded(chili("2"), adjust = AdjustOptions.Leftover(2.0), eat = EatDialog(2.0, 2.0)))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.item_detail_eat_more)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.item_detail_eat_fewer)).assertIsEnabled()
     }
 
     @Test

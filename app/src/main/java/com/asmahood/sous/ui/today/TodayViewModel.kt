@@ -3,16 +3,19 @@ package com.asmahood.sous.ui.today
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.ui.components.UndoableAction
-import com.asmahood.sous.ui.kitchen.UndoProblem
+import com.asmahood.sous.ui.kitchen.ateDone
+import com.asmahood.sous.ui.kitchen.onePortion
 import com.asmahood.sous.ui.kitchen.undoOrProblem
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import com.asmahood.sous.ui.usesoon.toSummary
@@ -45,8 +48,9 @@ import kotlinx.coroutines.launch
  * start when the view model is created and settle on [dispatcher], so the list is often ready
  * by Today's first frame instead of waiting for the main thread to finish composing a spinner.
  *
- * An item opened from the Leftovers card that is used up or thrown out returns its change here,
- * which is offered for undo.
+ * A leftover's row eats a portion in one tap (#43 AC2), offered for undo; the last one removes it.
+ * An item opened from the Leftovers card that is used up, eaten up or thrown out returns its change
+ * here, which is offered for undo.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -97,10 +101,14 @@ class TodayViewModel @Inject constructor(
         leftoversCard.map { it?.value.orEmpty() }
             .stateIn(sharingScope, started, emptyList())
 
-    private val _undoProblems = Channel<UndoProblem>(Channel.BUFFERED)
+    private val _messages = Channel<TodayMessage>(Channel.BUFFERED)
 
-    /** Why an Undo didn't change anything, for the snackbar. */
-    val undoProblems: Flow<UndoProblem> = _undoProblems.receiveAsFlow()
+    /** One-off messages for the snackbar; [TodayMessage.Ate] is worded and handed to [onUndoable]. */
+    val messages: Flow<TodayMessage> = _messages.receiveAsFlow()
+
+    /** True while a portion is being eaten, so a second tap can't repeat it. */
+    var busy by mutableStateOf(false)
+        private set
 
     /** The change offered for undo, until its snackbar goes; saved so it survives a restart. */
     var undoAction by mutableStateOf(restoredUndoAction())
@@ -117,14 +125,36 @@ class TodayViewModel @Inject constructor(
         expanded.update { if (bucket in it) it - bucket else it + bucket }
     }
 
-    /** Offers [action] for undo: a change the item screen returned. */
+    /** Eats one portion of leftover [itemId] from its row (or what's left, when less); the last one removes it. */
+    fun onEat(itemId: Long) {
+        if (busy) return
+        val line = leftovers.value.firstOrNull { it.itemId == itemId } ?: return
+        val portions = onePortion(line.portionsLeft)
+        busy = true
+        viewModelScope.launch {
+            try {
+                when (val result = inventory.eatPortions(itemId, portions)) {
+                    is AdjustResult.Updated -> result.actionId?.let { _messages.send(TodayMessage.Ate(ateDone(line.name, portions, it))) }
+                    AdjustResult.ItemNotFound -> _messages.send(TodayMessage.ItemGone)
+                    // Portions have no unit to convert.
+                    is AdjustResult.NeedsConversion -> _messages.send(TodayMessage.SaveFailed)
+                }
+            } catch (e: SQLiteException) {
+                _messages.send(TodayMessage.SaveFailed)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    /** Offers [action] for undo: a portion eaten here once worded, or a change the item screen returned. */
     fun onUndoable(action: UndoableAction) = offerUndo(action)
 
     /** Undoes [actionId]; says so when it can't. */
     fun onUndo(actionId: String) {
         offerUndo(null)
         viewModelScope.launch {
-            inventory.undoOrProblem(actionId)?.let { _undoProblems.send(it) }
+            inventory.undoOrProblem(actionId)?.let { _messages.send(TodayMessage.UndoFailed(it)) }
         }
     }
 

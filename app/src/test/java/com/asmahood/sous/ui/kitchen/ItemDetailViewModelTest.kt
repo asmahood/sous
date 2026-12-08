@@ -706,6 +706,163 @@ class ItemDetailViewModelTest {
         )
     }
 
+    // ---- Eat (#43 AC2) ------------------------------------------------------------------------------
+
+    private fun leftoverWith(portions: Double) = leftover().let { it.copy(item = it.item.copy(amount = portions)) }
+
+    @Test
+    fun `eat a portion eats one and offers its undo here`() = runWithState {
+        show(leftoverWith(3.0))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = false, actionId = "eat-1") }
+        viewModel.onEatPortion()
+
+        assertEquals(listOf(Adjust.EatPortions(ITEM_ID, 1.0)), inventory.adjusts)
+        assertEquals(AdjustDone(AdjustAction.Ate("1", 1.0), "Chili", false, "eat-1"), loadedState.undo)
+        assertTrue(messages.isEmpty())
+    }
+
+    @Test
+    fun `eating the last portion removes the leftover and hands its undo back`() = runWithState {
+        show(leftoverWith(1.0))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = true, lowOnStock = false, actionId = "eat-2") }
+        viewModel.onEatPortion()
+
+        assertEquals(listOf(ItemDetailMessage.Removed(AdjustDone(AdjustAction.Ate("1", 1.0), "Chili", false, "eat-2"))), messages)
+        assertNull(loadedState.undo)
+    }
+
+    @Test
+    fun `eat a portion with only half a portion left eats the half`() = runWithState {
+        show(leftoverWith(0.5))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = true, lowOnStock = false, actionId = "eat-5") }
+        viewModel.onEatPortion()
+
+        assertEquals(listOf(Adjust.EatPortions(ITEM_ID, 0.5)), inventory.adjusts)
+        assertEquals(listOf(ItemDetailMessage.Removed(AdjustDone(AdjustAction.Ate("½", 0.5), "Chili", false, "eat-5"))), messages)
+    }
+
+    @Test
+    fun `an ingredient item isn't eaten`() = runWithState {
+        show(item())
+        viewModel.onEatPortion()
+        viewModel.onEatSeveral()
+
+        assertTrue(inventory.adjusts.isEmpty())
+        assertNull(loadedState.eat)
+    }
+
+    @Test
+    fun `eat several is offered for more than one portion`() = runWithState {
+        show(leftoverWith(1.5))
+        assertTrue((loadedState.adjust as AdjustOptions.Leftover).canEatSeveral)
+
+        show(leftoverWith(1.0))
+        assertFalse((loadedState.adjust as AdjustOptions.Leftover).canEatSeveral)
+    }
+
+    @Test
+    fun `eat several opens at one portion and steps by halves up to what's left`() = runWithState {
+        show(leftoverWith(2.0))
+        viewModel.onEatSeveral()
+        assertEquals(EatDialog(1.0, 2.0), loadedState.eat)
+
+        viewModel.onEatIncrease()
+        viewModel.onEatIncrease()
+        assertEquals(2.0, loadedState.eat!!.portions, 0.0)
+        assertFalse(loadedState.eat!!.canIncrease)
+        viewModel.onEatIncrease()
+        assertEquals(2.0, loadedState.eat!!.portions, 0.0)
+
+        repeat(4) { viewModel.onEatDecrease() }
+        assertEquals(0.5, loadedState.eat!!.portions, 0.0)
+        assertFalse(loadedState.eat!!.canDecrease)
+    }
+
+    @Test
+    fun `an odd remainder can be eaten whole and steps back onto the halves`() {
+        val dialog = EatDialog.opening(1.75)
+        assertEquals(1.0, dialog.portions, 0.0)
+        assertEquals(1.5, dialog.increased().portions, 0.0)
+        assertEquals(1.75, dialog.increased().increased().portions, 0.0)
+        assertEquals(1.5, dialog.increased().increased().decreased().portions, 0.0)
+        // Under one portion left: it opens at all of it, which is also the least.
+        val little = EatDialog.opening(0.25)
+        assertEquals(0.25, little.portions, 0.0)
+        assertFalse(little.canDecrease)
+        assertFalse(little.canIncrease)
+    }
+
+    @Test
+    fun `eat several eats the portions picked and closes`() = runWithState {
+        show(leftoverWith(3.0))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = false, actionId = "eat-3") }
+        viewModel.onEatSeveral()
+        viewModel.onEatIncrease()
+        viewModel.onEatConfirm()
+
+        assertEquals(listOf(Adjust.EatPortions(ITEM_ID, 1.5)), inventory.adjusts)
+        assertNull(loadedState.eat)
+        assertEquals(AdjustDone(AdjustAction.Ate("1½", 1.5), "Chili", false, "eat-3"), loadedState.undo)
+    }
+
+    @Test
+    fun `eat several is clamped to what's left when the leftover changes underneath`() = runWithState {
+        show(leftoverWith(3.0))
+        viewModel.onEatSeveral()
+        viewModel.onEatIncrease()
+        viewModel.onEatIncrease()
+        show(leftoverWith(1.5))
+
+        assertEquals(EatDialog(1.5, 1.5), loadedState.eat)
+    }
+
+    @Test
+    fun `eating a leftover that's gone closes the dialog and says so`() = runWithState {
+        show(leftoverWith(3.0))
+        inventory.onAdjust = { AdjustResult.ItemNotFound }
+        viewModel.onEatSeveral()
+        viewModel.onEatConfirm()
+
+        assertNull(loadedState.eat)
+        assertEquals(listOf(ItemDetailMessage.ItemGone), messages)
+    }
+
+    @Test
+    fun `a failed eat says so and leaves the dialog open`() = runWithState {
+        show(leftoverWith(3.0))
+        inventory.onAdjust = { throw SQLiteException("disk full") }
+        viewModel.onEatSeveral()
+        viewModel.onEatConfirm()
+
+        assertEquals(listOf(ItemDetailMessage.SaveFailed), messages)
+        assertEquals(EatDialog(1.0, 3.0), loadedState.eat)
+        assertFalse(loadedState.busy)
+    }
+
+    @Test
+    fun `the open eat dialog survives a restart`() = runWithState {
+        show(leftoverWith(3.0))
+        viewModel.onEatSeveral()
+        viewModel.onEatIncrease()
+
+        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC))
+        val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
+        show(leftoverWith(3.0))
+        assertEquals(EatDialog(1.5, 3.0), (restored.uiState.value as ItemDetailUiState.Loaded).eat)
+        collector.cancel()
+    }
+
+    @Test
+    fun `undoing an eat undoes its action`() = runWithState {
+        show(leftoverWith(3.0))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = false, actionId = "eat-4") }
+        viewModel.onEatPortion()
+        viewModel.onUndo("eat-4")
+
+        assertEquals(listOf("eat-4"), inventory.undos)
+        assertNull(loadedState.undo)
+    }
+
     @Test
     fun `a throw-out unit that no longer converts keeps the dialog open with the unit in error`() = runWithState {
         show(item(ingredient = salsa, amount = 100.0))

@@ -57,6 +57,9 @@ import kotlinx.coroutines.launch
  * part of a batch or leftover, a level item whole, for a reason. Each saved change is offered for
  * undo (AC5); a change that removes the item closes the screen and hands its undo to the Kitchen tab.
  *
+ * A leftover can be eaten (#43 AC2): a portion in one tap, or several (or a fraction) picked in a
+ * stepper; eating the last portion removes it, like Used all.
+ *
  * It can be moved (#23): all or part of it to another location, with a use-by asked for where there
  * is no shelf life, and a warning first when it is past its use-by and going into the freezer. The
  * screen then follows the moved stock, and undoing the move returns to the item it started from.
@@ -143,7 +146,12 @@ class ItemDetailViewModel @Inject constructor(
             unconvertibleUnit = failure?.unit,
         )
     }
-    private val dialogs = combine(dialog, throwOutDialog, moveDialog) { amount, throwOut, move -> Triple(amount, throwOut, move) }
+    /** The portions picked in the open Eat several dialog; null while it's closed. Saved so it survives a restart. */
+    private val eatPortions = savedStateHandle.getStateFlow<Double?>(KEY_EAT_PORTIONS, null)
+
+    private val dialogs = combine(dialog, throwOutDialog, moveDialog, eatPortions) { amount, throwOut, move, eat ->
+        Dialogs(amount, throwOut, move, eat)
+    }
 
     private val undo = MutableStateFlow<AdjustDone?>(null)
 
@@ -163,7 +171,7 @@ class ItemDetailViewModel @Inject constructor(
             }
 
     val uiState: StateFlow<ItemDetailUiState> =
-        combine(itemWithUnits, settings.settings, busy, dialogs, undo) { (detail, units, history), s, isBusy, (openDialog, throwOut, move), done ->
+        combine(itemWithUnits, settings.settings, busy, dialogs, undo) { (detail, units, history), s, isBusy, (openDialog, throwOut, move, eat), done ->
             if (detail == null) {
                 ItemDetailUiState.Gone
             } else {
@@ -181,6 +189,10 @@ class ItemDetailViewModel @Inject constructor(
                             whole = dialog.whole || adjust is AdjustOptions.AtLevel,
                             needsUseBy = dialog.needsUseBy || (to != null && detail.moveNeedsUseBy(to, LocalDate.now(clock))),
                         )
+                    },
+                    // Clamped to what's left, should it have changed underneath.
+                    eat = eat?.let { picked ->
+                        (adjust as? AdjustOptions.Leftover)?.takeIf { it.portions > 0 }?.let { EatDialog(minOf(picked, it.portions), it.portions) }
                     },
                     undo = done,
                     history = historyEntries(history, detail.ingredient, detail.item, clock.zone),
@@ -275,6 +287,51 @@ class ItemDetailViewModel @Inject constructor(
         val options = loaded.adjust as? AdjustOptions.AtLevel ?: return
         if (options.level == level) return
         adjust(loaded.item.name) { inventory.setLevel(loaded.item.itemId, level) to AdjustAction.SetLevel(level) }
+    }
+
+    // ---- Eat (#43 AC2) -----------------------------------------------------------------------------
+
+    /** Eats one portion of the leftover (or what's left, when less); the last one removes it, so the screen closes. */
+    fun onEatPortion() {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        val options = loaded.adjust as? AdjustOptions.Leftover ?: return
+        if (options.portions <= 0) return
+        eat(loaded.item, onePortion(options.portions))
+    }
+
+    /** Opens Eat several at one portion, or all that's left when that's less. */
+    fun onEatSeveral() {
+        val options = (uiState.value as? ItemDetailUiState.Loaded)?.adjust as? AdjustOptions.Leftover ?: return
+        if (options.portions <= 0) return
+        savedStateHandle[KEY_EAT_PORTIONS] = EatDialog.opening(options.portions).portions
+    }
+
+    /** Half a portion less in Eat several. */
+    fun onEatDecrease() {
+        val dialog = (uiState.value as? ItemDetailUiState.Loaded)?.eat ?: return
+        savedStateHandle[KEY_EAT_PORTIONS] = dialog.decreased().portions
+    }
+
+    /** Half a portion more in Eat several. */
+    fun onEatIncrease() {
+        val dialog = (uiState.value as? ItemDetailUiState.Loaded)?.eat ?: return
+        savedStateHandle[KEY_EAT_PORTIONS] = dialog.increased().portions
+    }
+
+    fun onEatDismiss() {
+        savedStateHandle[KEY_EAT_PORTIONS] = null
+    }
+
+    /** Eats the portions picked in Eat several. */
+    fun onEatConfirm() {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        val dialog = loaded.eat ?: return
+        if (!dialog.canConfirm) return
+        eat(loaded.item, dialog.portions)
+    }
+
+    private fun eat(item: ItemDetailView, portions: Double) {
+        adjust(item.name) { inventory.eatPortions(item.itemId, portions) to ateAction(portions) }
     }
 
     // ---- Throw out (#22 AC3) -----------------------------------------------------------------------
@@ -489,6 +546,7 @@ class ItemDetailViewModel @Inject constructor(
             is AdjustResult.Updated -> {
                 onDialogDismiss()
                 onThrowOutDismiss()
+                onEatDismiss()
                 val actionId = result.actionId ?: return@write
                 val done = AdjustDone(action, name, result.lowOnStock, actionId)
                 if (result.removed) {
@@ -511,6 +569,7 @@ class ItemDetailViewModel @Inject constructor(
             AdjustResult.ItemNotFound -> {
                 onDialogDismiss()
                 onThrowOutDismiss()
+                onEatDismiss()
                 _messages.send(ItemDetailMessage.ItemGone)
             }
         }
@@ -529,6 +588,9 @@ class ItemDetailViewModel @Inject constructor(
             }
         }
     }
+
+    /** The open dialogs as saved. */
+    private data class Dialogs(val amount: AmountDialog?, val throwOut: ThrowOutDialog?, val move: MoveDialog?, val eat: Double?)
 
     /** A unit that couldn't be converted when saving; null is a plain count. */
     private data class ConversionFailure(val unit: String?)
@@ -551,6 +613,7 @@ class ItemDetailViewModel @Inject constructor(
         const val KEY_MOVE_UNIT = "move_unit"
         const val KEY_MOVE_USE_BY = "move_use_by"
         const val KEY_MOVE_WARNING = "move_freezer_warning"
+        const val KEY_EAT_PORTIONS = "eat_portions"
         const val MAX_AMOUNT_LENGTH = 9
     }
 }

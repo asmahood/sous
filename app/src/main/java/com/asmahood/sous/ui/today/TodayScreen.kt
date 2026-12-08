@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -55,6 +56,7 @@ import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.ui.components.RecipeThumbnail
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
+import com.asmahood.sous.ui.kitchen.toUndoable
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonCard
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
@@ -64,7 +66,7 @@ import kotlinx.coroutines.launch
 /**
  * Today tab home: the Use soon card (#24 AC4) when something needs using soon and the Leftovers
  * card (#29 AC3) when there are leftovers, then "What can I make" for today's dinner (#29). A change
- * returned from an item opened here is offered for undo.
+ * returned from an item opened here, or a portion eaten from the Leftovers card, is offered for undo.
  */
 @Composable
 fun TodayScreen(
@@ -81,9 +83,19 @@ fun TodayScreen(
     val leftovers by viewModel.leftovers.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    val locale = LocalConfiguration.current.locales[0]
     LaunchedEffect(viewModel) {
-        viewModel.undoProblems.collect { problem ->
-            launch { snackbarHostState.showSnackbar(resources.getString(problem.message)) }
+        viewModel.messages.collect { message ->
+            val text = when (message) {
+                is TodayMessage.Ate -> {
+                    viewModel.onUndoable(message.done.toUndoable(resources, locale))
+                    return@collect
+                }
+                TodayMessage.ItemGone -> resources.getString(R.string.item_detail_msg_gone)
+                TodayMessage.SaveFailed -> resources.getString(R.string.item_detail_msg_save_failed)
+                is TodayMessage.UndoFailed -> resources.getString(message.problem.message)
+            }
+            launch { snackbarHostState.showSnackbar(text) }
         }
     }
     UndoSnackbarEffect(
@@ -98,6 +110,8 @@ fun TodayScreen(
         onOpenUseSoon = onOpenUseSoon,
         leftovers = leftovers,
         onOpenItem = onOpenItem,
+        onEat = viewModel::onEat,
+        eatBusy = viewModel.busy,
         snackbarHostState = snackbarHostState,
         onFilter = viewModel::onFilter,
         onToggleExpanded = viewModel::onToggleExpanded,
@@ -123,6 +137,10 @@ internal fun TodayScreen(
     /** The Leftovers card's rows; empty hides it. */
     leftovers: List<LeftoverLine> = emptyList(),
     onOpenItem: (Long) -> Unit = {},
+    /** Eats a portion of the leftover with this id. */
+    onEat: (Long) -> Unit = {},
+    /** A portion is being eaten: the Eat buttons wait. */
+    eatBusy: Boolean = false,
     /** The top bar's History action (#173). */
     onOpenHistory: () -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
@@ -153,7 +171,7 @@ internal fun TodayScreen(
                     UseSoonCard(useSoon, onOpenUseSoon, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 }
                 if (leftovers.isNotEmpty()) {
-                    LeftoversCard(leftovers, onOpenItem, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+                    LeftoversCard(leftovers, onOpenItem, onEat, eatBusy, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 }
                 NoRecipes(onNewRecipe, Modifier.fillMaxWidth().weight(1f))
             }
@@ -167,7 +185,7 @@ internal fun TodayScreen(
                     item(key = "use-soon") { UseSoonCard(useSoon, onOpenUseSoon) }
                 }
                 if (leftovers.isNotEmpty()) {
-                    item(key = "leftovers") { LeftoversCard(leftovers, onOpenItem) }
+                    item(key = "leftovers") { LeftoversCard(leftovers, onOpenItem, onEat, eatBusy) }
                 }
                 whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe)
             }
