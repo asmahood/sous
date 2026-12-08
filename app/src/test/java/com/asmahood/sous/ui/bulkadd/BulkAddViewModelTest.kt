@@ -597,7 +597,7 @@ class BulkAddViewModelTest {
         assertNull(vm.reviewState.value.savedCount)
 
         vm.onUseByChange(salt.id, today.plusDays(10))
-        inventory.onAddItems = { AddItemsResult.Added(it.indices.map { i -> AddOutcome.NewBatch(i.toLong()) }) }
+        inventory.onAddItems = { AddItemsResult.Added(it.indices.map { i -> AddOutcome.NewBatch(i.toLong()) }, FakeInventoryRepository.ACTION_ID) }
         vm.saveAll()
         assertEquals(today.plusDays(10), inventory.batches.last()[1].useBy)
         assertEquals(2, vm.reviewState.value.savedCount)

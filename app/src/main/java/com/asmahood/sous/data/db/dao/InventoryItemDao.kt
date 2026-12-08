@@ -106,8 +106,15 @@ interface InventoryItemDao {
     @Query("SELECT * FROM inventory_item WHERE id = :id")
     suspend fun getById(id: Long): InventoryItemEntity?
 
+    /** Inserts [item]; a non-zero id is kept (undo recreates a deleted item under its id). */
     @Insert
     suspend fun insert(item: InventoryItemEntity): Long
+
+    @Query("SELECT EXISTS(SELECT 1 FROM meal WHERE id = :mealId)")
+    suspend fun mealExists(mealId: Long): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM recipe WHERE id = :recipeId)")
+    suspend fun recipeExists(recipeId: Long): Boolean
 
     @Update
     suspend fun update(item: InventoryItemEntity)

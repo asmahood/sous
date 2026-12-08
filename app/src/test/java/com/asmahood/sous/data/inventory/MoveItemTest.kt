@@ -75,7 +75,7 @@ class MoveItemTest {
 
         val result = f.repository.move(id, Location.FREEZER)
 
-        assertEquals(MoveResult.Moved(id, f.today.plusDays(270), wasPastUseBy = false), result)
+        assertEquals(MoveResult.Moved(id, f.today.plusDays(270), wasPastUseBy = false, actionId = ANY_ACTION), result.anyAction())
         assertEquals(
             before.copy(location = Location.FREEZER, useBy = f.today.plusDays(270), useByUserSet = false, frozenAt = f.now),
             f.item(id),
@@ -134,7 +134,7 @@ class MoveItemTest {
 
         val result = f.repository.move(id, Location.PANTRY, useBy = f.today.plusDays(1))
 
-        assertEquals(MoveResult.Moved(id, f.today.plusDays(1), wasPastUseBy = false), result)
+        assertEquals(MoveResult.Moved(id, f.today.plusDays(1), wasPastUseBy = false, actionId = ANY_ACTION), result.anyAction())
         val item = f.item(id)!!
         assertEquals(Location.PANTRY, item.location)
         assertEquals(f.today.plusDays(1), item.useBy)
@@ -147,7 +147,7 @@ class MoveItemTest {
 
         val result = f.repository.move(id, Location.FRIDGE)
 
-        assertEquals(MoveResult.Moved(id, null, wasPastUseBy = false), result)
+        assertEquals(MoveResult.Moved(id, null, wasPastUseBy = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id)!!.useBy)
     }
 
@@ -252,7 +252,7 @@ class MoveItemTest {
 
         val result = f.repository.move(id, Location.FRIDGE)
 
-        assertEquals(MoveResult.Moved(id, f.today.plusDays(365), wasPastUseBy = false), result)
+        assertEquals(MoveResult.Moved(id, f.today.plusDays(365), wasPastUseBy = false, actionId = ANY_ACTION), result.anyAction())
         assertEquals(Location.FRIDGE, f.item(id)!!.location)
         assertEquals(Level.LOW, f.item(id)!!.level)
         assertEquals(Level.LOW, f.events(id).last().levelAfter)
@@ -271,7 +271,7 @@ class MoveItemTest {
 
         val result = f.repository.move(id, Location.FRIDGE)
 
-        assertEquals(MoveResult.Moved(target, f.today.plusDays(10), wasPastUseBy = false), result)
+        assertEquals(MoveResult.Moved(target, f.today.plusDays(10), wasPastUseBy = false, actionId = ANY_ACTION), result.anyAction())
         assertNull(f.item(id))
         assertEquals(
             targetBefore.copy(level = Level.FULL, openedAt = openedEarlier),
@@ -308,7 +308,7 @@ class MoveItemTest {
 
         val result = f.repository.move(id, Location.FREEZER)
 
-        assertEquals(MoveResult.Moved(id, f.today.plusDays(RecipeDefaults.LEFTOVERS_FREEZER_DAYS.toLong()), false), result)
+        assertEquals(MoveResult.Moved(id, f.today.plusDays(RecipeDefaults.LEFTOVERS_FREEZER_DAYS.toLong()), false, actionId = ANY_ACTION), result.anyAction())
         val item = f.item(id)!!
         assertEquals(Location.FREEZER, item.location)
         assertEquals(f.now, item.frozenAt)

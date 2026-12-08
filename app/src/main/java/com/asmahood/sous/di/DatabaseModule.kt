@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.dao.CategoryDao
+import com.asmahood.sous.data.db.migration.ALL_MIGRATIONS
 import com.asmahood.sous.data.db.dao.CuisineDao
 import com.asmahood.sous.data.db.dao.IngredientAliasDao
 import com.asmahood.sous.data.db.dao.IngredientDao
@@ -29,6 +30,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): SousDatabase =
         Room.databaseBuilder(context, SousDatabase::class.java, SousDatabase.NAME)
+            .addMigrations(*ALL_MIGRATIONS)
             // Pre-release only: remove before 0.6.0 and ship real migrations from then on.
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()

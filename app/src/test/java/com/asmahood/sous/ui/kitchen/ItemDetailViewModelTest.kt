@@ -204,7 +204,7 @@ class ItemDetailViewModelTest {
     @Test
     fun `open one opens 1 and follows the split-off batch`() = runWithState {
         show(item(amount = 3.0))
-        inventory.onMarkOpened = { _, _ -> MarkOpenedResult.Opened(NEW_ID, today.plusDays(5), Location.FRIDGE) }
+        inventory.onMarkOpened = { _, _ -> MarkOpenedResult.Opened(NEW_ID, today.plusDays(5), Location.FRIDGE, FakeInventoryRepository.ACTION_ID) }
 
         viewModel.onMarkOpened()
 
@@ -220,7 +220,7 @@ class ItemDetailViewModelTest {
     @Test
     fun `mark opened opens the whole item`() = runWithState {
         show(item(ingredient = salsa, amount = 400.0, location = Location.FRIDGE))
-        inventory.onMarkOpened = { id, _ -> MarkOpenedResult.Opened(id, today.plusDays(14), movedTo = null) }
+        inventory.onMarkOpened = { id, _ -> MarkOpenedResult.Opened(id, today.plusDays(14), movedTo = null, FakeInventoryRepository.ACTION_ID) }
 
         viewModel.onMarkOpened()
 
@@ -273,7 +273,7 @@ class ItemDetailViewModelTest {
     @Test
     fun `the opened item survives a restart`() = runWithState {
         show(item(amount = 3.0))
-        inventory.onMarkOpened = { _, _ -> MarkOpenedResult.Opened(NEW_ID, today.plusDays(5), Location.FRIDGE) }
+        inventory.onMarkOpened = { _, _ -> MarkOpenedResult.Opened(NEW_ID, today.plusDays(5), Location.FRIDGE, FakeInventoryRepository.ACTION_ID) }
         viewModel.onMarkOpened()
 
         assertEquals(NEW_ID, savedState.get<Long>(ItemDetailViewModel.KEY_ITEM_ID))

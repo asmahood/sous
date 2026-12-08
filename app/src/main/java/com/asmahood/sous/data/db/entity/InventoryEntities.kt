@@ -70,16 +70,15 @@ data class InventoryItemEntity(
     @ColumnInfo(name = "frozen_at") val frozenAt: Instant?,
 )
 
-/** Append-only. Events outlive the item, ingredient and meal they mention. */
+/**
+ * Events outlive the item, ingredient and meal they mention. [inventoryItemId] has no foreign key
+ * (since schema version 2), so it keeps pointing at a deleted item: item ids are never reused, and
+ * undo recreates a deleted item under its id, which links its history back up. Events are only
+ * ever deleted by undoing their action.
+ */
 @Entity(
     tableName = "inventory_event",
     foreignKeys = [
-        ForeignKey(
-            entity = InventoryItemEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["inventory_item_id"],
-            onDelete = ForeignKey.SET_NULL,
-        ),
         ForeignKey(
             entity = IngredientEntity::class,
             parentColumns = ["id"],
@@ -104,6 +103,7 @@ data class InventoryEventEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     @ColumnInfo(name = "occurred_at") val occurredAt: Instant,
     val type: EventType,
+    /** Kept after the item is deleted; null only for events written before schema version 2 whose item was deleted. */
     @ColumnInfo(name = "inventory_item_id") val inventoryItemId: Long?,
     @ColumnInfo(name = "ingredient_id") val ingredientId: Long?,
     @ColumnInfo(name = "meal_id") val mealId: Long?,

@@ -1,0 +1,45 @@
+package com.asmahood.sous.data.db.migration
+
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/**
+ * Version 2 drops the foreign key from `inventory_event.inventory_item_id` to `inventory_item`, so
+ * events keep their item id after the item is deleted and undo can recreate it under that id.
+ * SQLite can't drop a foreign key in place, so the table is rebuilt: every row is copied and the
+ * id sequence is kept, so new events still get ids above every old one.
+ */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val seq = db.query("SELECT seq FROM sqlite_sequence WHERE name = 'inventory_event'")
+            .use { if (it.moveToFirst()) it.getLong(0) else null }
+        db.execSQL(
+            "CREATE TABLE `inventory_event_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`occurred_at` INTEGER NOT NULL, `type` TEXT NOT NULL, `inventory_item_id` INTEGER, " +
+                "`ingredient_id` INTEGER, `meal_id` INTEGER, `amount_delta` REAL, `level_after` TEXT, " +
+                "`location_from` TEXT, `location_to` TEXT, `discard_reason` TEXT, `was_use_soon` INTEGER NOT NULL, " +
+                "`item_snapshot` TEXT, `action_id` TEXT NOT NULL, " +
+                "FOREIGN KEY(`ingredient_id`) REFERENCES `ingredient`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , " +
+                "FOREIGN KEY(`meal_id`) REFERENCES `meal`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        )
+        val columns = "`id`, `occurred_at`, `type`, `inventory_item_id`, `ingredient_id`, `meal_id`, `amount_delta`, " +
+            "`level_after`, `location_from`, `location_to`, `discard_reason`, `was_use_soon`, `item_snapshot`, `action_id`"
+        db.execSQL("INSERT INTO `inventory_event_new` ($columns) SELECT $columns FROM `inventory_event`")
+        db.execSQL("DROP TABLE `inventory_event`")
+        db.execSQL("ALTER TABLE `inventory_event_new` RENAME TO `inventory_event`")
+        listOf("inventory_item_id", "ingredient_id", "meal_id", "action_id").forEach { column ->
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_inventory_event_$column` ON `inventory_event` (`$column`)")
+        }
+        if (seq != null) {
+            db.execSQL("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'inventory_event'", arrayOf<Any>(seq))
+            db.execSQL(
+                "INSERT INTO sqlite_sequence (name, seq) SELECT 'inventory_event', ? " +
+                    "WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'inventory_event')",
+                arrayOf<Any>(seq),
+            )
+        }
+    }
+}
+
+/** Every migration, oldest first, for the database builder. */
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2)

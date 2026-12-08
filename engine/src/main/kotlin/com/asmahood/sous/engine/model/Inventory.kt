@@ -74,14 +74,17 @@ data class InventoryItem(
 }
 
 /**
- * An append-only record of one inventory change. Events from one user action
- * share an [actionId], so the action can be undone as a whole.
+ * A record of one inventory change. Events from one user action share an
+ * [actionId], so the action can be undone as a whole; undoing it deletes them.
  */
 data class InventoryEvent(
     val id: Long = 0,
     val occurredAt: Instant,
     val type: EventType,
-    /** Null once the item has been deleted; the event is kept. */
+    /**
+     * The item the event is about, kept after the item is deleted (ids are never reused). Null only
+     * for old events whose item was deleted before events kept the id.
+     */
     val inventoryItemId: Long?,
     val ingredientId: Long? = null,
     val mealId: Long? = null,

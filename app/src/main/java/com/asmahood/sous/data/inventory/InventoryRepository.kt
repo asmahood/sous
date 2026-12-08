@@ -64,23 +64,27 @@ sealed interface AddProblem {
 }
 
 sealed interface AddItemResult {
-    data class Added(val outcome: AddOutcome) : AddItemResult
+    /** Saved as action [actionId], which [InventoryRepository.undo] takes. */
+    data class Added(val outcome: AddOutcome, val actionId: String) : AddItemResult
 
     /** Nothing was saved. */
     data class Invalid(val problem: AddProblem) : AddItemResult
 }
 
 sealed interface AddItemsResult {
-    /** Everything was saved; [outcomes] are in request order. */
-    data class Added(val outcomes: List<AddOutcome>) : AddItemsResult
+    /** Everything was saved as one action, [actionId]; [outcomes] are in request order. */
+    data class Added(val outcomes: List<AddOutcome>, val actionId: String) : AddItemsResult
 
     /** Nothing was saved. [problems] are keyed by index into the request list. */
     data class Invalid(val problems: Map<Int, AddProblem>) : AddItemsResult
 }
 
 sealed interface SetUseByResult {
-    /** The item now has the use-by, marked as set by the user. */
-    data object Updated : SetUseByResult
+    /**
+     * The item now has the use-by, marked as set by the user, saved as action [actionId]; null when
+     * it already had that user-set date and nothing was saved.
+     */
+    data class Updated(val actionId: String?) : SetUseByResult
 
     /** The item no longer exists; nothing was saved. */
     data object ItemNotFound : SetUseByResult
@@ -91,9 +95,10 @@ sealed interface MarkOpenedResult {
     /**
      * The opened item is [itemId], to use by [useBy]. [movedTo] is where it now is, or null if it
      * stayed where it was. [itemId] differs from the requested item when part of a batch was
-     * opened (a new batch) or a level item was merged into the one already at [movedTo].
+     * opened (a new batch) or a level item was merged into the one already at [movedTo]. Saved as
+     * action [actionId].
      */
-    data class Opened(val itemId: Long, val useBy: LocalDate, val movedTo: Location?) : MarkOpenedResult
+    data class Opened(val itemId: Long, val useBy: LocalDate, val movedTo: Location?, val actionId: String) : MarkOpenedResult
 
     /**
      * Opening doesn't change this item: its ingredient has no after-opening shelf life or never
@@ -112,9 +117,10 @@ sealed interface AdjustResult {
 
     /**
      * Saved (or nothing to change). [removed] is true when the batch reached zero and was deleted.
-     * [lowOnStock] is the item's ingredient after the change: see [isLowOnStock].
+     * [lowOnStock] is the item's ingredient after the change: see [isLowOnStock]. [actionId] is the
+     * saved action, or null when there was nothing to change.
      */
-    data class Updated(val itemId: Long, val removed: Boolean, val lowOnStock: Boolean) : AdjustResult
+    data class Updated(val itemId: Long, val removed: Boolean, val lowOnStock: Boolean, val actionId: String?) : AdjustResult
 
     /**
      * No known factor turns [unit] into the ingredient's [baseUnit]; the form asks once, saves the
@@ -133,9 +139,9 @@ sealed interface MoveResult {
      * part of it moved, or the level item already at the new location that it merged into.
      * [useBy] is that item's use-by (null when it never expires). [wasPastUseBy] is whether the
      * item was already past its use-by before the move, so the screen can warn that freezing
-     * won't make it safe.
+     * won't make it safe. Saved as action [actionId].
      */
-    data class Moved(val itemId: Long, val useBy: LocalDate?, val wasPastUseBy: Boolean) : MoveResult
+    data class Moved(val itemId: Long, val useBy: LocalDate?, val wasPastUseBy: Boolean, val actionId: String) : MoveResult
 
     /**
      * The item isn't usually stored at [location], so there is no use-by estimate; the screen asks
@@ -151,6 +157,21 @@ sealed interface MoveResult {
 
     /** The item no longer exists. Nothing was saved. */
     data object ItemNotFound : MoveResult
+}
+
+sealed interface UndoResult {
+
+    /** Every item the action touched is back as it was before, and the action's events are gone. */
+    data object Undone : UndoResult
+
+    /** No events have that action id: it is unknown or already undone. Nothing changed. */
+    data object NotFound : UndoResult
+
+    /**
+     * A later action changed one of the items this action touched, or an item it deleted can't be
+     * recreated because its ingredient is gone. Nothing changed.
+     */
+    data object Superseded : UndoResult
 }
 
 /** The single entry point for inventory reads and writes. */
@@ -324,4 +345,18 @@ interface InventoryRepository {
         unit: String? = null,
         useBy: LocalDate? = null,
     ): MoveResult
+
+    /**
+     * Undoes the action [actionId] (from a saved result) completely, in one transaction, using the
+     * item snapshots in its events: items it changed get their earlier values back, items it
+     * deleted are recreated under their original id (so screens, events and history that refer to
+     * them stay valid), and items it created (added batches, the new batch of a split) are
+     * deleted. Then the action's events are deleted, so an undone throw-out leaves no waste record
+     * and an undone action leaves no history.
+     *
+     * Only the latest change to an item can be undone: if any later action touched one of the
+     * items this action touched, nothing changes and the result is [UndoResult.Superseded].
+     * Actions on other items in between don't matter.
+     */
+    suspend fun undo(actionId: String): UndoResult
 }

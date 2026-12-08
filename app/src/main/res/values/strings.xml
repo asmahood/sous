@@ -297,6 +297,7 @@
     <string name="discard_changes_title">Discard changes?</string>
     <string name="action_discard">Discard</string>
     <string name="action_keep_editing">Keep editing</string>
+    <string name="action_undo">Undo</string>
 
     <string name="placeholder_coming_soon">Coming soon</string>
 

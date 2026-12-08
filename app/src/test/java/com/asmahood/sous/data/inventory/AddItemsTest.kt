@@ -34,7 +34,7 @@ class AddItemsTest {
         )
 
         val ids = listOf(f.chicken, f.garlic, f.oil).map { f.items(it).single().id }
-        assertEquals(AddItemsResult.Added(ids.map { AddOutcome.NewBatch(it) }), result)
+        assertEquals(AddItemsResult.Added(ids.map { AddOutcome.NewBatch(it) }, actionId = ANY_ACTION), result.anyAction())
         val events = ids.map { f.events(it).single() }
         assertEquals(1, events.map { it.actionId }.distinct().size)
         assertEquals(3, f.count("inventory_event"))
@@ -92,7 +92,7 @@ class AddItemsTest {
         )
 
         val item = f.items(f.oil).single()
-        assertEquals(AddItemsResult.Added(listOf(AddOutcome.NewBatch(item.id), AddOutcome.LevelUpdated(item.id))), result)
+        assertEquals(AddItemsResult.Added(listOf(AddOutcome.NewBatch(item.id), AddOutcome.LevelUpdated(item.id)), actionId = ANY_ACTION), result.anyAction())
         assertEquals(Level.FULL, item.level)
         assertEquals(2, f.events(item.id).size)
     }
