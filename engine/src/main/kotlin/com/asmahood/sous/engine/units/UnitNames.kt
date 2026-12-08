@@ -26,7 +26,7 @@ object UnitNames {
     ).flatMap { (symbol, names) -> (names + symbol).map { it to symbol } }.toMap()
 
     /** Plurals the suffix rules get wrong; "-ies" here are singulars in "-ie", not "-y". */
-    private val irregularPlurals = mapOf(
+    internal val irregularPlurals = mapOf(
         "leaves" to "leaf", "loaves" to "loaf", "halves" to "half",
         "cookies" to "cookie", "brownies" to "brownie", "smoothies" to "smoothie", "veggies" to "veggie",
     )

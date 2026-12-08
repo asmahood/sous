@@ -3,12 +3,15 @@ package com.asmahood.sous.engine.snapshot
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeIngredient
+import com.asmahood.sous.engine.units.ConversionResult
+import com.asmahood.sous.engine.units.UnitConverter
 import java.time.LocalDate
 
 /*
@@ -39,6 +42,25 @@ data class RecipeLine(
     val amount: LineAmount,
 ) {
     val optional: Boolean get() = line.optional
+
+    companion object {
+        /**
+         * Joins [line] with its [ingredient], converting its amount with the
+         * ingredient's own [units].
+         */
+        fun of(line: RecipeIngredient, ingredient: Ingredient, units: List<IngredientUnit>): RecipeLine {
+            require(line.ingredientId == ingredient.id) { "line ${line.id} is not for ingredient ${ingredient.id}" }
+            return RecipeLine(line, ingredient, amountOf(line, ingredient, units))
+        }
+
+        private fun amountOf(line: RecipeIngredient, ingredient: Ingredient, units: List<IngredientUnit>): LineAmount {
+            val amount = line.amount ?: return LineAmount.ToTaste
+            return when (val result = UnitConverter.toBase(amount, line.unit, ingredient, units)) {
+                is ConversionResult.Converted -> LineAmount.Base(result.amount, result.baseUnit)
+                is ConversionResult.NeedsConversion -> LineAmount.Unconverted(result.unit)
+            }
+        }
+    }
 }
 
 /** A planned meal with its COOK slot and its dishes. */
