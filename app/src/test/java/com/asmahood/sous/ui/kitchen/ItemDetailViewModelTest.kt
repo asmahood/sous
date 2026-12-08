@@ -1,6 +1,12 @@
 package com.asmahood.sous.ui.kitchen
 
 import android.database.sqlite.SQLiteException
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.data.inventory.ItemHistoryEvent
+import com.asmahood.sous.engine.model.EventType
+import com.asmahood.sous.engine.model.InventoryEvent
+import java.util.Locale
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.inventory.AdjustResult
@@ -1079,6 +1085,231 @@ class ItemDetailViewModelTest {
         viewModel.onSetLevel(Level.LOW)
         viewModel.onUndoDismissed()
         assertNull(loadedState.undo)
+    }
+
+    // History
+
+    private val resources = ApplicationProvider.getApplicationContext<Context>().resources
+    private var nextEventId = 1L
+
+    private fun snapshot(
+        ingredient: Ingredient? = chicken,
+        amount: Double? = 500.0,
+        level: Level? = null,
+        location: Location = Location.FRIDGE,
+        useBy: LocalDate? = today.plusDays(2),
+        id: Long = ITEM_ID,
+    ) = InventoryItem(
+        id = id,
+        kind = if (ingredient == null) InventoryKind.LEFTOVER else InventoryKind.INGREDIENT,
+        ingredientId = ingredient?.id,
+        mealId = if (ingredient == null) 9 else null,
+        name = if (ingredient == null) "Chili" else null,
+        location = location,
+        amount = amount,
+        level = level,
+        useBy = useBy,
+        addedAt = now,
+    )
+
+    private fun event(
+        type: EventType,
+        itemId: Long = ITEM_ID,
+        delta: Double? = null,
+        level: Level? = null,
+        from: Location? = null,
+        to: Location? = null,
+        reason: DiscardReason? = null,
+        before: InventoryItem? = null,
+        at: Instant = now,
+        action: String? = null,
+    ): InventoryEvent {
+        val id = nextEventId++
+        return InventoryEvent(
+            id = id,
+            occurredAt = at,
+            type = type,
+            inventoryItemId = itemId,
+            amountDelta = delta,
+            levelAfter = level,
+            locationFrom = from,
+            locationTo = to,
+            discardReason = reason,
+            itemSnapshot = before,
+            actionId = action ?: "action-$id",
+        )
+    }
+
+    private fun history(vararg events: ItemHistoryEvent, itemId: Long = ITEM_ID) {
+        inventory.history(itemId).value = events.toList()
+    }
+
+    private fun own(event: InventoryEvent, related: List<InventoryEvent> = emptyList(), inherited: Boolean = false) =
+        ItemHistoryEvent(event, related, inherited)
+
+    private val historyLines get() = loadedState.history.map { it.kind.text(resources, Locale.ENGLISH) }
+
+    @Test
+    fun `an exact batch's history says what each change did, newest first`() = runWithState {
+        show(item(ingredient = chicken, amount = 250.0, location = Location.FREEZER, useBy = today.plusDays(5)))
+        history(
+            own(event(EventType.ADD, delta = 500.0, to = Location.FRIDGE)),
+            own(event(EventType.USE, delta = -100.0, before = snapshot(amount = 500.0))),
+            own(event(EventType.ADJUST, delta = -100.0, before = snapshot(amount = 400.0))),
+            own(event(EventType.ADJUST, before = snapshot(amount = 300.0, useBy = today.plusDays(2)))),
+            own(event(EventType.DISCARD, delta = -50.0, reason = DiscardReason.SPOILED, before = snapshot(amount = 300.0, useBy = today.plusDays(5)))),
+            own(event(EventType.MOVE, from = Location.FRIDGE, to = Location.FREEZER, before = snapshot(amount = 250.0, useBy = today.plusDays(5)))),
+        )
+
+        assertEquals(
+            listOf(
+                "Moved from the fridge to the freezer",
+                "Thrown out 50 g · Spoiled",
+                "Use-by set to 12 Dec",
+                "Amount set to 300 g",
+                "Used 100 g",
+                "Added 500 g to the fridge",
+            ),
+            historyLines,
+        )
+        assertEquals(List(6) { today }, loadedState.history.map { it.date })
+        assertTrue(loadedState.history.none { it.inherited })
+    }
+
+    @Test
+    fun `using or throwing out the rest reads as all of it`() = runWithState {
+        show(item(ingredient = chicken, amount = 100.0))
+        history(
+            own(event(EventType.USE, delta = -100.0, before = snapshot(amount = 100.0))),
+            own(event(EventType.DISCARD, delta = -100.0, reason = DiscardReason.EXPIRED, before = snapshot(amount = 100.0))),
+        )
+
+        assertEquals(listOf("Thrown out · Expired", "Used all"), historyLines)
+        assertEquals(listOf(HistoryKind.ThrewOut(null, DiscardReason.EXPIRED), HistoryKind.UsedAll), loadedState.history.map { it.kind })
+    }
+
+    @Test
+    fun `a level item's history has levels, restocks, opening and merges`() = runWithState {
+        show(item(ingredient = soySauce, amount = null, level = Level.OUT, location = Location.FRIDGE))
+        val full = snapshot(ingredient = soySauce, amount = null, level = Level.FULL, location = Location.FRIDGE)
+        history(
+            own(event(EventType.ADD, level = Level.FULL, to = Location.FRIDGE)),
+            own(event(EventType.ADD, level = Level.FULL, to = Location.FRIDGE, before = full.copy(level = Level.LOW))),
+            own(event(EventType.ADJUST, level = Level.LOW, before = full)),
+            own(
+                event(EventType.ADJUST, level = Level.LOW, before = full.copy(level = Level.LOW), action = "merge"),
+                related = listOf(
+                    event(EventType.OPEN, itemId = NEW_ID, from = Location.PANTRY, to = Location.FRIDGE, before = full.copy(id = NEW_ID), action = "merge"),
+                ),
+            ),
+            own(event(EventType.OPEN, before = full.copy(location = Location.PANTRY), from = Location.PANTRY, to = Location.FRIDGE)),
+            own(event(EventType.OPEN, before = full)),
+            own(event(EventType.DISCARD, level = Level.OUT, reason = DiscardReason.OTHER, before = full.copy(level = Level.LOW))),
+        )
+
+        assertEquals(
+            listOf(
+                "Thrown out · Other",
+                "Opened",
+                "Opened and moved to the fridge",
+                "Opened and moved in from the pantry",
+                "Set to Low",
+                "Restocked · Full",
+                "Added at Full to the fridge",
+            ),
+            historyLines,
+        )
+    }
+
+    @Test
+    fun `a batch split off another reads as the split, after the other batch's earlier events`() = runWithState {
+        show(item(id = ITEM_ID, ingredient = chicken, amount = 200.0, location = Location.FREEZER))
+        val original = snapshot(id = NEW_ID, amount = 400.0)
+        history(
+            own(event(EventType.ADD, itemId = NEW_ID, delta = 500.0, to = Location.FRIDGE), inherited = true),
+            own(event(EventType.USE, itemId = NEW_ID, delta = -100.0, before = original.copy(amount = 500.0)), inherited = true),
+            own(
+                event(EventType.MOVE, delta = 200.0, from = Location.FRIDGE, to = Location.FREEZER, action = "split"),
+                related = listOf(event(EventType.ADJUST, itemId = NEW_ID, delta = -200.0, before = original, action = "split")),
+            ),
+        )
+
+        assertEquals(listOf("Moved 200 g from the fridge to the freezer", "Used 100 g", "Added 500 g to the fridge"), historyLines)
+        assertEquals(listOf(false, true, true), loadedState.history.map { it.inherited })
+    }
+
+    @Test
+    fun `the batch a part was split off says what went`() = runWithState {
+        show(item(amount = 2.0))
+        val batch = snapshot(ingredient = cans, amount = 3.0, location = Location.PANTRY)
+        history(
+            own(
+                event(EventType.ADJUST, delta = -1.0, before = batch, action = "open"),
+                related = listOf(event(EventType.OPEN, itemId = NEW_ID, delta = 1.0, from = Location.PANTRY, to = Location.FRIDGE, action = "open")),
+            ),
+            own(
+                event(EventType.ADJUST, delta = -1.0, before = batch.copy(amount = 2.0), action = "move"),
+                related = listOf(event(EventType.MOVE, itemId = NEW_ID + 1, delta = 1.0, from = Location.PANTRY, to = Location.FRIDGE, action = "move")),
+            ),
+        )
+
+        assertEquals(listOf("1 can moved to the fridge", "1 can opened and moved to the fridge"), historyLines)
+    }
+
+    @Test
+    fun `a part opened off a counted batch says so`() = runWithState {
+        show(item(amount = 1.0, location = Location.FRIDGE, opened = true))
+        history(own(event(EventType.OPEN, delta = 1.0, from = Location.PANTRY, to = Location.FRIDGE)))
+
+        assertEquals(listOf("Opened 1 can from the batch, moved to the fridge"), historyLines)
+    }
+
+    @Test
+    fun `a leftover's history is in portions`() = runWithState {
+        show(leftover())
+        val chili = snapshot(ingredient = null, amount = 3.0)
+        history(
+            own(event(EventType.DISCARD, delta = -1.0, reason = DiscardReason.EXPIRED, before = chili)),
+            own(event(EventType.MOVE, delta = 0.5, from = Location.FRIDGE, to = Location.FREEZER)),
+            own(event(EventType.EAT, delta = -1.5, before = chili.copy(amount = 2.0))),
+        )
+
+        assertEquals(listOf("Ate 1½ portions", "Moved ½ portion from the fridge to the freezer", "Thrown out 1 portion · Expired"), historyLines)
+    }
+
+    @Test
+    fun `the history is newest first by time, then by the order events were written`() = runWithState {
+        show(item(ingredient = chicken, amount = 350.0))
+        val earlier = now.minusSeconds(2 * 86_400)
+        history(
+            own(event(EventType.ADD, delta = 500.0, to = Location.FRIDGE, at = earlier)),
+            own(event(EventType.USE, delta = -100.0, before = snapshot(amount = 500.0))),
+            own(event(EventType.USE, delta = -50.0, before = snapshot(amount = 400.0))),
+        )
+
+        assertEquals(
+            listOf(
+                HistoryKind.UsedSome(HistoryAmount("50 g")),
+                HistoryKind.UsedSome(HistoryAmount("100 g")),
+                HistoryKind.Added(HistoryAmount("500 g"), null, Location.FRIDGE),
+            ),
+            loadedState.history.map { it.kind },
+        )
+        assertEquals(listOf(today, today, today.minusDays(2)), loadedState.history.map { it.date })
+    }
+
+    @Test
+    fun `the history follows the item when opening moves the screen to the opened part`() = runWithState {
+        show(item(amount = 3.0))
+        history(own(event(EventType.ADD, delta = 3.0, to = Location.PANTRY)))
+        assertEquals(listOf("Added 3 can to the pantry"), historyLines)
+
+        inventory.onMarkOpened = { _, _ -> MarkOpenedResult.Opened(NEW_ID, today.plusDays(5), Location.FRIDGE, FakeInventoryRepository.ACTION_ID) }
+        show(item(id = NEW_ID, amount = 1.0, location = Location.FRIDGE, opened = true), id = NEW_ID)
+        history(own(event(EventType.OPEN, itemId = NEW_ID, delta = 1.0, from = Location.PANTRY, to = Location.FRIDGE)), itemId = NEW_ID)
+        viewModel.onMarkOpened()
+
+        assertEquals(listOf("Opened 1 can from the batch, moved to the fridge"), historyLines)
     }
 
     private companion object {

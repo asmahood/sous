@@ -9,6 +9,7 @@ import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryItemDetail
 import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.data.inventory.ItemHistoryEvent
 import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.MoveResult
 import com.asmahood.sous.data.inventory.SetUseByResult
@@ -59,6 +60,9 @@ import kotlinx.coroutines.launch
  * It can be moved (#23): all or part of it to another location, with a use-by asked for where there
  * is no shelf life, and a warning first when it is past its use-by and going into the freezer. The
  * screen then follows the moved stock, and undoing the move returns to the item it started from.
+ *
+ * Its history (#22) lists what happened to it, newest first, from its inventory events; a batch
+ * split off another also lists that batch's events from before the split.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -143,19 +147,23 @@ class ItemDetailViewModel @Inject constructor(
 
     private val undo = MutableStateFlow<AdjustDone?>(null)
 
-    /** The item with its ingredient's own units, which the amount dialog offers with the global ones. */
-    private val itemWithUnits: Flow<Pair<InventoryItemDetail?, List<IngredientUnit>>> =
-        itemId.flatMapLatest { inventory.observeItem(it) }.flatMapLatest { detail ->
-            val ingredient = detail?.ingredient
-            if (ingredient == null) {
-                flowOf(detail to emptyList())
-            } else {
-                catalog.observeIngredient(ingredient.id).map { detail to it?.units.orEmpty() }
+    /**
+     * The item with its ingredient's own units, which the amount dialog offers with the global ones,
+     * and its history.
+     */
+    private val itemWithUnits: Flow<Triple<InventoryItemDetail?, List<IngredientUnit>, List<ItemHistoryEvent>>> =
+        itemId.flatMapLatest { id -> combine(inventory.observeItem(id), inventory.observeHistory(id), ::Pair) }
+            .flatMapLatest { (detail, history) ->
+                val ingredient = detail?.ingredient
+                if (ingredient == null) {
+                    flowOf(Triple(detail, emptyList(), history))
+                } else {
+                    catalog.observeIngredient(ingredient.id).map { Triple(detail, it?.units.orEmpty(), history) }
+                }
             }
-        }
 
     val uiState: StateFlow<ItemDetailUiState> =
-        combine(itemWithUnits, settings.settings, busy, dialogs, undo) { (detail, units), s, isBusy, (openDialog, throwOut, move), done ->
+        combine(itemWithUnits, settings.settings, busy, dialogs, undo) { (detail, units, history), s, isBusy, (openDialog, throwOut, move), done ->
             if (detail == null) {
                 ItemDetailUiState.Gone
             } else {
@@ -175,6 +183,7 @@ class ItemDetailViewModel @Inject constructor(
                         )
                     },
                     undo = done,
+                    history = historyEntries(history, detail.ingredient, detail.item, clock.zone),
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), ItemDetailUiState.Loading)
