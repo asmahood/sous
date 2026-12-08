@@ -29,10 +29,11 @@ import com.asmahood.sous.testing.HiltTestActivity
 import com.asmahood.sous.testing.registerHiltTestActivity
 import com.asmahood.sous.R
 import com.asmahood.sous.data.catalog.CatalogRepository
+import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.dao.CategoryDao
 import com.asmahood.sous.data.db.dao.IngredientDao
-import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.data.inventory.AddItemResult
@@ -98,6 +99,9 @@ class SousNavHostTest {
 
     @Inject
     lateinit var db: SousDatabase
+
+    @Inject
+    lateinit var kitchen: KitchenStateRepository
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
@@ -612,6 +616,48 @@ class SousNavHostTest {
         composeRule.runOnUiThread { navController.navigate(android.net.Uri.parse(CUISINES_AND_TAGS_DEEP_LINK)) }
 
         composeRule.onNode(title(R.string.title_cuisines_and_tags)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `debug builds open mark as cooked by deep link, and its undo shows where it returns`() {
+        val id = runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            val draft = RecipeDraft(
+                name = "Garlic chicken",
+                type = RecipeType.MAIN,
+                servings = 4,
+                lines = listOf(IngredientLineDraft("1 bulb garlic", garlic, 1.0, "bulb")),
+            )
+            val saved = (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
+            // The review reads the kitchen state, which follows the database a moment later.
+            kotlinx.coroutines.withTimeout(5_000) {
+                kitchen.state.first { state -> state?.snapshot?.recipe(saved) != null }
+            }
+            saved
+        }
+        composeRule.runOnUiThread {
+            navController.navigate(android.net.Uri.parse("$MARK_COOKED_DEEP_LINK?recipeId=$id&portions=2"))
+        }
+
+        waitForNode(title(R.string.cook_title))
+        assertEquals(MarkCooked(recipeId = id, portions = 2), navController.currentBackStackEntry?.toRoute<MarkCooked>())
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+        val confirm = hasText(string(R.string.cook_confirm)) and hasClickAction()
+        waitForNode(confirm)
+        composeRule.onNode(confirm).performClick()
+
+        waitForNode(hasText(string(R.string.cook_undo_msg, "Garlic chicken")))
+        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 5_000) { mealCount() == 1 }
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { mealCount() == 0 }
+    }
+
+    private fun mealCount(): Int = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM meal").use {
+        it.moveToFirst()
+        it.getInt(0)
     }
 
     /** An inventory item and its catalog ingredient. */

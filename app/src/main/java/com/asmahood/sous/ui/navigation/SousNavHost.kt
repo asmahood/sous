@@ -13,6 +13,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -41,6 +42,8 @@ import androidx.navigation.toRoute
 import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CatalogScreen
+import com.asmahood.sous.ui.cook.CookUndoEffect
+import com.asmahood.sous.ui.cook.MarkCookedScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.kitchen.AddItemScreen
@@ -80,9 +83,13 @@ fun SousNavHost(
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    val shellSnackbarHostState = remember { SnackbarHostState() }
+    CookUndoEffect(shellSnackbarHostState)
 
     Scaffold(
         modifier = modifier,
+        // The undo of a cook just marked, offered over whichever screen the review returned to.
+        snackbarHost = { SnackbarHost(shellSnackbarHostState) },
         // Screens own their top bars and insets; the shell only reserves room for the bottom bar.
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
@@ -314,6 +321,14 @@ fun SousNavHost(
                     viewModel = viewModel,
                 )
             }
+            // The Cooked it buttons (#167) open it; until then debug builds open it by deep link.
+            composable<MarkCooked>(deepLinks = debugDeepLinks<MarkCooked>(MARK_COOKED_DEEP_LINK)) {
+                MarkCookedScreen(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
+                    // Saved (the shell offers the undo), or the meal or recipe is gone.
+                    onDone = { navController.popBackStack() },
+                )
+            }
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
@@ -342,6 +357,12 @@ private fun SousBottomBar(currentDestination: NavDestination?, onSelect: (TopLev
 
 /** Opens Cuisines & tags in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags`. */
 internal const val CUISINES_AND_TAGS_DEEP_LINK = "sous://cuisines-tags"
+
+/**
+ * Opens the Mark as cooked review in debug builds: `adb shell am start -a android.intent.action.VIEW
+ * -d "sous://mark-cooked?recipeId=<id>&portions=<n>"` (or `?mealId=<id>` for a planned meal).
+ */
+internal const val MARK_COOKED_DEEP_LINK = "sous://mark-cooked"
 
 /**
  * Opens the library searched by ingredient: `adb shell am start -a android.intent.action.VIEW -d

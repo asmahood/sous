@@ -19,7 +19,6 @@ import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
-import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.shelflife.UseByStatus
@@ -27,6 +26,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -54,7 +54,8 @@ class OfflineCookRepository @Inject constructor(
         val settings = settingsRepository.settings.first()
 
         return db.withTransaction {
-            val now = clock.instant()
+            // As stored (epoch millis), so the meal and items kept for undo match their rows.
+            val now = clock.instant().truncatedTo(ChronoUnit.MILLIS)
             val today = LocalDate.now(clock)
 
             val plannedMeal = plan.mealId?.let { id ->
@@ -108,7 +109,7 @@ class OfflineCookRepository @Inject constructor(
                     )
                 }
                 requireLeftoversAllowed(request, newDishes)
-                val mealType = request.mealType ?: defaultMealType(LocalTime.now(clock), settings.dinnerTime)
+                val mealType = request.mealType ?: defaultCookMealType(LocalTime.now(clock), settings.dinnerTime)
                 if (!madeAhead) {
                     cookDao.getSlot(today, mealType)?.let { slot ->
                         return@withTransaction MarkCookedResult.SlotTaken(today, mealType, slot.kind, slot.mealId)
@@ -334,19 +335,10 @@ class OfflineCookRepository @Inject constructor(
         /** Recipe types that, cooked on their own, are a made-ahead batch rather than a meal. */
         private val MADE_AHEAD_TYPES = setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE)
 
-        /** Hours before dinner time from which an unplanned cook counts as dinner. */
-        private const val DINNER_WINDOW_HOURS = 3L
-
         fun roleOf(type: RecipeType): DishRole = when (type) {
             RecipeType.MAIN -> DishRole.MAIN
             RecipeType.SIDE -> DishRole.SIDE
             RecipeType.SPICE_RUB, RecipeType.MARINADE -> DishRole.SEASONING
-        }
-
-        /** Lunch before [dinnerTime] minus 3 hours, else dinner. */
-        fun defaultMealType(now: LocalTime, dinnerTime: LocalTime): MealType {
-            val cutoff = dinnerTime.minusHours(DINNER_WINDOW_HOURS)
-            return if (cutoff < dinnerTime && now < cutoff) MealType.LUNCH else MealType.DINNER
         }
     }
 }
