@@ -447,6 +447,34 @@
     <string name="item_detail_msg_set_level">%1$s set to %2$s</string>
     <!-- %1$s is the message above, %2$s the name ("Milk"). -->
     <string name="item_detail_msg_running_low">%1$s. %2$s is running low.</string>
+    <string name="item_detail_thrown_out">Thrown out</string>
+    <string name="item_detail_throw_out">Throw out</string>
+    <string name="item_detail_throw_out_all">All</string>
+    <string name="item_detail_throw_out_some">Some</string>
+    <string name="item_detail_throw_out_amount">Amount thrown out</string>
+    <string name="item_detail_throw_out_portions">Portions thrown out</string>
+    <string name="item_detail_throw_out_level_hint">It will be set to Out.</string>
+    <string name="item_detail_throw_out_reason">Reason</string>
+    <string name="item_detail_reason_expired">Expired</string>
+    <string name="item_detail_reason_spoiled">Spoiled</string>
+    <string name="item_detail_reason_other">Other</string>
+    <!-- Ends a throw-out Undo message, in parentheses. -->
+    <string name="item_detail_msg_reason_expired">expired</string>
+    <string name="item_detail_msg_reason_spoiled">spoiled</string>
+    <string name="item_detail_msg_reason_other">other</string>
+    <!-- %1$s is the amount ("200 g", "2 portions"), %2$s the name mid-sentence ("chicken"), %3$s the reason ("spoiled"). -->
+    <string name="item_detail_msg_threw_out_some">Threw out %1$s of %2$s (%3$s)</string>
+    <!-- When the unit is the item itself: %1$s is the amount ("2 carrot"), %2$s the reason. -->
+    <string name="item_detail_msg_threw_out_count">Threw out %1$s (%2$s)</string>
+    <!-- %1$s is the name mid-sentence ("chicken"), %2$s the reason ("expired"). -->
+    <string name="item_detail_msg_threw_out_all">Threw out all %1$s (%2$s)</string>
+    <!-- A level item, now Out: %1$s is the name mid-sentence ("olive oil"), %2$s the reason. -->
+    <string name="item_detail_msg_threw_out_level">Threw out %1$s (%2$s)</string>
+    <!-- %s is the portions ("1", "1½"). -->
+    <plurals name="item_detail_portions_amount">
+        <item quantity="one">%s portion</item>
+        <item quantity="other">%s portions</item>
+    </plurals>
     <string name="undo_msg_already_undone">Already undone</string>
     <string name="undo_msg_superseded">Can’t undo: the item has changed since</string>
     <string name="undo_msg_failed">Couldn’t undo. Try again.</string>

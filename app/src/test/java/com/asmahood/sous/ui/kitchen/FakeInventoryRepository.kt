@@ -114,7 +114,10 @@ class FakeInventoryRepository : InventoryRepository {
     val adjusts = mutableListOf<Adjust>()
 
     /** The result of each adjust call; throw from it to fail the save. */
-    var onAdjust: (Adjust) -> AdjustResult = { AdjustResult.Updated(it.itemId, removed = it is Adjust.UseAll, lowOnStock = false, actionId = ACTION_ID) }
+    var onAdjust: (Adjust) -> AdjustResult = {
+        val removed = it is Adjust.UseAll || (it is Adjust.ThrowOut && it.amount == null)
+        AdjustResult.Updated(it.itemId, removed = removed, lowOnStock = false, actionId = ACTION_ID)
+    }
 
     private fun adjust(call: Adjust): AdjustResult {
         adjusts += call
@@ -125,6 +128,8 @@ class FakeInventoryRepository : InventoryRepository {
     override suspend fun useSome(itemId: Long, amount: Double, unit: String?): AdjustResult = adjust(Adjust.UseSome(itemId, amount, unit))
     override suspend fun useAll(itemId: Long): AdjustResult = adjust(Adjust.UseAll(itemId))
     override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = adjust(Adjust.SetLevel(itemId, level))
+    override suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double?, unit: String?): AdjustResult =
+        adjust(Adjust.ThrowOut(itemId, reason, amount, unit))
 
     /** One adjust call. */
     sealed interface Adjust {
@@ -134,11 +139,10 @@ class FakeInventoryRepository : InventoryRepository {
         data class UseSome(override val itemId: Long, val amount: Double, val unit: String?) : Adjust
         data class UseAll(override val itemId: Long) : Adjust
         data class SetLevel(override val itemId: Long, val level: Level) : Adjust
+        data class ThrowOut(override val itemId: Long, val reason: DiscardReason, val amount: Double?, val unit: String?) : Adjust
     }
 
     // Not used by these screens yet.
-    override suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double?, unit: String?): AdjustResult = unused()
-
     override suspend fun move(itemId: Long, to: Location, amount: Double?, unit: String?, useBy: LocalDate?): MoveResult =
         unused()
 

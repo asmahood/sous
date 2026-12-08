@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.UndoResult
+import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.ui.components.UndoableAction
 import java.util.Locale
 
@@ -46,6 +47,21 @@ internal fun AdjustDone.toUndoable(resources: Resources, locale: Locale): Undoab
         AdjustAction.UsedAll -> resources.getString(R.string.item_detail_msg_used_all, inSentence)
         is AdjustAction.SetAmount -> resources.getString(R.string.item_detail_msg_set_amount, name, a.amount)
         is AdjustAction.SetLevel -> resources.getString(R.string.item_detail_msg_set_level, name, resources.getString(a.level.label))
+        is AdjustAction.ThrewOut -> {
+            val reason = resources.getString(a.reason.messageLabel)
+            when {
+                a.level -> resources.getString(R.string.item_detail_msg_threw_out_level, inSentence, reason)
+                a.amount == null -> resources.getString(R.string.item_detail_msg_threw_out_all, inSentence, reason)
+                a.portions != null -> resources.getString(
+                    R.string.item_detail_msg_threw_out_some,
+                    resources.getQuantityString(R.plurals.item_detail_portions_amount, if (a.portions <= 1.0) 1 else 2, a.amount),
+                    inSentence,
+                    reason,
+                )
+                a.namesItem -> resources.getString(R.string.item_detail_msg_threw_out_count, a.amount, reason)
+                else -> resources.getString(R.string.item_detail_msg_threw_out_some, a.amount, inSentence, reason)
+            }
+        }
     }
     val message = if (lowOnStock) resources.getString(R.string.item_detail_msg_running_low, text, name) else text
     return UndoableAction(message, actionId)
@@ -59,3 +75,19 @@ internal fun nameInSentence(name: String, locale: Locale): String {
     if (name.length < 2 || !name[0].isUpperCase() || !name[1].isLowerCase()) return name
     return name.substring(0, 1).lowercase(locale) + name.substring(1)
 }
+
+/** A throw-out reason as the Throw out dialog offers it. */
+internal val DiscardReason.label: Int
+    @StringRes get() = when (this) {
+        DiscardReason.EXPIRED -> R.string.item_detail_reason_expired
+        DiscardReason.SPOILED -> R.string.item_detail_reason_spoiled
+        DiscardReason.OTHER -> R.string.item_detail_reason_other
+    }
+
+/** A throw-out reason as its Undo message ends: "expired". */
+private val DiscardReason.messageLabel: Int
+    @StringRes get() = when (this) {
+        DiscardReason.EXPIRED -> R.string.item_detail_msg_reason_expired
+        DiscardReason.SPOILED -> R.string.item_detail_msg_reason_spoiled
+        DiscardReason.OTHER -> R.string.item_detail_msg_reason_other
+    }

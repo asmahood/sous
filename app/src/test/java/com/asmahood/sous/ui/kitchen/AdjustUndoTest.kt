@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.kitchen
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.ui.components.UndoableAction
 import java.util.Locale
@@ -31,6 +32,30 @@ class AdjustUndoTest {
     @Test
     fun `an amount counted in the item itself doesn't name it twice`() {
         assertEquals("Used 2 carrot", message(AdjustAction.UsedSome("2 carrot", namesItem = true), name = "Carrot").message)
+    }
+
+    @Test
+    fun `a throw-out reads as what was thrown out and why`() {
+        val chicken = "Chicken"
+        assertEquals("Threw out 200 g of chicken (spoiled)", message(AdjustAction.ThrewOut("200 g", DiscardReason.SPOILED), name = chicken).message)
+        assertEquals("Threw out all chicken (expired)", message(AdjustAction.ThrewOut(null, DiscardReason.EXPIRED), name = chicken).message)
+        assertEquals("Threw out 2 carrot (other)", message(AdjustAction.ThrewOut("2 carrot", DiscardReason.OTHER, namesItem = true), name = "Carrot").message)
+        assertEquals("Threw out olive oil (expired)", message(AdjustAction.ThrewOut(null, DiscardReason.EXPIRED, level = true), name = "Olive oil").message)
+        assertEquals(
+            "Threw out olive oil (spoiled). Olive oil is running low.",
+            message(AdjustAction.ThrewOut(null, DiscardReason.SPOILED, level = true), name = "Olive oil", low = true).message,
+        )
+    }
+
+    @Test
+    fun `a leftover's portions are counted`() {
+        fun portions(amount: String, value: Double) =
+            message(AdjustAction.ThrewOut(amount, DiscardReason.SPOILED, portions = value), name = "Chili").message
+        assertEquals("Threw out 1 portion of chili (spoiled)", portions("1", 1.0))
+        assertEquals("Threw out 2 portions of chili (spoiled)", portions("2", 2.0))
+        assertEquals("Threw out ½ portion of chili (spoiled)", portions("½", 0.5))
+        assertEquals("Threw out 1½ portions of chili (spoiled)", portions("1½", 1.5))
+        assertEquals("Threw out all chili (other)", message(AdjustAction.ThrewOut(null, DiscardReason.OTHER), name = "Chili").message)
     }
 
     @Test

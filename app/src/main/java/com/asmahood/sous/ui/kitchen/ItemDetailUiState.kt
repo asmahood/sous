@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.kitchen
 
+import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import java.time.LocalDate
@@ -15,17 +16,23 @@ sealed interface ItemDetailUiState {
         val item: ItemDetailView,
         /** True while a change is being saved, so a second tap can't repeat it. */
         val busy: Boolean = false,
-        /** How the item's amount or level can be changed; null when it can't (leftovers). */
+        /** How the item's amount, level or portions can be changed; null when it can't (prepared items). */
         val adjust: AdjustOptions? = null,
         /** The open Edit amount or Used some dialog, if any. */
         val dialog: AmountDialog? = null,
+        /** The open Throw out dialog, if any. */
+        val throwOut: ThrowOutDialog? = null,
         /** The latest saved change, offered for undo until the snackbar goes. */
         val undo: AdjustDone? = null,
     ) : ItemDetailUiState
 }
 
-/** How an ingredient item's stock can be changed on the item screen. */
+/** How an item's stock can be changed on the item screen. */
 sealed interface AdjustOptions {
+
+    /** Whether it can be thrown out: anything but a level item that is already Out. */
+    val canThrowOut: Boolean get() = this !is AtLevel || level != Level.OUT
+
     /** An exact batch: edit the amount, Used some, Used all. */
     data class Exact(
         /** The batch's amount in base units. */
@@ -38,6 +45,29 @@ sealed interface AdjustOptions {
 
     /** A level item: Full, Low or Out in one tap. */
     data class AtLevel(val level: Level) : AdjustOptions
+
+    /** A leftover: only thrown out, all or some of its [portions]. */
+    data class Leftover(val portions: Double) : AdjustOptions
+}
+
+/** The Throw out dialog as entered. */
+data class ThrowOutDialog(
+    /** All of it; otherwise [amount] in [unit] (portions for a leftover). Level items are always whole. */
+    val whole: Boolean = true,
+    val amount: String = "",
+    /** Null is a plain count, or portions for a leftover. */
+    val unit: String? = null,
+    /** Null until one is picked: Expired is preselected for an item past its use-by. */
+    val reason: DiscardReason? = null,
+    /** The unit couldn't be converted when saving; [unconvertibleUnit] was the one sent. */
+    val conversionFailed: Boolean = false,
+    val unconvertibleUnit: String? = null,
+) {
+    /** The amount typed when it is positive, else null. */
+    val parsedAmount: Double?
+        get() = amount.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+
+    val canConfirm: Boolean get() = reason != null && (whole || parsedAmount != null)
 }
 
 /** Which amount dialog is open. */
@@ -91,6 +121,19 @@ sealed interface AdjustAction {
     data class SetAmount(val amount: String) : AdjustAction
 
     data class SetLevel(val level: Level) : AdjustAction
+
+    /**
+     * Threw out [amount] ("200 g") for [reason]; all of it when [amount] is null, or a level item
+     * (set to Out) when [level]. [namesItem] as for [UsedSome]; [portions] is set for part of a
+     * leftover, whose [amount] is the portions ("1½").
+     */
+    data class ThrewOut(
+        val amount: String?,
+        val reason: DiscardReason,
+        val namesItem: Boolean = false,
+        val portions: Double? = null,
+        val level: Boolean = false,
+    ) : AdjustAction
 }
 
 /** One inventory item as the item screen shows it. */
