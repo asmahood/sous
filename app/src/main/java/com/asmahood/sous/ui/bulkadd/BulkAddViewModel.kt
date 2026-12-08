@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.bulkadd
 
 import android.database.sqlite.SQLiteException
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,7 @@ import com.asmahood.sous.data.inventory.AddItemsResult
 import com.asmahood.sous.data.inventory.AddProblem
 import com.asmahood.sous.data.inventory.AddQuantity
 import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.data.setup.SetupRepository
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.IngredientUnit
@@ -25,6 +27,7 @@ import com.asmahood.sous.ui.kitchen.baseUnitName
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.kitchen.parseAmount
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
@@ -63,6 +66,8 @@ import kotlinx.serialization.json.Json
  * - [saveAll] adds every row in one [InventoryRepository.addItems], use-by dates estimated as if
  *   bought today; problems land on their rows.
  * - Ticks and edits are kept across search, filters, rotation and process death.
+ * - Opened from the first-launch welcome, the starter staples are ticked once the catalog has
+ *   loaded (once: not again after rotation or process death), and a successful save completes setup.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -70,8 +75,12 @@ class BulkAddViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val catalog: CatalogRepository,
     private val inventory: InventoryRepository,
+    private val setup: SetupRepository,
     private val clock: Clock,
 ) : ViewModel() {
+
+    /** Opened from the first-launch welcome (the [com.asmahood.sous.ui.navigation.BulkAdd] route's argument). */
+    private val firstLaunch: Boolean = savedStateHandle.get<Boolean>(KEY_FIRST_LAUNCH) ?: false
 
     /** The search field's text, as Compose state so the field updates synchronously while typing. */
     var query by mutableStateOf("")
@@ -96,6 +105,17 @@ class BulkAddViewModel @Inject constructor(
         catalog.observeCatalog().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val latestCatalog: List<CategoryWithIngredients> get() = catalogState.value.orEmpty()
+
+    init {
+        if (firstLaunch && savedStateHandle.get<Boolean>(KEY_STAPLES_PRETICKED) != true) {
+            viewModelScope.launch {
+                // On a fresh install the seed may still be merging; it lands in one transaction.
+                catalogState.filterNotNull().first { groups -> groups.any { it.ingredients.isNotEmpty() } }
+                tickStarterStaples()
+                savedStateHandle[KEY_STAPLES_PRETICKED] = true
+            }
+        }
+    }
 
     private val _messages = Channel<BulkAddMessage>(Channel.BUFFERED)
 
@@ -231,11 +251,16 @@ class BulkAddViewModel @Inject constructor(
 
     /** Ticks the starter staples in the catalog that aren't ticked yet, keeping existing ticks. */
     fun onStarterStaples() {
+        _messages.trySend(BulkAddMessage.StaplesTicked(tickStarterStaples()))
+    }
+
+    /** Ticks the starter staples in the catalog that aren't ticked yet; returns how many. */
+    private fun tickStarterStaples(): Int {
         val bySeedKey = latestCatalog.flatMap { it.ingredients }.filter { it.seedKey != null }.associateBy { it.seedKey }
         val staples = STARTER_STAPLE_SEED_KEYS.mapNotNull { bySeedKey[it] }
         val new = staples.filter { it.id !in ticks.value }
         setTicks { ticked -> ticked + new.map { it.id to stepFor(it) } }
-        _messages.trySend(BulkAddMessage.StaplesTicked(new.size))
+        return new.size
     }
 
     /**
@@ -300,6 +325,7 @@ class BulkAddViewModel @Inject constructor(
             try {
                 when (val result = inventory.addItems(rows.map { it.toAdd() })) {
                     is AddItemsResult.Added -> {
+                        if (firstLaunch) completeSetup()
                         saving.value = SaveState(savedCount = result.outcomes.size)
                         return@launch
                     }
@@ -309,6 +335,15 @@ class BulkAddViewModel @Inject constructor(
                 _reviewMessages.send(BulkAddReviewMessage.SaveFailed)
             }
             saving.value = SaveState()
+        }
+    }
+
+    private suspend fun completeSetup() {
+        try {
+            setup.completeSetup()
+        } catch (e: IOException) {
+            // The items are saved, so the next launch finds them and skips the welcome anyway.
+            Log.e(TAG, "Couldn't save that setup is complete", e)
         }
     }
 
@@ -409,6 +444,11 @@ class BulkAddViewModel @Inject constructor(
         private const val KEY_IDS = "bulk_add_ticked_ids"
         private const val KEY_AMOUNTS = "bulk_add_ticked_amounts"
         private const val KEY_EDITS = "bulk_add_review_edits"
+        private const val KEY_STAPLES_PRETICKED = "bulk_add_staples_preticked"
+        private const val TAG = "BulkAddViewModel"
+
+        /** The route's argument, as Navigation puts it in the graph entry's saved state. */
+        internal const val KEY_FIRST_LAUNCH = "firstLaunch"
 
         /** The stepper's step and starting amount: 1 of a counted ingredient, 100 g or 100 ml. */
         internal fun stepFor(ingredient: Ingredient): Double = when (ingredient.baseUnit) {

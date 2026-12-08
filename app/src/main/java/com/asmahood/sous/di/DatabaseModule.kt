@@ -12,6 +12,7 @@ import com.asmahood.sous.data.db.dao.IngredientSearchDao
 import com.asmahood.sous.data.db.dao.IngredientUnitDao
 import com.asmahood.sous.data.seed.AssetSeedFile
 import com.asmahood.sous.data.seed.SeedDatabase
+import com.asmahood.sous.data.setup.UserDataDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -52,6 +53,9 @@ object DatabaseModule {
 
     @Provides
     fun provideCuisineDao(db: SousDatabase): CuisineDao = db.cuisineDao()
+
+    @Provides
+    fun provideUserDataDao(db: SousDatabase): UserDataDao = db.userDataDao()
 
     @Provides
     @Singleton

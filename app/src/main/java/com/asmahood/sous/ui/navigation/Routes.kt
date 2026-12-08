@@ -43,8 +43,13 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object AddItem
 
-/** Bulk add's navigation graph: browse, then review. Its screens share one view model. */
-@Serializable data object BulkAdd
+/**
+ * Bulk add's navigation graph: browse, then review. Its screens share one view model.
+ *
+ * @param firstLaunch opened from the first-launch welcome: the starter staples start ticked, and
+ *   saving completes setup and lands on the Kitchen tab.
+ */
+@Serializable data class BulkAdd(val firstLaunch: Boolean = false)
 
 @Serializable data object BulkAddBrowse
 
