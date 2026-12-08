@@ -13,6 +13,7 @@ import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.SetUseByResult
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.shelflife.OpenedEstimate
@@ -48,8 +49,9 @@ import kotlinx.coroutines.launch
  * already where it moves to; either way the screen then follows the opened item.
  *
  * Its stock can be changed (#22 AC1, AC2): an exact batch's amount edited, some or all of it used;
- * a level item set to Full, Low or Out. Each saved change is offered for undo (AC5); a change that
- * removes the item closes the screen and hands its undo to the Kitchen tab.
+ * a level item set to Full, Low or Out. Any item but a prepared one can be thrown out (AC3): all or
+ * part of a batch or leftover, a level item whole, for a reason. Each saved change is offered for
+ * undo (AC5); a change that removes the item closes the screen and hands its undo to the Kitchen tab.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -85,6 +87,22 @@ class ItemDetailViewModel @Inject constructor(
         }
     }
 
+    /** The open Throw out dialog; saved like the amount dialog. */
+    private val throwOutConversion = MutableStateFlow<ConversionFailure?>(null)
+    private val throwOutEntry = combine(
+        savedStateHandle.getStateFlow(KEY_THROW_OUT_OPEN, false),
+        savedStateHandle.getStateFlow(KEY_THROW_OUT_WHOLE, true),
+        savedStateHandle.getStateFlow(KEY_THROW_OUT_AMOUNT, ""),
+        savedStateHandle.getStateFlow<String?>(KEY_THROW_OUT_UNIT, null),
+        savedStateHandle.getStateFlow<String?>(KEY_THROW_OUT_REASON, null),
+    ) { open, whole, amount, unit, reason ->
+        if (open) ThrowOutDialog(whole, amount, unit, DiscardReason.entries.firstOrNull { it.name == reason }) else null
+    }
+    private val throwOutDialog = combine(throwOutEntry, throwOutConversion) { entry, failure ->
+        entry?.copy(conversionFailed = failure != null, unconvertibleUnit = failure?.unit)
+    }
+    private val dialogs = combine(dialog, throwOutDialog) { amount, throwOut -> amount to throwOut }
+
     private val undo = MutableStateFlow<AdjustDone?>(null)
 
     /** The item with its ingredient's own units, which the amount dialog offers with the global ones. */
@@ -99,7 +117,7 @@ class ItemDetailViewModel @Inject constructor(
         }
 
     val uiState: StateFlow<ItemDetailUiState> =
-        combine(itemWithUnits, settings.settings, busy, dialog, undo) { (detail, units), s, isBusy, openDialog, done ->
+        combine(itemWithUnits, settings.settings, busy, dialogs, undo) { (detail, units), s, isBusy, (openDialog, throwOut), done ->
             if (detail == null) {
                 ItemDetailUiState.Gone
             } else {
@@ -109,6 +127,7 @@ class ItemDetailViewModel @Inject constructor(
                     busy = isBusy,
                     adjust = adjust,
                     dialog = openDialog.takeIf { adjust is AdjustOptions.Exact },
+                    throwOut = throwOut.takeIf { adjust?.canThrowOut == true },
                     undo = done,
                 )
             }
@@ -203,6 +222,69 @@ class ItemDetailViewModel @Inject constructor(
         adjust(loaded.item.name) { inventory.setLevel(loaded.item.itemId, level) to AdjustAction.SetLevel(level) }
     }
 
+    // ---- Throw out (#22 AC3) -----------------------------------------------------------------------
+
+    /** Opens Throw out: all of it, with Expired picked when the item is past its use-by. */
+    fun onThrowOut() {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        val options = loaded.adjust ?: return
+        if (!options.canThrowOut) return
+        val pastUseBy = loaded.item.useBy?.isBefore(today()) == true
+        savedStateHandle[KEY_THROW_OUT_WHOLE] = true
+        savedStateHandle[KEY_THROW_OUT_AMOUNT] = ""
+        savedStateHandle[KEY_THROW_OUT_UNIT] = (options as? AdjustOptions.Exact)?.units?.firstOrNull()
+        savedStateHandle[KEY_THROW_OUT_REASON] = if (pastUseBy) DiscardReason.EXPIRED.name else null
+        throwOutConversion.value = null
+        savedStateHandle[KEY_THROW_OUT_OPEN] = true
+    }
+
+    /** All of it, or some (exact batches and leftovers only). */
+    fun onThrowOutWholeChange(whole: Boolean) {
+        savedStateHandle[KEY_THROW_OUT_WHOLE] = whole
+    }
+
+    fun onThrowOutAmountChange(text: String) {
+        savedStateHandle[KEY_THROW_OUT_AMOUNT] = text.filter { it.isDigit() || it == '.' || it == ',' }.take(MAX_AMOUNT_LENGTH)
+    }
+
+    fun onThrowOutUnitChange(unit: String?) {
+        savedStateHandle[KEY_THROW_OUT_UNIT] = unit
+        throwOutConversion.value = null
+    }
+
+    fun onThrowOutReasonChange(reason: DiscardReason) {
+        savedStateHandle[KEY_THROW_OUT_REASON] = reason.name
+    }
+
+    fun onThrowOutDismiss() {
+        savedStateHandle[KEY_THROW_OUT_OPEN] = false
+        throwOutConversion.value = null
+    }
+
+    /** Throws out all or the amount entered for the reason picked. */
+    fun onThrowOutConfirm() {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        val dialog = loaded.throwOut ?: return
+        if (!dialog.canConfirm) return
+        val reason = dialog.reason ?: return
+        val options = loaded.adjust ?: return
+        val itemId = loaded.item.itemId
+        val whole = dialog.whole || options is AdjustOptions.AtLevel
+        val amount = if (whole) null else dialog.parsedAmount ?: return
+        val action = when {
+            options is AdjustOptions.AtLevel -> AdjustAction.ThrewOut(null, reason, level = true)
+            amount == null -> AdjustAction.ThrewOut(null, reason)
+            options is AdjustOptions.Leftover -> AdjustAction.ThrewOut(UnitFormatter.format(amount, null), reason, portions = amount)
+            else -> AdjustAction.ThrewOut(
+                UnitFormatter.format(amount, dialog.unit),
+                reason,
+                namesItem = dialog.unit != null && UnitNames.normalise(dialog.unit) == UnitNames.normalise(loaded.item.name),
+            )
+        }
+        val unit = if (amount != null && options is AdjustOptions.Exact) dialog.unit else null
+        adjust(loaded.item.name) { inventory.throwOut(itemId, reason, amount, unit) to action }
+    }
+
     // ---- Undo (#22 AC5) ----------------------------------------------------------------------------
 
     /** Undoes [actionId]; says so when it can't. */
@@ -231,6 +313,7 @@ class ItemDetailViewModel @Inject constructor(
         when (result) {
             is AdjustResult.Updated -> {
                 onDialogDismiss()
+                onThrowOutDismiss()
                 val actionId = result.actionId ?: return@write
                 val done = AdjustDone(action, name, result.lowOnStock, actionId)
                 if (result.removed) {
@@ -241,11 +324,18 @@ class ItemDetailViewModel @Inject constructor(
                 }
             }
             // The ingredient's units changed since the dialog opened; it now offers the current ones.
-            is AdjustResult.NeedsConversion -> dialogConversion.value = ConversionFailure(
-                (uiState.value as? ItemDetailUiState.Loaded)?.dialog?.unit,
-            )
+            is AdjustResult.NeedsConversion -> {
+                val loaded = uiState.value as? ItemDetailUiState.Loaded
+                val throwOut = loaded?.throwOut
+                if (throwOut != null) {
+                    throwOutConversion.value = ConversionFailure(throwOut.unit)
+                } else {
+                    dialogConversion.value = ConversionFailure(loaded?.dialog?.unit)
+                }
+            }
             AdjustResult.ItemNotFound -> {
                 onDialogDismiss()
+                onThrowOutDismiss()
                 _messages.send(ItemDetailMessage.ItemGone)
             }
         }
@@ -274,12 +364,18 @@ class ItemDetailViewModel @Inject constructor(
         const val KEY_DIALOG_KIND = "amount_dialog_kind"
         const val KEY_DIALOG_AMOUNT = "amount_dialog_amount"
         const val KEY_DIALOG_UNIT = "amount_dialog_unit"
+        const val KEY_THROW_OUT_OPEN = "throw_out_open"
+        const val KEY_THROW_OUT_WHOLE = "throw_out_whole"
+        const val KEY_THROW_OUT_AMOUNT = "throw_out_amount"
+        const val KEY_THROW_OUT_UNIT = "throw_out_unit"
+        const val KEY_THROW_OUT_REASON = "throw_out_reason"
         const val MAX_AMOUNT_LENGTH = 9
     }
 }
 
-/** How the item's stock can be changed: exact ingredient batches and level items; null for leftovers. */
+/** How the item's stock can be changed: exact ingredient batches, level items and leftovers; null for prepared items. */
 internal fun InventoryItemDetail.adjustOptions(units: List<IngredientUnit>): AdjustOptions? {
+    if (item.kind == InventoryKind.LEFTOVER) return AdjustOptions.Leftover(item.amount ?: 0.0)
     val ingredient = ingredient ?: return null
     if (item.kind != InventoryKind.INGREDIENT) return null
     val level = item.level

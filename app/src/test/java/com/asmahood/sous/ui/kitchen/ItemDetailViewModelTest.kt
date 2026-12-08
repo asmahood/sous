@@ -10,6 +10,7 @@ import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.SetUseByResult
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
+import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.InventoryItem
@@ -311,12 +312,12 @@ class ItemDetailViewModelTest {
     }
 
     @Test
-    fun `a level item offers its level, a leftover nothing`() = runWithState {
+    fun `a level item offers its level, a leftover its portions`() = runWithState {
         show(item(ingredient = soySauce, amount = null, level = Level.LOW))
         assertEquals(AdjustOptions.AtLevel(Level.LOW), loadedState.adjust)
 
         show(leftover())
-        assertNull(loadedState.adjust)
+        assertEquals(AdjustOptions.Leftover(1.5), loadedState.adjust)
     }
 
     @Test
@@ -493,6 +494,228 @@ class ItemDetailViewModelTest {
 
         assertEquals(AmountDialogKind.USE_SOME.name, savedState.get<String>(ItemDetailViewModel.KEY_DIALOG_KIND))
         assertEquals("40", savedState.get<String>(ItemDetailViewModel.KEY_DIALOG_AMOUNT))
+    }
+
+    // ---- Throw out --------------------------------------------------------------------------------
+
+    @Test
+    fun `everything but an Out level item and a prepared item can be thrown out`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        assertTrue(loadedState.adjust!!.canThrowOut)
+        show(item(ingredient = soySauce, amount = null, level = Level.LOW))
+        assertTrue(loadedState.adjust!!.canThrowOut)
+        show(leftover())
+        assertTrue(loadedState.adjust!!.canThrowOut)
+
+        show(item(ingredient = soySauce, amount = null, level = Level.OUT))
+        assertFalse(loadedState.adjust!!.canThrowOut)
+        viewModel.onThrowOut()
+        assertNull(loadedState.throwOut)
+
+        val prepared = leftover().let { it.copy(item = it.item.copy(kind = InventoryKind.PREPARED, mealId = null, recipeId = 3, amount = null, level = Level.FULL)) }
+        show(prepared)
+        assertNull(loadedState.adjust)
+        viewModel.onThrowOut()
+        assertNull(loadedState.throwOut)
+    }
+
+    @Test
+    fun `throw out opens for all of it with Expired picked only when past its use-by`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0, useBy = today.minusDays(1)))
+        viewModel.onThrowOut()
+        assertEquals(ThrowOutDialog(whole = true, amount = "", unit = "ml", reason = DiscardReason.EXPIRED), loadedState.throwOut)
+        viewModel.onThrowOutDismiss()
+
+        // The use-by is the last good day.
+        show(item(ingredient = salsa, amount = 100.0, useBy = today))
+        viewModel.onThrowOut()
+        assertEquals(ThrowOutDialog(whole = true, amount = "", unit = "ml", reason = null), loadedState.throwOut)
+        assertFalse(loadedState.throwOut!!.canConfirm)
+        viewModel.onThrowOutDismiss()
+
+        show(item(ingredient = vinegar, amount = null, level = Level.FULL, useBy = null))
+        viewModel.onThrowOut()
+        assertNull(loadedState.throwOut!!.reason)
+    }
+
+    @Test
+    fun `throw out needs a reason, and some needs an amount`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        viewModel.onThrowOut()
+        viewModel.onThrowOutConfirm()
+        assertTrue(inventory.adjusts.isEmpty())
+
+        viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
+        assertTrue(loadedState.throwOut!!.canConfirm)
+        viewModel.onThrowOutWholeChange(false)
+        assertFalse(loadedState.throwOut!!.canConfirm)
+        viewModel.onThrowOutAmountChange("0")
+        assertFalse(loadedState.throwOut!!.canConfirm)
+        viewModel.onThrowOutConfirm()
+        assertTrue(inventory.adjusts.isEmpty())
+        viewModel.onThrowOutAmountChange("2,5")
+        assertTrue(loadedState.throwOut!!.canConfirm)
+    }
+
+    @Test
+    fun `throwing out all removes the item and hands its undo back`() = runWithState {
+        show(item(ingredient = chicken, amount = 500.0))
+        viewModel.onThrowOut()
+        viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
+        viewModel.onThrowOutConfirm()
+
+        assertEquals(listOf(Adjust.ThrowOut(ITEM_ID, DiscardReason.SPOILED, null, null)), inventory.adjusts)
+        assertNull(loadedState.throwOut)
+        assertNull(loadedState.undo)
+        assertEquals(
+            listOf(
+                ItemDetailMessage.Removed(
+                    AdjustDone(AdjustAction.ThrewOut(null, DiscardReason.SPOILED), "Chicken thigh", false, FakeInventoryRepository.ACTION_ID),
+                ),
+            ),
+            messages,
+        )
+    }
+
+    @Test
+    fun `throwing out some sends the amount and unit and offers its undo here`() = runWithState {
+        show(item(ingredient = chicken, amount = 500.0))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = true, actionId = "toss-1") }
+        viewModel.onThrowOut()
+        viewModel.onThrowOutWholeChange(false)
+        viewModel.onThrowOutAmountChange("0.2")
+        viewModel.onThrowOutUnitChange("kg")
+        viewModel.onThrowOutReasonChange(DiscardReason.OTHER)
+        viewModel.onThrowOutConfirm()
+
+        assertEquals(listOf(Adjust.ThrowOut(ITEM_ID, DiscardReason.OTHER, 0.2, "kg")), inventory.adjusts)
+        assertNull(loadedState.throwOut)
+        assertEquals(AdjustDone(AdjustAction.ThrewOut("200 g", DiscardReason.OTHER), "Chicken thigh", true, "toss-1"), loadedState.undo)
+    }
+
+    @Test
+    fun `throwing out some in the item's own count unit names it once`() = runWithState {
+        val carrot = cans.copy(id = 6, name = "Carrot", eachUnitName = "carrot")
+        show(item(ingredient = carrot, amount = 6.0))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = false, actionId = "toss-2") }
+        viewModel.onThrowOut()
+        viewModel.onThrowOutWholeChange(false)
+        viewModel.onThrowOutAmountChange("2")
+        viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
+        viewModel.onThrowOutConfirm()
+
+        assertEquals(AdjustAction.ThrewOut("2 carrot", DiscardReason.SPOILED, namesItem = true), loadedState.undo?.action)
+    }
+
+    @Test
+    fun `throwing out some that empties the batch hands its undo back`() = runWithState {
+        show(item(ingredient = chicken, amount = 200.0))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = true, lowOnStock = false, actionId = "toss-3") }
+        viewModel.onThrowOut()
+        viewModel.onThrowOutWholeChange(false)
+        viewModel.onThrowOutAmountChange("250")
+        viewModel.onThrowOutReasonChange(DiscardReason.EXPIRED)
+        viewModel.onThrowOutConfirm()
+
+        assertEquals(
+            listOf(ItemDetailMessage.Removed(AdjustDone(AdjustAction.ThrewOut("250 g", DiscardReason.EXPIRED), "Chicken thigh", false, "toss-3"))),
+            messages,
+        )
+    }
+
+    @Test
+    fun `a level item is thrown out whole and stays, offering its undo here`() = runWithState {
+        show(item(ingredient = soySauce, amount = null, level = Level.LOW))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = false, actionId = "toss-4") }
+        viewModel.onThrowOut()
+        // Ignored for a level item: it is always thrown out whole.
+        viewModel.onThrowOutWholeChange(false)
+        viewModel.onThrowOutAmountChange("5")
+        viewModel.onThrowOutReasonChange(DiscardReason.EXPIRED)
+        viewModel.onThrowOutConfirm()
+
+        assertEquals(listOf(Adjust.ThrowOut(ITEM_ID, DiscardReason.EXPIRED, null, null)), inventory.adjusts)
+        assertEquals(AdjustDone(AdjustAction.ThrewOut(null, DiscardReason.EXPIRED, level = true), "Soy sauce", false, "toss-4"), loadedState.undo)
+    }
+
+    @Test
+    fun `a leftover is thrown out in portions, without a unit`() = runWithState {
+        show(leftover())
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = false, actionId = "toss-5") }
+        viewModel.onThrowOut()
+        assertNull(loadedState.throwOut!!.unit)
+        viewModel.onThrowOutWholeChange(false)
+        viewModel.onThrowOutAmountChange("1")
+        viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
+        viewModel.onThrowOutConfirm()
+
+        assertEquals(listOf(Adjust.ThrowOut(ITEM_ID, DiscardReason.SPOILED, 1.0, null)), inventory.adjusts)
+        assertEquals(AdjustDone(AdjustAction.ThrewOut("1", DiscardReason.SPOILED, portions = 1.0), "Chili", false, "toss-5"), loadedState.undo)
+    }
+
+    @Test
+    fun `throwing out all of a leftover removes it`() = runWithState {
+        show(leftover())
+        viewModel.onThrowOut()
+        viewModel.onThrowOutReasonChange(DiscardReason.OTHER)
+        viewModel.onThrowOutConfirm()
+
+        assertEquals(listOf(Adjust.ThrowOut(ITEM_ID, DiscardReason.OTHER, null, null)), inventory.adjusts)
+        assertEquals(
+            listOf(ItemDetailMessage.Removed(AdjustDone(AdjustAction.ThrewOut(null, DiscardReason.OTHER), "Chili", false, FakeInventoryRepository.ACTION_ID))),
+            messages,
+        )
+    }
+
+    @Test
+    fun `a throw-out unit that no longer converts keeps the dialog open with the unit in error`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        inventory.onAdjust = { AdjustResult.NeedsConversion("cup", BaseUnit.MILLILITRE) }
+        viewModel.onThrowOut()
+        viewModel.onThrowOutWholeChange(false)
+        viewModel.onThrowOutAmountChange("1")
+        viewModel.onThrowOutUnitChange("cup")
+        viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
+        viewModel.onThrowOutConfirm()
+
+        assertEquals(
+            ThrowOutDialog(false, "1", "cup", DiscardReason.SPOILED, conversionFailed = true, unconvertibleUnit = "cup"),
+            loadedState.throwOut,
+        )
+        assertNull(loadedState.undo)
+
+        viewModel.onThrowOutUnitChange("ml")
+        assertFalse(loadedState.throwOut!!.conversionFailed)
+    }
+
+    @Test
+    fun `throwing out an item that's gone closes the dialog and says so`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        inventory.onAdjust = { AdjustResult.ItemNotFound }
+        viewModel.onThrowOut()
+        viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
+        viewModel.onThrowOutConfirm()
+
+        assertNull(loadedState.throwOut)
+        assertEquals(listOf(ItemDetailMessage.ItemGone), messages)
+    }
+
+    @Test
+    fun `the open throw-out dialog survives a restart`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        viewModel.onThrowOut()
+        viewModel.onThrowOutWholeChange(false)
+        viewModel.onThrowOutAmountChange("40")
+        viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
+
+        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC))
+        val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
+        show(item(ingredient = salsa, amount = 100.0))
+        assertEquals(
+            ThrowOutDialog(false, "40", "ml", DiscardReason.SPOILED),
+            (restored.uiState.value as ItemDetailUiState.Loaded).throwOut,
+        )
+        collector.cancel()
     }
 
     // ---- Undo ------------------------------------------------------------------------------------

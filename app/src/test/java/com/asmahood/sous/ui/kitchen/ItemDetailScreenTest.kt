@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -11,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByLabel
@@ -56,6 +59,11 @@ class ItemDetailScreenTest {
                         onSetLevel = { calls += "level $it" },
                         onDialogConfirm = { calls += "confirm" },
                         onDialogDismiss = { calls += "dismiss" },
+                        onThrowOut = { calls += "throw out" },
+                        onThrowOutWholeChange = { calls += "whole $it" },
+                        onThrowOutReasonChange = { calls += "reason $it" },
+                        onThrowOutConfirm = { calls += "throw out confirm" },
+                        onThrowOutDismiss = { calls += "throw out dismiss" },
                     ),
                 )
             }
@@ -226,5 +234,60 @@ class ItemDetailScreenTest {
         show(ItemDetailUiState.Loaded(item(), adjust = exact, dialog = AmountDialog(AmountDialogKind.EDIT_AMOUNT, "", "can")))
 
         composeRule.onNodeWithText(context.getString(R.string.action_save)).assertIsNotEnabled()
+    }
+
+    private fun thrownOutButton() = composeRule.onNodeWithText(context.getString(R.string.item_detail_thrown_out))
+
+    @Test
+    fun `an exact batch can be thrown out`() {
+        show(ItemDetailUiState.Loaded(item(), adjust = exact))
+        thrownOutButton().performScrollTo().performClick()
+        assertEquals(listOf("throw out"), calls)
+    }
+
+    @Test
+    fun `a level item can be thrown out until it is Out`() {
+        val level = item().copy(quantity = Quantity.AtLevel(Level.LOW), openAction = null)
+        show(ItemDetailUiState.Loaded(level, adjust = AdjustOptions.AtLevel(Level.OUT)))
+        thrownOutButton().assertDoesNotExist()
+    }
+
+    @Test
+    fun `a leftover can be thrown out`() {
+        val chili = item().copy(name = "Chili", isLeftover = true, quantity = null, portions = "2", openAction = null)
+        show(ItemDetailUiState.Loaded(chili, adjust = AdjustOptions.Leftover(2.0)))
+        thrownOutButton().performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_used_some)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `throw out asks all or some and why, with the amount only for some`() {
+        show(ItemDetailUiState.Loaded(item(), adjust = exact, throwOut = ThrowOutDialog(reason = DiscardReason.EXPIRED)))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_throw_out_amount)).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_reason_expired)).assertIsSelected()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_throw_out_some)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_reason_spoiled)).performClick()
+        composeRule.onNode(hasText(context.getString(R.string.item_detail_throw_out)) and hasClickAction()).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.action_cancel)).performClick()
+
+        assertEquals(listOf("whole false", "reason SPOILED", "throw out confirm", "throw out dismiss"), calls)
+    }
+
+    @Test
+    fun `some shows the amount, and throw out needs a reason`() {
+        show(ItemDetailUiState.Loaded(item(), adjust = exact, throwOut = ThrowOutDialog(whole = false, unit = "can")))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_throw_out_amount)).assertIsDisplayed()
+        composeRule.onNode(hasText(context.getString(R.string.item_detail_throw_out)) and hasClickAction()).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a level item is thrown out whole`() {
+        val level = item().copy(quantity = Quantity.AtLevel(Level.LOW), openAction = null)
+        show(ItemDetailUiState.Loaded(level, adjust = AdjustOptions.AtLevel(Level.LOW), throwOut = ThrowOutDialog()))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_throw_out_level_hint)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_throw_out_some)).assertDoesNotExist()
     }
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,11 +16,16 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -41,12 +47,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByLabel
@@ -63,7 +72,7 @@ import kotlinx.coroutines.launch
 
 /**
  * One inventory item: its details and use-by, with Edit use-by, Mark opened and the stock changes
- * (edit amount, Used some, Used all, Full / Low / Out), each offered for undo. A change that removes
+ * (edit amount, Used some, Used all, Full / Low / Out, Thrown out), each offered for undo. A change that removes
  * the item calls [onRemoved] with its undo, for the screen it returns to.
  */
 @Composable
@@ -123,6 +132,13 @@ fun ItemDetailScreen(
             onDialogUnitChange = viewModel::onDialogUnitChange,
             onDialogConfirm = viewModel::onDialogConfirm,
             onDialogDismiss = viewModel::onDialogDismiss,
+            onThrowOut = viewModel::onThrowOut,
+            onThrowOutWholeChange = viewModel::onThrowOutWholeChange,
+            onThrowOutAmountChange = viewModel::onThrowOutAmountChange,
+            onThrowOutUnitChange = viewModel::onThrowOutUnitChange,
+            onThrowOutReasonChange = viewModel::onThrowOutReasonChange,
+            onThrowOutConfirm = viewModel::onThrowOutConfirm,
+            onThrowOutDismiss = viewModel::onThrowOutDismiss,
         ),
     )
 }
@@ -137,6 +153,13 @@ internal class AdjustCallbacks(
     val onDialogUnitChange: (String?) -> Unit = {},
     val onDialogConfirm: () -> Unit = {},
     val onDialogDismiss: () -> Unit = {},
+    val onThrowOut: () -> Unit = {},
+    val onThrowOutWholeChange: (Boolean) -> Unit = {},
+    val onThrowOutAmountChange: (String) -> Unit = {},
+    val onThrowOutUnitChange: (String?) -> Unit = {},
+    val onThrowOutReasonChange: (DiscardReason) -> Unit = {},
+    val onThrowOutConfirm: () -> Unit = {},
+    val onThrowOutDismiss: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -195,6 +218,11 @@ internal fun ItemDetailScreen(
                 val exact = state.adjust as? AdjustOptions.Exact
                 if (dialog != null && exact != null) {
                     AmountEntryDialog(dialog, exact, busy = state.busy, callbacks = adjust)
+                }
+                val throwOut = state.throwOut
+                val options = state.adjust
+                if (throwOut != null && options != null) {
+                    ThrowOutEntryDialog(throwOut, options, busy = state.busy, callbacks = adjust)
                 }
             }
         }
@@ -261,8 +289,8 @@ private fun ItemDetailContent(
             item.openedOn?.let { DetailRow(stringResource(R.string.item_detail_opened), it.format(mediumDate)) }
         }
 
-        // Item actions, one block: Used some / Used all, then Mark opened. Move (#141) and Thrown
-        // out (#140) go in a second row of two under Used some / Used all.
+        // Item actions, one block: Used some / Used all, then Thrown out, then Mark opened. Move
+        // (#141) goes beside Thrown out, making the second row two.
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -274,6 +302,13 @@ private fun ItemDetailContent(
                     }
                     FilledTonalButton(onClick = adjust.onUseAll, enabled = !busy, modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.item_detail_used_all))
+                    }
+                }
+            }
+            if (adjustOptions?.canThrowOut == true) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = adjust.onThrowOut, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.item_detail_thrown_out))
                     }
                 }
             }
@@ -335,6 +370,87 @@ private fun AmountEntryDialog(dialog: AmountDialog, options: AdjustOptions.Exact
             TextButton(onClick = callbacks.onDialogDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
+}
+
+/**
+ * Throw out: all or some of an exact batch (any unit it converts from) or a leftover (portions), or a
+ * level item whole; and why.
+ */
+@Composable
+private fun ThrowOutEntryDialog(dialog: ThrowOutDialog, options: AdjustOptions, busy: Boolean, callbacks: AdjustCallbacks) {
+    AlertDialog(
+        onDismissRequest = callbacks.onThrowOutDismiss,
+        title = { Text(stringResource(R.string.item_detail_throw_out)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (options is AdjustOptions.AtLevel) {
+                    Text(stringResource(R.string.item_detail_throw_out_level_hint))
+                } else {
+                    WholeChoice(whole = dialog.whole, onSelect = callbacks.onThrowOutWholeChange)
+                    if (!dialog.whole) {
+                        when (options) {
+                            is AdjustOptions.Exact -> AmountUnitFields(
+                                amount = dialog.amount,
+                                unit = dialog.unit,
+                                units = options.units,
+                                baseUnitName = options.baseUnitName,
+                                onAmountChange = callbacks.onThrowOutAmountChange,
+                                onUnitChange = callbacks.onThrowOutUnitChange,
+                                conversionFailed = dialog.conversionFailed,
+                                unconvertibleUnit = dialog.unconvertibleUnit,
+                                amountLabel = stringResource(R.string.item_detail_throw_out_amount),
+                            )
+                            else -> OutlinedTextField(
+                                value = dialog.amount,
+                                onValueChange = callbacks.onThrowOutAmountChange,
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.item_detail_throw_out_portions)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.item_detail_throw_out_reason),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DiscardReason.entries.forEach { reason ->
+                        FilterChip(
+                            selected = dialog.reason == reason,
+                            onClick = { callbacks.onThrowOutReasonChange(reason) },
+                            label = { Text(stringResource(reason.label)) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = callbacks.onThrowOutConfirm, enabled = dialog.canConfirm && !busy) {
+                Text(stringResource(R.string.item_detail_throw_out))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = callbacks.onThrowOutDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+/** All / Some. */
+@Composable
+private fun WholeChoice(whole: Boolean, onSelect: (Boolean) -> Unit) {
+    val choices = listOf(true to R.string.item_detail_throw_out_all, false to R.string.item_detail_throw_out_some)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        choices.forEachIndexed { index, (value, label) ->
+            SegmentedButton(
+                selected = whole == value,
+                onClick = { onSelect(value) },
+                shape = SegmentedButtonDefaults.itemShape(index, choices.size),
+            ) { Text(stringResource(label)) }
+        }
+    }
 }
 
 /** The use-by, relative to today and in full, with whether the user set it and an edit button. */
@@ -447,6 +563,24 @@ private fun ItemDetailUsedSomePreview() {
                 previewItem().copy(name = "Milk", quantity = Quantity.Amount("1 l"), openAction = null),
                 adjust = AdjustOptions.Exact(1000.0, listOf("ml", "l", "cup"), "ml"),
                 dialog = AmountDialog(AmountDialogKind.USE_SOME, "200", "ml"),
+            ),
+            previewToday,
+            {},
+            {},
+            {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun ItemDetailThrowOutPreview() {
+    SousTheme {
+        ItemDetailScreen(
+            ItemDetailUiState.Loaded(
+                previewItem(daysLeft = -1).copy(name = "Chicken thighs", quantity = Quantity.Amount("500 g"), openAction = null),
+                adjust = AdjustOptions.Exact(500.0, listOf("g", "kg"), "g"),
+                throwOut = ThrowOutDialog(whole = false, amount = "200", unit = "g", reason = DiscardReason.EXPIRED),
             ),
             previewToday,
             {},

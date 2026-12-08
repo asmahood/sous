@@ -449,6 +449,34 @@ class SousNavHostTest {
     }
 
     @Test
+    fun `throwing out all returns to the kitchen, whose snackbar undoes it`() {
+        runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            inventory.addItem(InventoryAdd(garlic, Location.PANTRY, AddQuantity.Exact(2.0, null)))
+        }
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        val row = hasText("Garlic") and hasClickAction()
+        waitForNode(row)
+        composeRule.onNode(row).performClick()
+        val thrownOut = hasText(string(R.string.item_detail_thrown_out)) and hasClickAction()
+        waitForNode(thrownOut)
+        composeRule.onNode(thrownOut).performScrollTo().performClick()
+        composeRule.onNodeWithText(string(R.string.item_detail_reason_spoiled)).performClick()
+        composeRule.onNode(hasText(string(R.string.item_detail_throw_out)) and hasClickAction()).performClick()
+
+        // Back on the Kitchen tab without the item, offering the undo.
+        waitForNode(hasText("Threw out all garlic (spoiled)", substring = true))
+        assertEquals(true, navController.currentDestination?.hasRoute<KitchenHome>())
+        composeRule.waitUntil(timeoutMillis = 5_000) { composeRule.onAllNodes(row).fetchSemanticsNodes().isEmpty() }
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+
+        waitForNode(row)
+        composeRule.onNodeWithText("Threw out all garlic", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `saving an item returns to the kitchen, which lists it`() {
         runBlocking {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
