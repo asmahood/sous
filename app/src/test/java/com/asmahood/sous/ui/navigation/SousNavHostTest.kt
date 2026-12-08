@@ -37,7 +37,6 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Rating
 import java.time.LocalDate
 import com.asmahood.sous.data.catalog.CatalogRepository
-import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.dao.CategoryDao
