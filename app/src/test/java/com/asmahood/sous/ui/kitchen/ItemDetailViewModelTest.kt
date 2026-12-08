@@ -2,11 +2,16 @@ package com.asmahood.sous.ui.kitchen
 
 import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.catalog.IngredientDetail
+import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryItemDetail
+import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.SetUseByResult
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Category
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
@@ -16,6 +21,8 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.catalog.FakeCatalogRepository
+import com.asmahood.sous.ui.kitchen.FakeInventoryRepository.Adjust
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -42,10 +49,11 @@ class ItemDetailViewModelTest {
     private val now = Instant.parse("2026-12-07T18:00:00Z")
     private val today = LocalDate.of(2026, 12, 7)
     private val inventory = FakeInventoryRepository()
+    private val catalog = FakeCatalogRepository()
     private val settings = FakeSettingsRepository()
     private val savedState = SavedStateHandle(mapOf("itemId" to ITEM_ID))
     private val viewModel by lazy {
-        ItemDetailViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
+        ItemDetailViewModel(savedState, inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC))
     }
     private val messages = mutableListOf<ItemDetailMessage>()
 
@@ -277,6 +285,255 @@ class ItemDetailViewModelTest {
         viewModel.onMarkOpened()
 
         assertEquals(NEW_ID, savedState.get<Long>(ItemDetailViewModel.KEY_ITEM_ID))
+    }
+
+    // ---- Adjust ----------------------------------------------------------------------------------
+
+    private val loadedState get() = viewModel.uiState.value as ItemDetailUiState.Loaded
+
+    private val dairy = Category(1, "Dairy", 1, TrackingMode.EXACT, BaseUnit.MILLILITRE, Location.FRIDGE)
+
+    private fun withUnits(ingredient: Ingredient, vararg units: IngredientUnit) {
+        catalog.details.value += ingredient.id to IngredientDetail(ingredient, dairy, emptyList(), units.toList())
+    }
+
+    @Test
+    fun `an exact batch offers its convertible units, base unit first, with its own units`() = runWithState {
+        withUnits(salsa, IngredientUnit(1, salsa.id, "jar", 250.0))
+        show(item(ingredient = salsa, amount = 500.0))
+
+        val options = loadedState.adjust as AdjustOptions.Exact
+        assertEquals(500.0, options.amount, 0.0)
+        assertEquals("ml", options.baseUnitName)
+        assertEquals("ml", options.units.first())
+        assertTrue("l" in options.units && "cup" in options.units && "jar" in options.units)
+        assertFalse("g" in options.units)
+    }
+
+    @Test
+    fun `a level item offers its level, a leftover nothing`() = runWithState {
+        show(item(ingredient = soySauce, amount = null, level = Level.LOW))
+        assertEquals(AdjustOptions.AtLevel(Level.LOW), loadedState.adjust)
+
+        show(leftover())
+        assertNull(loadedState.adjust)
+    }
+
+    @Test
+    fun `edit amount opens prefilled in the base unit and saves the amount and unit entered`() = runWithState {
+        show(item(ingredient = salsa, amount = 750.0))
+        viewModel.onEditAmount()
+        assertEquals(AmountDialog(AmountDialogKind.EDIT_AMOUNT, "750", "ml"), loadedState.dialog)
+
+        viewModel.onDialogAmountChange("0,5")
+        viewModel.onDialogUnitChange("l")
+        viewModel.onDialogConfirm()
+
+        assertEquals(listOf(Adjust.SetAmount(ITEM_ID, 0.5, "l")), inventory.adjusts)
+        assertNull(loadedState.dialog)
+        assertEquals(
+            AdjustDone(AdjustAction.SetAmount("500 ml"), "Salsa", lowOnStock = false, actionId = FakeInventoryRepository.ACTION_ID),
+            loadedState.undo,
+        )
+    }
+
+    @Test
+    fun `edit amount takes 0, used some doesn't`() = runWithState {
+        show(item(ingredient = salsa, amount = 750.0))
+        viewModel.onEditAmount()
+        viewModel.onDialogAmountChange("0")
+        assertTrue(loadedState.dialog!!.canConfirm)
+
+        viewModel.onDialogDismiss()
+        viewModel.onUseSome()
+        viewModel.onDialogAmountChange("0")
+        assertFalse(loadedState.dialog!!.canConfirm)
+        viewModel.onDialogConfirm()
+        assertTrue(inventory.adjusts.isEmpty())
+    }
+
+    @Test
+    fun `used some takes the amount off and offers its undo, saying when it's running low`() = runWithState {
+        show(item(ingredient = salsa, amount = 750.0))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = true, actionId = "use-1") }
+        viewModel.onUseSome()
+        assertEquals(AmountDialog(AmountDialogKind.USE_SOME, "", "ml"), loadedState.dialog)
+
+        viewModel.onDialogAmountChange("200")
+        viewModel.onDialogConfirm()
+
+        assertEquals(listOf(Adjust.UseSome(ITEM_ID, 200.0, "ml")), inventory.adjusts)
+        assertEquals(AdjustDone(AdjustAction.UsedSome("200 ml"), "Salsa", lowOnStock = true, actionId = "use-1"), loadedState.undo)
+    }
+
+    @Test
+    fun `used some in the item's own count unit says so, so the message names it once`() = runWithState {
+        val carrot = cans.copy(id = 6, name = "Carrot", eachUnitName = "carrot")
+        show(item(ingredient = carrot, amount = 6.0))
+        viewModel.onUseSome()
+        viewModel.onDialogAmountChange("2")
+        viewModel.onDialogConfirm()
+
+        assertEquals(AdjustAction.UsedSome("2 carrot", namesItem = true), loadedState.undo?.action)
+
+        show(item(amount = 3.0))
+        viewModel.onUseSome()
+        viewModel.onDialogAmountChange("1")
+        viewModel.onDialogConfirm()
+        assertEquals(AdjustAction.UsedSome("1 can", namesItem = false), loadedState.undo?.action)
+    }
+
+    @Test
+    fun `using all removes the item and hands its undo back instead of offering it here`() = runWithState {
+        show(item(ingredient = salsa, amount = 750.0))
+        viewModel.onUseAll()
+
+        assertEquals(listOf(Adjust.UseAll(ITEM_ID)), inventory.adjusts)
+        assertNull(loadedState.undo)
+        assertEquals(
+            listOf(ItemDetailMessage.Removed(AdjustDone(AdjustAction.UsedAll, "Salsa", false, FakeInventoryRepository.ACTION_ID))),
+            messages,
+        )
+    }
+
+    @Test
+    fun `used some that empties the batch also hands its undo back`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = true, lowOnStock = false, actionId = "use-2") }
+        viewModel.onUseSome()
+        viewModel.onDialogAmountChange("100")
+        viewModel.onDialogConfirm()
+
+        assertEquals(listOf(ItemDetailMessage.Removed(AdjustDone(AdjustAction.UsedSome("100 ml"), "Salsa", false, "use-2"))), messages)
+        assertNull(loadedState.dialog)
+    }
+
+    @Test
+    fun `a level is set in one tap, and tapping the current level does nothing`() = runWithState {
+        show(item(ingredient = soySauce, amount = null, level = Level.FULL))
+        viewModel.onSetLevel(Level.FULL)
+        assertTrue(inventory.adjusts.isEmpty())
+
+        viewModel.onSetLevel(Level.LOW)
+        assertEquals(listOf(Adjust.SetLevel(ITEM_ID, Level.LOW)), inventory.adjusts)
+        assertEquals(AdjustDone(AdjustAction.SetLevel(Level.LOW), "Soy sauce", false, FakeInventoryRepository.ACTION_ID), loadedState.undo)
+    }
+
+    @Test
+    fun `exact actions do nothing on a level item and the level does nothing on an exact one`() = runWithState {
+        show(item(ingredient = soySauce, amount = null, level = Level.FULL))
+        viewModel.onUseAll()
+        viewModel.onUseSome()
+        viewModel.onEditAmount()
+        assertNull(loadedState.dialog)
+
+        show(item(ingredient = salsa, amount = 100.0))
+        viewModel.onSetLevel(Level.OUT)
+        assertTrue(inventory.adjusts.isEmpty())
+    }
+
+    @Test
+    fun `nothing changed offers no undo`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = false, actionId = null) }
+        viewModel.onEditAmount()
+        viewModel.onDialogConfirm()
+
+        assertNull(loadedState.undo)
+        assertNull(loadedState.dialog)
+        assertTrue(messages.isEmpty())
+    }
+
+    @Test
+    fun `a unit that no longer converts keeps the dialog open with the unit in error`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        inventory.onAdjust = { AdjustResult.NeedsConversion("cup", BaseUnit.MILLILITRE) }
+        viewModel.onUseSome()
+        viewModel.onDialogAmountChange("1")
+        viewModel.onDialogUnitChange("cup")
+        viewModel.onDialogConfirm()
+
+        assertEquals(AmountDialog(AmountDialogKind.USE_SOME, "1", "cup", conversionFailed = true, unconvertibleUnit = "cup"), loadedState.dialog)
+        assertNull(loadedState.undo)
+
+        viewModel.onDialogUnitChange("ml")
+        assertFalse(loadedState.dialog!!.conversionFailed)
+    }
+
+    @Test
+    fun `an adjust to an item that's gone closes the dialog and says so`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        inventory.onAdjust = { AdjustResult.ItemNotFound }
+        viewModel.onUseSome()
+        viewModel.onDialogAmountChange("1")
+        viewModel.onDialogConfirm()
+
+        assertNull(loadedState.dialog)
+        assertEquals(listOf(ItemDetailMessage.ItemGone), messages)
+    }
+
+    @Test
+    fun `a failed adjust says so and keeps the dialog`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        inventory.onAdjust = { throw SQLiteException("disk full") }
+        viewModel.onUseSome()
+        viewModel.onDialogAmountChange("1")
+        viewModel.onDialogConfirm()
+
+        assertEquals("1", loadedState.dialog?.amount)
+        assertFalse(loadedState.busy)
+        assertEquals(listOf(ItemDetailMessage.SaveFailed), messages)
+    }
+
+    @Test
+    fun `the open dialog survives a restart`() = runWithState {
+        show(item(ingredient = salsa, amount = 100.0))
+        viewModel.onUseSome()
+        viewModel.onDialogAmountChange("40")
+
+        assertEquals(AmountDialogKind.USE_SOME.name, savedState.get<String>(ItemDetailViewModel.KEY_DIALOG_KIND))
+        assertEquals("40", savedState.get<String>(ItemDetailViewModel.KEY_DIALOG_AMOUNT))
+    }
+
+    // ---- Undo ------------------------------------------------------------------------------------
+
+    @Test
+    fun `undo undoes the action and stops offering it`() = runWithState {
+        show(item(ingredient = soySauce, amount = null, level = Level.FULL))
+        viewModel.onSetLevel(Level.OUT)
+        viewModel.onUndo(FakeInventoryRepository.ACTION_ID)
+
+        assertEquals(listOf(FakeInventoryRepository.ACTION_ID), inventory.undos)
+        assertNull(loadedState.undo)
+        assertTrue(messages.isEmpty())
+    }
+
+    @Test
+    fun `undo that can't be done says why`() = runWithState {
+        show(item(ingredient = soySauce, amount = null, level = Level.FULL))
+        inventory.onUndo = { UndoResult.Superseded }
+        viewModel.onUndo("a")
+        inventory.onUndo = { UndoResult.NotFound }
+        viewModel.onUndo("b")
+        inventory.onUndo = { throw SQLiteException("disk full") }
+        viewModel.onUndo("c")
+
+        assertEquals(
+            listOf(
+                ItemDetailMessage.UndoFailed(UndoProblem.SUPERSEDED),
+                ItemDetailMessage.UndoFailed(UndoProblem.ALREADY_UNDONE),
+                ItemDetailMessage.UndoFailed(UndoProblem.SAVE_FAILED),
+            ),
+            messages,
+        )
+    }
+
+    @Test
+    fun `the undo goes once its snackbar has`() = runWithState {
+        show(item(ingredient = soySauce, amount = null, level = Level.FULL))
+        viewModel.onSetLevel(Level.LOW)
+        viewModel.onUndoDismissed()
+        assertNull(loadedState.undo)
     }
 
     private companion object {

@@ -5,12 +5,14 @@ import com.asmahood.sous.data.inventory.CategoryRef
 import com.asmahood.sous.data.inventory.InventoryBatch
 import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.inventory.Stock
+import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.components.UndoableAction
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -464,5 +466,53 @@ class KitchenViewModelTest {
         val restored = KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
         assertTrue(restored.uiState.value.searching)
         assertEquals("chi", restored.query)
+    }
+
+    // ---- Undo of a change returned by the item screen ------------------------------------------
+
+    private val usedAll = UndoableAction("Used all milk", "use-1")
+
+    @Test
+    fun `a returned change is offered for undo, and survives a restart`() = runWithState {
+        viewModel.onUndoable(usedAll)
+        assertEquals(usedAll, viewModel.undoAction)
+
+        val restored = KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
+        assertEquals(usedAll, restored.undoAction)
+    }
+
+    @Test
+    fun `undo undoes the change and stops offering it`() = runWithState {
+        val problems = mutableListOf<UndoProblem>()
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.undoProblems.collect { problems += it } }
+        viewModel.onUndoable(usedAll)
+        viewModel.onUndo("use-1")
+
+        assertEquals(listOf("use-1"), inventory.undos)
+        assertNull(viewModel.undoAction)
+        assertTrue(problems.isEmpty())
+        collector.cancel()
+    }
+
+    @Test
+    fun `undo that can't be done says why`() = runWithState {
+        val problems = mutableListOf<UndoProblem>()
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.undoProblems.collect { problems += it } }
+        inventory.onUndo = { UndoResult.Superseded }
+        viewModel.onUndo("a")
+        inventory.onUndo = { UndoResult.NotFound }
+        viewModel.onUndo("b")
+
+        assertEquals(listOf(UndoProblem.SUPERSEDED, UndoProblem.ALREADY_UNDONE), problems)
+        collector.cancel()
+    }
+
+    @Test
+    fun `the change is no longer offered once its snackbar has gone`() = runWithState {
+        viewModel.onUndoable(usedAll)
+        viewModel.onUndoDismissed()
+
+        assertNull(viewModel.undoAction)
+        assertNull(KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC)).undoAction)
     }
 }

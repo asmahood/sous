@@ -4,11 +4,13 @@ import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
 import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
+import com.asmahood.sous.data.db.relation.RecipeExtrasRow
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
@@ -51,6 +53,11 @@ interface RecipeDao {
 
     @Query("SELECT * FROM recipe_suits WHERE recipe_id = :recipeId")
     suspend fun getSuits(recipeId: Long): List<RecipeSuitsEntity>
+
+    /** Recipe [id] with its steps, suits and cook notes; null while it doesn't exist. */
+    @Transaction
+    @Query("SELECT * FROM recipe WHERE id = :id")
+    fun observeExtras(id: Long): Flow<RecipeExtrasRow?>
 
     @Insert
     suspend fun insert(recipe: RecipeEntity): Long

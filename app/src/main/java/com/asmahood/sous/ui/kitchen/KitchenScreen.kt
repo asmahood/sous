@@ -44,6 +44,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalResources
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +79,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.ui.components.Badge
+import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.ingredient.locationLabel
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
@@ -91,6 +94,7 @@ import java.util.Locale
  * [onBulkAdd] shows the Bulk add action in the top bar and on an empty kitchen; null hides it.
  * [snackbarHostState] shows messages from screens that return here ("Added 5 items").
  * [onOpenItem] opens one item: a row with a single item, a leftover, or a batch of an expanded row.
+ * The view model's undoable change (handed back by the item screen) is offered in the snackbar.
  */
 @Composable
 fun KitchenScreen(
@@ -102,6 +106,18 @@ fun KitchenScreen(
     viewModel: KitchenViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val resources = LocalResources.current
+    UndoSnackbarEffect(
+        action = viewModel.undoAction,
+        snackbarHostState = snackbarHostState,
+        onUndo = viewModel::onUndo,
+        onDismissed = viewModel::onUndoDismissed,
+    )
+    LaunchedEffect(viewModel) {
+        viewModel.undoProblems.collect { problem ->
+            launch { snackbarHostState.showSnackbar(resources.getString(problem.message)) }
+        }
+    }
     KitchenScreen(
         state = state,
         onSelectTab = viewModel::onSelectTab,

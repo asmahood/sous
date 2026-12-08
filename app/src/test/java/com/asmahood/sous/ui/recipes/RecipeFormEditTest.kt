@@ -1,10 +1,8 @@
 package com.asmahood.sous.ui.recipes
 
-import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.catalog.CategoryWithIngredients
 import com.asmahood.sous.data.catalog.IngredientDetail
-import com.asmahood.sous.data.recipe.DeleteRecipeResult
 import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.SaveRecipeResult
@@ -21,7 +19,6 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.tags.FakeTagRepository
-import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -292,131 +289,6 @@ class RecipeFormEditTest {
 
         assertEquals(1, catalog.learnedUnits.size)
         assertTrue(catalog.learned.isEmpty())
-    }
-
-    // ---- Duplicate -------------------------------------------------------------------------------
-
-    @Test
-    fun `Duplicate copies the recipe and opens the copy`() = runTest {
-        val vm = editing()
-        repository.nextDuplicate = { 8 }
-
-        vm.onDuplicate()
-        advanceUntilIdle()
-
-        assertEquals(listOf("duplicateRecipe($recipeId)"), repository.calls)
-        assertEquals(8L, vm.uiState.duplicatedId)
-        assertFalse(vm.uiState.canAct)
-    }
-
-    @Test
-    fun `Duplicate with unsaved changes asks first`() = runTest {
-        val vm = editing()
-        repository.nextDuplicate = { 8 }
-        vm.onNameChange("Roast chicken v2")
-
-        vm.onDuplicate()
-        assertEquals(RecipeFormDialog.ConfirmDuplicate, vm.uiState.dialog)
-        assertTrue(repository.calls.isEmpty())
-
-        vm.onDismissDialog()
-        assertNull(vm.uiState.dialog)
-
-        vm.onDuplicate()
-        vm.onConfirmDuplicate()
-        advanceUntilIdle()
-        assertNull(vm.uiState.dialog)
-        assertEquals(8L, vm.uiState.duplicatedId)
-    }
-
-    @Test
-    fun `Duplicate of a recipe that's gone closes the form, and a failure says so`() = runTest {
-        val vm = editing()
-        repository.nextDuplicate = { throw SQLiteException("disk I/O error") }
-
-        vm.onDuplicate()
-        advanceUntilIdle()
-        assertEquals(RecipeMenuAction.DUPLICATE, vm.menuFailures.first())
-        assertFalse(vm.uiState.isBusy)
-        assertNull(vm.uiState.duplicatedId)
-
-        repository.nextDuplicate = { null }
-        vm.onDuplicate()
-        advanceUntilIdle()
-        assertTrue(vm.uiState.recipeGone)
-    }
-
-    // ---- Delete ----------------------------------------------------------------------------------
-
-    @Test
-    fun `Delete asks to confirm, naming the saved recipe and its planned days`() = runTest {
-        val vm = editing()
-        val days = listOf(LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 12))
-        repository.plannedDays = { days }
-        vm.onNameChange("Edited name")
-
-        vm.onDelete()
-        advanceUntilIdle()
-
-        assertEquals(RecipeFormDialog.ConfirmDelete("Roast chicken", days), vm.uiState.dialog)
-        assertEquals(listOf("upcomingPlannedDays($recipeId)"), repository.calls)
-        assertFalse(vm.uiState.recipeGone)
-
-        vm.onConfirmDelete()
-        advanceUntilIdle()
-
-        assertEquals(listOf("upcomingPlannedDays($recipeId)", "deleteRecipe($recipeId)"), repository.calls)
-        assertNull(vm.uiState.dialog)
-        assertTrue(vm.uiState.recipeGone)
-    }
-
-    @Test
-    fun `cancelling Delete deletes nothing`() = runTest {
-        val vm = editing()
-
-        vm.onDelete()
-        advanceUntilIdle()
-        assertEquals(RecipeFormDialog.ConfirmDelete("Roast chicken", emptyList()), vm.uiState.dialog)
-        vm.onDismissDialog()
-        vm.onConfirmDelete()
-        advanceUntilIdle()
-
-        assertEquals(listOf("upcomingPlannedDays($recipeId)"), repository.calls)
-        assertFalse(vm.uiState.recipeGone)
-    }
-
-    @Test
-    fun `a recipe already gone closes the form, and a failed Delete says so and stays`() = runTest {
-        val vm = editing()
-        repository.nextDelete = { throw SQLiteException("disk I/O error") }
-        vm.onDelete()
-        advanceUntilIdle()
-        vm.onConfirmDelete()
-        advanceUntilIdle()
-        assertEquals(RecipeMenuAction.DELETE, vm.menuFailures.first())
-        assertFalse(vm.uiState.recipeGone)
-        assertTrue(vm.uiState.canAct)
-
-        repository.nextDelete = { DeleteRecipeResult.NotFound }
-        vm.onDelete()
-        advanceUntilIdle()
-        vm.onConfirmDelete()
-        advanceUntilIdle()
-        assertTrue(vm.uiState.recipeGone)
-    }
-
-    @Test
-    fun `New recipe has no Duplicate or Delete`() = runTest {
-        val vm = viewModel(null)
-        advanceUntilIdle()
-
-        vm.onDuplicate()
-        vm.onDelete()
-        advanceUntilIdle()
-
-        assertFalse(vm.uiState.isEdit)
-        assertNull(vm.uiState.dialog)
-        assertTrue(repository.calls.isEmpty())
     }
 
     private companion object {

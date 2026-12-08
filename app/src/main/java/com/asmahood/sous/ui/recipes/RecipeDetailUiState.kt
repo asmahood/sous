@@ -1,0 +1,132 @@
+package com.asmahood.sous.ui.recipes
+
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeType
+import java.time.LocalDate
+
+/** What the recipe detail screen shows. */
+sealed interface RecipeDetailUiState {
+    /** The recipe or the kitchen state hasn't loaded yet. */
+    data object Loading : RecipeDetailUiState
+
+    /** The recipe doesn't exist (deleted here or elsewhere); the screen leaves. */
+    data object Gone : RecipeDetailUiState
+
+    data class Loaded(
+        val recipe: RecipeDetailView,
+        /** True while Duplicate or Delete is working; the menu is off meanwhile. */
+        val busy: Boolean = false,
+        /** The Delete confirmation, while it's showing. */
+        val confirmDelete: ConfirmDelete? = null,
+    ) : RecipeDetailUiState
+}
+
+/**
+ * Delete the recipe named [name]?
+ *
+ * @property plannedDays the days, today or later, whose plan deleting it changes, in order
+ */
+data class ConfirmDelete(val name: String, val plannedDays: List<LocalDate>)
+
+/** A recipe as the detail screen shows it, matched against the kitchen at [portions]. */
+data class RecipeDetailView(
+    val id: Long,
+    val name: String,
+    val type: RecipeType,
+    val servings: Int,
+    /** The portions the lines and statuses are for: the recipe's own servings until #153 adds a control. */
+    val portions: Int,
+    val prepMinutes: Int?,
+    val cookMinutes: Int?,
+    val photoPath: String?,
+    /** Mains and sides: their main protein; null when not set. */
+    val mainProtein: Protein?,
+    /** Rubs and marinades: the proteins they suit, in enum order. */
+    val suits: List<Protein>,
+    /** Cuisine names, by name. */
+    val cuisines: List<String>,
+    /** Tag names, by name. */
+    val tags: List<String>,
+    val bucket: Bucket,
+    /** Distinct ingredients counted missing (#8 AC2). */
+    val missingCount: Int,
+    /** What stands in the way of cooking it tonight. */
+    val caveats: List<CaveatView>,
+    /** When it was last cooked and how it was rated; null if never cooked. */
+    val lastCooked: LastCooked?,
+    /** Cook notes, newest first. */
+    val notes: List<NoteView>,
+    val lines: List<DetailLine>,
+    val steps: List<String>,
+    /** Today, for reading reservation days ("today", "Thu"). */
+    val today: LocalDate,
+)
+
+/** A tonight caveat ready to show. */
+sealed interface CaveatView {
+    /** These ingredients ([names]) have to come out of the freezer first. */
+    data class Thaw(val names: List<String>) : CaveatView
+
+    /** The marinade needs [minHours]; dinner is [hoursLeft] away. */
+    data class MarinadeWontFit(val minHours: Double, val hoursLeft: Double) : CaveatView
+}
+
+/** The latest cook: [date], and the rating of the latest rated cook if there is one. */
+data class LastCooked(val date: LocalDate, val rating: Rating?)
+
+data class NoteView(val text: String, val date: LocalDate)
+
+/** One ingredient line and how it stands. */
+data class DetailLine(
+    /**
+     * The line as shown: as typed ("500 g chicken thighs, diced") at the recipe's own servings;
+     * see [detailLineText] for other portions.
+     */
+    val text: String,
+    /** The linked catalog ingredient's name, used behind the scenes (not shown on the line). */
+    val ingredientName: String,
+    val status: LineStatusView,
+    val optional: Boolean,
+    /** Some of it is only in the freezer. */
+    val needsThaw: Boolean,
+    /** What's set aside for planned meals, in cooking order. */
+    val reserved: List<ReservedView>,
+)
+
+/** A line's stock status, amounts formatted in the ingredient's base unit. */
+sealed interface LineStatusView {
+    data object InStock : LineStatusView
+
+    /** Close enough to cook with. */
+    data class SlightlyShort(val have: String, val need: String) : LineStatusView
+
+    /** "have 300 g of 800 g"; counts as missing. */
+    data class Short(val have: String, val need: String) : LineStatusView
+
+    data object Missing : LineStatusView
+
+    /** A staple at [level]. */
+    data class Staple(val level: Level) : LineStatusView
+
+    /** In stock, but the amount isn't checked: "to taste", or a unit with no conversion. */
+    data class Present(val toTaste: Boolean) : LineStatusView
+}
+
+/** [amount] reserved for the [mealType] planned on [date]. */
+data class ReservedView(val amount: String, val date: LocalDate, val mealType: MealType)
+
+/** The detail screen's menu actions, for saying which one failed. */
+enum class RecipeMenuAction { DUPLICATE, DELETE }
+
+/** One-off results of the detail screen's actions. */
+sealed interface RecipeDetailEvent {
+    /** Duplicate made [copyId]; the screen opens it in place of this one. */
+    data class Duplicated(val copyId: Long) : RecipeDetailEvent
+
+    /** [action] failed in the database; the screen says so and stays. */
+    data class Failed(val action: RecipeMenuAction) : RecipeDetailEvent
+}

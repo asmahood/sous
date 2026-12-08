@@ -1,0 +1,235 @@
+package com.asmahood.sous.ui.recipes
+
+import android.database.sqlite.SQLiteException
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.recipe.RecipeExtras
+import com.asmahood.sous.data.recipe.RecipeRepository
+import com.asmahood.sous.data.tag.TagRepository
+import com.asmahood.sous.engine.match.LineMatch
+import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.match.PresenceCheck
+import com.asmahood.sous.engine.match.RecipeMatch
+import com.asmahood.sous.engine.match.TonightCaveat
+import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.recipes.IngredientLineParser
+import com.asmahood.sous.engine.scaling.ScaledLine
+import com.asmahood.sous.engine.snapshot.RecipeHistory
+import com.asmahood.sous.ui.kitchen.formatAmount
+import com.asmahood.sous.ui.navigation.RecipeDetail
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import java.time.ZoneId
+import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/**
+ * One recipe, read-only (#8): its basics, cuisines and tags, each ingredient line's stock status,
+ * the readiness bucket and tonight caveats, its cook history and notes, and its steps. Everything
+ * follows the kitchen state, so statuses change as inventory does without leaving (#8 AC5).
+ *
+ * The lines are matched at the recipe's own servings; [portions] is the hook the portions control
+ * (#153) sets. The menu duplicates the recipe (the screen then opens the copy) and deletes it after
+ * confirming; once it's gone the state is [RecipeDetailUiState.Gone] and the screen leaves.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class RecipeDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val recipes: RecipeRepository,
+    kitchen: KitchenStateRepository,
+    tags: TagRepository,
+) : ViewModel() {
+
+    private val recipeId = savedStateHandle.toRoute<RecipeDetail>().recipeId
+
+    /** The portions to match at; null for the recipe's own servings. */
+    private val portions = MutableStateFlow<Int?>(null)
+
+    private val busy = MutableStateFlow(false)
+    private val confirmDelete = MutableStateFlow<ConfirmDelete?>(null)
+
+    private val _events = Channel<RecipeDetailEvent>(Channel.BUFFERED)
+
+    /** Duplicate's copy to open, and failures for a snackbar. */
+    val events: Flow<RecipeDetailEvent> = _events.receiveAsFlow()
+
+    private val states = kitchen.state.filterNotNull()
+
+    /** The recipe matched at [portions]; null until the kitchen state has the recipe. */
+    private val match: Flow<RecipeMatch?> =
+        combine(states.map { it.snapshot.recipe(recipeId)?.servings }.distinctUntilChanged(), portions) { servings, chosen ->
+            servings?.let { chosen ?: it }
+        }.distinctUntilChanged().flatMapLatest { p -> if (p == null) flowOf(null) else kitchen.observeMatch(recipeId, p) }
+
+    private val history: Flow<HistoryAt> =
+        states.map { HistoryAt(it.snapshot.historyOf(recipeId), it.today, it.snapshot.zone) }.distinctUntilChanged()
+
+    private val labels: Flow<Pair<List<String>, List<String>>> =
+        combine(tags.observeRecipeCuisines(recipeId), tags.observeRecipeTags(recipeId)) { c, t ->
+            c.map { it.name }.sortedWith(String.CASE_INSENSITIVE_ORDER) to t.map { it.name }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        }
+
+    private val actions: Flow<Pair<Boolean, ConfirmDelete?>> = combine(busy, confirmDelete) { b, d -> b to d }
+
+    val uiState: StateFlow<RecipeDetailUiState> =
+        combine(recipes.observeRecipeExtras(recipeId), match, history, labels, actions) { extras, m, h, (cuisines, tagNames), (isBusy, dialog) ->
+            when {
+                // The database is the truth for whether it exists; the kitchen state can lag a moment behind.
+                extras == null -> RecipeDetailUiState.Gone
+                m == null -> RecipeDetailUiState.Loading
+                else -> RecipeDetailUiState.Loaded(
+                    recipe = toView(m, extras, h, cuisines, tagNames),
+                    busy = isBusy,
+                    confirmDelete = dialog,
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipeDetailUiState.Loading)
+
+    private val loaded: RecipeDetailUiState.Loaded? get() = uiState.value as? RecipeDetailUiState.Loaded
+
+    /** The menu's Duplicate: copies the recipe; the screen then opens the copy. */
+    fun onDuplicate() {
+        if (loaded == null) return
+        run(RecipeMenuAction.DUPLICATE) {
+            // Null when it's already gone; the state then turns Gone by itself.
+            recipes.duplicateRecipe(recipeId)?.let { _events.send(RecipeDetailEvent.Duplicated(it)) }
+        }
+    }
+
+    /** The menu's Delete: finds the planned days it would change, then asks to confirm. */
+    fun onDelete() {
+        val name = loaded?.recipe?.name ?: return
+        run(RecipeMenuAction.DELETE) {
+            confirmDelete.value = ConfirmDelete(name, recipes.upcomingPlannedDays(recipeId))
+        }
+    }
+
+    fun onConfirmDelete() {
+        if (confirmDelete.value == null) return
+        confirmDelete.value = null
+        // Deleted, or already gone: either way the state turns Gone and the screen leaves.
+        run(RecipeMenuAction.DELETE) { recipes.deleteRecipe(recipeId) }
+    }
+
+    fun onDismissDialog() {
+        confirmDelete.value = null
+    }
+
+    /** Runs [action] with the menu off, telling the screen if the database fails. */
+    private fun run(which: RecipeMenuAction, action: suspend () -> Unit) {
+        if (busy.value) return
+        busy.value = true
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: SQLiteException) {
+                _events.send(RecipeDetailEvent.Failed(which))
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
+    private data class HistoryAt(val history: RecipeHistory, val today: LocalDate, val zone: ZoneId)
+
+    private fun toView(
+        match: RecipeMatch,
+        extras: RecipeExtras,
+        at: HistoryAt,
+        cuisines: List<String>,
+        tagNames: List<String>,
+    ): RecipeDetailView {
+        val recipe = match.recipe.recipe
+        val history = at.history
+        return RecipeDetailView(
+            id = recipe.id,
+            name = recipe.name,
+            type = recipe.type,
+            servings = recipe.servings,
+            portions = match.recipe.portions,
+            prepMinutes = recipe.prepMinutes,
+            cookMinutes = recipe.cookMinutes,
+            photoPath = recipe.photoPath,
+            mainProtein = recipe.mainProtein?.takeIf { it != Protein.NONE },
+            suits = extras.suits.sorted(),
+            cuisines = cuisines,
+            tags = tagNames,
+            bucket = match.bucket,
+            missingCount = match.missingCount,
+            caveats = match.caveats.map { it.toView() },
+            lastCooked = history.lastCookedOn?.let { LastCooked(it, history.latestRating) },
+            notes = extras.notes.map { NoteView(it.text, it.createdAt.atZone(at.zone).toLocalDate()) },
+            lines = match.lines.map { it.toView(match.recipe.factor) },
+            steps = extras.steps,
+            today = at.today,
+        )
+    }
+
+    internal companion object {
+        const val STOP_TIMEOUT_MILLIS = 5_000L
+    }
+}
+
+private fun TonightCaveat.toView(): CaveatView = when (this) {
+    is TonightCaveat.Thaw -> CaveatView.Thaw(ingredients.map { it.name })
+    is TonightCaveat.MarinadeWontFit -> CaveatView.MarinadeWontFit(marinateMinHours, hoursUntilDinner)
+}
+
+internal fun LineMatch.toView(factor: Double): DetailLine {
+    val ingredient = ingredient
+    return DetailLine(
+        text = detailLineText(line, factor),
+        ingredientName = ingredient.name,
+        status = status.toView(ingredient),
+        optional = optional,
+        needsThaw = needsThaw,
+        reserved = reserved.map { ReservedView(ingredient.amount(it.amount), it.date, it.mealType) },
+    )
+}
+
+private fun LineStatus.toView(ingredient: Ingredient): LineStatusView = when (this) {
+    is LineStatus.InStock -> LineStatusView.InStock
+    is LineStatus.SlightlyShort -> LineStatusView.SlightlyShort(ingredient.amount(have), ingredient.amount(needed))
+    is LineStatus.Short -> LineStatusView.Short(ingredient.amount(have), ingredient.amount(needed))
+    LineStatus.Missing -> LineStatusView.Missing
+    is LineStatus.Staple -> LineStatusView.Staple(level)
+    is LineStatus.Present -> LineStatusView.Present(toTaste = reason == PresenceCheck.TO_TASTE)
+}
+
+/**
+ * How a recipe line reads at [factor] times the recipe's servings (#6 AC6: the user's own wording).
+ * At the recipe's own servings it is the line exactly as typed. Scaled (#153), only the amount and
+ * unit change: the scaled amount ("≈ 3 cloves", "1.5 kg") followed by the typed ingredient words and
+ * note ("garlic, minced"). "To taste" lines never scale, so they stay as typed too.
+ */
+internal fun detailLineText(line: ScaledLine, factor: Double): String {
+    val typed = line.source.line.originalText
+    val display = line.display
+    if (factor == 1.0 || display == null) return typed
+    val parsed = IngredientLineParser.parse(typed)
+    val amount = if (line.approximate) "≈ $display" else display
+    val words = listOfNotNull(parsed.ingredient.takeIf { it.isNotBlank() }, parsed.prepNote).joinToString(", ")
+    val optional = if (parsed.optional) " ${IngredientLineText.OPTIONAL_MARKER}" else ""
+    return "$amount $words$optional".trim()
+}
+
+private fun Ingredient.amount(base: Double): String = formatAmount(base, baseUnit, eachUnitName)

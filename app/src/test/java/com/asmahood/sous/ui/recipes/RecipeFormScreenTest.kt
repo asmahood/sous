@@ -32,7 +32,6 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.theme.SousTheme
-import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -78,7 +77,6 @@ class RecipeFormScreenTest {
     private var galleryOpens = 0
     private var cameraOpens = 0
     private var photoRemovals = 0
-    private val menuCalls = mutableListOf<String>()
 
     private fun show(state: RecipeFormUiState, canTakePhoto: Boolean = true) {
         composeRule.setContent {
@@ -115,11 +113,6 @@ class RecipeFormScreenTest {
                         onChooseFromGallery = { galleryOpens++ },
                         onTakePhoto = { cameraOpens++ },
                         onRemovePhoto = { photoRemovals++ },
-                        onDuplicate = { menuCalls += "duplicate" },
-                        onConfirmDuplicate = { menuCalls += "confirmDuplicate" },
-                        onDelete = { menuCalls += "delete" },
-                        onConfirmDelete = { menuCalls += "confirmDelete" },
-                        onDismissDialog = { menuCalls += "dismiss" },
                     ),
                     canTakePhoto = canTakePhoto,
                 )
@@ -153,25 +146,19 @@ class RecipeFormScreenTest {
     }
 
     @Test
-    fun `editing is titled Edit recipe and its menu offers Duplicate and Delete`() {
+    fun `editing is titled Edit recipe and has no menu, as Duplicate and Delete are on the detail screen`() {
         show(editing)
 
         composeRule.onNodeWithText(string(R.string.title_edit_recipe)).assertIsDisplayed()
-        moreButton().performClick()
-        composeRule.onNodeWithText(string(R.string.recipe_action_duplicate)).performClick()
-        moreButton().performClick()
-        composeRule.onNodeWithText(string(R.string.recipe_action_delete)).performClick()
-
-        assertEquals(listOf("duplicate", "delete"), menuCalls)
+        moreButton().assertDoesNotExist()
     }
 
     @Test
-    fun `while the recipe loads there is nothing to edit and Save and the menu are off`() {
+    fun `while the recipe loads there is nothing to edit and Save is off`() {
         show(editing.copy(isLoading = true))
 
         composeRule.onNodeWithText(string(R.string.recipe_form_name)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.action_save)).assertIsNotEnabled()
-        moreButton().assertIsNotEnabled()
     }
 
     @Test
@@ -182,40 +169,6 @@ class RecipeFormScreenTest {
 
         composeRule.onNodeWithText(string(R.string.recipe_form_discard_edit_text)).assertIsDisplayed()
         assertEquals(0, closes)
-    }
-
-    @Test
-    fun `Duplicate with changes asks before copying the saved recipe`() {
-        show(editing.copy(isDirty = true, dialog = RecipeFormDialog.ConfirmDuplicate))
-
-        composeRule.onNodeWithText(string(R.string.recipe_duplicate_title)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.recipe_action_duplicate)).performClick()
-
-        assertEquals(listOf("confirmDuplicate"), menuCalls)
-    }
-
-    @Test
-    fun `the Delete confirmation lists the planned days that will change`() {
-        val days = listOf(LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 12))
-        show(editing.copy(dialog = RecipeFormDialog.ConfirmDelete("Roast chicken", days)))
-
-        composeRule.onNodeWithText(context.getString(R.string.recipe_delete_title, "Roast chicken")).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.recipe_delete_planned)).assertIsDisplayed()
-        composeRule.onNodeWithText("• Thu 10 Dec").assertIsDisplayed()
-        composeRule.onNodeWithText("• Sat 12 Dec").assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.recipe_delete_history)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
-        composeRule.onNodeWithText(string(R.string.recipe_action_delete)).performClick()
-
-        assertEquals(listOf("dismiss", "confirmDelete"), menuCalls)
-    }
-
-    @Test
-    fun `the Delete confirmation without planned days doesn't mention plans`() {
-        show(editing.copy(dialog = RecipeFormDialog.ConfirmDelete("Roast chicken", emptyList())))
-
-        composeRule.onNodeWithText(string(R.string.recipe_delete_planned)).assertDoesNotExist()
-        composeRule.onNodeWithText(string(R.string.recipe_delete_history)).assertIsDisplayed()
     }
 
     @Test

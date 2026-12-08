@@ -6,7 +6,9 @@ import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
 import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
+import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.tag.TagRepository
+import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Protein
@@ -20,6 +22,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /** [RecipeRepository] backed by the Room database. */
 @Singleton
@@ -96,6 +99,18 @@ class OfflineRecipeRepository @Inject constructor(
             suits = recipeDao.getSuits(id).mapTo(mutableSetOf()) { it.protein },
         )
     }
+
+    override fun observeRecipeExtras(id: Long): Flow<RecipeExtras?> =
+        recipeDao.observeExtras(id).map { row ->
+            row?.let {
+                RecipeExtras(
+                    steps = it.steps.sortedBy { step -> step.position }.map { step -> step.text },
+                    suits = it.suits.mapTo(mutableSetOf()) { suits -> suits.protein },
+                    notes = it.notes.map { note -> note.toModel() }
+                        .sortedWith(compareByDescending<CookNote> { note -> note.createdAt }.thenByDescending { note -> note.id }),
+                )
+            }
+        }
 
     override suspend fun updateRecipe(id: Long, draft: RecipeDraft): SaveRecipeResult? {
         checkValues(draft)

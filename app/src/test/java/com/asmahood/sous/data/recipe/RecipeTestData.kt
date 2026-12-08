@@ -53,6 +53,18 @@ class MealFixtures(private val db: SousDatabase) {
         return mealId
     }
 
+    /**
+     * A cook note on [recipeId] written at [createdAt] (epoch millis). In a Room transaction, so
+     * observers hear of it like a DAO write.
+     */
+    fun note(recipeId: Long, text: String, createdAt: Long, mealId: Long? = null): Long = db.runInTransaction<Long> {
+        sql.execSQL(
+            "INSERT INTO cook_note (recipe_id, meal_id, text, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            arrayOf<Any?>(recipeId, mealId, text, createdAt, createdAt),
+        )
+        lastId()
+    }
+
     fun exists(table: String, id: Long): Boolean = count("SELECT COUNT(*) FROM $table WHERE id = $id") > 0
 
     fun slotDays(): List<LocalDate> =

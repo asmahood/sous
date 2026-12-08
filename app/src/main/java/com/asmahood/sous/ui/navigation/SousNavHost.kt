@@ -47,7 +47,9 @@ import com.asmahood.sous.ui.kitchen.AddItemScreen
 import com.asmahood.sous.ui.kitchen.AddItemViewModel
 import com.asmahood.sous.ui.kitchen.ItemDetailScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
+import com.asmahood.sous.ui.kitchen.KitchenViewModel
 import com.asmahood.sous.ui.plan.PlanScreen
+import com.asmahood.sous.ui.recipes.RecipeDetailScreen
 import com.asmahood.sous.ui.recipes.RecipeFormScreen
 import com.asmahood.sous.ui.recipes.RecipeFormViewModel
 import com.asmahood.sous.ui.recipes.RecipesScreen
@@ -127,7 +129,7 @@ fun SousNavHost(
                         onNewRecipe = dropUnlessResumed { navController.navigate(RecipeForm()) },
                         onOpenRecipe = { id ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                navController.navigate(RecipeForm(id))
+                                navController.navigate(RecipeDetail(id))
                             }
                         },
                     )
@@ -135,6 +137,7 @@ fun SousNavHost(
             }
             navigation<KitchenGraph>(startDestination = KitchenHome) {
                 composable<KitchenHome> { entry ->
+                    val kitchenViewModel: KitchenViewModel = hiltViewModel()
                     val snackbarHostState = remember { SnackbarHostState() }
                     val scope = rememberCoroutineScope()
                     val resources = LocalResources.current
@@ -145,7 +148,10 @@ fun SousNavHost(
                             )
                         }
                     }
+                    // Used all on an item comes back here with its undo.
+                    entry.UndoableResultEffect(kitchenViewModel::onUndoable)
                     KitchenScreen(
+                        viewModel = kitchenViewModel,
                         onAddItem = dropUnlessResumed { navController.navigate(AddItem) },
                         onBulkAdd = dropUnlessResumed { navController.navigate(BulkAdd()) },
                         snackbarHostState = snackbarHostState,
@@ -194,22 +200,35 @@ fun SousNavHost(
                 entry.NewIngredientResultEffect(viewModel::onNewIngredient)
                 RecipeFormScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },
-                    // Back to the Recipes list, which shows the new or edited recipe.
+                    // Back to where it opened from: the Recipes list for a new recipe, which lists it,
+                    // or the recipe's detail, which shows the edit.
                     onSaved = { navController.popBackStack() },
                     onAddNewIngredient = { name ->
                         if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                             navController.navigate(NewIngredient(name))
                         }
                     },
+                    // Deleted elsewhere: back to where it opened from.
+                    onGone = { navController.popBackStack() },
+                    viewModel = viewModel,
+                )
+            }
+            composable<RecipeDetail> { entry ->
+                RecipeDetailScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onEdit = { id ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(RecipeForm(id))
+                        }
+                    },
                     // The copy opens in place of the original, so Back goes to the list.
                     onDuplicated = { copyId ->
-                        navController.navigate(RecipeForm(copyId)) {
-                            popUpTo<RecipeForm> { inclusive = true }
+                        navController.navigate(RecipeDetail(copyId)) {
+                            popUpTo<RecipeDetail> { inclusive = true }
                         }
                     },
                     // Deleted, or found missing: back to the list.
                     onGone = { navController.popBackStack() },
-                    viewModel = viewModel,
                 )
             }
             composable<AddItem> { entry ->
@@ -238,7 +257,11 @@ fun SousNavHost(
                 },
             )
             composable<ItemDetail> {
-                ItemDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+                ItemDetailScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    // Removed (Used all): back to the Kitchen tab, which offers the undo.
+                    onRemoved = { navController.returnUndoable(it) },
+                )
             }
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
