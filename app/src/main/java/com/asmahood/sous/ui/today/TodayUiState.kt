@@ -7,6 +7,8 @@ import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.score.ScoredRecipe
 import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.ui.kitchen.AdjustDone
+import com.asmahood.sous.ui.kitchen.UndoProblem
 import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.kitchen.useByDisplay
 import java.time.LocalDate
@@ -121,6 +123,21 @@ private fun ScoredRecipe.toCard(): RecipeCard {
             }
         },
     )
+}
+
+/** One-off messages for the Today tab's snackbar. */
+sealed interface TodayMessage {
+    /** A portion was eaten from the Leftovers card: the screen words [done] and offers its undo. */
+    data class Ate(val done: AdjustDone) : TodayMessage
+
+    /** The leftover was deleted before it could be eaten. */
+    data object ItemGone : TodayMessage
+
+    /** The change couldn't be saved. */
+    data object SaveFailed : TodayMessage
+
+    /** Undo didn't change anything, for [problem]. */
+    data class UndoFailed(val problem: UndoProblem) : TodayMessage
 }
 
 /** A row of the Leftovers card (#29 AC3): "Chili · 3 portions · Use by tomorrow". */

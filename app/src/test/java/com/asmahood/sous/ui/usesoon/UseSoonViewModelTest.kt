@@ -191,6 +191,47 @@ class UseSoonViewModelTest {
         assertFalse(state.busy)
     }
 
+    // Eat
+
+    @Test
+    fun `eat eats one portion of a leftover and offers the undo`() = runWithState {
+        emit(useSoon = listOf(chicken, chili), past = listOf(spinach))
+
+        viewModel.onEat(2)
+
+        assertEquals(listOf<Adjust>(Adjust.EatPortions(2, 1.0)), inventory.adjusts)
+        assertEquals(UseSoonDone.Adjusted(AdjustDone(AdjustAction.Ate("1", 1.0), "Chili", lowOnStock = false, actionId = ACTION_ID)), done())
+    }
+
+    @Test
+    fun `eat works on a leftover past its use-by`() = runWithState {
+        emit(past = listOf(chili.copy(useBy = today.minusDays(1))))
+
+        viewModel.onEat(2)
+
+        assertEquals(listOf<Adjust>(Adjust.EatPortions(2, 1.0)), inventory.adjusts)
+    }
+
+    @Test
+    fun `an ingredient item isn't eaten`() = runWithState {
+        emit(useSoon = listOf(chicken))
+
+        viewModel.onEat(1)
+
+        assertTrue(inventory.adjusts.isEmpty())
+        assertTrue(messages.isEmpty())
+    }
+
+    @Test
+    fun `eating a leftover gone before the change says so`() = runWithState {
+        emit(useSoon = listOf(chili))
+        inventory.onAdjust = { AdjustResult.ItemNotFound }
+
+        viewModel.onEat(2)
+
+        assertEquals(UseSoonMessage.ItemGone, messages.single())
+    }
+
     // Thrown out
 
     @Test

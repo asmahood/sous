@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.today
 
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.data.inventory.UseSoonItem
@@ -17,10 +18,13 @@ import com.asmahood.sous.data.inventory.CategoryRef
 import com.asmahood.sous.data.inventory.InventoryBatch
 import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.inventory.Stock
+import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.ui.components.UndoableAction
+import com.asmahood.sous.ui.kitchen.AdjustAction
+import com.asmahood.sous.ui.kitchen.AdjustDone
 import com.asmahood.sous.ui.kitchen.FakeInventoryRepository
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import com.asmahood.sous.ui.kitchen.UndoProblem
@@ -450,6 +454,63 @@ class TodayViewModelTest {
         assertEquals(emptyList<LeftoverLine>(), viewModel.leftovers.value)
     }
 
+    // Eat a portion from the Leftovers card (#43 AC2)
+
+    @Test
+    fun `eat eats one portion and hands the change to the screen to offer for undo`() = runWithState {
+        emitInventory(leftover(1, "Chili", 3.0, today.plusDays(1)))
+
+        viewModel.onEat(1)
+
+        assertEquals(listOf<FakeInventoryRepository.Adjust>(FakeInventoryRepository.Adjust.EatPortions(1, 1.0)), inventory.adjusts)
+        assertEquals(TodayMessage.Ate(AdjustDone(AdjustAction.Ate("1", 1.0), "Chili", false, FakeInventoryRepository.ACTION_ID)), viewModel.messages.first())
+        assertFalse(viewModel.busy)
+    }
+
+    @Test
+    fun `eating the last portion is offered for undo, which undoes it`() = runWithState {
+        emitInventory(leftover(1, "Chili", 1.0, today.plusDays(1)))
+        inventory.onAdjust = { AdjustResult.Updated(it.itemId, removed = true, lowOnStock = false, actionId = "eat-1") }
+
+        viewModel.onEat(1)
+        val ate = viewModel.messages.first() as TodayMessage.Ate
+        viewModel.onUndoable(UndoableAction("Ate 1 portion of chili", ate.done.actionId))
+        viewModel.onUndo("eat-1")
+
+        assertEquals(listOf("eat-1"), inventory.undos)
+        assertNull(viewModel.undoAction)
+    }
+
+    @Test
+    fun `eat ignores an item that isn't a listed leftover`() = runWithState {
+        emitInventory(milk(today))
+
+        viewModel.onEat(1)
+
+        assertTrue(inventory.adjusts.isEmpty())
+    }
+
+    @Test
+    fun `eating a leftover that's gone says so`() = runWithState {
+        emitInventory(leftover(1, "Chili", 3.0, today.plusDays(1)))
+        inventory.onAdjust = { AdjustResult.ItemNotFound }
+
+        viewModel.onEat(1)
+
+        assertEquals(TodayMessage.ItemGone, viewModel.messages.first())
+    }
+
+    @Test
+    fun `a failed eat says so and allows another try`() = runWithState {
+        emitInventory(leftover(1, "Chili", 3.0, today.plusDays(1)))
+        inventory.onAdjust = { throw SQLiteException("disk full") }
+
+        viewModel.onEat(1)
+
+        assertEquals(TodayMessage.SaveFailed, viewModel.messages.first())
+        assertFalse(viewModel.busy)
+    }
+
     // Undo of a change returned from the item screen
 
     private val usedAll = UndoableAction("Used all chili", "action-1")
@@ -482,7 +543,7 @@ class TodayViewModelTest {
 
         viewModel.onUndo("action-1")
 
-        assertEquals(UndoProblem.SUPERSEDED, viewModel.undoProblems.first())
+        assertEquals(TodayMessage.UndoFailed(UndoProblem.SUPERSEDED), viewModel.messages.first())
     }
 
     @Test

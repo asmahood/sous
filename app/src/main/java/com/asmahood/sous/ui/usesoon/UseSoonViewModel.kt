@@ -25,6 +25,7 @@ import com.asmahood.sous.ui.kitchen.AdjustAction
 import com.asmahood.sous.ui.kitchen.AdjustDone
 import com.asmahood.sous.ui.kitchen.Quantity
 import com.asmahood.sous.ui.kitchen.UseByDisplay
+import com.asmahood.sous.ui.kitchen.ateAction
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.kitchen.undoOrProblem
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,6 +47,8 @@ import kotlinx.coroutines.launch
 /**
  * The use-soon list (#24 AC1-AC3): what to use in the next few days, earliest first with
  * leftovers, and what is already past its use-by.
+ *
+ * Leftovers are eaten a portion at a time instead of used (#43 AC2).
  *
  * Items due soon can be used, thrown out or moved to the freezer (asking for a use-by where the
  * freezer has no shelf life for it, and warning first when it is already past its use-by). Items
@@ -124,6 +127,14 @@ class UseSoonViewModel @Inject constructor(
     fun onUsed(itemId: Long) {
         val row = row(itemId) ?: return
         adjust(row) { inventory.useAll(itemId) to AdjustAction.UsedAll }
+    }
+
+    // ---- Eat (#43 AC2) -----------------------------------------------------------------------------
+
+    /** Eats one portion of a leftover; the last one removes it. Ingredient items aren't eaten. */
+    fun onEat(itemId: Long) {
+        val row = row(itemId)?.takeIf { it.isLeftover } ?: return
+        adjust(row) { inventory.eatPortions(itemId, 1.0) to ateAction(1.0) }
     }
 
     // ---- Thrown out --------------------------------------------------------------------------------

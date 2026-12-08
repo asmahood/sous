@@ -50,6 +50,16 @@ class AdjustUndoTest {
     }
 
     @Test
+    fun `eating reads as the portions eaten`() {
+        fun ate(portions: Double, name: String = "Chili") = ateDone(name, portions, "id-2").toUndoable(resources, Locale.ENGLISH)
+        assertEquals(UndoableAction("Ate 1 portion of chili", "id-2"), ate(1.0))
+        assertEquals("Ate ½ portion of chili", ate(0.5).message)
+        assertEquals("Ate 1½ portions of chili", ate(1.5).message)
+        assertEquals("Ate 2 portions of chili", ate(2.0).message)
+        assertEquals("Ate 1 portion of BBQ ribs", ate(1.0, name = "BBQ ribs").message)
+    }
+
+    @Test
     fun `a leftover's portions are counted`() {
         fun portions(amount: String, value: Double) =
             message(AdjustAction.ThrewOut(amount, DiscardReason.SPOILED, portions = value), name = "Chili").message

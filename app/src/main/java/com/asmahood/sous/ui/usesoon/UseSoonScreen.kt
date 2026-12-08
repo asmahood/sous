@@ -126,6 +126,7 @@ fun UseSoonScreen(
             onRecipes = onOpenRecipes,
             onFreeze = viewModel::onFreeze,
             onUsed = viewModel::onUsed,
+            onEat = viewModel::onEat,
             onThrowOut = viewModel::onThrowOut,
             onStillGood = viewModel::onStillGood,
             onThrowOutReasonChange = viewModel::onThrowOutReasonChange,
@@ -146,6 +147,8 @@ internal class UseSoonActions(
     val onRecipes: (Long) -> Unit = {},
     val onFreeze: (Long) -> Unit = {},
     val onUsed: (Long) -> Unit = {},
+    /** Eats a portion of the leftover with this id. */
+    val onEat: (Long) -> Unit = {},
     val onThrowOut: (Long) -> Unit = {},
     val onStillGood: (Long) -> Unit = {},
     val onThrowOutReasonChange: (DiscardReason) -> Unit = {},
@@ -282,7 +285,12 @@ private fun UseSoonCard(row: UseSoonRow, past: Boolean, busy: Boolean, actions: 
                     if (row.canFreeze) ActionButton(R.string.use_soon_action_freeze, busy) { actions.onFreeze(row.itemId) }
                 }
                 ActionButton(R.string.use_soon_action_thrown_out, busy) { actions.onThrowOut(row.itemId) }
-                ActionButton(R.string.use_soon_action_used, busy) { actions.onUsed(row.itemId) }
+                // A leftover is eaten a portion at a time rather than used up.
+                if (row.isLeftover) {
+                    ActionButton(R.string.use_soon_action_eat, busy) { actions.onEat(row.itemId) }
+                } else {
+                    ActionButton(R.string.use_soon_action_used, busy) { actions.onUsed(row.itemId) }
+                }
             }
         }
     }

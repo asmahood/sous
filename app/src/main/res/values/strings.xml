@@ -430,6 +430,9 @@
     <string name="kitchen_sort_category">Category</string>
     <string name="kitchen_sort_use_by">Use-by date</string>
     <string name="kitchen_section_leftovers">Leftovers</string>
+    <string name="today_leftovers_eat">Eat 1</string>
+    <!-- %s is the leftover ("Chili"). -->
+    <string name="today_leftovers_eat_description">Eat a portion of %s</string>
     <string name="kitchen_no_matches_title">Nothing matches “%s”</string>
     <string name="kitchen_no_matches_body">Try another name, or check the other locations.</string>
     <string name="kitchen_no_matches_body_all">Try another name.</string>
@@ -459,6 +462,7 @@
     <string name="use_soon_action_recipes">Recipes</string>
     <string name="use_soon_action_freeze">Freeze</string>
     <string name="use_soon_action_used">Used</string>
+    <string name="use_soon_action_eat">Eat 1</string>
     <string name="use_soon_action_thrown_out">Thrown out</string>
     <string name="use_soon_action_still_good">Still good</string>
     <string name="use_soon_throw_out_title">Throw out %s?</string>
@@ -558,6 +562,18 @@
     <string name="item_detail_edit_amount">Edit amount</string>
     <string name="item_detail_used_some">Used some</string>
     <string name="item_detail_used_all">Used all</string>
+    <string name="item_detail_eat_portion">Eat a portion</string>
+    <string name="item_detail_eat_several">Eat several…</string>
+    <!-- %s is the leftover ("Chili"). -->
+    <string name="item_detail_eat_title">Eat %s</string>
+    <!-- %s is the portions left ("3", "1½"). -->
+    <plurals name="item_detail_eat_left">
+        <item quantity="one">%s portion left</item>
+        <item quantity="other">%s portions left</item>
+    </plurals>
+    <string name="item_detail_eat_fewer">Fewer portions</string>
+    <string name="item_detail_eat_more">More portions</string>
+    <string name="item_detail_eat_confirm">Eat</string>
     <string name="item_detail_use">Use</string>
     <string name="item_detail_used_some_amount">Amount used</string>
     <!-- Undo snackbar messages. %1$s is the amount as entered ("200 g"), %2$s the name mid-sentence ("milk"). -->
@@ -565,6 +581,8 @@
     <!-- When the unit is the item itself: %s is the amount ("2 carrot"). -->
     <string name="item_detail_msg_used_count">Used %s</string>
     <string name="item_detail_msg_used_all">Used all %s</string>
+    <!-- %1$s is the portions ("1 portion", "1½ portions"), %2$s the leftover mid-sentence ("chili"). -->
+    <string name="item_detail_msg_ate">Ate %1$s of %2$s</string>
     <!-- %1$s is the name ("Milk"), %2$s the amount as entered ("500 g"). -->
     <string name="item_detail_msg_set_amount">%1$s set to %2$s</string>
     <!-- %1$s is the name ("Flour"), %2$s the level ("Low"). -->

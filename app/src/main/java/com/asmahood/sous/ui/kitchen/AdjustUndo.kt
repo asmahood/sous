@@ -8,6 +8,7 @@ import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.components.UndoableAction
 import java.time.LocalDate
 import java.util.Locale
@@ -38,7 +39,7 @@ internal suspend fun InventoryRepository.undoOrProblem(actionId: String): UndoPr
 }
 
 /**
- * The change as its Undo snackbar offers it: "Used 200 g of milk", "Flour set to Low", "Moved chicken
+ * The change as its Undo snackbar offers it: "Used 200 g of milk", "Ate 1 portion of chili", "Flour set to Low", "Moved chicken
  * to the freezer · use by 7 Feb" (with the year when it isn't [today]'s).
  */
 internal fun AdjustDone.toUndoable(resources: Resources, locale: Locale, today: LocalDate = LocalDate.now()): UndoableAction {
@@ -50,6 +51,11 @@ internal fun AdjustDone.toUndoable(resources: Resources, locale: Locale, today: 
             resources.getString(R.string.item_detail_msg_used_some, a.amount, inSentence)
         }
         AdjustAction.UsedAll -> resources.getString(R.string.item_detail_msg_used_all, inSentence)
+        is AdjustAction.Ate -> resources.getString(
+            R.string.item_detail_msg_ate,
+            resources.getQuantityString(R.plurals.item_detail_portions_amount, if (a.portions <= 1.0) 1 else 2, a.amount),
+            inSentence,
+        )
         is AdjustAction.SetAmount -> resources.getString(R.string.item_detail_msg_set_amount, name, a.amount)
         is AdjustAction.SetLevel -> resources.getString(R.string.item_detail_msg_set_level, name, resources.getString(a.level.label))
         is AdjustAction.ThrewOut -> {
@@ -89,6 +95,13 @@ internal fun AdjustDone.toUndoable(resources: Resources, locale: Locale, today: 
     val message = if (lowOnStock) resources.getString(R.string.item_detail_msg_running_low, text, name) else text
     return UndoableAction(message, actionId)
 }
+
+/** Eating [portions] of a leftover, with the portions as they read ("1½"). */
+internal fun ateAction(portions: Double): AdjustAction.Ate = AdjustAction.Ate(UnitFormatter.format(portions, null), portions)
+
+/** Eating [portions] of leftover [name], saved as [actionId], as its Undo offers it. */
+internal fun ateDone(name: String, portions: Double, actionId: String): AdjustDone =
+    AdjustDone(ateAction(portions), name, lowOnStock = false, actionId)
 
 /**
  * [name] as it reads mid-sentence ("of milk"): its first letter lower-cased, unless the name starts
