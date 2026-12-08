@@ -19,7 +19,6 @@ import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
-import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.shelflife.UseByStatus
@@ -110,7 +109,7 @@ class OfflineCookRepository @Inject constructor(
                     )
                 }
                 requireLeftoversAllowed(request, newDishes)
-                val mealType = request.mealType ?: defaultMealType(LocalTime.now(clock), settings.dinnerTime)
+                val mealType = request.mealType ?: defaultCookMealType(LocalTime.now(clock), settings.dinnerTime)
                 if (!madeAhead) {
                     cookDao.getSlot(today, mealType)?.let { slot ->
                         return@withTransaction MarkCookedResult.SlotTaken(today, mealType, slot.kind, slot.mealId)
@@ -336,19 +335,10 @@ class OfflineCookRepository @Inject constructor(
         /** Recipe types that, cooked on their own, are a made-ahead batch rather than a meal. */
         private val MADE_AHEAD_TYPES = setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE)
 
-        /** Hours before dinner time from which an unplanned cook counts as dinner. */
-        private const val DINNER_WINDOW_HOURS = 3L
-
         fun roleOf(type: RecipeType): DishRole = when (type) {
             RecipeType.MAIN -> DishRole.MAIN
             RecipeType.SIDE -> DishRole.SIDE
             RecipeType.SPICE_RUB, RecipeType.MARINADE -> DishRole.SEASONING
-        }
-
-        /** Lunch before [dinnerTime] minus 3 hours, else dinner. */
-        fun defaultMealType(now: LocalTime, dinnerTime: LocalTime): MealType {
-            val cutoff = dinnerTime.minusHours(DINNER_WINDOW_HOURS)
-            return if (cutoff < dinnerTime && now < cutoff) MealType.LUNCH else MealType.DINNER
         }
     }
 }

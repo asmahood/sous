@@ -1,0 +1,372 @@
+package com.asmahood.sous.ui.cook
+
+import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.cook.CookUndoStore
+import com.asmahood.sous.data.cook.Leftovers
+import com.asmahood.sous.data.cook.MarkCookedResult
+import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.cook.CookFixtures.CHICKEN_LINE
+import com.asmahood.sous.ui.cook.CookFixtures.RUB
+import com.asmahood.sous.ui.cook.CookFixtures.SALT
+import com.asmahood.sous.ui.cook.CookFixtures.SALT_BATCH_A
+import com.asmahood.sous.ui.cook.CookFixtures.SALT_BATCH_B
+import com.asmahood.sous.ui.cook.CookFixtures.SOUR_CREAM_LINE
+import com.asmahood.sous.ui.cook.CookFixtures.STEW
+import com.asmahood.sous.ui.cook.CookFixtures.TODAY
+import com.asmahood.sous.ui.cook.CookFixtures.TOMATO_LINE
+import com.asmahood.sous.ui.navigation.MarkCooked
+import com.asmahood.sous.ui.today.FakeKitchenStateRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class MarkCookedViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val kitchen = FakeKitchenStateRepository()
+    private val cooks = FakeCookRepository()
+    private val store = CookUndoStore()
+    private val events = mutableListOf<MarkCookedEvent>()
+
+    private fun TestScope.viewModel(
+        route: MarkCooked = MarkCooked(recipeId = STEW, portions = 4),
+        state: KitchenState? = CookFixtures.state(),
+    ): MarkCookedViewModel {
+        kitchen.state.value = state
+        val viewModel = MarkCookedViewModel(
+            SavedStateHandle(
+                listOfNotNull(
+                    route.recipeId?.let { "recipeId" to it },
+                    route.portions?.let { "portions" to it },
+                    route.mealId?.let { "mealId" to it },
+                ).toMap(),
+            ),
+            kitchen,
+            cooks,
+            store,
+            mainDispatcherRule.dispatcher,
+        )
+        backgroundScope.launch { viewModel.uiState.collect {} }
+        backgroundScope.launch { viewModel.events.collect { events += it } }
+        return viewModel
+    }
+
+    private val MarkCookedViewModel.loaded: MarkCookedUiState.Loaded
+        get() = uiState.value as MarkCookedUiState.Loaded
+
+    private fun MarkCookedUiState.Loaded.line(id: Long) = lines.single { it.lineId == id }
+
+    // ---- Defaults ----
+
+    @Test
+    fun `an evening cook is today's dinner, eaten at dinner portions, the rest left over`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel().loaded
+        assertEquals("Stew", loaded.title)
+        assertEquals(MealType.DINNER, loaded.mealType)
+        assertFalse(loaded.planned)
+        assertEquals(PortionsView(cooked = 4, eaten = 2, leftovers = 2, toFreezer = 0, showLeftovers = true), loaded.portions)
+    }
+
+    @Test
+    fun `a midday cook is lunch, eaten at lunch portions`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel(state = CookFixtures.state(now = CookFixtures.NOON)).loaded
+        assertEquals(MealType.LUNCH, loaded.mealType)
+        assertEquals(1, loaded.portions.eaten)
+        assertEquals(3, loaded.portions.leftovers)
+    }
+
+    @Test
+    fun `eaten takes the slot's own portions, capped at cooked`() = runTest(mainDispatcherRule.dispatcher) {
+        val override = PlanSlot(TODAY, MealType.DINNER, SlotKind.SKIP, portions = 6)
+        val loaded = viewModel(state = CookFixtures.state(planSlots = listOf(override))).loaded
+        assertEquals(4, loaded.portions.eaten)
+        assertEquals(0, loaded.portions.leftovers)
+    }
+
+    @Test
+    fun `portions default to the recipe's servings`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel(route = MarkCooked(recipeId = STEW)).loaded
+        assertEquals(2, loaded.portions.cooked)
+    }
+
+    // ---- Lines ----
+
+    @Test
+    fun `lines are scaled, with batches, expired stock flagged and shortfalls`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel().loaded
+        val chicken = loaded.line(CHICKEN_LINE)
+        assertEquals("800 g chicken", chicken.text)
+        assertEquals("800 g", chicken.amount)
+        assertEquals(listOf("600 g", "200 g"), chicken.allocations.map { it.amount })
+        assertEquals(AllocationSourceView.Free, chicken.allocations[0].source)
+        assertEquals(AllocationSourceView.Expired, chicken.allocations[1].source)
+        assertNull(chicken.short)
+        val tomato = loaded.line(TOMATO_LINE)
+        assertEquals("4", tomato.amount)
+        assertEquals(Location.PANTRY, tomato.allocations.single().location)
+        assertEquals("3", tomato.short)
+        assertTrue(loaded.hasShortfall)
+        assertEquals(listOf(NotDeductedView("pepper, to taste", toTaste = true)), loaded.notDeducted.map { it.copy(text = it.text.lowercase()) })
+    }
+
+    @Test
+    fun `editing an amount plans again, and reset goes back to the recipe`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onEditAmount(CHICKEN_LINE)
+        val editing = viewModel.loaded.editing!!
+        assertEquals("g", editing.unit)
+        assertEquals(800.0, editing.amount, 0.0)
+
+        viewModel.onAmountChange(CHICKEN_LINE, 500.0)
+        val edited = viewModel.loaded.line(CHICKEN_LINE)
+        assertNull(viewModel.loaded.editing)
+        assertEquals("500 g", edited.amount)
+        assertTrue(edited.edited)
+        assertEquals(listOf("500 g"), edited.allocations.map { it.amount })
+
+        viewModel.onResetAmount(CHICKEN_LINE)
+        assertEquals("800 g", viewModel.loaded.line(CHICKEN_LINE).amount)
+        assertFalse(viewModel.loaded.line(CHICKEN_LINE).edited)
+    }
+
+    @Test
+    fun `setting the recipe's own amount isn't an edit`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onAmountChange(CHICKEN_LINE, 800.0)
+        assertFalse(viewModel.loaded.line(CHICKEN_LINE).edited)
+    }
+
+    @Test
+    fun `changing portions cooked rescales the lines and keeps edits`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onAmountChange(TOMATO_LINE, 1.0)
+        viewModel.onCookedChange(2)
+        assertEquals("400 g", viewModel.loaded.line(CHICKEN_LINE).amount)
+        assertEquals("1", viewModel.loaded.line(TOMATO_LINE).amount)
+        assertTrue(viewModel.loaded.line(TOMATO_LINE).edited)
+    }
+
+    @Test
+    fun `optional lines start unused and deduct once ticked`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        val sourCream = viewModel.loaded.optional.single()
+        assertFalse(sourCream.used)
+        assertEquals("100 ml", sourCream.line.amount)
+
+        viewModel.onOptionalUsedChange(SOUR_CREAM_LINE, true)
+        assertTrue(viewModel.loaded.optional.single().used)
+        viewModel.onConfirm()
+        val plan = cooks.requests.single().plan
+        assertTrue(plan.lines.any { it.recipeLineId == SOUR_CREAM_LINE })
+    }
+
+    @Test
+    fun `an unused optional line isn't deducted`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onConfirm()
+        val plan = cooks.requests.single().plan
+        assertTrue(plan.lines.none { it.recipeLineId == SOUR_CREAM_LINE })
+    }
+
+    // ---- Portions ----
+
+    @Test
+    fun `leftovers follow cooked and eaten, can be corrected, and the freezer share stays within them`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onEatenChange(1)
+        assertEquals(3, viewModel.loaded.portions.leftovers)
+        viewModel.onToFreezerChange(2)
+        assertEquals(1, viewModel.loaded.portions.toFridge)
+
+        viewModel.onLeftoversChange(1)
+        assertEquals(PortionsView(4, 1, 1, 1, true), viewModel.loaded.portions)
+
+        viewModel.onCookedChange(6)
+        assertEquals(PortionsView(6, 1, 5, 1, true), viewModel.loaded.portions)
+
+        viewModel.onCookedChange(1)
+        assertEquals(PortionsView(1, 1, 0, 0, true), viewModel.loaded.portions)
+
+        viewModel.onToFreezerChange(3)
+        assertEquals(0, viewModel.loaded.portions.toFreezer)
+        viewModel.onEatenChange(-1)
+        assertEquals(0, viewModel.loaded.portions.eaten)
+    }
+
+    // ---- Staples ----
+
+    @Test
+    fun `staples show their level, unchanged by default`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        assertEquals(listOf(StapleView(SALT, "Salt", Level.FULL, null)), viewModel.loaded.staples)
+        viewModel.onConfirm()
+        assertEquals(emptyMap<Long, Level>(), cooks.requests.single().stapleLevels)
+    }
+
+    @Test
+    fun `a staple set Out sets every batch of it`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onStapleLevelChange(SALT, Level.OUT)
+        assertEquals(Level.OUT, viewModel.loaded.staples.single().chosen)
+        viewModel.onConfirm()
+        assertEquals(mapOf(SALT_BATCH_A to Level.OUT, SALT_BATCH_B to Level.OUT), cooks.requests.single().stapleLevels)
+    }
+
+    @Test
+    fun `a staple set Low leaves batches already Low alone, and tapping again undoes it`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onStapleLevelChange(SALT, Level.LOW)
+        viewModel.onConfirm()
+        assertEquals(mapOf(SALT_BATCH_A to Level.LOW), cooks.requests.single().stapleLevels)
+
+        val again = viewModel()
+        again.onStapleLevelChange(SALT, Level.LOW)
+        again.onStapleLevelChange(SALT, null)
+        assertNull(again.loaded.staples.single().chosen)
+    }
+
+    // ---- Results ----
+
+    @Test
+    fun `confirm saves the plan, portions, slot and leftovers, offers the undo and closes`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onToFreezerChange(1)
+        viewModel.onConfirm()
+        val request = cooks.requests.single()
+        assertEquals(4, request.portions)
+        assertEquals(MealType.DINNER, request.mealType)
+        assertEquals(Leftovers(portions = 2, toFreezer = 1), request.leftovers)
+        assertNull(request.plan.mealId)
+        assertEquals(800.0, request.plan.lines.single { it.recipeLineId == CHICKEN_LINE }.needed, 0.0)
+        assertEquals("Stew", store.pending.value?.title)
+        assertEquals(listOf<MarkCookedEvent>(MarkCookedEvent.Done), events)
+    }
+
+    @Test
+    fun `stale plans again and says so, saving nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        cooks.results += MarkCookedResult.Stale
+        val viewModel = viewModel()
+        viewModel.onConfirm()
+        assertEquals(listOf<MarkCookedEvent>(MarkCookedEvent.Replanned), events)
+        assertNull(store.pending.value)
+        assertFalse(viewModel.loaded.saving)
+
+        // The kitchen changes (the chicken was used elsewhere): the plan follows it.
+        kitchen.state.value = CookFixtures.state(stock = CookFixtures.defaultStock().filterNot { it.id == 200L })
+        assertEquals(listOf("300 g"), viewModel.loaded.line(CHICKEN_LINE).allocations.map { it.amount })
+    }
+
+    @Test
+    fun `a taken slot offers the other, and saving again uses it`() = runTest(mainDispatcherRule.dispatcher) {
+        cooks.results += MarkCookedResult.SlotTaken(TODAY, MealType.DINNER, SlotKind.COOK, mealId = 9)
+        val viewModel = viewModel()
+        viewModel.onConfirm()
+        assertEquals(CookDialog.SlotTaken(taken = MealType.DINNER, other = MealType.LUNCH), viewModel.loaded.dialog)
+
+        viewModel.onUseOtherSlot()
+        assertEquals(MealType.LUNCH, cooks.requests.last().mealType)
+        assertEquals(listOf<MarkCookedEvent>(MarkCookedEvent.Done), events)
+    }
+
+    @Test
+    fun `both slots taken says nothing can be saved`() = runTest(mainDispatcherRule.dispatcher) {
+        cooks.results += MarkCookedResult.SlotTaken(TODAY, MealType.DINNER, SlotKind.COOK, mealId = 9)
+        cooks.results += MarkCookedResult.SlotTaken(TODAY, MealType.LUNCH, SlotKind.LEFTOVERS, mealId = 8)
+        val viewModel = viewModel()
+        viewModel.onConfirm()
+        viewModel.onUseOtherSlot()
+        assertEquals(CookDialog.NoFreeSlot, viewModel.loaded.dialog)
+        viewModel.onDismissDialog()
+        assertNull(viewModel.loaded.dialog)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun `already cooked and meal not found say so, then close`() = runTest(mainDispatcherRule.dispatcher) {
+        cooks.results += MarkCookedResult.AlreadyCooked
+        cooks.results += MarkCookedResult.MealNotFound
+        val viewModel = viewModel()
+        viewModel.onConfirm()
+        assertEquals(CookDialog.AlreadyCooked, viewModel.loaded.dialog)
+        viewModel.onDismissDialog()
+        assertEquals(listOf<MarkCookedEvent>(MarkCookedEvent.Done), events)
+
+        events.clear()
+        val other = viewModel()
+        other.onConfirm()
+        assertEquals(CookDialog.MealNotFound, other.loaded.dialog)
+        other.onDismissDialog()
+        assertEquals(listOf<MarkCookedEvent>(MarkCookedEvent.Done), events)
+        assertNull(store.pending.value)
+    }
+
+    // ---- Other targets ----
+
+    @Test
+    fun `a rub on its own has no leftovers and no slot`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = MarkCooked(recipeId = RUB))
+        val loaded = viewModel.loaded
+        assertFalse(loaded.portions.showLeftovers)
+        assertNull(loaded.mealType)
+        assertEquals(SALT, loaded.staples.single().ingredientId)
+        viewModel.onConfirm()
+        assertEquals(Leftovers.NONE, cooks.requests.single().leftovers)
+        assertNull(cooks.requests.single().mealType)
+    }
+
+    @Test
+    fun `a planned meal cooks its dishes at its portions in its own slot`() = runTest(mainDispatcherRule.dispatcher) {
+        val (meal, dish, slot) = CookFixtures.plannedStew(id = 7, portions = 6)
+        val viewModel = viewModel(
+            route = MarkCooked(mealId = 7),
+            state = CookFixtures.state(meals = listOf(meal), mealDishes = listOf(dish), planSlots = listOf(slot)),
+        )
+        val loaded = viewModel.loaded
+        assertTrue(loaded.planned)
+        assertEquals(MealType.DINNER, loaded.mealType)
+        assertEquals(PortionsView(6, 2, 4, 0, true), loaded.portions)
+        viewModel.onConfirm()
+        assertEquals(7L, cooks.requests.single().plan.mealId)
+        assertNull(cooks.requests.single().mealType)
+    }
+
+    @Test
+    fun `a missing recipe or a cooked meal is gone`() = runTest(mainDispatcherRule.dispatcher) {
+        assertEquals(MarkCookedUiState.Gone, viewModel(route = MarkCooked(recipeId = 999)).uiState.value)
+        val (meal, dish, slot) = CookFixtures.plannedStew(id = 7, portions = 2, status = MealStatus.COOKED)
+        val cooked = viewModel(
+            route = MarkCooked(mealId = 7),
+            state = CookFixtures.state(meals = listOf(meal), mealDishes = listOf(dish), planSlots = listOf(slot)),
+        )
+        assertEquals(MarkCookedUiState.Gone, cooked.uiState.value)
+    }
+
+    @Test
+    fun `the saved screen stays as it was while it closes`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        val before = viewModel.loaded
+        viewModel.onConfirm()
+        kitchen.state.value = CookFixtures.state(recipes = emptyList())
+        assertEquals(before.lines, (viewModel.uiState.value as MarkCookedUiState.Loaded).lines)
+    }
+}
