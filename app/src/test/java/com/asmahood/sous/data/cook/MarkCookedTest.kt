@@ -38,7 +38,7 @@ class MarkCookedTest {
 
     /** 12:00 UTC: before the default lunch/dinner cut-off (dinner 18:00 minus 3 h). */
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
-    private val repository by lazy { OfflineCookRepository(f.db, f.clock, f.settings) }
+    private val repository by lazy { OfflineCookRepository(f.db, f.clock, f.settings, f.inventory.repository) }
     private val inv get() = f.inventory
     private val cookDao get() = f.db.cookDao()
 

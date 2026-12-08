@@ -1,5 +1,7 @@
 package com.asmahood.sous.data.cook
 
+import com.asmahood.sous.data.db.entity.MealEntity
+import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.engine.cook.DeductionPlan
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
@@ -50,13 +52,15 @@ sealed interface MarkCookedResult {
      * Saved. [mealId] is the cooked meal (new for an unplanned cook). Every inventory change has
      * an event under [actionId] with the cooked meal's id; there are none when nothing in the
      * inventory changed. [leftoverItemIds] are the leftovers added (fridge, then freezer) and
-     * [preparedItemIds] the made-ahead rubs and marinades.
+     * [preparedItemIds] the made-ahead rubs and marinades. [undo] is what
+     * [CookRepository.undoCook] needs to revert it.
      */
     data class Cooked(
         val mealId: Long,
         val actionId: String,
         val leftoverItemIds: List<Long>,
         val preparedItemIds: List<Long>,
+        val undo: CookUndo,
     ) : MarkCookedResult
 
     /**
@@ -76,6 +80,26 @@ sealed interface MarkCookedResult {
      * [mealId], if any). Nothing was saved; the screen can offer the other meal type.
      */
     data class SlotTaken(val date: LocalDate, val mealType: MealType, val kind: SlotKind, val mealId: Long?) : MarkCookedResult
+}
+
+/**
+ * What undoing a cook needs that the database doesn't keep: the meal row as the cook wrote it (to
+ * tell whether it changed since), the planned meal's portions and leftover portions from before
+ * (null for an unplanned cook, whose meal is new) and whether the cook wrote any inventory events.
+ * Lives only as long as the [MarkCookedResult.Cooked] that holds it.
+ */
+class CookUndo internal constructor(
+    internal val cookedMeal: MealEntity,
+    internal val plannedBefore: PlannedMeal?,
+    internal val hasEvents: Boolean,
+) {
+    /** A planned meal's [portions] and [leftoverPortions] before it was cooked. */
+    internal data class PlannedMeal(val portions: Int, val leftoverPortions: Int?)
+
+    override fun equals(other: Any?): Boolean = other is CookUndo &&
+        cookedMeal == other.cookedMeal && plannedBefore == other.plannedBefore && hasEvents == other.hasEvents
+
+    override fun hashCode(): Int = cookedMeal.hashCode()
 }
 
 /** Marking meals cooked: the cook history and what cooking does to the inventory. */
@@ -111,4 +135,23 @@ interface CookRepository {
      *   is a main or side, or a staple level for an item that isn't one of the plan's staples
      */
     suspend fun markCooked(request: MarkCooked): MarkCookedResult
+
+    /**
+     * Undoes [cooked], a cook just marked, completely and in one transaction: the inventory as
+     * [com.asmahood.sous.data.inventory.InventoryRepository.undo] reverts it (deducted batches,
+     * opened marks and staple levels back; leftovers and made-ahead items gone; the action's
+     * events deleted), then the meal. Use this, not the inventory undo, for a cook's action id:
+     * that one leaves the meal cooked.
+     *
+     * - Unplanned cook (and a made-ahead rub or marinade): its meal is deleted, with its dishes
+     *   and its COOK slot.
+     * - Planned meal: back to PLANNED with no cooked-at and the portions and leftover portions it
+     *   had before; its dishes, slot and rating-dismissed flag were never changed. Its
+     *   reservations come back with its planned status.
+     *
+     * [UndoResult.NotFound] when the meal is gone or no longer this cook (already undone).
+     * [UndoResult.Superseded] when a later action touched an item the cook touched, or the meal
+     * has since been edited or any dish rated. Both change nothing.
+     */
+    suspend fun undoCook(cooked: MarkCookedResult.Cooked): UndoResult
 }
