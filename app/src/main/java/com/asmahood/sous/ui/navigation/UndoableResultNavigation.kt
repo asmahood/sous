@@ -1,0 +1,49 @@
+package com.asmahood.sous.ui.navigation
+
+import android.os.Bundle
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.core.os.bundleOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
+import com.asmahood.sous.ui.components.UndoableAction
+
+// A screen that closes because its change removed what it showed (Used all on an item) hands the
+// change's undo to the screen it returns to, which offers it in its own snackbar.
+
+private const val UNDOABLE_RESULT_KEY = "undoable_result"
+private const val KEY_MESSAGE = "message"
+private const val KEY_ACTION_ID = "action_id"
+
+/** Closes the current screen and hands [action] to the one under it. */
+fun NavController.returnUndoable(action: UndoableAction) {
+    if (popBackStack()) {
+        currentBackStackEntry?.putUndoable(action)
+    }
+}
+
+/** Hands [action] to this destination, for its [UndoableResultEffect]. */
+fun NavBackStackEntry.putUndoable(action: UndoableAction) {
+    savedStateHandle[UNDOABLE_RESULT_KEY] = bundleOf(KEY_MESSAGE to action.message, KEY_ACTION_ID to action.actionId)
+}
+
+/**
+ * Calls [onResult] with the undoable change returned to this destination, once: the result is
+ * cleared as it is delivered, so recomposition or rotation doesn't repeat it.
+ */
+@Composable
+fun NavBackStackEntry.UndoableResultEffect(onResult: (UndoableAction) -> Unit) {
+    val handle = savedStateHandle
+    val bundle by handle.getStateFlow<Bundle?>(UNDOABLE_RESULT_KEY, null).collectAsStateWithLifecycle()
+    val currentOnResult by rememberUpdatedState(onResult)
+    LaunchedEffect(bundle) {
+        val result = bundle ?: return@LaunchedEffect
+        handle.remove<Bundle>(UNDOABLE_RESULT_KEY)
+        val message = result.getString(KEY_MESSAGE) ?: return@LaunchedEffect
+        val actionId = result.getString(KEY_ACTION_ID) ?: return@LaunchedEffect
+        currentOnResult(UndoableAction(message, actionId))
+    }
+}

@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.kitchen
 
+import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import java.time.LocalDate
 
@@ -14,7 +15,82 @@ sealed interface ItemDetailUiState {
         val item: ItemDetailView,
         /** True while a change is being saved, so a second tap can't repeat it. */
         val busy: Boolean = false,
+        /** How the item's amount or level can be changed; null when it can't (leftovers). */
+        val adjust: AdjustOptions? = null,
+        /** The open Edit amount or Used some dialog, if any. */
+        val dialog: AmountDialog? = null,
+        /** The latest saved change, offered for undo until the snackbar goes. */
+        val undo: AdjustDone? = null,
     ) : ItemDetailUiState
+}
+
+/** How an ingredient item's stock can be changed on the item screen. */
+sealed interface AdjustOptions {
+    /** An exact batch: edit the amount, Used some, Used all. */
+    data class Exact(
+        /** The batch's amount in base units. */
+        val amount: Double,
+        /** The units an amount can be entered in, base unit first (null is a plain count). */
+        val units: List<String?>,
+        /** The ingredient's base unit as the form names it; null for a plain count. */
+        val baseUnitName: String?,
+    ) : AdjustOptions
+
+    /** A level item: Full, Low or Out in one tap. */
+    data class AtLevel(val level: Level) : AdjustOptions
+}
+
+/** Which amount dialog is open. */
+enum class AmountDialogKind {
+    /** Sets the batch to the amount entered ("Edit amount"); 0 removes it. */
+    EDIT_AMOUNT,
+
+    /** Takes the amount entered off the batch ("Used some"). */
+    USE_SOME,
+}
+
+/** The amount dialog as entered. */
+data class AmountDialog(
+    val kind: AmountDialogKind,
+    val amount: String,
+    /** Null is a plain count. */
+    val unit: String?,
+    /** The unit couldn't be converted when saving; [unconvertibleUnit] was the one sent. */
+    val conversionFailed: Boolean = false,
+    val unconvertibleUnit: String? = null,
+) {
+    /** The amount typed, or null unless it is valid for [kind]: Edit amount takes 0, Used some doesn't. */
+    val parsedAmount: Double?
+        get() = text(amount)?.takeIf { if (kind == AmountDialogKind.EDIT_AMOUNT) it >= 0 else it > 0 }
+
+    val canConfirm: Boolean get() = parsedAmount != null
+
+    private fun text(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+}
+
+/** A saved change to an item, for its Undo snackbar: [action] on [name], saved as [actionId]. */
+data class AdjustDone(
+    val action: AdjustAction,
+    val name: String,
+    /** The ingredient's total is now under its keep-stocked minimum. */
+    val lowOnStock: Boolean,
+    val actionId: String,
+)
+
+/** What a saved change did, for its message. */
+sealed interface AdjustAction {
+    /**
+     * Took [amount] off ("200 g"). [namesItem] when its unit is the item itself ("2 carrot" of
+     * Carrot), so the message doesn't name it twice.
+     */
+    data class UsedSome(val amount: String, val namesItem: Boolean = false) : AdjustAction
+
+    data object UsedAll : AdjustAction
+
+    /** Set the amount to [amount] ("500 g", as entered). */
+    data class SetAmount(val amount: String) : AdjustAction
+
+    data class SetLevel(val level: Level) : AdjustAction
 }
 
 /** One inventory item as the item screen shows it. */
@@ -58,4 +134,10 @@ sealed interface ItemDetailMessage {
 
     /** The change couldn't be saved. */
     data object SaveFailed : ItemDetailMessage
+
+    /** [done] removed the item: the screen closes and the Kitchen tab offers its undo. */
+    data class Removed(val done: AdjustDone) : ItemDetailMessage
+
+    /** Undo didn't change anything, for [problem]. */
+    data class UndoFailed(val problem: UndoProblem) : ItemDetailMessage
 }

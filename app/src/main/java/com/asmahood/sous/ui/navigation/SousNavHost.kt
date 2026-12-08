@@ -47,6 +47,7 @@ import com.asmahood.sous.ui.kitchen.AddItemScreen
 import com.asmahood.sous.ui.kitchen.AddItemViewModel
 import com.asmahood.sous.ui.kitchen.ItemDetailScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
+import com.asmahood.sous.ui.kitchen.KitchenViewModel
 import com.asmahood.sous.ui.plan.PlanScreen
 import com.asmahood.sous.ui.recipes.RecipeFormScreen
 import com.asmahood.sous.ui.recipes.RecipeFormViewModel
@@ -126,6 +127,7 @@ fun SousNavHost(
             }
             navigation<KitchenGraph>(startDestination = KitchenHome) {
                 composable<KitchenHome> { entry ->
+                    val kitchenViewModel: KitchenViewModel = hiltViewModel()
                     val snackbarHostState = remember { SnackbarHostState() }
                     val scope = rememberCoroutineScope()
                     val resources = LocalResources.current
@@ -136,7 +138,10 @@ fun SousNavHost(
                             )
                         }
                     }
+                    // Used all on an item comes back here with its undo.
+                    entry.UndoableResultEffect(kitchenViewModel::onUndoable)
                     KitchenScreen(
+                        viewModel = kitchenViewModel,
                         onAddItem = dropUnlessResumed { navController.navigate(AddItem) },
                         onBulkAdd = dropUnlessResumed { navController.navigate(BulkAdd()) },
                         snackbarHostState = snackbarHostState,
@@ -229,7 +234,11 @@ fun SousNavHost(
                 },
             )
             composable<ItemDetail> {
-                ItemDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+                ItemDetailScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    // Removed (Used all): back to the Kitchen tab, which offers the undo.
+                    onRemoved = { navController.returnUndoable(it) },
+                )
             }
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })

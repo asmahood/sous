@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.kitchen
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +38,7 @@ class ItemDetailScreenTest {
 
     private var opens = 0
     private val useBys = mutableListOf<LocalDate>()
+    private val calls = mutableListOf<String>()
 
     private fun show(state: ItemDetailUiState) {
         composeRule.setContent {
@@ -47,6 +49,14 @@ class ItemDetailScreenTest {
                     onBack = {},
                     onSetUseBy = { useBys += it },
                     onMarkOpened = { opens++ },
+                    adjust = AdjustCallbacks(
+                        onEditAmount = { calls += "edit" },
+                        onUseSome = { calls += "some" },
+                        onUseAll = { calls += "all" },
+                        onSetLevel = { calls += "level $it" },
+                        onDialogConfirm = { calls += "confirm" },
+                        onDialogDismiss = { calls += "dismiss" },
+                    ),
                 )
             }
         }
@@ -146,5 +156,75 @@ class ItemDetailScreenTest {
         show(ItemDetailUiState.Gone)
 
         composeRule.onNodeWithText(context.getString(R.string.item_detail_gone)).assertIsDisplayed()
+    }
+
+    private val exact = AdjustOptions.Exact(3.0, listOf("can"), "can")
+
+    @Test
+    fun `an exact batch can have its amount edited, some used or all used`() {
+        show(ItemDetailUiState.Loaded(item(), adjust = exact))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.item_detail_edit_amount)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_used_some)).performScrollTo().performClick()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_used_all)).performScrollTo().performClick()
+
+        assertEquals(listOf("edit", "some", "all"), calls)
+    }
+
+    @Test
+    fun `the adjust buttons are disabled while saving`() {
+        show(ItemDetailUiState.Loaded(item(), busy = true, adjust = exact))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_used_all)).performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.item_detail_edit_amount)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a level item is set to Full, Low or Out in one tap`() {
+        show(
+            ItemDetailUiState.Loaded(
+                item().copy(quantity = Quantity.AtLevel(Level.LOW), openAction = null),
+                adjust = AdjustOptions.AtLevel(Level.LOW),
+            ),
+        )
+
+        composeRule.onNodeWithText(context.getString(R.string.level_low)).assertIsSelected()
+        composeRule.onNodeWithText(context.getString(R.string.level_out)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_used_all)).assertDoesNotExist()
+
+        assertEquals(listOf("level OUT"), calls)
+    }
+
+    @Test
+    fun `an item without adjust options has no adjust actions`() {
+        show(ItemDetailUiState.Loaded(item()))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_used_some)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.item_detail_edit_amount)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `used some asks for an amount and says when its unit doesn't convert`() {
+        show(
+            ItemDetailUiState.Loaded(
+                item(),
+                adjust = exact,
+                dialog = AmountDialog(AmountDialogKind.USE_SOME, "2", "cup", conversionFailed = true, unconvertibleUnit = "cup"),
+            ),
+        )
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_used_some_amount)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.add_item_unit_unconvertible, "cup", "can")).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_use)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.action_cancel)).performClick()
+
+        assertEquals(listOf("confirm", "dismiss"), calls)
+    }
+
+    @Test
+    fun `edit amount can't be saved without a valid amount`() {
+        show(ItemDetailUiState.Loaded(item(), adjust = exact, dialog = AmountDialog(AmountDialogKind.EDIT_AMOUNT, "", "can")))
+
+        composeRule.onNodeWithText(context.getString(R.string.action_save)).assertIsNotEnabled()
     }
 }

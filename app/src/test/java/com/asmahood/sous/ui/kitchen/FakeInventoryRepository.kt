@@ -27,7 +27,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
  * [addItem] records the add in [adds] and returns what [onAdd] gives (added as a new batch by
  * default); [addItems] records the list in [batches] and returns what [onAddItems] gives;
  * [setUseBy], [markOpened] and [undo] record their calls and return [onSetUseBy] / [onMarkOpened] /
- * [onUndo].
+ * [onUndo]; [setAmount], [useSome], [useAll] and [setLevel] record theirs in [adjusts] and return
+ * [onAdjust].
  */
 class FakeInventoryRepository : InventoryRepository {
 
@@ -109,11 +110,33 @@ class FakeInventoryRepository : InventoryRepository {
         return onUndo(actionId)
     }
 
-    // Not used by the Kitchen tab yet.
-    override suspend fun setAmount(itemId: Long, amount: Double, unit: String?): AdjustResult = unused()
-    override suspend fun useSome(itemId: Long, amount: Double, unit: String?): AdjustResult = unused()
-    override suspend fun useAll(itemId: Long): AdjustResult = unused()
-    override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = unused()
+    /** Calls to [setAmount], [useSome], [useAll] and [setLevel], in order. */
+    val adjusts = mutableListOf<Adjust>()
+
+    /** The result of each adjust call; throw from it to fail the save. */
+    var onAdjust: (Adjust) -> AdjustResult = { AdjustResult.Updated(it.itemId, removed = it is Adjust.UseAll, lowOnStock = false, actionId = ACTION_ID) }
+
+    private fun adjust(call: Adjust): AdjustResult {
+        adjusts += call
+        return onAdjust(call)
+    }
+
+    override suspend fun setAmount(itemId: Long, amount: Double, unit: String?): AdjustResult = adjust(Adjust.SetAmount(itemId, amount, unit))
+    override suspend fun useSome(itemId: Long, amount: Double, unit: String?): AdjustResult = adjust(Adjust.UseSome(itemId, amount, unit))
+    override suspend fun useAll(itemId: Long): AdjustResult = adjust(Adjust.UseAll(itemId))
+    override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = adjust(Adjust.SetLevel(itemId, level))
+
+    /** One adjust call. */
+    sealed interface Adjust {
+        val itemId: Long
+
+        data class SetAmount(override val itemId: Long, val amount: Double, val unit: String?) : Adjust
+        data class UseSome(override val itemId: Long, val amount: Double, val unit: String?) : Adjust
+        data class UseAll(override val itemId: Long) : Adjust
+        data class SetLevel(override val itemId: Long, val level: Level) : Adjust
+    }
+
+    // Not used by these screens yet.
     override suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double?, unit: String?): AdjustResult = unused()
 
     override suspend fun move(itemId: Long, to: Location, amount: Double?, unit: String?, useBy: LocalDate?): MoveResult =
