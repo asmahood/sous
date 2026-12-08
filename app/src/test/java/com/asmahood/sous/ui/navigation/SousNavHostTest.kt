@@ -27,6 +27,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.testing.HiltTestActivity
 import com.asmahood.sous.testing.registerHiltTestActivity
 import com.asmahood.sous.R
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performScrollToNode
+import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.recipe.MealFixtures
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.Rating
+import java.time.LocalDate
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.dao.CategoryDao
@@ -47,6 +55,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import com.asmahood.sous.ui.theme.SousTheme
 import androidx.navigation.toRoute
@@ -91,6 +100,9 @@ class SousNavHostTest {
 
     @Inject
     lateinit var inventory: InventoryRepository
+
+    @Inject
+    lateinit var db: SousDatabase
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
@@ -743,5 +755,46 @@ class SousNavHostTest {
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
         composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
         composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
+    }
+
+    @Test
+    fun `history opens from today's top bar without the bottom bar and back returns to today`() {
+        composeRule.onNodeWithContentDescription(string(R.string.history_title)).performClick()
+
+        waitForNode(title(R.string.history_title))
+        assertEquals(History(), navController.currentBackStackEntry?.toRoute<History>())
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
+    }
+
+    @Test
+    fun `see all in history opens history filtered to the recipe, and back returns to the detail`() {
+        val id = openSavedRecipe()
+        val meals = MealFixtures(db)
+        runBlocking(Dispatchers.IO) {
+            db.runInTransaction {
+                val mealId = meals.meal(MealStatus.COOKED)
+                meals.dish(mealId, id, "Garlic chicken", DishRole.MAIN, Rating.UP)
+                meals.slot(mealId, LocalDate.now().minusDays(1))
+            }
+        }
+
+        val seeAll = hasText(string(R.string.recipe_detail_see_all_in_history))
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching { composeRule.onNode(hasScrollAction()).performScrollToNode(seeAll) }.isSuccess
+        }
+        composeRule.onNode(seeAll).performClick()
+
+        waitForNode(title(R.string.history_title))
+        assertEquals(History(recipeId = id), navController.currentBackStackEntry?.toRoute<History>())
+        // The recipe filter is set: its chip names the recipe, next to Clear all.
+        waitForNode(hasText(string(R.string.recipes_filter_clear_all)))
+        composeRule.onNode(hasText(string(R.string.rating_up))).assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(hasText("Garlic chicken") and isHeading()).assertIsDisplayed()
     }
 }

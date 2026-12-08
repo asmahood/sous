@@ -8,6 +8,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.UseSoonCount
@@ -40,6 +41,8 @@ class TodayScreenTest {
 
     private val openedItems = mutableListOf<Long>()
 
+    private var historyTaps = 0
+
     private fun show(state: TodayUiState, useSoon: UseSoonSummary? = null, leftovers: List<LeftoverLine> = emptyList()) {
         composeRule.setContent {
             SousTheme {
@@ -53,6 +56,7 @@ class TodayScreenTest {
                     onToggleExpanded = { toggled += it },
                     onOpenRecipe = { opened += it },
                     onNewRecipe = { newRecipeTaps++ },
+                    onOpenHistory = { historyTaps++ },
                 )
             }
         }
@@ -67,6 +71,14 @@ class TodayScreenTest {
         TodayUiState.Loaded(portions = 4, filter = filter, sections = sections.toList())
 
     private val emptySections = Bucket.entries.map { TodaySection(it, emptyList(), 0, expanded = false) }
+
+    @Test
+    fun `the top bar's History action opens History`() {
+        show(TodayUiState.NoRecipes)
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.history_title)).performClick()
+        assertEquals(1, historyTaps)
+    }
 
     @Test
     fun `no recipes offers to add one`() {

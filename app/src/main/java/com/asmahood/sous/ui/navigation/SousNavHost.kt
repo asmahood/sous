@@ -42,6 +42,7 @@ import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
+import com.asmahood.sous.ui.history.HistoryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.kitchen.AddItemScreen
 import com.asmahood.sous.ui.kitchen.AddItemViewModel
@@ -128,6 +129,7 @@ fun SousNavHost(
                                 navController.navigate(ItemDetail(id))
                             }
                         },
+                        onOpenHistory = dropUnlessResumed { navController.navigate(History()) },
                         viewModel = viewModel,
                     )
                 }
@@ -256,6 +258,21 @@ fun SousNavHost(
                     },
                     // Deleted, or found missing: back to the list.
                     onGone = { navController.popBackStack() },
+                    onOpenHistory = { id ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(History(recipeId = id))
+                        }
+                    },
+                )
+            }
+            composable<History> { entry ->
+                HistoryScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onOpenRecipe = { id ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(RecipeDetail(id))
+                        }
+                    },
                 )
             }
             composable<AddItem> { entry ->

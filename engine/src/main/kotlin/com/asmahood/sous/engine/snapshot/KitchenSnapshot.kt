@@ -193,6 +193,27 @@ data class KitchenSnapshot(
      */
     fun cooksOf(recipeId: Long): List<RecipeCook> = cooksByRecipe[recipeId].orEmpty()
 
+    /**
+     * Every cooked meal with a date, newest first (by day, then latest meal first, as
+     * [cookedDishes]), with its dishes: the main, then sides, then seasonings, each in dish order.
+     */
+    val cookSessions: List<CookSession> by lazy {
+        meals.asSequence()
+            .filter { it.status == MealStatus.COOKED }
+            .mapNotNull { meal -> mealDate(meal)?.let { meal to it } }
+            .sortedWith(compareByDescending<Pair<Meal, LocalDate>> { it.second }.thenByDescending { it.first.id })
+            .map { (meal, date) ->
+                CookSession(
+                    mealId = meal.id,
+                    date = date,
+                    mealType = cookSlotOf(meal.id)?.mealType,
+                    portions = meal.portions,
+                    dishes = dishesOf(meal.id).sortedBy { it.role.ordinal },
+                )
+            }
+            .toList()
+    }
+
     private fun cookedDish(dish: MealDish, date: LocalDate): CookedDish {
         val recipe = dish.recipeId?.let { recipe(it) }
         return CookedDish(

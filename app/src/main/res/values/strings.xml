@@ -364,6 +364,27 @@
     <!-- %d is the number of cooks. -->
     <string name="recipe_detail_show_all_cooks">Show all (%d)</string>
     <string name="recipe_detail_show_fewer_cooks">Show fewer</string>
+    <string name="recipe_detail_see_all_in_history">See all in History</string>
+    <!-- History screen (#46 AC3): every cook session, newest first. -->
+    <string name="history_title">History</string>
+    <string name="history_filter_recipe">Recipe</string>
+    <plurals name="history_filter_count">
+        <item quantity="one">%d cook</item>
+        <item quantity="other">%d cooks</item>
+    </plurals>
+    <string name="history_empty_title">Nothing cooked yet</string>
+    <string name="history_empty_body">Meals you mark as cooked show up here.</string>
+    <string name="history_no_matches">No cooks match these filters</string>
+    <string name="history_clear_filters">Clear filters</string>
+    <string name="history_side">Side</string>
+    <!-- %s lists the meal's rubs and marinades ("Cajun rub"). -->
+    <string name="history_with_seasoning">With %s</string>
+    <string name="history_rate">Rate</string>
+    <string name="history_clear_rating">Clear rating</string>
+    <string name="history_entry_more">More options for this cook</string>
+    <!-- %s is a recipe name. -->
+    <string name="history_open_recipe">Open %s</string>
+    <string name="history_cook_gone">That cook is no longer in history</string>
     <string name="meal_type_lunch">Lunch</string>
     <string name="meal_type_dinner">Dinner</string>
     <string name="recipe_detail_ingredients">Ingredients</string>
