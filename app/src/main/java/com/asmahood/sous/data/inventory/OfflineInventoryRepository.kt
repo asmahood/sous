@@ -246,6 +246,14 @@ class OfflineInventoryRepository @Inject constructor(
         }
     }
 
+    override suspend fun eatPortions(itemId: Long, portions: Double): AdjustResult {
+        require(portions.isFinite() && portions > 0) { "portions must be positive, was $portions" }
+        return adjust(itemId, EventType.EAT, allowLeftover = true) { item, _ ->
+            require(item.kind == InventoryKind.LEFTOVER) { "item ${item.id} is a ${item.kind}, not a leftover" }
+            Change.To(item.copy(amount = (checkNotNull(item.amount) - portions).coerceAtLeast(0.0)))
+        }
+    }
+
     override suspend fun move(itemId: Long, to: Location, amount: Double?, unit: String?, useBy: LocalDate?): MoveResult {
         require(amount == null || (amount.isFinite() && amount > 0)) { "amount must be positive, was $amount" }
         return db.withTransaction {

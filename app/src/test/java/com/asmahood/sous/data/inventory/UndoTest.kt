@@ -159,6 +159,13 @@ class UndoTest {
     }
 
     @Test
+    fun `undoing eating leftovers restores the portions or the leftover`() = runTest {
+        val id = f.leftover(portions = 3.0)
+        assertUndoes { f.repository.eatPortions(id, 1.5).action() }
+        assertUndoes { f.repository.eatPortions(id, 5.0).action() }
+    }
+
+    @Test
     fun `undoing a set level restores the level`() = runTest {
         val id = addLevel(f.oil, Location.PANTRY)
         assertUndoes { f.repository.setLevel(id, Level.OUT).action() }
