@@ -72,7 +72,8 @@ fun ItemDetailScreen(
         viewModel.messages.collect { message ->
             val text = when (message) {
                 is ItemDetailMessage.Opened -> {
-                    val date = message.useBy.format(DateTimeFormatter.ofPattern("EEE d MMM", locale))
+                    val inOtherYear = message.useBy.year != viewModel.today().year
+                    val date = useByDateText(message.useBy, withYear = inOtherYear, locale = locale, withWeekday = true)
                     message.movedTo?.let {
                         resources.getString(R.string.item_detail_msg_opened_moved, date, resources.getString(it.labelRes).lowercase(locale))
                     } ?: resources.getString(R.string.item_detail_msg_opened, date)

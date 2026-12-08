@@ -8,9 +8,11 @@ import java.time.LocalDate
  *
  * [days] is never negative: days left for the upcoming kinds, days ago for the
  * expired ones. [date] is always the use-by date, so the app can show its
- * weekday or a short date.
+ * weekday or a short date. [showYear] is true for a [Kind.DATE] label whose date
+ * is in a different year from today, so "2 Dec" a year out doesn't read like last
+ * week: "Use by 2 Dec 2027 · 360 days".
  */
-data class UseByLabel(val kind: Kind, val days: Int, val date: LocalDate) {
+data class UseByLabel(val kind: Kind, val days: Int, val date: LocalDate, val showYear: Boolean = false) {
 
     enum class Kind {
         /** Use by today: "Use by today". */
@@ -49,7 +51,8 @@ data class UseByLabel(val kind: Kind, val days: Int, val date: LocalDate) {
                 daysLeft <= LAST_WEEKDAY_DAYS -> Kind.WEEKDAY
                 else -> Kind.DATE
             }
-            return UseByLabel(kind, Math.toIntExact(Math.abs(daysLeft)), useBy)
+            val showYear = kind == Kind.DATE && useBy.year != today.year
+            return UseByLabel(kind, Math.toIntExact(Math.abs(daysLeft)), useBy, showYear)
         }
     }
 }

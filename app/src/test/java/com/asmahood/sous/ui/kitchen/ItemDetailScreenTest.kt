@@ -81,6 +81,13 @@ class ItemDetailScreenTest {
     }
 
     @Test
+    fun `a use-by in another year shows the year`() {
+        show(ItemDetailUiState.Loaded(item(useBy = LocalDate.of(2027, 12, 2))))
+
+        composeRule.onNodeWithText("Use by 2 Dec 2027 · 360 days").assertIsDisplayed()
+    }
+
+    @Test
     fun `open one opens and explains the rest stay unopened`() {
         show(ItemDetailUiState.Loaded(item()))
 

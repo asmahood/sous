@@ -28,6 +28,7 @@ import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -138,6 +139,32 @@ class KitchenScreenTest {
             ),
             wording,
         )
+    }
+
+    @Test
+    fun `a use-by in another year shows the year, one later this year doesn't`() {
+        val wording = mutableListOf<String>()
+        composeRule.setContent {
+            wording += useByText(useBy(360).label)
+            wording += useByText(useBy(24).label)
+            val newYear = LocalDate.of(2027, 1, 1)
+            wording += useByText(UseByLabel.of(newYear, LocalDate.of(2026, 12, 25))!!)
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(
+            listOf("Use by 2 Dec 2027 · 360 days", "Use by 31 Dec · 24 days", "Use by 1 Jan 2027 · 7 days"),
+            wording,
+        )
+    }
+
+    @Test
+    fun `use-by dates read as day and month, with the weekday or year when asked`() {
+        val date = LocalDate.of(2027, 1, 6)
+        assertEquals("6 Jan", useByDateText(date, withYear = false, locale = Locale.ENGLISH))
+        assertEquals("6 Jan 2027", useByDateText(date, withYear = true, locale = Locale.ENGLISH))
+        assertEquals("Wed 6 Jan", useByDateText(date, withYear = false, locale = Locale.ENGLISH, withWeekday = true))
+        assertEquals("Wed 6 Jan 2027", useByDateText(date, withYear = true, locale = Locale.ENGLISH, withWeekday = true))
     }
 
     @Test

@@ -43,7 +43,7 @@ class UseByLabelTest {
     fun `7 days and more show the date, since the weekday would repeat today's`() {
         label(7) shouldBe UseByLabel(Kind.DATE, 7, LocalDate.of(2026, 12, 14))
         label(7)!!.date.dayOfWeek shouldBe today.dayOfWeek
-        label(30) shouldBe UseByLabel(Kind.DATE, 30, today.plusDays(30))
+        label(30) shouldBe UseByLabel(Kind.DATE, 30, LocalDate.of(2027, 1, 6), showYear = true)
     }
 
     @Test
@@ -68,12 +68,38 @@ class UseByLabelTest {
     }
 
     @Test
+    fun `a date in the next year shows the year`() {
+        UseByLabel.of(LocalDate.of(2027, 1, 1), LocalDate.of(2026, 12, 25)) shouldBe
+            UseByLabel(Kind.DATE, 7, LocalDate.of(2027, 1, 1), showYear = true)
+        label(360) shouldBe UseByLabel(Kind.DATE, 360, LocalDate.of(2027, 12, 2), showYear = true)
+    }
+
+    @Test
+    fun `a date later this year keeps the short form`() {
+        label(24) shouldBe UseByLabel(Kind.DATE, 24, LocalDate.of(2026, 12, 31), showYear = false)
+        UseByLabel.of(LocalDate.of(2027, 12, 31), LocalDate.of(2027, 1, 1))!!.showYear shouldBe false
+    }
+
+    @Test
+    fun `only date labels show the year`() {
+        UseByLabel.of(LocalDate.of(2027, 1, 1), LocalDate.of(2026, 12, 29))!!.let {
+            it.kind shouldBe Kind.WEEKDAY
+            it.showYear shouldBe false
+        }
+        UseByLabel.of(LocalDate.of(2026, 12, 20), LocalDate.of(2027, 1, 5))!!.let {
+            it.kind shouldBe Kind.EXPIRED_DAYS_AGO
+            it.showYear shouldBe false
+        }
+    }
+
+    @Test
     fun `days and date are consistent for any date`() = runTest {
         checkAll(Arb.localDate(), Arb.int(-1000..1000)) { day, offset ->
             val useBy = day.plusDays(offset.toLong())
             val label = UseByLabel.of(useBy, day)!!
             label.date shouldBe useBy
             label.days shouldBe Math.abs(offset)
+            label.showYear shouldBe (label.kind == Kind.DATE && useBy.year != day.year)
         }
     }
 }
