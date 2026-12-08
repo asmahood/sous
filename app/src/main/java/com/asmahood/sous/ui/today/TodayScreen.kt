@@ -1,13 +1,421 @@
 package com.asmahood.sous.ui.today
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.SubcomposeAsyncImage
 import com.asmahood.sous.R
-import com.asmahood.sous.ui.components.PlaceholderScreen
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.ui.theme.SousTheme
+import java.io.File
+import kotlin.math.roundToInt
 
-/** Today tab home. Placeholder until its screen is built. */
+/** Today tab home: "What can I make" for today's dinner (#29). */
 @Composable
-fun TodayScreen(modifier: Modifier = Modifier) {
-    PlaceholderScreen(title = stringResource(R.string.tab_today), modifier = modifier)
+fun TodayScreen(
+    onOpenRecipe: (Long) -> Unit,
+    onNewRecipe: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: TodayViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    TodayScreen(
+        state = state,
+        onFilter = viewModel::onFilter,
+        onToggleExpanded = viewModel::onToggleExpanded,
+        onOpenRecipe = onOpenRecipe,
+        onNewRecipe = onNewRecipe,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TodayScreen(
+    state: TodayUiState,
+    onFilter: (RecipeTypeFilter) -> Unit,
+    onToggleExpanded: (Bucket) -> Unit,
+    onOpenRecipe: (Long) -> Unit,
+    onNewRecipe: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    Scaffold(
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.tab_today), modifier = Modifier.semantics { heading() }) },
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { innerPadding ->
+        val contentModifier = Modifier.fillMaxSize().padding(innerPadding)
+        when (state) {
+            TodayUiState.Loading -> Box(contentModifier, contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            TodayUiState.NoRecipes -> NoRecipes(onNewRecipe, contentModifier)
+            is TodayUiState.Loaded -> LazyColumn(
+                modifier = contentModifier,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Cards above What can I make go here: Leftovers (#159), Use soon (#145).
+                whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe)
+            }
+        }
+    }
+}
+
+/** The "What can I make" header, type switch and the three bucket sections. */
+private fun LazyListScope.whatCanIMake(
+    state: TodayUiState.Loaded,
+    onFilter: (RecipeTypeFilter) -> Unit,
+    onToggleExpanded: (Bucket) -> Unit,
+    onOpenRecipe: (Long) -> Unit,
+) {
+    item(key = "what-can-i-make") {
+        Column(Modifier.padding(top = 8.dp)) {
+            Text(
+                text = stringResource(R.string.today_what_can_i_make),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = pluralStringResource(R.plurals.today_dinner_for, state.portions, state.portions),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    item(key = "filter") { FilterSwitch(state.filter, onFilter) }
+    state.sections.forEach { section ->
+        item(key = "header-${section.bucket}") { SectionHeader(section) }
+        if (section.cards.isEmpty()) {
+            item(key = "empty-${section.bucket}") {
+                Text(
+                    text = stringResource(section.bucket.emptyText),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        items(section.cards, key = { "card-${it.recipeId}" }) { card ->
+            RecipeCardItem(card, onClick = { onOpenRecipe(card.recipeId) })
+        }
+        if (section.canExpand) {
+            item(key = "more-${section.bucket}") {
+                TextButton(onClick = { onToggleExpanded(section.bucket) }) {
+                    Text(
+                        if (section.expanded) {
+                            stringResource(R.string.today_show_fewer)
+                        } else {
+                            stringResource(R.string.today_show_all, section.total)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterSwitch(selected: RecipeTypeFilter, onFilter: (RecipeTypeFilter) -> Unit) {
+    val options = RecipeTypeFilter.entries
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, filter ->
+            SegmentedButton(
+                selected = filter == selected,
+                onClick = { onFilter(filter) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            ) { Text(stringResource(filter.label), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(section: TodaySection) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(section.bucket.title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (section.total > 0) {
+            Text(
+                text = section.total.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecipeCardItem(card: RecipeCard, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Thumbnail(card.photoPath)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = card.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                cardDetails(card)?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                card.caveats.forEach { CaveatLine(it) }
+            }
+        }
+    }
+}
+
+/** Total time, then what's missing: "35 min · Missing: lemon, parsley". Null when there's neither. */
+@Composable
+private fun cardDetails(card: RecipeCard): String? {
+    val parts = buildList {
+        card.totalMinutes?.let { add(formatDuration(it)) }
+        when (card.bucket) {
+            Bucket.READY -> Unit
+            Bucket.ALMOST -> add(stringResource(R.string.today_missing, card.missing.joinToString(", ")))
+            Bucket.NEEDS_SHOPPING -> add(pluralStringResource(R.plurals.today_to_buy, card.missing.size, card.missing.size))
+        }
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+@Composable
+private fun CaveatLine(caveat: CardCaveat) {
+    val text = when (caveat) {
+        is CardCaveat.Thaw -> stringResource(R.string.today_caveat_thaw, caveat.ingredients.joinToString(", "))
+        is CardCaveat.Marinade -> {
+            val need = formatDuration(caveat.needHours.toMinutes())
+            val left = caveat.leftHours.toMinutes()
+            if (left <= 0) {
+                stringResource(R.string.today_caveat_marinade_late, need)
+            } else {
+                stringResource(R.string.today_caveat_marinade, need, formatDuration(left))
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(
+            painter = painterResource(R.drawable.ic_schedule),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(text = text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+    }
+}
+
+private val ThumbnailShape = RoundedCornerShape(8.dp)
+
+@Composable
+private fun Thumbnail(photoPath: String?) {
+    val modifier = Modifier.size(56.dp)
+    if (photoPath == null) {
+        ThumbnailPlaceholder(modifier)
+    } else {
+        SubcomposeAsyncImage(
+            model = File(photoPath),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(ThumbnailShape),
+            loading = { ThumbnailPlaceholder(Modifier.fillMaxSize()) },
+            // The file is gone (a restore brings recipes back without photos).
+            error = { ThumbnailPlaceholder(Modifier.fillMaxSize()) },
+        )
+    }
+}
+
+@Composable
+private fun ThumbnailPlaceholder(modifier: Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = ThumbnailShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_image), contentDescription = null, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun NoRecipes(onNewRecipe: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(horizontal = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_menu_book),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(48.dp),
+        )
+        Text(
+            text = stringResource(R.string.today_no_recipes_title),
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(R.string.today_no_recipes_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Button(onClick = onNewRecipe) {
+            Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(stringResource(R.string.today_add_recipe), modifier = Modifier.padding(start = 8.dp))
+        }
+    }
+}
+
+/** "45 min", "1 h", "1 h 15 min". */
+@Composable
+internal fun formatDuration(minutes: Int): String {
+    val hours = minutes / 60
+    val rest = minutes % 60
+    return when {
+        hours == 0 -> stringResource(R.string.today_minutes, rest)
+        rest == 0 -> stringResource(R.string.today_hours, hours)
+        else -> stringResource(R.string.today_hours_minutes, hours, rest)
+    }
+}
+
+private fun Double.toMinutes(): Int = (this * 60).roundToInt()
+
+@get:StringRes
+private val RecipeTypeFilter.label: Int
+    get() = when (this) {
+        RecipeTypeFilter.MAINS -> R.string.today_filter_mains
+        RecipeTypeFilter.SIDES -> R.string.today_filter_sides
+        RecipeTypeFilter.ALL -> R.string.today_filter_all
+    }
+
+@get:StringRes
+private val Bucket.title: Int
+    get() = when (this) {
+        Bucket.READY -> R.string.today_section_ready
+        Bucket.ALMOST -> R.string.today_section_almost
+        Bucket.NEEDS_SHOPPING -> R.string.today_section_needs_shopping
+    }
+
+@get:StringRes
+private val Bucket.emptyText: Int
+    get() = when (this) {
+        Bucket.READY -> R.string.today_empty_ready
+        Bucket.ALMOST -> R.string.today_empty_almost
+        Bucket.NEEDS_SHOPPING -> R.string.today_empty_needs_shopping
+    }
+
+private fun previewCard(id: Long, name: String, bucket: Bucket, minutes: Int?, missing: List<String> = emptyList(), caveats: List<CardCaveat> = emptyList()) =
+    RecipeCard(id, name, photoPath = null, totalMinutes = minutes, bucket = bucket, missing = missing, caveats = caveats)
+
+private val previewState = TodayUiState.Loaded(
+    portions = 4,
+    filter = RecipeTypeFilter.MAINS,
+    sections = listOf(
+        TodaySection(
+            Bucket.READY,
+            listOf(
+                previewCard(1, "Garlic chicken thighs", Bucket.READY, 45, caveats = listOf(CardCaveat.Thaw(listOf("chicken thighs")))),
+                previewCard(2, "Teriyaki salmon", Bucket.READY, 30, caveats = listOf(CardCaveat.Marinade(4.0, 2.25))),
+            ),
+            total = 2,
+            expanded = false,
+        ),
+        TodaySection(
+            Bucket.ALMOST,
+            listOf(
+                previewCard(3, "Lemon risotto with a long name that wraps onto a second line", Bucket.ALMOST, 35, listOf("lemon", "parsley")),
+                previewCard(4, "Bean chili", Bucket.ALMOST, 75, listOf("kidney beans")),
+                previewCard(5, "Pad thai", Bucket.ALMOST, null, listOf("rice noodles", "bean sprouts", "lime")),
+            ),
+            total = 5,
+            expanded = false,
+        ),
+        TodaySection(Bucket.NEEDS_SHOPPING, emptyList(), total = 0, expanded = false),
+    ),
+)
+
+@PreviewLightDark
+@Composable
+private fun TodayScreenPreview() {
+    SousTheme { TodayScreen(previewState, {}, {}, {}, {}) }
+}
+
+@PreviewLightDark
+@Composable
+private fun TodayScreenNoRecipesPreview() {
+    SousTheme { TodayScreen(TodayUiState.NoRecipes, {}, {}, {}, {}) }
 }

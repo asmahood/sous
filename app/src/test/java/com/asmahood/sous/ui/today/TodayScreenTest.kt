@@ -1,0 +1,170 @@
+package com.asmahood.sous.ui.today
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.R
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.ui.theme.SousTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+// Tall enough that every section fits without scrolling the lazy list.
+@Config(qualifiers = "w411dp-h2000dp")
+class TodayScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private val opened = mutableListOf<Long>()
+    private val filters = mutableListOf<RecipeTypeFilter>()
+    private val toggled = mutableListOf<Bucket>()
+    private var newRecipeTaps = 0
+
+    private fun show(state: TodayUiState) {
+        composeRule.setContent {
+            SousTheme {
+                TodayScreen(
+                    state = state,
+                    onFilter = { filters += it },
+                    onToggleExpanded = { toggled += it },
+                    onOpenRecipe = { opened += it },
+                    onNewRecipe = { newRecipeTaps++ },
+                )
+            }
+        }
+    }
+
+    private fun text(id: Int, vararg args: Any) = composeRule.onNodeWithText(context.getString(id, *args))
+
+    private fun card(id: Long, name: String, bucket: Bucket, minutes: Int? = null, missing: List<String> = emptyList(), caveats: List<CardCaveat> = emptyList()) =
+        RecipeCard(id, name, photoPath = null, totalMinutes = minutes, bucket = bucket, missing = missing, caveats = caveats)
+
+    private fun loaded(vararg sections: TodaySection, filter: RecipeTypeFilter = RecipeTypeFilter.MAINS) =
+        TodayUiState.Loaded(portions = 4, filter = filter, sections = sections.toList())
+
+    private val emptySections = Bucket.entries.map { TodaySection(it, emptyList(), 0, expanded = false) }
+
+    @Test
+    fun `no recipes offers to add one`() {
+        show(TodayUiState.NoRecipes)
+
+        text(R.string.today_no_recipes_title).assertIsDisplayed()
+        text(R.string.today_add_recipe).performClick()
+        assertEquals(1, newRecipeTaps)
+    }
+
+    @Test
+    fun `loading shows neither sections nor the empty state`() {
+        show(TodayUiState.Loading)
+
+        text(R.string.today_what_can_i_make).assertDoesNotExist()
+        text(R.string.today_no_recipes_title).assertDoesNotExist()
+    }
+
+    @Test
+    fun `every section shows its header and an empty line when it has nothing`() {
+        show(loaded(*emptySections.toTypedArray()))
+
+        text(R.string.today_what_can_i_make).assertIsDisplayed()
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.today_dinner_for, 4, 4)).assertIsDisplayed()
+        text(R.string.today_section_ready).assertIsDisplayed()
+        text(R.string.today_section_almost).assertIsDisplayed()
+        text(R.string.today_section_needs_shopping).assertIsDisplayed()
+        text(R.string.today_empty_ready).assertIsDisplayed()
+        text(R.string.today_empty_almost).assertIsDisplayed()
+        text(R.string.today_empty_needs_shopping).assertIsDisplayed()
+    }
+
+    @Test
+    fun `cards show time, missing ingredients, to-buy count and caveats`() {
+        show(
+            loaded(
+                TodaySection(
+                    Bucket.READY,
+                    listOf(
+                        card(
+                            1,
+                            "Garlic chicken",
+                            Bucket.READY,
+                            minutes = 75,
+                            caveats = listOf(CardCaveat.Thaw(listOf("chicken thighs")), CardCaveat.Marinade(4.0, 2.25)),
+                        ),
+                        card(4, "Late marinade", Bucket.READY, caveats = listOf(CardCaveat.Marinade(1.5, 0.0))),
+                    ),
+                    2,
+                    false,
+                ),
+                TodaySection(Bucket.ALMOST, listOf(card(2, "Risotto", Bucket.ALMOST, 35, listOf("lemon", "parsley"))), 1, false),
+                TodaySection(Bucket.NEEDS_SHOPPING, listOf(card(3, "Stew", Bucket.NEEDS_SHOPPING, null, List(6) { "x$it" })), 1, false),
+            ),
+        )
+
+        composeRule.onNodeWithText("Garlic chicken").assertIsDisplayed()
+        composeRule.onNodeWithText("1 h 15 min").assertIsDisplayed()
+        text(R.string.today_caveat_thaw, "chicken thighs").assertIsDisplayed()
+        text(R.string.today_caveat_marinade, "4 h", "2 h 15 min").assertIsDisplayed()
+        text(R.string.today_caveat_marinade_late, "1 h 30 min").assertIsDisplayed()
+        composeRule.onNodeWithText("35 min · " + context.getString(R.string.today_missing, "lemon, parsley")).assertIsDisplayed()
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.today_to_buy, 6, 6)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `tapping a card opens its recipe`() {
+        show(loaded(TodaySection(Bucket.READY, listOf(card(7, "Garlic chicken", Bucket.READY)), 1, false), *emptySections.drop(1).toTypedArray()))
+
+        composeRule.onNodeWithText("Garlic chicken").performClick()
+
+        assertEquals(listOf(7L), opened)
+    }
+
+    @Test
+    fun `show all and show fewer toggle the section`() {
+        val cards = (1..3L).map { card(it, "Main $it", Bucket.ALMOST) }
+        show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, cards, 5, false), emptySections[2]))
+
+        text(R.string.today_show_all, 5).performScrollTo().performClick()
+        assertEquals(listOf(Bucket.ALMOST), toggled)
+    }
+
+    @Test
+    fun `an expanded section offers show fewer`() {
+        val cards = (1..5L).map { card(it, "Main $it", Bucket.ALMOST) }
+        show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, cards, 5, true), emptySections[2]))
+
+        composeRule.onNodeWithText("Main 5").assertIsDisplayed()
+        text(R.string.today_show_fewer).performClick()
+        assertEquals(listOf(Bucket.ALMOST), toggled)
+    }
+
+    @Test
+    fun `no show all when the section fits`() {
+        val cards = (1..3L).map { card(it, "Main $it", Bucket.ALMOST) }
+        show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, cards, 3, false), emptySections[2]))
+
+        text(R.string.today_show_all, 3).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the switch shows the filter and reports a change`() {
+        show(loaded(*emptySections.toTypedArray(), filter = RecipeTypeFilter.MAINS))
+
+        text(R.string.today_filter_mains).assertIsSelected()
+        text(R.string.today_filter_sides).performClick()
+        text(R.string.today_filter_all).performClick()
+
+        assertEquals(listOf(RecipeTypeFilter.SIDES, RecipeTypeFilter.ALL), filters)
+    }
+}

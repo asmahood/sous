@@ -492,4 +492,42 @@
     <string name="setup_action_set_up">Set up my kitchen</string>
     <string name="setup_action_skip">Skip for now</string>
     <string name="setup_skip_hint">You can bulk add any time from the Kitchen tab.</string>
+
+    <!-- Today: What can I make -->
+    <string name="today_what_can_i_make">What can I make</string>
+    <!-- %d is the portions every suggestion is matched at. -->
+    <plurals name="today_dinner_for">
+        <item quantity="one">Dinner for %d</item>
+        <item quantity="other">Dinner for %d</item>
+    </plurals>
+    <string name="today_filter_mains">Mains</string>
+    <string name="today_filter_sides">Sides</string>
+    <string name="today_filter_all">All</string>
+    <string name="today_section_ready">Ready</string>
+    <string name="today_section_almost">Almost</string>
+    <string name="today_section_needs_shopping">Needs shopping</string>
+    <string name="today_empty_ready">Nothing ready to cook right now</string>
+    <string name="today_empty_almost">Nothing 1–3 ingredients away</string>
+    <string name="today_empty_needs_shopping">Nothing here</string>
+    <!-- %d is how many suggestions the section has in all. -->
+    <string name="today_show_all">Show all %d</string>
+    <string name="today_show_fewer">Show fewer</string>
+    <!-- %s lists the missing ingredients ("lemon, parsley"). -->
+    <string name="today_missing">Missing: %s</string>
+    <plurals name="today_to_buy">
+        <item quantity="one">%d to buy</item>
+        <item quantity="other">%d to buy</item>
+    </plurals>
+    <!-- %s lists the ingredients to thaw ("chicken thighs, peas"). -->
+    <string name="today_caveat_thaw">Thaw first: %s</string>
+    <!-- %1$s is how long the marinade needs ("4 h"), %2$s the time left until dinner ("2 h 15 min"). -->
+    <string name="today_caveat_marinade">Marinade needs %1$s, %2$s until dinner</string>
+    <!-- %s is how long the marinade needs ("4 h"). -->
+    <string name="today_caveat_marinade_late">Marinade needs %s, no time left before dinner</string>
+    <string name="today_minutes">%d min</string>
+    <string name="today_hours">%d h</string>
+    <string name="today_hours_minutes">%1$d h %2$d min</string>
+    <string name="today_no_recipes_title">No recipes yet</string>
+    <string name="today_no_recipes_body">Add a recipe and Sous will tell you what you can make with what’s in your kitchen.</string>
+    <string name="today_add_recipe">Add a recipe</string>
 </resources>

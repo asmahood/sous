@@ -108,7 +108,16 @@ fun SousNavHost(
             predictivePopExitTransition = sousPredictivePopExitTransition,
         ) {
             navigation<TodayGraph>(startDestination = TodayHome) {
-                composable<TodayHome> { TodayScreen() }
+                composable<TodayHome> { entry ->
+                    TodayScreen(
+                        onOpenRecipe = { id ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.openRecipe(id)
+                            }
+                        },
+                        onNewRecipe = dropUnlessResumed { navController.navigate(RecipeForm()) },
+                    )
+                }
             }
             navigation<PlanGraph>(startDestination = PlanHome) {
                 composable<PlanHome> { PlanScreen() }
@@ -309,6 +318,13 @@ internal fun NavHostController.navigateToTab(tab: TopLevelTab) {
         launchSingleTop = true
         restoreState = true
     }
+}
+
+/**
+ * Opens recipe [recipeId]'s detail from a screen that suggests it (Today).
+ */
+internal fun NavHostController.openRecipe(recipeId: Long) {
+    navigate(RecipeDetail(recipeId))
 }
 
 /** Replaces the first-launch welcome with Today, the normal start. */

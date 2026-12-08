@@ -236,6 +236,41 @@ class SousNavHostTest {
         composeRule.onNode(tab(TopLevelTab.RECIPES)).assertIsSelected()
     }
 
+    @Test
+    fun `with no recipes, Today's add a recipe opens a new recipe form`() {
+        val add = hasText(string(R.string.today_add_recipe)) and hasClickAction()
+        waitForNode(add)
+        composeRule.onNode(add).performClick()
+
+        composeRule.onNode(title(R.string.title_new_recipe)).assertIsDisplayed()
+        assertEquals(RecipeForm(), navController.currentBackStackEntry?.toRoute<RecipeForm>())
+    }
+
+    @Test
+    fun `tapping a suggestion on Today opens its detail and back returns to Today`() {
+        val id = runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            val draft = RecipeDraft(
+                name = "Garlic chicken",
+                type = RecipeType.MAIN,
+                servings = 4,
+                lines = listOf(IngredientLineDraft("1 bulb garlic", garlic, 1.0, "bulb")),
+            )
+            (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
+        }
+        val card = hasText("Garlic chicken") and hasClickAction()
+        waitForNode(card)
+        composeRule.onNode(card).performClick()
+
+        waitForNode(hasText("Garlic chicken") and isHeading())
+        assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        waitForNode(title(R.string.tab_today))
+        composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
+    }
+
     /** Saves "Garlic chicken", opens it from the Recipes list and waits for its detail to load; returns its id. */
     private fun openSavedRecipe(): Long {
         val id = runBlocking {
