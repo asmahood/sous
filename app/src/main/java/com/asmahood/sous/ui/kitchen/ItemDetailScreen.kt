@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -22,6 +23,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +52,8 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.ui.components.Badge
+import com.asmahood.sous.ui.components.UndoSnackbarEffect
+import com.asmahood.sous.ui.components.UndoableAction
 import com.asmahood.sous.ui.ingredient.locationLabel
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
@@ -57,10 +61,15 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.launch
 
-/** One inventory item: its details and use-by, with Edit use-by and Mark opened. */
+/**
+ * One inventory item: its details and use-by, with Edit use-by, Mark opened and the stock changes
+ * (edit amount, Used some, Used all, Full / Low / Out), each offered for undo. A change that removes
+ * the item calls [onRemoved] with its undo, for the screen it returns to.
+ */
 @Composable
 fun ItemDetailScreen(
     onBack: () -> Unit,
+    onRemoved: (UndoableAction) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ItemDetailViewModel = hiltViewModel(),
 ) {
@@ -80,10 +89,23 @@ fun ItemDetailScreen(
                 }
                 ItemDetailMessage.ItemGone -> resources.getString(R.string.item_detail_msg_gone)
                 ItemDetailMessage.SaveFailed -> resources.getString(R.string.item_detail_msg_save_failed)
+                is ItemDetailMessage.UndoFailed -> resources.getString(message.problem.message)
+                is ItemDetailMessage.Removed -> {
+                    onRemoved(message.done.toUndoable(resources, locale))
+                    return@collect
+                }
             }
             launch { snackbarHostState.showSnackbar(text) }
         }
     }
+    val undo = (state as? ItemDetailUiState.Loaded)?.undo
+    val undoable = remember(undo, resources, locale) { undo?.toUndoable(resources, locale) }
+    UndoSnackbarEffect(
+        action = undoable,
+        snackbarHostState = snackbarHostState,
+        onUndo = viewModel::onUndo,
+        onDismissed = viewModel::onUndoDismissed,
+    )
     ItemDetailScreen(
         state = state,
         today = viewModel.today(),
@@ -92,8 +114,30 @@ fun ItemDetailScreen(
         onMarkOpened = viewModel::onMarkOpened,
         modifier = modifier,
         snackbarHostState = snackbarHostState,
+        adjust = AdjustCallbacks(
+            onEditAmount = viewModel::onEditAmount,
+            onUseSome = viewModel::onUseSome,
+            onUseAll = viewModel::onUseAll,
+            onSetLevel = viewModel::onSetLevel,
+            onDialogAmountChange = viewModel::onDialogAmountChange,
+            onDialogUnitChange = viewModel::onDialogUnitChange,
+            onDialogConfirm = viewModel::onDialogConfirm,
+            onDialogDismiss = viewModel::onDialogDismiss,
+        ),
     )
 }
+
+/** What the stock changes on the item screen call. */
+internal class AdjustCallbacks(
+    val onEditAmount: () -> Unit = {},
+    val onUseSome: () -> Unit = {},
+    val onUseAll: () -> Unit = {},
+    val onSetLevel: (Level) -> Unit = {},
+    val onDialogAmountChange: (String) -> Unit = {},
+    val onDialogUnitChange: (String?) -> Unit = {},
+    val onDialogConfirm: () -> Unit = {},
+    val onDialogDismiss: () -> Unit = {},
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,6 +149,7 @@ internal fun ItemDetailScreen(
     onMarkOpened: () -> Unit,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    adjust: AdjustCallbacks = AdjustCallbacks(),
 ) {
     Scaffold(
         modifier = modifier,
@@ -135,14 +180,23 @@ internal fun ItemDetailScreen(
                     textAlign = TextAlign.Center,
                 )
             }
-            is ItemDetailUiState.Loaded -> ItemDetailContent(
-                item = state.item,
-                busy = state.busy,
-                today = today,
-                onSetUseBy = onSetUseBy,
-                onMarkOpened = onMarkOpened,
-                modifier = contentModifier,
-            )
+            is ItemDetailUiState.Loaded -> {
+                ItemDetailContent(
+                    item = state.item,
+                    busy = state.busy,
+                    adjustOptions = state.adjust,
+                    today = today,
+                    onSetUseBy = onSetUseBy,
+                    onMarkOpened = onMarkOpened,
+                    adjust = adjust,
+                    modifier = contentModifier,
+                )
+                val dialog = state.dialog
+                val exact = state.adjust as? AdjustOptions.Exact
+                if (dialog != null && exact != null) {
+                    AmountEntryDialog(dialog, exact, busy = state.busy, callbacks = adjust)
+                }
+            }
         }
     }
 }
@@ -151,9 +205,11 @@ internal fun ItemDetailScreen(
 private fun ItemDetailContent(
     item: ItemDetailView,
     busy: Boolean,
+    adjustOptions: AdjustOptions?,
     today: LocalDate,
     onSetUseBy: (LocalDate) -> Unit,
     onMarkOpened: () -> Unit,
+    adjust: AdjustCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -175,9 +231,29 @@ private fun ItemDetailContent(
         Column {
             DetailRow(stringResource(R.string.item_detail_location), locationLabel(item.location))
             item.quantity?.let { quantity ->
-                when (quantity) {
-                    is Quantity.Amount -> DetailRow(stringResource(R.string.item_detail_amount), quantity.text)
-                    is Quantity.AtLevel -> DetailRow(stringResource(R.string.item_detail_level), stringResource(quantity.level.label))
+                when {
+                    quantity is Quantity.Amount && adjustOptions is AdjustOptions.Exact -> DetailRow(
+                        label = stringResource(R.string.item_detail_amount),
+                        value = quantity.text,
+                        trailing = {
+                            IconButton(onClick = adjust.onEditAmount, enabled = !busy) {
+                                Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.item_detail_edit_amount))
+                            }
+                        },
+                    )
+                    quantity is Quantity.Amount -> DetailRow(stringResource(R.string.item_detail_amount), quantity.text)
+                    adjustOptions is AdjustOptions.AtLevel -> Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.item_detail_level),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        LevelChoice(selected = adjustOptions.level, onSelect = adjust.onSetLevel)
+                    }
+                    quantity is Quantity.AtLevel -> DetailRow(stringResource(R.string.item_detail_level), stringResource(quantity.level.label))
                 }
             }
             item.portions?.let { DetailRow(stringResource(R.string.item_detail_portions), it) }
@@ -185,29 +261,80 @@ private fun ItemDetailContent(
             item.openedOn?.let { DetailRow(stringResource(R.string.item_detail_opened), it.format(mediumDate)) }
         }
 
-        // Item actions. Adjust, used up, thrown out and move join Mark opened here.
-        item.openAction?.let { action ->
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                FilledTonalButton(onClick = onMarkOpened, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        stringResource(
-                            if (action == OpenAction.OPEN_ONE) R.string.item_detail_open_one else R.string.item_detail_mark_opened,
-                        ),
-                    )
-                }
-                if (action == OpenAction.OPEN_ONE) {
-                    Text(
-                        text = stringResource(R.string.item_detail_open_one_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        // Item actions, one block: Used some / Used all, then Mark opened. Move (#141) and Thrown
+        // out (#140) go in a second row of two under Used some / Used all.
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (adjustOptions is AdjustOptions.Exact) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = adjust.onUseSome, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.item_detail_used_some))
+                    }
+                    FilledTonalButton(onClick = adjust.onUseAll, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.item_detail_used_all))
+                    }
                 }
             }
+            item.openAction?.let { action -> OpenButton(action, busy, onMarkOpened) }
         }
     }
+}
+
+/** Mark opened, or Open one with a line saying the rest stay unopened. */
+@Composable
+private fun OpenButton(action: OpenAction, busy: Boolean, onMarkOpened: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        FilledTonalButton(onClick = onMarkOpened, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                stringResource(
+                    if (action == OpenAction.OPEN_ONE) R.string.item_detail_open_one else R.string.item_detail_mark_opened,
+                ),
+            )
+        }
+        if (action == OpenAction.OPEN_ONE) {
+            Text(
+                text = stringResource(R.string.item_detail_open_one_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Edit amount or Used some: an amount in any unit the batch converts from. */
+@Composable
+private fun AmountEntryDialog(dialog: AmountDialog, options: AdjustOptions.Exact, busy: Boolean, callbacks: AdjustCallbacks) {
+    val editing = dialog.kind == AmountDialogKind.EDIT_AMOUNT
+    AlertDialog(
+        onDismissRequest = callbacks.onDialogDismiss,
+        title = { Text(stringResource(if (editing) R.string.item_detail_edit_amount else R.string.item_detail_used_some)) },
+        text = {
+            AmountUnitFields(
+                amount = dialog.amount,
+                unit = dialog.unit,
+                units = options.units,
+                baseUnitName = options.baseUnitName,
+                onAmountChange = callbacks.onDialogAmountChange,
+                onUnitChange = callbacks.onDialogUnitChange,
+                conversionFailed = dialog.conversionFailed,
+                unconvertibleUnit = dialog.unconvertibleUnit,
+                amountLabel = stringResource(if (editing) R.string.item_detail_amount else R.string.item_detail_used_some_amount),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = callbacks.onDialogConfirm, enabled = dialog.canConfirm && !busy) {
+                Text(stringResource(if (editing) R.string.action_save else R.string.item_detail_use))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = callbacks.onDialogDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
 }
 
 /** The use-by, relative to today and in full, with whether the user set it and an edit button. */
@@ -274,10 +401,11 @@ private fun UseByCard(item: ItemDetailView, today: LocalDate, onSetUseBy: (Local
 }
 
 @Composable
-private fun DetailRow(label: String, value: String) {
+private fun DetailRow(label: String, value: String, trailing: (@Composable () -> Unit)? = null) {
     ListItem(
         overlineContent = { Text(label) },
         headlineContent = { Text(value) },
+        trailingContent = trailing,
     )
 }
 
@@ -308,11 +436,37 @@ private fun previewItem(daysLeft: Long = 2) = ItemDetailView(
     openAction = OpenAction.OPEN_ONE,
 )
 
+private val previewExact = AdjustOptions.Exact(3.0, listOf("can"), "can")
+
+@PreviewLightDark
+@Composable
+private fun ItemDetailUsedSomePreview() {
+    SousTheme {
+        ItemDetailScreen(
+            ItemDetailUiState.Loaded(
+                previewItem().copy(name = "Milk", quantity = Quantity.Amount("1 l"), openAction = null),
+                adjust = AdjustOptions.Exact(1000.0, listOf("ml", "l", "cup"), "ml"),
+                dialog = AmountDialog(AmountDialogKind.USE_SOME, "200", "ml"),
+            ),
+            previewToday,
+            {},
+            {},
+            {},
+        )
+    }
+}
+
 @PreviewLightDark
 @Composable
 private fun ItemDetailPreview() {
     SousTheme {
-        ItemDetailScreen(ItemDetailUiState.Loaded(previewItem(daysLeft = 700)), previewToday, {}, {}, {})
+        ItemDetailScreen(
+            ItemDetailUiState.Loaded(previewItem(daysLeft = 700), adjust = previewExact),
+            previewToday,
+            {},
+            {},
+            {},
+        )
     }
 }
 
@@ -330,6 +484,7 @@ private fun ItemDetailOpenedPreview() {
                     useByUserSet = true,
                     openAction = null,
                 ),
+                adjust = AdjustOptions.AtLevel(Level.LOW),
             ),
             previewToday,
             {},

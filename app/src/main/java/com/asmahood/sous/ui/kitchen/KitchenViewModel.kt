@@ -16,11 +16,14 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.ui.components.UndoableAction
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,15 +31,21 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
-/** Lists what is in the kitchen on the Kitchen tab, one location (or all) at a time, sorted and searchable. */
+/**
+ * Lists what is in the kitchen on the Kitchen tab, one location (or all) at a time, sorted and
+ * searchable. Offers the undo of a change another screen made and returned here (Used all on an
+ * item).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class KitchenViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
-    inventory: InventoryRepository,
+    private val inventory: InventoryRepository,
     settings: SettingsRepository,
     private val clock: Clock,
 ) : ViewModel() {
@@ -57,6 +66,15 @@ class KitchenViewModel @Inject constructor(
         private set
 
     private val expanded = MutableStateFlow<Set<String>>(emptySet())
+
+    /** The change offered for undo, until its snackbar goes; saved so it survives a restart. */
+    var undoAction by mutableStateOf(restoredUndoAction())
+        private set
+
+    private val _undoProblems = Channel<UndoProblem>(Channel.BUFFERED)
+
+    /** Why an Undo didn't change anything, for the snackbar. */
+    val undoProblems: Flow<UndoProblem> = _undoProblems.receiveAsFlow()
 
     /**
      * The latest entries with the tab and query they were loaded for, so a tab switch shows
@@ -128,6 +146,32 @@ class KitchenViewModel @Inject constructor(
         expanded.update { if (key in it) it - key else it + key }
     }
 
+    /** Offers [action], returned by another screen, for undo. */
+    fun onUndoable(action: UndoableAction) = offerUndo(action)
+
+    /** Undoes [actionId]; says so when it can't. */
+    fun onUndo(actionId: String) {
+        offerUndo(null)
+        viewModelScope.launch {
+            inventory.undoOrProblem(actionId)?.let { _undoProblems.send(it) }
+        }
+    }
+
+    /** The Undo snackbar has gone: the change is no longer offered. */
+    fun onUndoDismissed() = offerUndo(null)
+
+    private fun offerUndo(action: UndoableAction?) {
+        undoAction = action
+        savedStateHandle[KEY_UNDO_MESSAGE] = action?.message
+        savedStateHandle[KEY_UNDO_ACTION_ID] = action?.actionId
+    }
+
+    private fun restoredUndoAction(): UndoableAction? {
+        val message = savedStateHandle.get<String>(KEY_UNDO_MESSAGE) ?: return null
+        val actionId = savedStateHandle.get<String>(KEY_UNDO_ACTION_ID) ?: return null
+        return UndoableAction(message, actionId)
+    }
+
     private fun currentTab(): KitchenTab =
         KitchenTab.entries.firstOrNull { it.name == savedStateHandle.get<String>(KEY_TAB) } ?: KitchenTab.ALL
 
@@ -144,6 +188,8 @@ class KitchenViewModel @Inject constructor(
         const val KEY_SORT = "kitchen_sort"
         const val KEY_SEARCHING = "kitchen_searching"
         const val KEY_QUERY = "kitchen_query"
+        const val KEY_UNDO_MESSAGE = "kitchen_undo_message"
+        const val KEY_UNDO_ACTION_ID = "kitchen_undo_action_id"
     }
 }
 

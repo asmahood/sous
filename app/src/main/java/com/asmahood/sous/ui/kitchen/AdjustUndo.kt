@@ -1,0 +1,57 @@
+package com.asmahood.sous.ui.kitchen
+
+import android.content.res.Resources
+import android.database.sqlite.SQLiteException
+import androidx.annotation.StringRes
+import com.asmahood.sous.R
+import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.data.inventory.UndoResult
+import com.asmahood.sous.ui.components.UndoableAction
+import java.util.Locale
+
+// Undo for item changes, shared by the item screen and the Kitchen tab it returns to.
+
+/** Why an Undo didn't change anything. */
+enum class UndoProblem(@StringRes val message: Int) {
+    /** The action is unknown or was already undone. */
+    ALREADY_UNDONE(R.string.undo_msg_already_undone),
+
+    /** A later change touched the item. */
+    SUPERSEDED(R.string.undo_msg_superseded),
+
+    /** The undo couldn't be saved. */
+    SAVE_FAILED(R.string.undo_msg_failed),
+}
+
+/** Undoes [actionId]: null when it was undone, otherwise why not. */
+internal suspend fun InventoryRepository.undoOrProblem(actionId: String): UndoProblem? = try {
+    when (undo(actionId)) {
+        UndoResult.Undone -> null
+        UndoResult.NotFound -> UndoProblem.ALREADY_UNDONE
+        UndoResult.Superseded -> UndoProblem.SUPERSEDED
+    }
+} catch (e: SQLiteException) {
+    UndoProblem.SAVE_FAILED
+}
+
+/** The change as its Undo snackbar offers it: "Used 200 g of milk", "Flour set to Low". */
+internal fun AdjustDone.toUndoable(resources: Resources, locale: Locale): UndoableAction {
+    val inSentence = nameInSentence(name, locale)
+    val text = when (val a = action) {
+        is AdjustAction.UsedSome -> resources.getString(R.string.item_detail_msg_used_some, a.amount, inSentence)
+        AdjustAction.UsedAll -> resources.getString(R.string.item_detail_msg_used_all, inSentence)
+        is AdjustAction.SetAmount -> resources.getString(R.string.item_detail_msg_set_amount, name, a.amount)
+        is AdjustAction.SetLevel -> resources.getString(R.string.item_detail_msg_set_level, name, resources.getString(a.level.label))
+    }
+    val message = if (lowOnStock) resources.getString(R.string.item_detail_msg_running_low, text, name) else text
+    return UndoableAction(message, actionId)
+}
+
+/**
+ * [name] as it reads mid-sentence ("of milk"): its first letter lower-cased, unless the name starts
+ * with an acronym ("BBQ sauce") or a single capital letter word.
+ */
+internal fun nameInSentence(name: String, locale: Locale): String {
+    if (name.length < 2 || !name[0].isUpperCase() || !name[1].isLowerCase()) return name
+    return name.substring(0, 1).lowercase(locale) + name.substring(1)
+}

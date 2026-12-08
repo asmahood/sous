@@ -20,6 +20,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
@@ -364,6 +365,33 @@ class SousNavHostTest {
 
         composeRule.onNode(title(R.string.tab_kitchen)).assertIsDisplayed()
         composeRule.onNode(tab(TopLevelTab.KITCHEN)).assertIsSelected()
+    }
+
+    @Test
+    fun `used all returns to the kitchen, whose snackbar undoes it`() {
+        runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            inventory.addItem(InventoryAdd(garlic, Location.PANTRY, AddQuantity.Exact(2.0, null)))
+        }
+        composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
+        val row = hasText("Garlic") and hasClickAction()
+        waitForNode(row)
+        composeRule.onNode(row).performClick()
+        val usedAll = hasText(string(R.string.item_detail_used_all)) and hasClickAction()
+        waitForNode(usedAll)
+        composeRule.onNode(usedAll).performScrollTo().performClick()
+
+        // Back on the Kitchen tab without the item, offering the undo.
+        // The test ingredient keeps a minimum stocked, so it also says it's running low.
+        waitForNode(hasText("Used all garlic. Garlic is running low."))
+        assertEquals(true, navController.currentDestination?.hasRoute<KitchenHome>())
+        composeRule.waitUntil(timeoutMillis = 5_000) { composeRule.onAllNodes(row).fetchSemanticsNodes().isEmpty() }
+
+        composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
+
+        waitForNode(row)
+        composeRule.onNodeWithText("Used all garlic", substring = true).assertDoesNotExist()
     }
 
     @Test

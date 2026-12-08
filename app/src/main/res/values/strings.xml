@@ -431,6 +431,23 @@
     <string name="item_detail_msg_opened_moved">Opened and moved to the %2$s. Use by %1$s.</string>
     <string name="item_detail_msg_gone">This item no longer exists.</string>
     <string name="item_detail_msg_save_failed">Couldn’t save the change. Try again.</string>
+    <string name="item_detail_edit_amount">Edit amount</string>
+    <string name="item_detail_used_some">Used some</string>
+    <string name="item_detail_used_all">Used all</string>
+    <string name="item_detail_use">Use</string>
+    <string name="item_detail_used_some_amount">Amount used</string>
+    <!-- Undo snackbar messages. %1$s is the amount as entered ("200 g"), %2$s the name mid-sentence ("milk"). -->
+    <string name="item_detail_msg_used_some">Used %1$s of %2$s</string>
+    <string name="item_detail_msg_used_all">Used all %s</string>
+    <!-- %1$s is the name ("Milk"), %2$s the amount as entered ("500 g"). -->
+    <string name="item_detail_msg_set_amount">%1$s set to %2$s</string>
+    <!-- %1$s is the name ("Flour"), %2$s the level ("Low"). -->
+    <string name="item_detail_msg_set_level">%1$s set to %2$s</string>
+    <!-- %1$s is the message above, %2$s the name ("Milk"). -->
+    <string name="item_detail_msg_running_low">%1$s. %2$s is running low.</string>
+    <string name="undo_msg_already_undone">Already undone</string>
+    <string name="undo_msg_superseded">Can’t undo: the item has changed since</string>
+    <string name="undo_msg_failed">Couldn’t undo. Try again.</string>
 
     <!-- First-launch welcome -->
     <string name="setup_title">Welcome to Sous</string>

@@ -5,6 +5,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.asmahood.sous.data.catalog.CatalogRepository
+import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryItemDetail
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.MarkOpenedResult
@@ -14,6 +16,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.shelflife.OpenedEstimate
+import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.shelflife.ShelfLife
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.navigation.ItemDetail
@@ -30,6 +33,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -40,12 +45,17 @@ import kotlinx.coroutines.launch
  *
  * Opening one of a counted batch splits it, and opening a level item can merge it into the one
  * already where it moves to; either way the screen then follows the opened item.
+ *
+ * Its stock can be changed (#22 AC1, AC2): an exact batch's amount edited, some or all of it used;
+ * a level item set to Full, Low or Out. Each saved change is offered for undo (AC5); a change that
+ * removes the item closes the screen and hands its undo to the Kitchen tab.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ItemDetailViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val inventory: InventoryRepository,
+    catalog: CatalogRepository,
     settings: SettingsRepository,
     private val clock: Clock,
 ) : ViewModel() {
@@ -60,12 +70,46 @@ class ItemDetailViewModel @Inject constructor(
     /** One-off messages for a snackbar. */
     val messages: Flow<ItemDetailMessage> = _messages.receiveAsFlow()
 
+    /** The open amount dialog; its kind, amount and unit are saved so it survives a restart. */
+    private val dialogKind = savedStateHandle.getStateFlow<String?>(KEY_DIALOG_KIND, null)
+    private val dialogConversion = MutableStateFlow<ConversionFailure?>(null)
+    private val dialog = combine(
+        dialogKind,
+        savedStateHandle.getStateFlow(KEY_DIALOG_AMOUNT, ""),
+        savedStateHandle.getStateFlow<String?>(KEY_DIALOG_UNIT, null),
+        dialogConversion,
+    ) { kind, amount, unit, failure ->
+        AmountDialogKind.entries.firstOrNull { it.name == kind }?.let {
+            AmountDialog(it, amount, unit, conversionFailed = failure != null, unconvertibleUnit = failure?.unit)
+        }
+    }
+
+    private val undo = MutableStateFlow<AdjustDone?>(null)
+
+    /** The item with its ingredient's own units, which the amount dialog offers with the global ones. */
+    private val itemWithUnits: Flow<Pair<InventoryItemDetail?, List<IngredientUnit>>> =
+        itemId.flatMapLatest { inventory.observeItem(it) }.flatMapLatest { detail ->
+            val ingredient = detail?.ingredient
+            if (ingredient == null) {
+                flowOf(detail to emptyList())
+            } else {
+                catalog.observeIngredient(ingredient.id).map { detail to it?.units.orEmpty() }
+            }
+        }
+
     val uiState: StateFlow<ItemDetailUiState> =
-        combine(itemId.flatMapLatest { inventory.observeItem(it) }, settings.settings, busy) { detail, s, isBusy ->
+        combine(itemWithUnits, settings.settings, busy, dialog, undo) { (detail, units), s, isBusy, openDialog, done ->
             if (detail == null) {
                 ItemDetailUiState.Gone
             } else {
-                ItemDetailUiState.Loaded(detail.toView(LocalDate.now(clock), s.useSoonWindowDays, clock.zone), busy = isBusy)
+                val adjust = detail.adjustOptions(units)
+                ItemDetailUiState.Loaded(
+                    item = detail.toView(LocalDate.now(clock), s.useSoonWindowDays, clock.zone),
+                    busy = isBusy,
+                    adjust = adjust,
+                    dialog = openDialog.takeIf { adjust is AdjustOptions.Exact },
+                    undo = done,
+                )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), ItemDetailUiState.Loading)
 
@@ -97,6 +141,112 @@ class ItemDetailViewModel @Inject constructor(
         }
     }
 
+    // ---- Adjust (#22 AC1, AC2) -------------------------------------------------------------------
+
+    /** Opens Edit amount with the batch's amount in its base unit. */
+    fun onEditAmount() {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        val options = loaded.adjust as? AdjustOptions.Exact ?: return
+        openDialog(AmountDialogKind.EDIT_AMOUNT, amountText(options.amount), options.units.firstOrNull())
+    }
+
+    /** Opens Used some with no amount and the base unit. */
+    fun onUseSome() {
+        val options = (uiState.value as? ItemDetailUiState.Loaded)?.adjust as? AdjustOptions.Exact ?: return
+        openDialog(AmountDialogKind.USE_SOME, "", options.units.firstOrNull())
+    }
+
+    fun onDialogAmountChange(text: String) {
+        savedStateHandle[KEY_DIALOG_AMOUNT] = text.filter { it.isDigit() || it == '.' || it == ',' }.take(MAX_AMOUNT_LENGTH)
+    }
+
+    fun onDialogUnitChange(unit: String?) {
+        savedStateHandle[KEY_DIALOG_UNIT] = unit
+        dialogConversion.value = null
+    }
+
+    fun onDialogDismiss() {
+        savedStateHandle[KEY_DIALOG_KIND] = null
+        dialogConversion.value = null
+    }
+
+    /** Saves the open dialog: sets the amount, or takes it off. */
+    fun onDialogConfirm() {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        val dialog = loaded.dialog ?: return
+        val amount = dialog.parsedAmount ?: return
+        val shown = UnitFormatter.format(amount, dialog.unit)
+        adjust(loaded.item.name) {
+            when (dialog.kind) {
+                AmountDialogKind.EDIT_AMOUNT -> inventory.setAmount(loaded.item.itemId, amount, dialog.unit) to AdjustAction.SetAmount(shown)
+                AmountDialogKind.USE_SOME -> inventory.useSome(loaded.item.itemId, amount, dialog.unit) to AdjustAction.UsedSome(shown)
+            }
+        }
+    }
+
+    /** Uses all of the batch; it is removed, so the screen closes. */
+    fun onUseAll() {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        if (loaded.adjust !is AdjustOptions.Exact) return
+        adjust(loaded.item.name) { inventory.useAll(loaded.item.itemId) to AdjustAction.UsedAll }
+    }
+
+    /** Sets the level item to [level]; its current level does nothing. */
+    fun onSetLevel(level: Level) {
+        val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
+        val options = loaded.adjust as? AdjustOptions.AtLevel ?: return
+        if (options.level == level) return
+        adjust(loaded.item.name) { inventory.setLevel(loaded.item.itemId, level) to AdjustAction.SetLevel(level) }
+    }
+
+    // ---- Undo (#22 AC5) ----------------------------------------------------------------------------
+
+    /** Undoes [actionId]; says so when it can't. */
+    fun onUndo(actionId: String) {
+        undo.value = null
+        viewModelScope.launch {
+            inventory.undoOrProblem(actionId)?.let { _messages.send(ItemDetailMessage.UndoFailed(it)) }
+        }
+    }
+
+    /** The Undo snackbar has gone: the change is no longer offered. */
+    fun onUndoDismissed() {
+        undo.value = null
+    }
+
+    private fun openDialog(kind: AmountDialogKind, amount: String, unit: String?) {
+        savedStateHandle[KEY_DIALOG_AMOUNT] = amount
+        savedStateHandle[KEY_DIALOG_UNIT] = unit
+        dialogConversion.value = null
+        savedStateHandle[KEY_DIALOG_KIND] = kind.name
+    }
+
+    /** Runs a change of item [name]'s stock and offers the saved change for undo. */
+    private fun adjust(name: String, block: suspend () -> Pair<AdjustResult, AdjustAction>) = write {
+        val (result, action) = block()
+        when (result) {
+            is AdjustResult.Updated -> {
+                onDialogDismiss()
+                val actionId = result.actionId ?: return@write
+                val done = AdjustDone(action, name, result.lowOnStock, actionId)
+                if (result.removed) {
+                    undo.value = null
+                    _messages.send(ItemDetailMessage.Removed(done))
+                } else {
+                    undo.value = done
+                }
+            }
+            // The ingredient's units changed since the dialog opened; it now offers the current ones.
+            is AdjustResult.NeedsConversion -> dialogConversion.value = ConversionFailure(
+                (uiState.value as? ItemDetailUiState.Loaded)?.dialog?.unit,
+            )
+            AdjustResult.ItemNotFound -> {
+                onDialogDismiss()
+                _messages.send(ItemDetailMessage.ItemGone)
+            }
+        }
+    }
+
     private fun write(block: suspend () -> Unit) {
         if (busy.value) return
         busy.value = true
@@ -111,10 +261,35 @@ class ItemDetailViewModel @Inject constructor(
         }
     }
 
+    /** A unit that couldn't be converted when saving; null is a plain count. */
+    private data class ConversionFailure(val unit: String?)
+
     internal companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
         const val KEY_ITEM_ID = "current_item_id"
+        const val KEY_DIALOG_KIND = "amount_dialog_kind"
+        const val KEY_DIALOG_AMOUNT = "amount_dialog_amount"
+        const val KEY_DIALOG_UNIT = "amount_dialog_unit"
+        const val MAX_AMOUNT_LENGTH = 9
     }
+}
+
+/** How the item's stock can be changed: exact ingredient batches and level items; null for leftovers. */
+internal fun InventoryItemDetail.adjustOptions(units: List<IngredientUnit>): AdjustOptions? {
+    val ingredient = ingredient ?: return null
+    if (item.kind != InventoryKind.INGREDIENT) return null
+    val level = item.level
+    return if (level != null) {
+        AdjustOptions.AtLevel(level)
+    } else {
+        AdjustOptions.Exact(item.amount ?: 0.0, addItemUnits(ingredient, units), baseUnitName(ingredient))
+    }
+}
+
+/** An amount as the dialog prefills it: "250", "1.5", no trailing zeros. */
+private fun amountText(amount: Double): String {
+    val rounded = Math.round(amount * 1000) / 1000.0
+    return if (rounded == Math.floor(rounded)) rounded.toLong().toString() else rounded.toString()
 }
 
 /** The item as the screen shows it on [today]; its added and opened times are read as dates in [zone]. */
