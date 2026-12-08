@@ -53,8 +53,15 @@ class TodayViewModelTest {
     private val settings = FakeSettingsRepository()
     private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings) }
 
-    /** Runs [block] with the state flow subscribed. */
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
+    /**
+     * Runs [block] with the state flows subscribed. Unless [cardsLoaded] is false, the Use soon
+     * and Leftovers cards have loaded empty first (the list waits for them); tests can emit more.
+     */
+    private fun runWithState(cardsLoaded: Boolean = true, block: suspend CoroutineScope.() -> Unit) = runTest {
+        if (cardsLoaded) {
+            emitUseSoon(emptyList())
+            emitInventory()
+        }
         val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
         val useSoonCollector = launch(mainDispatcherRule.dispatcher) { viewModel.useSoon.collect {} }
         val leftoversCollector = launch(mainDispatcherRule.dispatcher) { viewModel.leftovers.collect {} }
@@ -79,6 +86,32 @@ class TodayViewModelTest {
     @Test
     fun `loading until the kitchen state is computed`() = runWithState {
         assertEquals(TodayUiState.Loading, viewModel.uiState.value)
+    }
+
+    @Test
+    fun `the list waits for both cards above it, so all three arrive together`() = runWithState(cardsLoaded = false) {
+        repository.state.value = kitchenState(listOf(suggestion(chicken)))
+        assertEquals(TodayUiState.Loading, viewModel.uiState.value)
+
+        emitUseSoon(listOf(due(1, "Chicken", today)))
+        assertEquals(TodayUiState.Loading, viewModel.uiState.value)
+
+        emitInventory(leftover(2, "Chili", 3.0, today.plusDays(1)))
+
+        assertEquals(listOf("Garlic chicken"), loaded.names(Bucket.READY))
+        assertEquals(1, viewModel.useSoon.value?.count?.useSoon)
+        assertEquals(listOf("Chili"), viewModel.leftovers.value.map { it.name })
+    }
+
+    @Test
+    fun `no recipes also waits for the cards`() = runWithState(cardsLoaded = false) {
+        repository.state.value = kitchenState(emptyList())
+        emitInventory()
+        assertEquals(TodayUiState.Loading, viewModel.uiState.value)
+
+        emitUseSoon(emptyList())
+
+        assertEquals(TodayUiState.NoRecipes, viewModel.uiState.value)
     }
 
     @Test
@@ -257,7 +290,7 @@ class TodayViewModelTest {
         inventory.useSoon(on).emit(UseSoonList(useSoon, past))
 
     @Test
-    fun `no use soon card until the list loads`() = runWithState {
+    fun `no use soon card until the list loads`() = runWithState(cardsLoaded = false) {
         assertNull(viewModel.useSoon.value)
     }
 
@@ -345,7 +378,7 @@ class TodayViewModelTest {
         UseByDisplay(UseByStatus.of(useBy, on, window), UseByLabel.of(useBy, on)!!)
 
     @Test
-    fun `no leftovers card until the inventory loads, or when there are none`() = runWithState {
+    fun `no leftovers card until the inventory loads, or when there are none`() = runWithState(cardsLoaded = false) {
         assertEquals(emptyList<LeftoverLine>(), viewModel.leftovers.value)
 
         emitInventory(milk(today))

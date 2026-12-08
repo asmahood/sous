@@ -37,7 +37,9 @@ import kotlinx.coroutines.launch
  * [SavedStateHandle] so it survives process death; expanded sections close when it changes.
  *
  * Above it, the use-soon list in brief (#24 AC4), following the date from [DayTicker] so it moves
- * on at midnight, and the Leftovers card (#29 AC3) with each leftover's portions and use-by.
+ * on at midnight, and the Leftovers card (#29 AC3) with each leftover's portions and use-by. The
+ * list stays Loading until both cards have loaded too, so all three appear in the same frame: a
+ * card inserted later would land above the fold of the list already shown (#161).
  *
  * An item opened from the Leftovers card that is used up or thrown out returns its change here,
  * which is offered for undo.
@@ -57,26 +59,35 @@ class TodayViewModel @Inject constructor(
 
     private val expanded = MutableStateFlow<Set<Bucket>>(emptySet())
 
-    val uiState: StateFlow<TodayUiState> =
-        combine(kitchenState.state, filter, expanded) { state, filter, expanded ->
-            state.toTodayUiState(filter, expanded)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), TodayUiState.Loading)
-
-    /** The Use soon card; null (hidden) until the list loads and while nothing needs using soon. */
-    val useSoon: StateFlow<UseSoonSummary?> =
+    /** The Use soon card's summary once its list has loaded, null before. */
+    private val useSoonCard: StateFlow<CardLoad<UseSoonSummary?>?> =
         dayTicker.days()
             .flatMapLatest { today -> inventory.observeUseSoon(today) }
-            .map { it.toSummary() }
+            .map { CardLoad(it.toSummary()) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
-    /** The Leftovers card's rows; empty (hidden) until they load and while there are none. */
-    val leftovers: StateFlow<List<LeftoverLine>> =
+    /** The Leftovers card's rows once they have loaded, null before. */
+    private val leftoversCard: StateFlow<CardLoad<List<LeftoverLine>>?> =
         combine(
             dayTicker.days().flatMapLatest { today -> inventory.observeInventory(null).map { today to it } },
             settings.settings,
         ) { (today, entries), s ->
-            entries.toLeftoverLines(today, s.useSoonWindowDays)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+            CardLoad(entries.toLeftoverLines(today, s.useSoonWindowDays))
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+
+    val uiState: StateFlow<TodayUiState> =
+        combine(kitchenState.state, useSoonCard, leftoversCard, filter, expanded) { state, useSoon, leftovers, filter, expanded ->
+            if (useSoon == null || leftovers == null) TodayUiState.Loading else state.toTodayUiState(filter, expanded)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), TodayUiState.Loading)
+
+    /** The Use soon card; null (hidden) until the list loads and while nothing needs using soon. */
+    val useSoon: StateFlow<UseSoonSummary?> =
+        useSoonCard.map { it?.value }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+
+    /** The Leftovers card's rows; empty (hidden) until they load and while there are none. */
+    val leftovers: StateFlow<List<LeftoverLine>> =
+        leftoversCard.map { it?.value.orEmpty() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
     private val _undoProblems = Channel<UndoProblem>(Channel.BUFFERED)
 
@@ -123,6 +134,9 @@ class TodayViewModel @Inject constructor(
         val actionId = savedStateHandle.get<String>(KEY_UNDO_ACTION_ID) ?: return null
         return UndoableAction(message, actionId)
     }
+
+    /** A card's content once it has loaded; the content itself may be "hidden". */
+    private data class CardLoad<T>(val value: T)
 
     internal companion object {
         const val KEY_FILTER = "filter"
