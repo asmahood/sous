@@ -60,6 +60,8 @@ data class RecipeDetailView(
     val caveats: List<CaveatView>,
     /** When it was last cooked and how it was rated; null if never cooked. */
     val lastCooked: LastCooked?,
+    /** Every cook of it, newest first (#46 AC1). */
+    val cookHistory: CookHistoryView,
     /** Cook notes, newest first. */
     val notes: List<NoteView>,
     val lines: List<DetailLine>,
@@ -79,6 +81,26 @@ sealed interface CaveatView {
 
 /** The latest cook: [date], and the rating of the latest rated cook if there is one. */
 data class LastCooked(val date: LocalDate, val rating: Rating?)
+
+/** The recipe's cook history: [timesCooked] and each cook, newest first; empty if never cooked. */
+data class CookHistoryView(val timesCooked: Int, val entries: List<CookEntryView>) {
+    companion object {
+        val NONE = CookHistoryView(0, emptyList())
+    }
+}
+
+/**
+ * One cook: the meal [mealId] cooked on [date] for [mealType] (null when not on the plan), for
+ * [portions], with this recipe's [rating] and the other dishes it was [pairedWith].
+ */
+data class CookEntryView(
+    val mealId: Long,
+    val date: LocalDate,
+    val mealType: MealType?,
+    val portions: Int,
+    val rating: Rating?,
+    val pairedWith: List<String>,
+)
 
 data class NoteView(val text: String, val date: LocalDate)
 

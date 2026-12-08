@@ -278,6 +278,45 @@ class KitchenSnapshotTest {
     }
 
     @Test
+    fun `cooks of a recipe are newest first, one per cooked meal, with slot, portions, rating and pairing`() {
+        var chiliId = 0L
+        var riceId = 0L
+        var newId = 0L
+        val k = kitchen {
+            val chili = recipe("Chili")
+            chiliId = chili.id
+            val rice = recipe("Rice", type = RecipeType.SIDE)
+            riceId = rice.id
+            newId = recipe("New").id
+            cooked(chili, on = today.minusDays(10), mealType = MealType.LUNCH, portions = 2, rating = Rating.MEH)
+            cooked(chili, on = today.minusDays(2), portions = 6, rating = Rating.UP, sides = listOf(rice))
+            cooked(rice, on = today.minusDays(5))
+            planned(chili, on = today.plusDays(1))
+        }
+
+        k.cooksOf(chiliId) shouldBe listOf(
+            RecipeCook(mealId = 2, date = today.minusDays(2), mealType = MealType.DINNER, portions = 6, rating = Rating.UP, pairedWith = listOf("Rice")),
+            RecipeCook(mealId = 1, date = today.minusDays(10), mealType = MealType.LUNCH, portions = 2, rating = Rating.MEH, pairedWith = emptyList()),
+        )
+        k.cooksOf(riceId).map { it.mealId to it.pairedWith } shouldBe listOf(2L to listOf("Chili"), 3L to emptyList())
+        k.cooksOf(riceId).first().rating shouldBe null
+        k.cooksOf(newId).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a cook with no slot has no meal type, and a recipe twice in one meal is one cook`() {
+        var soupId = 0L
+        val k = kitchen {
+            val soup = recipe("Soup")
+            soupId = soup.id
+            cooked(soup, on = today.minusDays(1), rating = Rating.DOWN, sides = listOf(soup))
+        }
+        k.cooksOf(soupId).single().pairedWith shouldBe emptyList()
+        k.cooksOf(soupId).single().rating shouldBe Rating.DOWN
+        k.copy(planSlots = emptyList()).cooksOf(soupId).single().mealType shouldBe null
+    }
+
+    @Test
     fun `a deleted recipe keeps its history by name only`() {
         val k = kitchen {
             cooked(recipe("Chili", protein = Protein.BEEF, cuisines = listOf(cuisine("Mexican"))), on = today.minusDays(1))

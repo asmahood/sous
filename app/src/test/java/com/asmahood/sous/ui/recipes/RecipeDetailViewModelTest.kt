@@ -11,6 +11,7 @@ import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.recipeRepository
 import com.asmahood.sous.data.tag.OfflineTagRepository
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
@@ -201,12 +202,53 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
+    fun `the cook history lists each cooked meal newest first with its slot, portions, rating and pairing`() {
+        val older = f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(20), Rating.MEH)
+        val paired = f.db.runInTransaction<Long> {
+            val mealId = f.meals.meal(MealStatus.COOKED)
+            f.meals.dish(mealId, recipeId, "Chicken dinner", DishRole.MAIN)
+            f.meals.dish(mealId, null, "Rice", DishRole.SIDE)
+            f.meals.slot(mealId, f.today.minusDays(2), type = MealType.LUNCH)
+            f.db.openHelper.writableDatabase.execSQL("UPDATE meal SET portions = 2 WHERE id = ?", arrayOf<Any>(mealId))
+            mealId
+        }
+        f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
+        val vm = viewModel()
+        withState(vm) {
+            val history = vm.awaitLoaded { it.cookHistory.timesCooked == 2 }.recipe.cookHistory
+
+            assertEquals(
+                listOf(
+                    CookEntryView(paired, f.today.minusDays(2), MealType.LUNCH, 2, null, listOf("Rice")),
+                    CookEntryView(older, f.today.minusDays(20), MealType.DINNER, 4, Rating.MEH, emptyList()),
+                ),
+                history.entries,
+            )
+        }
+    }
+
+    @Test
+    fun `a new cook joins the history without leaving`() {
+        f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(5))
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded { it.cookHistory.timesCooked == 1 }
+            val latest = f.meal(recipeId, MealStatus.COOKED, f.today, Rating.UP)
+
+            val history = vm.awaitLoaded { it.cookHistory.timesCooked == 2 }.recipe.cookHistory
+            assertEquals(listOf(latest), history.entries.take(1).map { it.mealId })
+            assertEquals(Rating.UP, history.entries.first().rating)
+        }
+    }
+
+    @Test
     fun `a recipe never cooked has no history or notes`() {
         val vm = viewModel()
         withState(vm) {
             val recipe = vm.awaitLoaded().recipe
 
             assertNull(recipe.lastCooked)
+            assertEquals(CookHistoryView.NONE, recipe.cookHistory)
             assertTrue(recipe.notes.isEmpty())
             assertTrue(recipe.steps.isEmpty())
             assertNull(recipe.mainProtein)

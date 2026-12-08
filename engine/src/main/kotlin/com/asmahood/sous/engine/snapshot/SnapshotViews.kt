@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.MealDish
+import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
@@ -83,6 +84,20 @@ data class CookedDish(
     val rating: Rating?,
     val cuisineIds: Set<Long>,
     val mainProtein: Protein?,
+)
+
+/**
+ * One cook of a recipe: the cooked meal [mealId] on [date], in its [mealType] slot (null when the
+ * meal has no cook slot), for [portions], with the recipe's [rating] and the names of the meal's
+ * other dishes it was [pairedWith], in dish order.
+ */
+data class RecipeCook(
+    val mealId: Long,
+    val date: LocalDate,
+    val mealType: MealType?,
+    val portions: Int,
+    val rating: Rating?,
+    val pairedWith: List<String>,
 )
 
 /** A recipe's cook history. */

@@ -349,6 +349,23 @@
     <string name="rating_meh">It was OK</string>
     <string name="rating_down">Didn’t like it</string>
     <string name="recipe_detail_notes">Cook notes</string>
+    <string name="recipe_detail_cook_history">Cook history</string>
+    <string name="recipe_detail_not_cooked">Not cooked yet</string>
+    <plurals name="recipe_detail_times_cooked">
+        <item quantity="one">Cooked once</item>
+        <item quantity="other">Cooked %d times</item>
+    </plurals>
+    <plurals name="recipe_detail_cook_portions">
+        <item quantity="one">%d portion</item>
+        <item quantity="other">%d portions</item>
+    </plurals>
+    <!-- %s lists the meal's other dishes ("Garlic rub, Rice"). -->
+    <string name="recipe_detail_cook_paired">With %s</string>
+    <!-- %d is the number of cooks. -->
+    <string name="recipe_detail_show_all_cooks">Show all (%d)</string>
+    <string name="recipe_detail_show_fewer_cooks">Show fewer</string>
+    <string name="meal_type_lunch">Lunch</string>
+    <string name="meal_type_dinner">Dinner</string>
     <string name="recipe_detail_ingredients">Ingredients</string>
     <string name="recipe_detail_steps">Steps</string>
     <string name="recipe_portions_title">Portions</string>

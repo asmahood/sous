@@ -64,6 +64,7 @@ class RecipeDetailScreenTest {
         missingCount = 0,
         caveats = emptyList(),
         lastCooked = null,
+        cookHistory = CookHistoryView.NONE,
         notes = emptyList(),
         lines = listOf(
             line("800 g chicken thighs", LineStatusView.InStock),
@@ -230,6 +231,57 @@ class RecipeDetailScreenTest {
         composeRule.onNodeWithText("Last cooked", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.recipe_detail_notes)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.recipe_detail_steps)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `never cooked says so under Cook history`() {
+        show(recipe)
+
+        scrollTo(string(R.string.recipe_detail_not_cooked))
+        composeRule.onNodeWithText(string(R.string.recipe_detail_cook_history)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_detail_not_cooked)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `each cook shows its date, meal, portions, rating and pairing`() {
+        show(
+            recipe.copy(
+                cookHistory = CookHistoryView(
+                    timesCooked = 2,
+                    entries = listOf(
+                        CookEntryView(2, LocalDate.of(2026, 12, 3), MealType.DINNER, 4, Rating.UP, listOf("Garlic rub", "Rice")),
+                        CookEntryView(1, LocalDate.of(2026, 11, 2), MealType.LUNCH, 1, null, emptyList()),
+                    ),
+                ),
+            ),
+        )
+
+        scrollTo("Mon 2 Nov 2026")
+        composeRule.onNodeWithText("Cooked 2 times").assertIsDisplayed()
+        composeRule.onNodeWithText("Thu 3 Dec 2026 · Dinner · 4 portions").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.rating_up)).assertIsDisplayed()
+        composeRule.onNodeWithText("With Garlic rub, Rice").assertIsDisplayed()
+        composeRule.onNodeWithText("Mon 2 Nov 2026 · Lunch · 1 portion").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_detail_not_cooked)).assertDoesNotExist()
+        composeRule.onNodeWithText("Show all", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a long history shows the latest five until Show all`() {
+        val entries = (1..7).map { CookEntryView(it.toLong(), today.minusDays(it.toLong()), null, 2, null, emptyList()) }
+        show(recipe.copy(cookHistory = CookHistoryView(7, entries)))
+
+        scrollTo("Show all (7)")
+        composeRule.onNodeWithText("Wed 2 Dec 2026 · 2 portions").assertExists()
+        composeRule.onNodeWithText("Tue 1 Dec 2026 · 2 portions").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Show all (7)").performClick()
+        scrollTo(string(R.string.recipe_detail_show_fewer_cooks))
+        composeRule.onNodeWithText("Mon 30 Nov 2026 · 2 portions").assertExists()
+
+        composeRule.onNodeWithText(string(R.string.recipe_detail_show_fewer_cooks)).performClick()
+        scrollTo("Show all (7)")
+        composeRule.onNodeWithText("Mon 30 Nov 2026 · 2 portions").assertDoesNotExist()
     }
 
     @Test
