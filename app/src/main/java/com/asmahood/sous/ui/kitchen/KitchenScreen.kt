@@ -82,6 +82,7 @@ import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Kitchen tab home: what is in the pantry, fridge and freezer, with use-by dates, sorted by
@@ -463,7 +464,10 @@ private fun quantityText(quantity: Quantity): String = when (quantity) {
     is Quantity.AtLevel -> stringResource(quantity.level.label)
 }
 
-/** "Use by today", "Use by Thu · 2 days", "Use by 14 Dec · 9 days", "Expired 3 days ago". */
+/**
+ * "Use by today", "Use by Thu · 2 days", "Use by 14 Dec · 9 days", "Use by 2 Dec 2027 · 360 days",
+ * "Expired 3 days ago".
+ */
 @Composable
 internal fun useByText(label: UseByLabel): String {
     val locale = LocalConfiguration.current.locales[0]
@@ -473,10 +477,23 @@ internal fun useByText(label: UseByLabel): String {
         UseByLabel.Kind.WEEKDAY ->
             stringResource(R.string.kitchen_use_by_days, label.date.format(DateTimeFormatter.ofPattern("EEE", locale)), label.days)
         UseByLabel.Kind.DATE ->
-            stringResource(R.string.kitchen_use_by_days, label.date.format(DateTimeFormatter.ofPattern("d MMM", locale)), label.days)
+            stringResource(R.string.kitchen_use_by_days, useByDateText(label.date, label.showYear, locale), label.days)
         UseByLabel.Kind.EXPIRED_YESTERDAY -> stringResource(R.string.kitchen_expired_yesterday)
         UseByLabel.Kind.EXPIRED_DAYS_AGO -> pluralStringResource(R.plurals.kitchen_expired_days_ago, label.days, label.days)
     }
+}
+
+/**
+ * A use-by date as day and month in [locale] ("2 Dec", or "Wed 2 Dec" [withWeekday]), with the year
+ * when [withYear] ("2 Dec 2027"), so a date in another year doesn't read like one this year.
+ */
+internal fun useByDateText(date: LocalDate, withYear: Boolean, locale: Locale, withWeekday: Boolean = false): String {
+    val pattern = buildString {
+        if (withWeekday) append("EEE ")
+        append("d MMM")
+        if (withYear) append(" yyyy")
+    }
+    return date.format(DateTimeFormatter.ofPattern(pattern, locale))
 }
 
 @Composable
