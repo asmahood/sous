@@ -18,6 +18,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.recipes.IngredientLineParser
 import com.asmahood.sous.engine.scaling.ScaledLine
+import com.asmahood.sous.engine.snapshot.RecipeCook
 import com.asmahood.sous.engine.snapshot.RecipeHistory
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.navigation.RecipeDetail
@@ -84,7 +85,8 @@ class RecipeDetailViewModel @Inject constructor(
 
     private val history: Flow<HistoryAt> =
         states.map {
-            HistoryAt(it.snapshot.historyOf(recipeId), it.today, it.snapshot.zone, it.snapshot.settings.dinnerPortions)
+            val snapshot = it.snapshot
+            HistoryAt(snapshot.historyOf(recipeId), snapshot.cooksOf(recipeId), it.today, snapshot.zone, snapshot.settings.dinnerPortions)
         }.distinctUntilChanged()
 
     private val labels: Flow<Pair<List<String>, List<String>>> =
@@ -161,7 +163,13 @@ class RecipeDetailViewModel @Inject constructor(
         }
     }
 
-    private data class HistoryAt(val history: RecipeHistory, val today: LocalDate, val zone: ZoneId, val householdPortions: Int)
+    private data class HistoryAt(
+        val history: RecipeHistory,
+        val cooks: List<RecipeCook>,
+        val today: LocalDate,
+        val zone: ZoneId,
+        val householdPortions: Int,
+    )
 
     private fun toView(
         match: RecipeMatch,
@@ -190,6 +198,10 @@ class RecipeDetailViewModel @Inject constructor(
             missingCount = match.missingCount,
             caveats = match.caveats.map { it.toView() },
             lastCooked = history.lastCookedOn?.let { LastCooked(it, history.latestRating) },
+            cookHistory = CookHistoryView(
+                timesCooked = history.timesCooked,
+                entries = at.cooks.map { CookEntryView(it.mealId, it.date, it.mealType, it.portions, it.rating, it.pairedWith) },
+            ),
             notes = extras.notes.map { NoteView(it.text, it.createdAt.atZone(at.zone).toLocalDate()) },
             lines = match.lines.map { it.toView(match.recipe.factor) },
             steps = extras.steps,

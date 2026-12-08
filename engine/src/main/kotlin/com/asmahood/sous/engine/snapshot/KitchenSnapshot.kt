@@ -166,6 +166,33 @@ data class KitchenSnapshot(
     /** The recipe's cook history; [RecipeHistory.NEVER_COOKED] if it has none. */
     fun historyOf(recipeId: Long): RecipeHistory = historyByRecipe[recipeId] ?: RecipeHistory.NEVER_COOKED
 
+    private val cooksByRecipe: Map<Long, List<RecipeCook>> by lazy {
+        val mealsById = meals.associateBy { it.id }
+        cookedDishes.filter { it.recipeId != null }
+            .groupBy { it.recipeId!! }
+            .mapValues { (_, dishes) ->
+                dishes.distinctBy { it.mealId }.map { dish ->
+                    val meal = mealsById.getValue(dish.mealId)
+                    val others = dishesOf(meal.id)
+                    val own = others.first { it.recipeId == dish.recipeId }
+                    RecipeCook(
+                        mealId = meal.id,
+                        date = dish.date,
+                        mealType = cookSlotOf(meal.id)?.mealType,
+                        portions = meal.portions,
+                        rating = own.rating,
+                        pairedWith = others.filter { it.recipeId != dish.recipeId }.map { it.recipeName },
+                    )
+                }
+            }
+    }
+
+    /**
+     * Each cook of the recipe, newest first (by day, then latest meal first): one per cooked meal,
+     * even if the recipe is more than one of its dishes. Empty if it was never cooked.
+     */
+    fun cooksOf(recipeId: Long): List<RecipeCook> = cooksByRecipe[recipeId].orEmpty()
+
     private fun cookedDish(dish: MealDish, date: LocalDate): CookedDish {
         val recipe = dish.recipeId?.let { recipe(it) }
         return CookedDish(

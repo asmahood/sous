@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -43,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -267,6 +270,7 @@ internal fun DeleteRecipeDialog(dialog: ConfirmDelete, onConfirm: () -> Unit, on
 
 @Composable
 private fun RecipeDetailContent(recipe: RecipeDetailView, onPortionsChange: (Int) -> Unit, modifier: Modifier = Modifier) {
+    var showAllCooks by rememberSaveable(recipe.id) { mutableStateOf(false) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
@@ -292,8 +296,86 @@ private fun RecipeDetailContent(recipe: RecipeDetailView, onPortionsChange: (Int
             item(key = "steps") { SectionTitle(stringResource(R.string.recipe_detail_steps)) }
             itemsIndexed(recipe.steps, key = { index, _ -> "step$index" }) { index, step -> Step(index + 1, step) }
         }
+        cookHistory(recipe.cookHistory, showAll = showAllCooks, onToggleShowAll = { showAllCooks = !showAllCooks })
     }
 }
+
+/** How many cooks the history shows before Show all. */
+internal const val COOKS_SHOWN = 5
+
+/**
+ * The cook history section (#46 AC1): how many times, then each cook newest first, the first
+ * [COOKS_SHOWN] unless [showAll]; "Not cooked yet" when there are none.
+ */
+private fun LazyListScope.cookHistory(history: CookHistoryView, showAll: Boolean, onToggleShowAll: () -> Unit) {
+    item(key = "cookHistory") { SectionTitle(stringResource(R.string.recipe_detail_cook_history)) }
+    if (history.entries.isEmpty()) {
+        item(key = "notCooked") {
+            Text(
+                stringResource(R.string.recipe_detail_not_cooked),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    item(key = "timesCooked") {
+        Text(
+            pluralStringResource(R.plurals.recipe_detail_times_cooked, history.timesCooked, history.timesCooked),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+    val shown = if (showAll) history.entries else history.entries.take(COOKS_SHOWN)
+    items(shown, key = { "cook${it.mealId}" }) { CookEntry(it) }
+    if (history.entries.size > COOKS_SHOWN) {
+        item(key = "showAllCooks") {
+            TextButton(onClick = onToggleShowAll) {
+                Text(
+                    if (showAll) {
+                        stringResource(R.string.recipe_detail_show_fewer_cooks)
+                    } else {
+                        stringResource(R.string.recipe_detail_show_all_cooks, history.entries.size)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** One cook: when and for how many, its rating at the end, and what it was paired with underneath. */
+@Composable
+private fun CookEntry(entry: CookEntryView) {
+    val locale = LocalConfiguration.current.locales[0]
+    val format = remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM yyyy", locale) }
+    val date = entry.date.format(format)
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            val mealType = entry.mealType?.let { stringResource(it.label) }
+            val portions = pluralStringResource(R.plurals.recipe_detail_cook_portions, entry.portions, entry.portions)
+            Text(listOfNotNull(date, mealType, portions).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+            if (entry.pairedWith.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.recipe_detail_cook_paired, entry.pairedWith.joinToString(", ")),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        entry.rating?.let { rating ->
+            Text(
+                stringResource(rating.label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+private val MealType.label: Int
+    get() = when (this) {
+        MealType.LUNCH -> R.string.meal_type_lunch
+        MealType.DINNER -> R.string.meal_type_dinner
+    }
 
 @Composable
 private fun Photo(path: String, name: String) {
@@ -629,6 +711,14 @@ internal val previewRecipe = RecipeDetailView(
     missingCount = 1,
     caveats = listOf(CaveatView.Thaw(listOf("Chicken thighs"))),
     lastCooked = LastCooked(previewDay.minusDays(9), Rating.UP),
+    cookHistory = CookHistoryView(
+        timesCooked = 3,
+        entries = listOf(
+            CookEntryView(3, previewDay.minusDays(9), MealType.DINNER, 4, Rating.UP, listOf("Rice")),
+            CookEntryView(2, previewDay.minusDays(30), MealType.LUNCH, 2, null, emptyList()),
+            CookEntryView(1, previewDay.minusDays(60), MealType.DINNER, 4, Rating.MEH, emptyList()),
+        ),
+    ),
     notes = listOf(NoteView("Less salt next time.", previewDay.minusDays(9))),
     lines = listOf(
         DetailLine("800 g chicken thighs, diced", "Chicken thigh", LineStatusView.Short("300 g", "800 g"), false, true, emptyList()),
