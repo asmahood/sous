@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.recipes
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -319,9 +319,27 @@ private fun Header(recipe: RecipeDetailView) {
         val chips = recipe.cuisines + recipe.tags
         if (chips.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                chips.forEach { name -> SuggestionChip(onClick = {}, enabled = false, label = { Text(name) }) }
+                chips.forEach { name -> LabelChip(name) }
             }
         }
+    }
+}
+
+/** A cuisine or tag: chip-shaped, but only a label, so it isn't dimmed like a disabled chip. */
+@Composable
+private fun LabelChip(text: String) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        color = Color.Transparent,
+        modifier = Modifier.padding(vertical = 4.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
     }
 }
 
@@ -429,17 +447,7 @@ private fun IngredientLine(line: DetailLine, today: LocalDate) {
     val (statusText, tone) = statusOf(line.status)
     val color = if (line.optional) MaterialTheme.colorScheme.onSurfaceVariant else tone.color()
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val amount = line.amount?.let { if (line.approximate) "≈ $it" else it }
-        val name = buildList {
-            amount?.let(::add)
-            add(line.ingredientName)
-            if (line.amount == null) add(stringResource(R.string.recipe_status_to_taste))
-        }.joinToString(" ")
-        val optional = if (line.optional) " " + stringResource(R.string.recipe_line_optional_label) else ""
-        Text(name + optional, style = MaterialTheme.typography.bodyLarge)
-        line.prepNote?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text(line.text, style = MaterialTheme.typography.bodyLarge)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 painterResource(if (tone == Tone.Good) R.drawable.ic_check else R.drawable.ic_error),
@@ -448,7 +456,8 @@ private fun IngredientLine(line: DetailLine, today: LocalDate) {
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(4.dp))
-            Text(statusText, style = MaterialTheme.typography.labelLarge, color = color)
+            val label = if (line.optional) stringResource(R.string.recipe_status_optional, statusText) else statusText
+            Text(label, style = MaterialTheme.typography.labelLarge, color = color)
         }
         if (line.needsThaw) {
             Text(stringResource(R.string.recipe_status_thaw), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -545,10 +554,10 @@ internal val previewRecipe = RecipeDetailView(
     lastCooked = LastCooked(previewDay.minusDays(9), Rating.UP),
     notes = listOf(NoteView("Less salt next time.", previewDay.minusDays(9))),
     lines = listOf(
-        DetailLine("800 g", false, "Chicken thighs", null, LineStatusView.Short("300 g", "800 g"), false, true, emptyList()),
-        DetailLine("4 cloves", false, "Garlic", "minced", LineStatusView.InStock, false, false, listOf(ReservedView("2 cloves", previewDay.plusDays(3), MealType.DINNER))),
-        DetailLine(null, false, "Salt", null, LineStatusView.Staple(Level.LOW), false, false, emptyList()),
-        DetailLine("1 bunch", false, "Parsley", null, LineStatusView.Missing, true, false, emptyList()),
+        DetailLine("800 g chicken thighs, diced", "Chicken thigh", LineStatusView.Short("300 g", "800 g"), false, true, emptyList()),
+        DetailLine("4 cloves garlic, minced", "Garlic", LineStatusView.InStock, false, false, listOf(ReservedView("2 cloves", previewDay.plusDays(3), MealType.DINNER))),
+        DetailLine("salt to taste", "Salt", LineStatusView.Staple(Level.LOW), false, false, emptyList()),
+        DetailLine("1 bunch parsley (optional)", "Parsley", LineStatusView.Missing, true, false, emptyList()),
     ),
     steps = listOf("Brown the chicken.", "Add the garlic and cook through."),
     today = previewDay,

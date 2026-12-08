@@ -61,11 +61,11 @@ class RecipeDetailViewModelTest {
         recipeId = f.recipe("Chicken dinner", RecipeType.MAIN)
         f.db.recipeDao().insertIngredients(
             listOf(
-                line(0, i.chicken, 800.0, "g", prepNote = "skin on"),
-                line(1, i.garlic, 2.0, "clove"),
-                line(2, i.salt, null, null),
-                line(3, i.salsa, 100.0, "ml"),
-                line(4, i.cannedTomatoes, 1.0, null, optional = true),
+                line(0, "800 g chicken thighs, skin on", i.chicken, 800.0, "g", prepNote = "skin on"),
+                line(1, "2 cloves garlic, minced", i.garlic, 2.0, "clove", prepNote = "minced"),
+                line(2, "salt to taste", i.salt, null, null),
+                line(3, "100 ml salsa verde", i.salsa, 100.0, "ml"),
+                line(4, "1 can tomatoes (optional)", i.cannedTomatoes, 1.0, null, optional = true),
             ),
         )
     }
@@ -73,11 +73,11 @@ class RecipeDetailViewModelTest {
     @After
     fun tearDown() = f.close()
 
-    private fun line(position: Int, ingredientId: Long, amount: Double?, unit: String?, prepNote: String? = null, optional: Boolean = false) =
+    private fun line(position: Int, text: String, ingredientId: Long, amount: Double?, unit: String?, prepNote: String? = null, optional: Boolean = false) =
         RecipeIngredientEntity(
             recipeId = recipeId,
             position = position,
-            originalText = "line $position",
+            originalText = text,
             ingredientId = ingredientId,
             amount = amount,
             unit = unit,
@@ -125,9 +125,12 @@ class RecipeDetailViewModelTest {
                 ),
                 recipe.lines.map { it.status },
             )
+            // The user's own wording at the recipe's own servings (#6 AC6); the catalog link stays behind the scenes.
+            assertEquals(
+                listOf("800 g chicken thighs, skin on", "2 cloves garlic, minced", "salt to taste", "100 ml salsa verde", "1 can tomatoes (optional)"),
+                recipe.lines.map { it.text },
+            )
             assertEquals(listOf("Chicken thigh", "Garlic", "Salt", "Salsa", "Canned tomatoes"), recipe.lines.map { it.ingredientName })
-            assertEquals(listOf("800 g", "2 cloves", null, "100 ml", "1"), recipe.lines.map { it.amount })
-            assertEquals("skin on", recipe.lines[0].prepNote)
             assertEquals(listOf(false, false, false, false, true), recipe.lines.map { it.optional })
             // Short chicken and missing salsa; the optional tomatoes don't count.
             assertEquals(Bucket.ALMOST, recipe.bucket)

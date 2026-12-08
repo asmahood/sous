@@ -252,7 +252,7 @@ class SousNavHostTest {
         val row = hasText("Garlic chicken") and hasClickAction()
         waitForNode(row)
         composeRule.onNode(row).performClick()
-        waitForNode(hasText("1 bulb Garlic"))
+        waitForNode(hasText(string(R.string.recipe_status_missing)))
         return id
     }
 
@@ -268,6 +268,8 @@ class SousNavHostTest {
         assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
         composeRule.onNode(hasText("Garlic chicken") and isHeading()).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_status_missing)).assertIsDisplayed()
+        // The line as typed, not the catalog name.
+        composeRule.onNodeWithText("1 bulb garlic").assertIsDisplayed()
         TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
     }
 
@@ -283,7 +285,7 @@ class SousNavHostTest {
 
         // Untouched, so it closes without asking.
         composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
-        waitForNode(hasText("1 bulb Garlic"))
+        waitForNode(hasText(string(R.string.recipe_status_missing)))
         assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
 
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
@@ -295,7 +297,7 @@ class SousNavHostTest {
     fun `saving an edit returns to the detail, which shows it`() {
         openSavedRecipe()
         composeRule.onNodeWithContentDescription(string(R.string.recipe_action_edit)).performClick()
-        waitForNode(hasText("1 bulb garlic"))
+        waitForNode(hasSetTextAction() and hasText("Garlic chicken"))
 
         composeRule.onNode(hasSetTextAction() and hasText("Garlic chicken")).performTextReplacement("Roast garlic chicken")
         composeRule.onNodeWithText(string(R.string.action_save)).performClick()

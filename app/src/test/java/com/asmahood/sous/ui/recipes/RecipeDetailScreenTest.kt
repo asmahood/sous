@@ -63,14 +63,14 @@ class RecipeDetailScreenTest {
         lastCooked = null,
         notes = emptyList(),
         lines = listOf(
-            line("800 g", "Chicken thigh", LineStatusView.InStock),
+            line("800 g chicken thighs", LineStatusView.InStock),
         ),
         steps = emptyList(),
         today = today,
     )
 
-    private fun line(amount: String?, name: String, status: LineStatusView, optional: Boolean = false) =
-        DetailLine(amount, false, name, null, status, optional, needsThaw = false, reserved = emptyList())
+    private fun line(text: String, status: LineStatusView, optional: Boolean = false) =
+        DetailLine(text, "Catalog name", status, optional, needsThaw = false, reserved = emptyList())
 
     private fun show(state: RecipeDetailUiState) {
         composeRule.setContent {
@@ -146,13 +146,13 @@ class RecipeDetailScreenTest {
         show(
             recipe.copy(
                 lines = listOf(
-                    line("800 g", "Chicken thigh", LineStatusView.InStock),
-                    line("1 kg", "Potatoes", LineStatusView.SlightlyShort("900 g", "1 kg")),
-                    line("800 g", "Beef mince", LineStatusView.Short("300 g", "800 g")),
-                    line("100 ml", "Salsa", LineStatusView.Missing),
-                    line(null, "Salt", LineStatusView.Staple(Level.LOW)),
-                    line(null, "Pepper", LineStatusView.Present(toTaste = true)),
-                    line("1 cup", "Broccoli", LineStatusView.Present(toTaste = false)),
+                    line("800 g chicken thighs", LineStatusView.InStock),
+                    line("1 kg potatoes, peeled", LineStatusView.SlightlyShort("900 g", "1 kg")),
+                    line("800 g beef mince", LineStatusView.Short("300 g", "800 g")),
+                    line("100 ml salsa", LineStatusView.Missing),
+                    line("salt to taste", LineStatusView.Staple(Level.LOW)),
+                    line("pepper to taste", LineStatusView.Present(toTaste = true)),
+                    line("1 cup broccoli florets", LineStatusView.Present(toTaste = false)),
                 ),
             ),
         )
@@ -163,7 +163,8 @@ class RecipeDetailScreenTest {
         scrollTo("Have some")
         composeRule.onNodeWithText(string(R.string.recipe_status_missing)).assertIsDisplayed()
         composeRule.onNodeWithText("Staple: Low").assertIsDisplayed()
-        composeRule.onNodeWithText("Salt to taste").assertIsDisplayed()
+        composeRule.onNodeWithText("salt to taste").assertIsDisplayed()
+        composeRule.onNodeWithText("Catalog name", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.recipe_status_have_some)).assertIsDisplayed()
     }
 
@@ -172,9 +173,9 @@ class RecipeDetailScreenTest {
         show(
             recipe.copy(
                 lines = listOf(
-                    line("1 bunch", "Parsley", LineStatusView.Missing, optional = true),
+                    line("1 bunch parsley (optional)", LineStatusView.Missing, optional = true),
                     DetailLine(
-                        "800 g", false, "Chicken thigh", "skin on", LineStatusView.InStock, false, needsThaw = true,
+                        "800 g chicken thighs, skin on", "Chicken thigh", LineStatusView.InStock, false, needsThaw = true,
                         reserved = listOf(
                             ReservedView("300 g", today.plusDays(3), MealType.DINNER),
                             ReservedView("200 g", today.plusDays(1), MealType.DINNER),
@@ -186,8 +187,9 @@ class RecipeDetailScreenTest {
         )
 
         scrollTo("100 g reserved")
-        composeRule.onNodeWithText("1 bunch Parsley (optional)").assertIsDisplayed()
-        composeRule.onNodeWithText("skin on").assertIsDisplayed()
+        composeRule.onNodeWithText("1 bunch parsley (optional)").assertIsDisplayed()
+        composeRule.onNodeWithText("Optional · Missing").assertIsDisplayed()
+        composeRule.onNodeWithText("800 g chicken thighs, skin on").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_status_thaw)).assertIsDisplayed()
         composeRule.onNodeWithText("300 g reserved for Thu").assertIsDisplayed()
         composeRule.onNodeWithText("200 g reserved for tomorrow").assertIsDisplayed()

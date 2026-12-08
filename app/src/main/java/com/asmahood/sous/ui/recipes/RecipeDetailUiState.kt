@@ -82,12 +82,13 @@ data class NoteView(val text: String, val date: LocalDate)
 
 /** One ingredient line and how it stands. */
 data class DetailLine(
-    /** The amount as shown ("500 g", "3 cloves"); null for "to taste". */
-    val amount: String?,
-    /** True when [amount] was rounded up to a whole count: shown with "≈". */
-    val approximate: Boolean,
+    /**
+     * The line as shown: as typed ("500 g chicken thighs, diced") at the recipe's own servings;
+     * see [detailLineText] for other portions.
+     */
+    val text: String,
+    /** The linked catalog ingredient's name, used behind the scenes (not shown on the line). */
     val ingredientName: String,
-    val prepNote: String?,
     val status: LineStatusView,
     val optional: Boolean,
     /** Some of it is only in the freezer. */

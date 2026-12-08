@@ -316,7 +316,7 @@
     <string name="recipe_status_missing">Missing</string>
     <string name="recipe_status_staple">Staple: %1$s</string>
     <string name="recipe_status_have_some">Have some</string>
-    <string name="recipe_status_to_taste">to taste</string>
+    <string name="recipe_status_optional">Optional · %1$s</string>
     <string name="recipe_status_thaw">In the freezer: thaw first</string>
     <string name="recipe_status_reserved">%1$s reserved for %2$s</string>
     <string name="recipe_day_today">today</string>

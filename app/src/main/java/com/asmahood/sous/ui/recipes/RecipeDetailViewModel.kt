@@ -16,6 +16,8 @@ import com.asmahood.sous.engine.match.RecipeMatch
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.recipes.IngredientLineParser
+import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.snapshot.RecipeHistory
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.navigation.RecipeDetail
@@ -176,7 +178,7 @@ class RecipeDetailViewModel @Inject constructor(
             caveats = match.caveats.map { it.toView() },
             lastCooked = history.lastCookedOn?.let { LastCooked(it, history.latestRating) },
             notes = extras.notes.map { NoteView(it.text, it.createdAt.atZone(at.zone).toLocalDate()) },
-            lines = match.lines.map { it.toView() },
+            lines = match.lines.map { it.toView(match.recipe.factor) },
             steps = extras.steps,
             today = at.today,
         )
@@ -192,13 +194,11 @@ private fun TonightCaveat.toView(): CaveatView = when (this) {
     is TonightCaveat.MarinadeWontFit -> CaveatView.MarinadeWontFit(marinateMinHours, hoursUntilDinner)
 }
 
-internal fun LineMatch.toView(): DetailLine {
+internal fun LineMatch.toView(factor: Double): DetailLine {
     val ingredient = ingredient
     return DetailLine(
-        amount = line.display,
-        approximate = line.approximate,
+        text = detailLineText(line, factor),
         ingredientName = ingredient.name,
-        prepNote = line.source.line.prepNote,
         status = status.toView(ingredient),
         optional = optional,
         needsThaw = needsThaw,
@@ -213,6 +213,23 @@ private fun LineStatus.toView(ingredient: Ingredient): LineStatusView = when (th
     LineStatus.Missing -> LineStatusView.Missing
     is LineStatus.Staple -> LineStatusView.Staple(level)
     is LineStatus.Present -> LineStatusView.Present(toTaste = reason == PresenceCheck.TO_TASTE)
+}
+
+/**
+ * How a recipe line reads at [factor] times the recipe's servings (#6 AC6: the user's own wording).
+ * At the recipe's own servings it is the line exactly as typed. Scaled (#153), only the amount and
+ * unit change: the scaled amount ("≈ 3 cloves", "1.5 kg") followed by the typed ingredient words and
+ * note ("garlic, minced"). "To taste" lines never scale, so they stay as typed too.
+ */
+internal fun detailLineText(line: ScaledLine, factor: Double): String {
+    val typed = line.source.line.originalText
+    val display = line.display
+    if (factor == 1.0 || display == null) return typed
+    val parsed = IngredientLineParser.parse(typed)
+    val amount = if (line.approximate) "≈ $display" else display
+    val words = listOfNotNull(parsed.ingredient.takeIf { it.isNotBlank() }, parsed.prepNote).joinToString(", ")
+    val optional = if (parsed.optional) " ${IngredientLineText.OPTIONAL_MARKER}" else ""
+    return "$amount $words$optional".trim()
 }
 
 private fun Ingredient.amount(base: Double): String = formatAmount(base, baseUnit, eachUnitName)
