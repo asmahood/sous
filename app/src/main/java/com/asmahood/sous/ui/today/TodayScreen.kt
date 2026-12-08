@@ -45,22 +45,32 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.ui.components.RecipeThumbnail
 import com.asmahood.sous.ui.theme.SousTheme
+import com.asmahood.sous.ui.usesoon.UseSoonCard
+import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import kotlin.math.roundToInt
 
-/** Today tab home: "What can I make" for today's dinner (#29). */
+/**
+ * Today tab home: the Use soon card (#24 AC4) when something needs using soon, then "What can I
+ * make" for today's dinner (#29).
+ */
 @Composable
 fun TodayScreen(
     onOpenRecipe: (Long) -> Unit,
     onNewRecipe: () -> Unit,
+    onOpenUseSoon: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val useSoon by viewModel.useSoon.collectAsStateWithLifecycle()
     TodayScreen(
         state = state,
+        useSoon = useSoon,
+        onOpenUseSoon = onOpenUseSoon,
         onFilter = viewModel::onFilter,
         onToggleExpanded = viewModel::onToggleExpanded,
         onOpenRecipe = onOpenRecipe,
@@ -73,6 +83,9 @@ fun TodayScreen(
 @Composable
 internal fun TodayScreen(
     state: TodayUiState,
+    /** The Use soon card; null hides it. */
+    useSoon: UseSoonSummary?,
+    onOpenUseSoon: () -> Unit,
     onFilter: (RecipeTypeFilter) -> Unit,
     onToggleExpanded: (Bucket) -> Unit,
     onOpenRecipe: (Long) -> Unit,
@@ -94,13 +107,21 @@ internal fun TodayScreen(
             TodayUiState.Loading -> Box(contentModifier, contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            TodayUiState.NoRecipes -> NoRecipes(onNewRecipe, contentModifier)
+            TodayUiState.NoRecipes -> Column(contentModifier) {
+                if (useSoon != null) {
+                    UseSoonCard(useSoon, onOpenUseSoon, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+                }
+                NoRecipes(onNewRecipe, Modifier.fillMaxWidth().weight(1f))
+            }
             is TodayUiState.Loaded -> LazyColumn(
                 modifier = contentModifier,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Cards above What can I make go here: Leftovers (#159), Use soon (#145).
+                // Cards above What can I make go here: Leftovers (#159) next to Use soon.
+                if (useSoon != null) {
+                    item(key = "use-soon") { UseSoonCard(useSoon, onOpenUseSoon) }
+                }
                 whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe)
             }
         }
@@ -370,11 +391,31 @@ private val previewState = TodayUiState.Loaded(
 @PreviewLightDark
 @Composable
 private fun TodayScreenPreview() {
-    SousTheme { TodayScreen(previewState, {}, {}, {}, {}) }
+    SousTheme {
+        TodayScreen(
+            state = previewState,
+            useSoon = UseSoonSummary(UseSoonCount(3, 1), listOf("Spinach", "Chicken thighs", "Chili"), more = 1),
+            onOpenUseSoon = {},
+            onFilter = {},
+            onToggleExpanded = {},
+            onOpenRecipe = {},
+            onNewRecipe = {},
+        )
+    }
 }
 
 @PreviewLightDark
 @Composable
 private fun TodayScreenNoRecipesPreview() {
-    SousTheme { TodayScreen(TodayUiState.NoRecipes, {}, {}, {}, {}) }
+    SousTheme {
+        TodayScreen(
+            state = TodayUiState.NoRecipes,
+            useSoon = UseSoonSummary(UseSoonCount(2, 0), listOf("Cream", "Peas"), more = 0),
+            onOpenUseSoon = {},
+            onFilter = {},
+            onToggleExpanded = {},
+            onOpenRecipe = {},
+            onNewRecipe = {},
+        )
+    }
 }

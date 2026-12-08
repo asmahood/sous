@@ -616,13 +616,17 @@ class SousNavHostTest {
         (added as AddItemResult.Added).outcome.itemId
     }
 
+    /** Opens Use soon from the Kitchen banner; something must be due for the banner to show. */
     private fun openUseSoon() {
         composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
-        composeRule.onNodeWithContentDescription(string(R.string.kitchen_action_use_soon)).performClick()
+        val banner = hasText("1 to use soon")
+        waitForNode(banner)
+        composeRule.onNode(banner).performClick()
     }
 
     @Test
     fun `use soon opens from the kitchen without the bottom bar and back returns to the kitchen`() {
+        addGarlicDueTomorrow()
         openUseSoon()
 
         waitForNode(title(R.string.use_soon_title))
@@ -693,5 +697,21 @@ class SousNavHostTest {
 
         waitForNode(hasText("Used all garlic", substring = true))
         assertEquals(true, navController.currentDestination?.hasRoute<UseSoon>())
+    }
+
+    @Test
+    fun `use soon opens from the today card and back returns to today`() {
+        addGarlicDueTomorrow()
+
+        val card = hasText("1 to use soon")
+        waitForNode(card)
+        composeRule.onNode(card).performClick()
+
+        waitForNode(title(R.string.use_soon_title))
+        assertEquals(true, navController.currentDestination?.hasRoute<UseSoon>())
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
     }
 }

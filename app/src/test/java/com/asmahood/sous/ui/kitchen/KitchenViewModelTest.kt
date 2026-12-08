@@ -6,6 +6,12 @@ import com.asmahood.sous.data.inventory.InventoryBatch
 import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.inventory.Stock
 import com.asmahood.sous.data.inventory.UndoResult
+import com.asmahood.sous.data.inventory.UseSoonCount
+import com.asmahood.sous.data.inventory.UseSoonItem
+import com.asmahood.sous.data.inventory.UseSoonList
+import com.asmahood.sous.data.inventory.UseSoonQuantity
+import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
@@ -13,11 +19,10 @@ import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.components.UndoableAction
-import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -34,11 +39,12 @@ class KitchenViewModelTest {
 
     private val now = Instant.parse("2026-12-07T18:00:00Z")
     private val today = LocalDate.of(2026, 12, 7)
+    private val days = MutableStateFlow(today)
     private val inventory = FakeInventoryRepository()
     private val settings = FakeSettingsRepository()
     private val savedState = SavedStateHandle()
     private val viewModel by lazy {
-        KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
+        KitchenViewModel(savedState, inventory, settings, DayTicker { days })
     }
 
     private val meat = CategoryRef(1, "Meat", 1)
@@ -158,7 +164,7 @@ class KitchenViewModelTest {
     fun `the selected tab is saved and restored`() {
         runWithState { viewModel.onSelectTab(KitchenTab.FREEZER) }
 
-        val restored = KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
+        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days })
         assertEquals(KitchenTab.FREEZER, restored.uiState.value.selected)
     }
 
@@ -394,7 +400,7 @@ class KitchenViewModelTest {
             assertEquals(KitchenSort.USE_BY, state.sort)
         }
 
-        val restored = KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
+        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days })
         assertEquals(KitchenSort.USE_BY, restored.uiState.value.sort)
     }
 
@@ -463,7 +469,7 @@ class KitchenViewModelTest {
             viewModel.onQueryChange("chi")
         }
 
-        val restored = KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
+        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days })
         assertTrue(restored.uiState.value.searching)
         assertEquals("chi", restored.query)
     }
@@ -477,7 +483,7 @@ class KitchenViewModelTest {
         viewModel.onUndoable(usedAll)
         assertEquals(usedAll, viewModel.undoAction)
 
-        val restored = KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC))
+        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days })
         assertEquals(usedAll, restored.undoAction)
     }
 
@@ -513,6 +519,72 @@ class KitchenViewModelTest {
         viewModel.onUndoDismissed()
 
         assertNull(viewModel.undoAction)
-        assertNull(KitchenViewModel(savedState, inventory, settings, Clock.fixed(now, ZoneOffset.UTC)).undoAction)
+        assertNull(KitchenViewModel(savedState, inventory, settings, DayTicker { days }).undoAction)
+    }
+
+    // Use-soon banner
+
+    private fun dueItem(id: Long, useBy: LocalDate) = UseSoonItem(
+        itemId = id,
+        kind = InventoryKind.INGREDIENT,
+        ingredientId = id,
+        mealId = null,
+        name = "Item $id",
+        location = Location.FRIDGE,
+        quantity = UseSoonQuantity.Amount(100.0, BaseUnit.GRAM, null),
+        useBy = useBy,
+        useByUserSet = false,
+        openedAt = null,
+    )
+
+    @Test
+    fun `no banner until the count loads`() = runWithState {
+        emitAll(ingredient(1, "Rice", listOf(batch(1, amount = 500.0))))
+
+        assertTrue(state.isLoaded)
+        assertNull(state.useSoon)
+    }
+
+    @Test
+    fun `the banner counts the whole kitchen's use soon and past use-by`() = runWithState {
+        viewModel.onSelectTab(KitchenTab.PANTRY)
+        inventory.inventory(Location.PANTRY).emit(emptyList())
+        inventory.useSoon(today).emit(
+            UseSoonList(listOf(dueItem(1, today), dueItem(2, today.plusDays(1))), listOf(dueItem(3, today.minusDays(1)))),
+        )
+
+        assertEquals(UseSoonCount(useSoon = 2, pastUseBy = 1), state.useSoon)
+    }
+
+    @Test
+    fun `no banner when nothing needs using soon`() = runWithState {
+        emitAll()
+        inventory.useSoon(today).emit(UseSoonList(emptyList(), emptyList()))
+
+        assertNull(state.useSoon)
+    }
+
+    @Test
+    fun `a new day asks for that day's count`() = runWithState {
+        emitAll()
+        inventory.useSoon(today).emit(UseSoonList(listOf(dueItem(1, today)), emptyList()))
+        val tomorrow = today.plusDays(1)
+        inventory.useSoon(tomorrow).emit(UseSoonList(emptyList(), listOf(dueItem(1, today))))
+
+        days.value = tomorrow
+
+        assertEquals(listOf(today, tomorrow), inventory.useSoonCountDays)
+        assertEquals(UseSoonCount(useSoon = 0, pastUseBy = 1), state.useSoon)
+    }
+
+    @Test
+    fun `use-by labels move on at midnight`() = runWithState {
+        emitAll(ingredient(1, "Milk", listOf(batch(1, amount = 1000.0, useBy = today))))
+        assertEquals(UseByLabel.Kind.TODAY, row().useBy?.label?.kind)
+
+        days.value = today.plusDays(1)
+
+        assertEquals(UseByStatus.EXPIRED, row().useBy?.status)
+        assertEquals(UseByLabel.Kind.EXPIRED_YESTERDAY, row().useBy?.label?.kind)
     }
 }
