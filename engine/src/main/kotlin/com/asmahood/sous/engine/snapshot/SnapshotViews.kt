@@ -22,7 +22,7 @@ import java.time.LocalDate
 /** How much of its ingredient a recipe line needs, at the recipe's own servings. */
 sealed interface LineAmount {
 
-    /** No amount: "to taste". Never counted as missing or short. */
+    /** No amount: "to taste". Never short: only checked for presence. */
     data object ToTaste : LineAmount
 
     /** [amount] in the ingredient's [baseUnit]. */
