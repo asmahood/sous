@@ -9,6 +9,8 @@ import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.mapper.toModel
+import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.DishRole
@@ -36,6 +38,7 @@ class OfflineCookRepository @Inject constructor(
     private val db: SousDatabase,
     private val clock: Clock,
     private val settingsRepository: SettingsRepository,
+    private val inventoryRepository: InventoryRepository,
 ) : CookRepository {
 
     private val cookDao = db.cookDao()
@@ -80,18 +83,18 @@ class OfflineCookRepository @Inject constructor(
 
             val mealId: Long
             val dishes: List<MealDishEntity>
+            val cookedMeal: MealEntity
             if (plannedMeal != null) {
                 mealId = plannedMeal.id
                 dishes = cookDao.getDishes(mealId)
                 requireLeftoversAllowed(request, dishes)
-                cookDao.updateMeal(
-                    plannedMeal.copy(
-                        status = MealStatus.COOKED,
-                        portions = request.portions,
-                        leftoverPortions = request.leftovers.portions,
-                        cookedAt = now,
-                    ),
+                cookedMeal = plannedMeal.copy(
+                    status = MealStatus.COOKED,
+                    portions = request.portions,
+                    leftoverPortions = request.leftovers.portions,
+                    cookedAt = now,
                 )
+                cookDao.updateMeal(cookedMeal)
             } else {
                 val newDishes = plan.dishes.map { dish ->
                     val recipe = recipes.getValue(dish.recipeId)
@@ -111,16 +114,16 @@ class OfflineCookRepository @Inject constructor(
                         return@withTransaction MarkCookedResult.SlotTaken(today, mealType, slot.kind, slot.mealId)
                     }
                 }
-                mealId = cookDao.insertMeal(
-                    MealEntity(
-                        status = MealStatus.COOKED,
-                        portions = request.portions,
-                        leftoverPortions = request.leftovers.portions,
-                        cookedAt = now,
-                        ratingDismissed = false,
-                        createdAt = now,
-                    ),
+                val newMeal = MealEntity(
+                    status = MealStatus.COOKED,
+                    portions = request.portions,
+                    leftoverPortions = request.leftovers.portions,
+                    cookedAt = now,
+                    ratingDismissed = false,
+                    createdAt = now,
                 )
+                mealId = cookDao.insertMeal(newMeal)
+                cookedMeal = newMeal.copy(id = mealId)
                 dishes = newDishes.map { it.copy(mealId = mealId) }
                 cookDao.insertDishes(dishes)
                 if (!madeAhead) {
@@ -175,8 +178,46 @@ class OfflineCookRepository @Inject constructor(
             }
 
             eventDao.insertAll(events.written)
-            MarkCookedResult.Cooked(mealId, actionId, leftoverIds, preparedIds)
+            val undo = CookUndo(
+                cookedMeal = cookedMeal,
+                plannedBefore = plannedMeal?.let { CookUndo.PlannedMeal(it.portions, it.leftoverPortions) },
+                hasEvents = events.written.isNotEmpty(),
+            )
+            MarkCookedResult.Cooked(mealId, actionId, leftoverIds, preparedIds, undo)
         }
+    }
+
+    override suspend fun undoCook(cooked: MarkCookedResult.Cooked): UndoResult = db.withTransaction {
+        val undo = cooked.undo
+        val written = undo.cookedMeal
+        // Every check comes before the first write, so a refusal changes nothing.
+        val meal = cookDao.getMeal(cooked.mealId)
+        if (meal == null || meal.status != MealStatus.COOKED || meal.cookedAt != written.cookedAt) {
+            return@withTransaction UndoResult.NotFound
+        }
+        if (meal != written || cookDao.countRatedDishes(meal.id) > 0) return@withTransaction UndoResult.Superseded
+
+        // Room transactions nest: the inventory undo commits or rolls back with this one.
+        if (undo.hasEvents) {
+            val inventory = inventoryRepository.undo(cooked.actionId)
+            if (inventory != UndoResult.Undone) return@withTransaction inventory
+        }
+
+        val before = undo.plannedBefore
+        if (before == null) {
+            // Its dishes and slot go with it (ON DELETE CASCADE).
+            cookDao.deleteMeal(meal)
+        } else {
+            cookDao.updateMeal(
+                meal.copy(
+                    status = MealStatus.PLANNED,
+                    portions = before.portions,
+                    leftoverPortions = before.leftoverPortions,
+                    cookedAt = null,
+                ),
+            )
+        }
+        UndoResult.Undone
     }
 
     private suspend fun addLeftovers(
