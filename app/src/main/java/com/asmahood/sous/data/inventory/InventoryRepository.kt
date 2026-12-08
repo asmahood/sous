@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.inventory
 
+import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
@@ -123,6 +124,33 @@ sealed interface AdjustResult {
 
     /** The item no longer exists. Nothing was saved. */
     data object ItemNotFound : AdjustResult
+}
+
+sealed interface MoveResult {
+
+    /**
+     * Saved. [itemId] holds the moved stock: the same item when all of it moved, a new batch when
+     * part of it moved, or the level item already at the new location that it merged into.
+     * [useBy] is that item's use-by (null when it never expires). [wasPastUseBy] is whether the
+     * item was already past its use-by before the move, so the screen can warn that freezing
+     * won't make it safe.
+     */
+    data class Moved(val itemId: Long, val useBy: LocalDate?, val wasPastUseBy: Boolean) : MoveResult
+
+    /**
+     * The item isn't usually stored at [location], so there is no use-by estimate; the screen asks
+     * for a use-by (or another location) and moves again. Nothing was saved.
+     */
+    data class NeedsUseBy(val location: Location) : MoveResult
+
+    /**
+     * No known factor turns [unit] into the ingredient's [baseUnit]; the screen asks once, saves
+     * the unit on the ingredient and tries again. A null [unit] is a plain count. Nothing was saved.
+     */
+    data class NeedsConversion(val unit: String?, val baseUnit: BaseUnit) : MoveResult
+
+    /** The item no longer exists. Nothing was saved. */
+    data object ItemNotFound : MoveResult
 }
 
 /** The single entry point for inventory reads and writes. */
@@ -260,4 +288,40 @@ interface InventoryRepository {
      *   for a level item, a [unit] for a leftover, or the item is a prepared item
      */
     suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double? = null, unit: String? = null): AdjustResult
+
+    /**
+     * Moves all or part of item [itemId] (an ingredient batch, level item or leftover) to [to] as
+     * one action: one transaction and one action id, with each event holding the item as it was
+     * (or none for an item the move created), so it can be undone together.
+     *
+     * - Use-by of the moved stock: the user's [useBy] if given (stored as user-set); else for an
+     *   ingredient, today plus its shelf life at [to] (a user-set use-by is replaced; never-expiring
+     *   ingredients get none), and for an opened item moved to the pantry or fridge never later
+     *   than today plus its after-opening shelf life. With no shelf life at [to] the move needs a
+     *   use-by from the user ([MoveResult.NeedsUseBy]). Leftovers keep in the fridge for the
+     *   lowest "leftovers keep" days of their meal's recipes ([RecipeDefaults.LEFTOVERS_KEEP_DAYS]
+     *   when unknown), in the freezer for [RecipeDefaults.LEFTOVERS_FREEZER_DAYS], and need a
+     *   use-by in the pantry.
+     * - Frozen date: moving into the freezer sets it to now; moving out of it clears it.
+     * - Exact batch: [amount] in [unit], converted like [useSome]. Null, or at least the whole
+     *   batch, moves the whole batch (a MOVE event). Less splits it: the moved part becomes a new
+     *   batch (same added and opened time; a MOVE event) and the rest stays where it was with its
+     *   use-by (an ADJUST event).
+     * - Leftover: [amount] in portions ([unit] must be null), split the same way.
+     * - Level item: always whole. If its ingredient already has a level item at [to], the two
+     *   merge so there stays one per location: the existing item takes the moved item's level,
+     *   the earlier use-by and the earlier opened time (ADJUST event), and the moved item is
+     *   deleted (MOVE event).
+     *
+     * @throws IllegalArgumentException if [to] is where the item already is, [amount] isn't
+     *   positive and finite, an [amount] is given for a level item, a [unit] for a leftover, or
+     *   the item is a prepared item
+     */
+    suspend fun move(
+        itemId: Long,
+        to: Location,
+        amount: Double? = null,
+        unit: String? = null,
+        useBy: LocalDate? = null,
+    ): MoveResult
 }
