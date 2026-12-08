@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -101,6 +102,8 @@ fun RecipeDetailScreen(
     modifier: Modifier = Modifier,
     /** Opens History filtered to the recipe [Long]. */
     onOpenHistory: (Long) -> Unit = {},
+    /** Cooked it: the Mark as cooked review of recipe [Long] at the chosen portions [Int]. */
+    onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     viewModel: RecipeDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -143,6 +146,7 @@ fun RecipeDetailScreen(
             onDismissDialog = viewModel::onDismissDialog,
             onPortionsChange = viewModel::onPortionsChange,
             onOpenHistory = onOpenHistory,
+            onCookedIt = onCookedIt,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -161,6 +165,8 @@ internal data class RecipeDetailActions(
     val onPortionsChange: (Int) -> Unit = {},
     /** "See all in History": History filtered to this recipe. */
     val onOpenHistory: (Long) -> Unit = {},
+    /** Cooked it: the review of this recipe at these portions. */
+    val onCookedIt: (Long, Int) -> Unit = { _, _ -> },
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -178,6 +184,16 @@ internal fun RecipeDetailScreen(
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        // The screen's main action, reachable wherever the recipe is scrolled to.
+        floatingActionButton = {
+            if (loaded != null && !loaded.busy) {
+                // The content overload: the icon-and-text one hides its label from accessibility.
+                ExtendedFloatingActionButton(onClick = { actions.onCookedIt(loaded.recipe.id, loaded.recipe.portions) }) {
+                    Icon(painterResource(R.drawable.ic_check), contentDescription = null)
+                    Text(stringResource(R.string.recipe_action_cooked_it), modifier = Modifier.padding(start = 12.dp))
+                }
+            }
+        },
         topBar = {
             TopAppBar(
                 title = {
@@ -283,7 +299,8 @@ private fun RecipeDetailContent(
     var showAllCooks by rememberSaveable(recipe.id) { mutableStateOf(false) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+        // Room under the last row for the Cooked it button.
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         recipe.photoPath?.let { path -> item(key = "photo") { Photo(path, recipe.name) } }

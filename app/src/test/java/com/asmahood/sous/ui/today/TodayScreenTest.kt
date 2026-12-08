@@ -48,6 +48,8 @@ class TodayScreenTest {
 
     private var historyTaps = 0
 
+    private val cookedIt = mutableListOf<Pair<Long, Int>>()
+
     private val eaten = mutableListOf<Long>()
 
     private val rated = mutableListOf<Pair<Long, Map<Long, Rating>>>()
@@ -80,6 +82,7 @@ class TodayScreenTest {
                     onOpenRecipe = { opened += it },
                     onNewRecipe = { newRecipeTaps++ },
                     onOpenHistory = { historyTaps++ },
+                    onCookedIt = { id, portions -> cookedIt += id to portions },
                 )
             }
         }
@@ -174,6 +177,16 @@ class TodayScreenTest {
         composeRule.onNodeWithText("Garlic chicken").performClick()
 
         assertEquals(listOf(7L), opened)
+    }
+
+    @Test
+    fun `a card's Cooked it opens the review at dinner portions, not the recipe`() {
+        show(loaded(TodaySection(Bucket.READY, listOf(card(7, "Garlic chicken", Bucket.READY)), 1, false), *emptySections.drop(1).toTypedArray()))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_cooked_it_card, "Garlic chicken")).performClick()
+
+        assertEquals(listOf(7L to 4), cookedIt)
+        assertEquals(emptyList<Long>(), opened)
     }
 
     @Test
