@@ -212,6 +212,18 @@
     <string name="recipes_sort_total_time">Total time</string>
     <string name="recipes_sort_recently_cooked">Recently cooked</string>
     <string name="recipes_sort_least_recently_cooked">Least recently cooked</string>
+    <string name="recipes_filter_ingredient">Ingredient</string>
+    <string name="recipes_ingredient_help">Recipes that use all of these, optional ingredients included.</string>
+    <string name="recipes_ingredient_search_hint">Search ingredients by name or alias</string>
+    <string name="recipes_ingredient_remove">Remove %1$s</string>
+    <plurals name="recipes_ingredient_usage">
+        <item quantity="one">In %d recipe</item>
+        <item quantity="other">In %d recipes</item>
+    </plurals>
+    <string name="recipes_ingredient_unused">In no recipes</string>
+    <string name="recipes_ingredient_no_results">No ingredient matches “%1$s”</string>
+    <string name="recipes_no_ingredient_match">No recipes use %1$s</string>
+    <string name="recipes_ingredient_list_and">%1$s and %2$s</string>
     <string name="recipes_filter_type">Type</string>
     <string name="recipes_filter_cuisine">Cuisine</string>
     <string name="recipes_filter_protein">Main protein</string>

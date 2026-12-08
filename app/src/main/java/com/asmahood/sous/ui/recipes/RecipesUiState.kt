@@ -15,7 +15,10 @@ import java.util.Locale
 
 /** What the Recipes tab shows. */
 data class RecipesUiState(
-    /** False until the recipe list has loaded. */
+    /**
+     * False until the recipe list has loaded, and while ingredients are picked, until the
+     * kitchen state knows which recipes use them.
+     */
     val isLoaded: Boolean = false,
     /** The search box's text. */
     val query: String = "",
@@ -45,6 +48,20 @@ data class RecipeRow(
     val latestRating: Rating? = null,
 )
 
+/** The ingredient picker's search (#12 AC1): the text typed and the catalog's matches, best first. */
+data class IngredientSearchState(
+    val query: String = "",
+    val matches: List<IngredientMatch> = emptyList(),
+)
+
+/** A catalog ingredient matching the search, by name or alias. */
+data class IngredientMatch(
+    val id: Long,
+    val name: String,
+    /** How many saved recipes use it; null until the kitchen state is known. */
+    val recipeCount: Int? = null,
+)
+
 /**
  * The Recipes tab for [summaries] (already in name order), filled in from [kitchen], [cuisines],
  * [tags] and [recipeTagIds], narrowed to names matching [query] and to [filters], in [sort] order.
@@ -59,12 +76,16 @@ internal fun toRecipesUiState(
     filters: RecipeFilters,
     sort: RecipeSort,
 ): RecipesUiState {
+    // Which recipes use an ingredient comes from the kitchen state; don't show a wrong empty list.
+    if (filters.ingredientIds.isNotEmpty() && kitchen == null) {
+        return RecipesUiState(query = query, sort = sort, filters = filters)
+    }
     val cuisineNames = cuisines.associate { it.id to it.name }
     val entries = summaries.map { summary ->
         val facts = summary.facts(kitchen, recipeTagIds[summary.id].orEmpty())
         Entry(summary, facts, summary.toRow(kitchen, facts, cuisineNames))
     }
-    val options = filterOptions(entries.map { it.facts }, cuisines, tags)
+    val options = filterOptions(entries.map { it.facts }, cuisines, tags, kitchen, filters.ingredientIds)
     val effective = options.keepOffered(filters)
     val needle = foldForSearch(query.trim())
     val shown = entries.filter {
@@ -84,11 +105,20 @@ internal fun toRecipesUiState(
 
 private class Entry(val summary: RecipeSummary, val facts: RecipeFacts, val row: RecipeRow)
 
-private fun filterOptions(facts: List<RecipeFacts>, cuisines: List<Cuisine>, tags: List<Tag>): RecipeFilterOptions {
+private fun filterOptions(
+    facts: List<RecipeFacts>,
+    cuisines: List<Cuisine>,
+    tags: List<Tag>,
+    kitchen: KitchenState?,
+    pickedIngredients: Set<Long>,
+): RecipeFilterOptions {
     val usedCuisines = facts.flatMapTo(HashSet()) { it.cuisineIds }
     val usedTags = facts.flatMapTo(HashSet()) { it.tagIds }
     val usedProteins = facts.mapNotNullTo(HashSet()) { it.protein }
     return RecipeFilterOptions(
+        ingredientNames = kitchen?.snapshot?.let { snapshot ->
+            pickedIngredients.mapNotNull { id -> snapshot.ingredient(id)?.let { id to it.name } }.toMap()
+        },
         cuisines = cuisines.filter { it.id in usedCuisines }.map { NamedOption(it.id, it.name) }.sortedByName(),
         proteins = Protein.entries.filter { it in usedProteins },
         tags = tags.filter { it.id in usedTags }.map { NamedOption(it.id, it.name) }.sortedByName(),
@@ -103,6 +133,7 @@ private fun RecipeSummary.facts(kitchen: KitchenState?, tagIds: Set<Long>): Reci
     val history = snapshot.historyOf(id)
     return RecipeFacts(
         type = type,
+        ingredientIds = snapshot.linesOf(id).mapTo(HashSet()) { it.line.ingredientId },
         cuisineIds = snapshot.cuisinesOf(id),
         protein = recipe.mainProtein,
         tagIds = tagIds,

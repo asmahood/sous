@@ -28,14 +28,19 @@ enum class RecipeSort {
 }
 
 /** The fields the library can be filtered on, each with its own chip. */
-enum class FilterField { TYPE, CUISINE, PROTEIN, TAG, MAX_TIME }
+enum class FilterField { INGREDIENT, TYPE, CUISINE, PROTEIN, TAG, MAX_TIME }
 
 /**
  * The Recipes tab's filters (#11 AC2): a recipe shows when it matches every field that is set
  * (AND), and it matches a field when it has any of that field's values (OR). An empty field
- * doesn't filter.
+ * doesn't filter. Ingredients are the exception (#12 AC2): a recipe needs all of them.
  */
 data class RecipeFilters(
+    /**
+     * Catalog ingredients the recipe must use, every one of them, in the order picked. A recipe
+     * uses an ingredient when any of its lines is linked to it, optional lines included.
+     */
+    val ingredientIds: Set<Long> = emptySet(),
     val types: Set<RecipeType> = emptySet(),
     val cuisineIds: Set<Long> = emptySet(),
     val proteins: Set<Protein> = emptySet(),
@@ -44,6 +49,7 @@ data class RecipeFilters(
     val maxMinutes: Int? = null,
 ) {
     fun isSet(field: FilterField): Boolean = when (field) {
+        FilterField.INGREDIENT -> ingredientIds.isNotEmpty()
         FilterField.TYPE -> types.isNotEmpty()
         FilterField.CUISINE -> cuisineIds.isNotEmpty()
         FilterField.PROTEIN -> proteins.isNotEmpty()
@@ -54,6 +60,7 @@ data class RecipeFilters(
     val isActive: Boolean get() = FilterField.entries.any(::isSet)
 
     fun cleared(field: FilterField): RecipeFilters = when (field) {
+        FilterField.INGREDIENT -> copy(ingredientIds = emptySet())
         FilterField.TYPE -> copy(types = emptySet())
         FilterField.CUISINE -> copy(cuisineIds = emptySet())
         FilterField.PROTEIN -> copy(proteins = emptySet())
@@ -61,13 +68,15 @@ data class RecipeFilters(
         FilterField.MAX_TIME -> copy(maxMinutes = null)
     }
 
+    fun toggleIngredient(id: Long) = copy(ingredientIds = ingredientIds.toggle(id))
     fun toggleType(type: RecipeType) = copy(types = types.toggle(type))
     fun toggleCuisine(id: Long) = copy(cuisineIds = cuisineIds.toggle(id))
     fun toggleProtein(protein: Protein) = copy(proteins = proteins.toggle(protein))
     fun toggleTag(id: Long) = copy(tagIds = tagIds.toggle(id))
 
     internal fun matches(facts: RecipeFacts): Boolean =
-        (types.isEmpty() || facts.type in types) &&
+        facts.ingredientIds.containsAll(ingredientIds) &&
+            (types.isEmpty() || facts.type in types) &&
             (cuisineIds.isEmpty() || facts.cuisineIds.any { it in cuisineIds }) &&
             (proteins.isEmpty() || facts.protein in proteins) &&
             (tagIds.isEmpty() || facts.tagIds.any { it in tagIds }) &&
@@ -81,8 +90,16 @@ data class RecipeFilters(
 /** A cuisine or tag the user can filter on. */
 data class NamedOption(val id: Long, val name: String)
 
-/** What each filter offers: every type, and the cuisines, proteins and tags some recipe has. */
+/**
+ * What each filter offers: every type, and the cuisines, proteins and tags some recipe has.
+ * Ingredients are searched for in the catalog rather than listed.
+ */
 data class RecipeFilterOptions(
+    /**
+     * The picked ingredients' names by id, for those still in the catalog; null until the
+     * catalog is known, when picks are kept as they are.
+     */
+    val ingredientNames: Map<Long, String>? = null,
     val types: List<RecipeType> = RecipeType.entries,
     /** By name. */
     val cuisines: List<NamedOption> = emptyList(),
@@ -94,17 +111,22 @@ data class RecipeFilterOptions(
 ) {
     /** False when there's nothing to pick, so the field's chip is hidden. */
     fun offers(field: FilterField): Boolean = when (field) {
-        FilterField.TYPE, FilterField.MAX_TIME -> true
+        FilterField.INGREDIENT, FilterField.TYPE, FilterField.MAX_TIME -> true
         FilterField.CUISINE -> cuisines.isNotEmpty()
         FilterField.PROTEIN -> proteins.isNotEmpty()
         FilterField.TAG -> tags.isNotEmpty()
     }
 
-    /** [filters] without values that are no longer on offer (a deleted cuisine, an unused tag). */
+    /**
+     * [filters] without values that are no longer on offer (a deleted cuisine or ingredient, an
+     * unused tag).
+     */
     fun keepOffered(filters: RecipeFilters): RecipeFilters {
         val cuisineIds = cuisines.mapTo(HashSet()) { it.id }
         val tagIds = tags.mapTo(HashSet()) { it.id }
         return filters.copy(
+            ingredientIds = ingredientNames?.let { names -> filters.ingredientIds.filterTo(LinkedHashSet()) { it in names } }
+                ?: filters.ingredientIds,
             cuisineIds = filters.cuisineIds.filterTo(LinkedHashSet()) { it in cuisineIds },
             proteins = filters.proteins.filterTo(LinkedHashSet()) { it in proteins },
             tagIds = filters.tagIds.filterTo(LinkedHashSet()) { it in tagIds },
@@ -119,6 +141,8 @@ data class RecipeFilterOptions(
 /** What filtering and sorting need to know about one recipe; unknowns are null or empty. */
 internal data class RecipeFacts(
     val type: RecipeType,
+    /** Every ingredient a line links to, optional lines included. */
+    val ingredientIds: Set<Long> = emptySet(),
     val cuisineIds: Set<Long> = emptySet(),
     val protein: Protein? = null,
     val tagIds: Set<Long> = emptySet(),

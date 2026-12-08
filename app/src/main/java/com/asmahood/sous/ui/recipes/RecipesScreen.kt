@@ -60,8 +60,9 @@ import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.formatDuration
 
 /**
- * Recipes tab home: the recipe library with a name search, filters and a sort, a New recipe button,
- * and the way into the catalog.
+ * Recipes tab home: the recipe library with a name search, filters (ingredients included) and a
+ * sort, a New recipe button, and the way into the catalog. With [onBack] it's pushed over another
+ * screen ([com.asmahood.sous.ui.navigation.RecipesUsing]) and shows a back arrow.
  */
 @Composable
 fun RecipesScreen(
@@ -69,10 +70,13 @@ fun RecipesScreen(
     onNewRecipe: () -> Unit,
     onOpenRecipe: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
     viewModel: RecipesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val ingredientSearch by viewModel.ingredientSearch.collectAsStateWithLifecycle()
+    val ingredientQuery by viewModel.ingredientQuery.collectAsStateWithLifecycle()
     RecipesScreen(
         // The field shows the query as typed, without waiting for the list to catch up.
         state = state.copy(query = query),
@@ -83,6 +87,10 @@ fun RecipesScreen(
         onNewRecipe = onNewRecipe,
         onOpenRecipe = onOpenRecipe,
         modifier = modifier,
+        // Likewise the picker's search box.
+        ingredientSearch = ingredientSearch.copy(query = ingredientQuery),
+        onIngredientQueryChange = viewModel::onIngredientQueryChange,
+        onBack = onBack,
     )
 }
 
@@ -97,6 +105,9 @@ internal fun RecipesScreen(
     onNewRecipe: () -> Unit,
     onOpenRecipe: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    ingredientSearch: IngredientSearchState = IngredientSearchState(),
+    onIngredientQueryChange: (String) -> Unit = {},
+    onBack: (() -> Unit)? = null,
 ) {
     var openField by rememberSaveable { mutableStateOf<FilterField?>(null) }
     val listState = rememberLazyListState()
@@ -123,6 +134,16 @@ internal fun RecipesScreen(
                             painter = painterResource(R.drawable.ic_nutrition),
                             contentDescription = stringResource(R.string.action_open_catalog),
                         )
+                    }
+                },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.action_back),
+                            )
+                        }
                     }
                 },
                 scrollBehavior = scrollBehavior,
@@ -154,6 +175,7 @@ internal fun RecipesScreen(
                 if (state.recipes.isEmpty()) {
                     NoMatch(
                         query = state.query.trim(),
+                        ingredients = state.filters.ingredientIds.mapNotNull { state.filterOptions.ingredientNames?.get(it) },
                         filtered = state.filters.isActive,
                         onClearSearch = { onQueryChange("") },
                         onClearFilters = { onFiltersChange(RecipeFilters()) },
@@ -176,14 +198,29 @@ internal fun RecipesScreen(
         }
     }
     openField?.takeIf { state.hasRecipes }?.let { field ->
-        FilterSheet(
-            field = field,
-            filters = state.filters,
-            options = state.filterOptions,
-            resultCount = state.recipes.size,
-            onFiltersChange = onFiltersChange,
-            onDismiss = { openField = null },
-        )
+        if (field == FilterField.INGREDIENT) {
+            IngredientFilterSheet(
+                filters = state.filters,
+                options = state.filterOptions,
+                resultCount = state.recipes.size,
+                search = ingredientSearch,
+                onQueryChange = onIngredientQueryChange,
+                onFiltersChange = onFiltersChange,
+                onDismiss = {
+                    openField = null
+                    onIngredientQueryChange("")
+                },
+            )
+        } else {
+            FilterSheet(
+                field = field,
+                filters = state.filters,
+                options = state.filterOptions,
+                resultCount = state.recipes.size,
+                onFiltersChange = onFiltersChange,
+                onDismiss = { openField = null },
+            )
+        }
     }
 }
 
@@ -304,6 +341,8 @@ private fun EmptyRecipes(onNewRecipe: () -> Unit, modifier: Modifier = Modifier)
 @Composable
 private fun NoMatch(
     query: String,
+    /** The picked ingredients' names, in pick order. */
+    ingredients: List<String>,
     filtered: Boolean,
     onClearSearch: () -> Unit,
     onClearFilters: () -> Unit,
@@ -317,6 +356,8 @@ private fun NoMatch(
         Text(
             text = if (query.isNotEmpty()) {
                 stringResource(R.string.recipes_no_match, query)
+            } else if (ingredients.isNotEmpty()) {
+                stringResource(R.string.recipes_no_ingredient_match, joinNames(ingredients))
             } else {
                 stringResource(R.string.recipes_no_filter_match)
             },
@@ -330,6 +371,15 @@ private fun NoMatch(
         }
     }
 }
+
+/** "Broccoli", "Broccoli and Garlic", "Broccoli, Garlic and Lemon". */
+@Composable
+internal fun joinNames(names: List<String>): String =
+    if (names.size < 2) {
+        names.firstOrNull().orEmpty()
+    } else {
+        stringResource(R.string.recipes_ingredient_list_and, names.dropLast(1).joinToString(", "), names.last())
+    }
 
 private val previewRows = listOf(
     RecipeRow(2, "Baked beans", RecipeType.SIDE, totalMinutes = 40, bucket = Bucket.READY, latestRating = Rating.UP),

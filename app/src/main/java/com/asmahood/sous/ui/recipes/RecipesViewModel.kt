@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.recipes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.tag.TagRepository
@@ -11,26 +12,43 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Tag
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 /**
  * The Recipes tab (#11): every saved recipe as a card with its readiness, rating and details from
- * the shared kitchen state, narrowed by a name search and filters and ordered by a sort, all kept in
- * [SavedStateHandle] so they survive process death.
+ * the shared kitchen state, narrowed by a name search and filters (ingredients included, #12) and
+ * ordered by a sort, all kept in [SavedStateHandle] so they survive process death.
+ *
+ * Opened as [com.asmahood.sous.ui.navigation.RecipesUsing], its `ingredientId` argument is the
+ * first pick.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class RecipesViewModel @Inject constructor(
     recipes: RecipeRepository,
     kitchenState: KitchenStateRepository,
     tags: TagRepository,
+    catalog: CatalogRepository,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
+
+    init {
+        // Only the first time: later picks, and a restore after process death, win.
+        val ingredientId = savedStateHandle.get<Long>(ARG_INGREDIENT_ID)
+        if (ingredientId != null && !savedStateHandle.contains(KEY_INGREDIENTS)) {
+            savedStateHandle[KEY_INGREDIENTS] = longArrayOf(ingredientId)
+        }
+    }
 
     /**
      * The search box's text, straight from [SavedStateHandle] so the field updates synchronously
@@ -56,6 +74,8 @@ class RecipesViewModel @Inject constructor(
             tagIds = tagIds.toSet(),
             maxMinutes = maxMinutes,
         )
+    }.combine(savedStateHandle.getStateFlow(KEY_INGREDIENTS, LongArray(0))) { filters, ingredientIds ->
+        filters.copy(ingredientIds = ingredientIds.toCollection(LinkedHashSet()))
     }
 
     private val tagData = combine(
@@ -86,6 +106,35 @@ class RecipesViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipesUiState())
 
+    /** The ingredient picker's search box, straight from [SavedStateHandle] like [query]. */
+    val ingredientQuery: StateFlow<String> = savedStateHandle.getStateFlow(KEY_INGREDIENT_QUERY, "")
+
+    /** How many recipes use each ingredient, by ingredient id; null until the kitchen state is known. */
+    private val recipeCounts: Flow<Map<Long, Int>?> = kitchenState.state
+        .map { state ->
+            state?.snapshot?.recipeIngredients
+                ?.groupBy({ it.ingredientId }, { it.recipeId })
+                ?.mapValues { (_, recipeIds) -> recipeIds.distinct().size }
+        }
+        .distinctUntilChanged()
+
+    /** Catalog ingredients matching [ingredientQuery] by name or alias, each with how many recipes use it. */
+    val ingredientSearch: StateFlow<IngredientSearchState> = ingredientQuery
+        .flatMapLatest { text ->
+            val matches = if (text.isBlank()) flowOf(emptyList()) else catalog.search(text.trim())
+            combine(matches, recipeCounts) { ingredients, counts ->
+                IngredientSearchState(
+                    query = text,
+                    matches = ingredients.map { IngredientMatch(it.id, it.name, counts?.let { c -> c[it.id] ?: 0 }) },
+                )
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), IngredientSearchState())
+
+    fun onIngredientQueryChange(text: String) {
+        savedStateHandle[KEY_INGREDIENT_QUERY] = text
+    }
+
     fun onQueryChange(text: String) {
         savedStateHandle[KEY_QUERY] = text
     }
@@ -96,6 +145,7 @@ class RecipesViewModel @Inject constructor(
 
     /** Replaces every filter with [filters]; [RecipeFilters] with nothing set clears them all. */
     fun onFiltersChange(filters: RecipeFilters) {
+        savedStateHandle[KEY_INGREDIENTS] = filters.ingredientIds.toLongArray()
         savedStateHandle[KEY_TYPES] = filters.types.map { it.name }.toTypedArray()
         savedStateHandle[KEY_CUISINES] = filters.cuisineIds.toLongArray()
         savedStateHandle[KEY_PROTEINS] = filters.proteins.map { it.name }.toTypedArray()
@@ -115,6 +165,11 @@ class RecipesViewModel @Inject constructor(
         const val KEY_PROTEINS = "filter_proteins"
         const val KEY_TAGS = "filter_tags"
         const val KEY_MAX_MINUTES = "filter_max_minutes"
+        const val KEY_INGREDIENTS = "filter_ingredients"
+        const val KEY_INGREDIENT_QUERY = "ingredient_query"
+
+        /** [com.asmahood.sous.ui.navigation.RecipesUsing]'s argument. */
+        const val ARG_INGREDIENT_ID = "ingredientId"
         private const val STOP_TIMEOUT_MILLIS = 5_000L
     }
 }

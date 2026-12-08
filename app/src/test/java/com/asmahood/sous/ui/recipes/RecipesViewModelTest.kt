@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.tags.FakeTagRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
@@ -39,7 +40,7 @@ class RecipesViewModelTest {
     private val kitchen = FakeKitchenStateRepository()
     private val tags = FakeTagRepository()
     private var savedStateHandle = SavedStateHandle()
-    private val viewModel by lazy { RecipesViewModel(recipes, kitchen, tags, savedStateHandle) }
+    private val viewModel by lazy { RecipesViewModel(recipes, kitchen, tags, FakeCatalogRepository(), savedStateHandle) }
 
     /** Runs [block] with the state flow subscribed. */
     private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
