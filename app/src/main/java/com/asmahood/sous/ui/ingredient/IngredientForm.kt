@@ -8,10 +8,35 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.units.GlobalUnit
 import com.asmahood.sous.engine.units.UnitNames
 
 /** One ingredient-specific unit in the form: one [unit] is [factor] base units. */
-data class UnitRow(val unit: String, val factor: Double, val learned: Boolean)
+data class UnitRow(val unit: String, val factor: Double, val learned: Boolean) {
+    /** Whether this unit reads the other way round on an ingredient counted in [baseUnit]: see [isPerEachUnit]. */
+    fun isPerEach(baseUnit: BaseUnit): Boolean = isPerEachUnit(unit, baseUnit)
+
+    /**
+     * The amount shown for this unit: how many of [unit] one item is for a per-each unit
+     * ("1 can ≈ 400 g", the inverse of g's 0.0025), otherwise how many base units one [unit] is.
+     */
+    fun shownAmount(baseUnit: BaseUnit): Double = if (isPerEach(baseUnit)) 1 / factor else factor
+}
+
+/**
+ * Whether [unit] is a weight or volume of an ingredient counted in [baseUnit] ([BaseUnit.EACH]).
+ * The catalog stores such a unit as a fraction of one item (g worth 1/400 can), so it's shown and
+ * asked per item instead: "1 can ≈ 400 g".
+ */
+fun isPerEachUnit(unit: String, baseUnit: BaseUnit): Boolean =
+    baseUnit == BaseUnit.EACH && GlobalUnit.of(UnitNames.normalise(unit)) != null
+
+/**
+ * The factor to save for [unit] when the user says one is worth [amount]: [amount] base units, or
+ * for a per-each unit ([isPerEachUnit]) [amount] of [unit] in one item, saved as its inverse.
+ */
+fun unitFactorFor(unit: String, baseUnit: BaseUnit, amount: Double): Double =
+    if (isPerEachUnit(unit, baseUnit)) 1 / amount else amount
 
 /** One alias in the form. */
 data class AliasChip(val alias: String, val learned: Boolean)

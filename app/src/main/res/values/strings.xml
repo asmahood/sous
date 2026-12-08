@@ -96,6 +96,7 @@
     <string name="ingredient_add_unit">Add unit</string>
     <string name="ingredient_unit_name">Unit name</string>
     <string name="ingredient_unit_amount">Amount in one (%1$s)</string>
+    <string name="ingredient_unit_amount_per_each">Amount in one %1$s (%2$s)</string>
     <string name="ingredient_unit_exists">This unit is already listed</string>
     <string name="ingredient_remove">Remove %1$s</string>
     <string name="ingredient_no_units">No units yet</string>

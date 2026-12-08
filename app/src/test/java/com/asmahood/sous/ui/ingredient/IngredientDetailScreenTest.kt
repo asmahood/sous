@@ -3,11 +3,16 @@ package com.asmahood.sous.ui.ingredient
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.catalog.IngredientUsage
@@ -18,6 +23,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.catalog.SourceBadge
 import com.asmahood.sous.ui.theme.SousTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -93,6 +99,60 @@ class IngredientDetailScreenTest {
         show(state)
         composeRule.onNodeWithText("≈ 900 g").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(" " + text(R.string.ingredient_learned)).performScrollTo().assertIsDisplayed()
+    }
+
+    private val canned = state.copy(
+        name = "Canned kidney beans",
+        form = form.copy(
+            baseUnit = BaseUnit.EACH,
+            eachUnitName = "can",
+            units = listOf(UnitRow("g", 0.0025, learned = false), UnitRow("package", 6.0, learned = false)),
+        ),
+    )
+
+    @Test
+    fun `a counted ingredient's weight reads per item and its other units as before`() {
+        show(canned)
+        composeRule.onNodeWithText("1 can").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("≈ 400 g").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 package").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("≈ 6 can").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 g").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a gram ingredient's units keep their wording`() {
+        show(state.copy(form = form.copy(units = listOf(UnitRow("cup", 90.0, learned = false)))))
+        composeRule.onNodeWithText("1 cup").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("≈ 90 g").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun addUnit(name: String, amount: String) {
+        composeRule.onNodeWithText(text(R.string.ingredient_add_unit)).performScrollTo().performClick()
+        val fields = composeRule.onAllNodes(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        fields[0].performTextInput(name)
+        fields[1].performTextInput(amount)
+    }
+
+    @Test
+    fun `adding a weight to a counted ingredient asks per item and saves the inverse`() {
+        var added: Pair<String, Double>? = null
+        show(canned.copy(form = canned.form.copy(units = emptyList())), actions = DetailActions(onAddUnit = { n, f -> added = n to f }))
+        addUnit("g", "400")
+        composeRule.onNodeWithText(context.getString(R.string.ingredient_unit_amount_per_each, "can", "g")).assertIsDisplayed()
+        composeRule.onNode(hasAnyAncestor(isDialog()) and hasText(text(R.string.action_add))).performClick()
+        assertEquals("g", added?.first)
+        assertEquals(0.0025, added!!.second, 1e-12)
+    }
+
+    @Test
+    fun `adding a named unit to a counted ingredient asks in items as before`() {
+        var added: Pair<String, Double>? = null
+        show(canned.copy(form = canned.form.copy(units = emptyList())), actions = DetailActions(onAddUnit = { n, f -> added = n to f }))
+        addUnit("package", "6")
+        composeRule.onNodeWithText(context.getString(R.string.ingredient_unit_amount, "can")).assertIsDisplayed()
+        composeRule.onNode(hasAnyAncestor(isDialog()) and hasText(text(R.string.action_add))).performClick()
+        assertEquals("package" to 6.0, added)
     }
 
     @Test

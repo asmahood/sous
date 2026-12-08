@@ -374,6 +374,7 @@ private fun DetailContent(state: IngredientDetailUiState.Loaded, actions: Detail
         )
         LocalDialog.AddUnit -> AddUnitDialog(
             form = form,
+            baseUnit = state.baseUnit,
             unitLabel = unitLabel(state.baseUnit, state.eachUnitName),
             onAdd = actions.onAddUnit,
             onDismiss = { localDialog = null },
@@ -488,9 +489,19 @@ private fun UnitsSection(state: IngredientDetailUiState.Loaded, actions: DetailA
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(R.string.ingredient_unit_one, unit.unit), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                // A counted ingredient's weight or volume reads per item: "1 can ≈ 400 g".
+                val perEach = unit.isPerEach(state.baseUnit)
                 Text(
-                    stringResource(R.string.ingredient_unit_worth, formatAmount(unit.factor), baseLabel),
+                    stringResource(R.string.ingredient_unit_one, if (perEach) baseLabel else unit.unit),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    stringResource(
+                        R.string.ingredient_unit_worth,
+                        formatAmount(unit.shownAmount(state.baseUnit)),
+                        if (perEach) unit.unit else baseLabel,
+                    ),
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 if (unit.learned) {
@@ -551,10 +562,18 @@ private fun AliasesSection(state: IngredientDetailUiState.Loaded, actions: Detai
 // ---- Dialogs -----------------------------------------------------------------------------
 
 @Composable
-private fun AddUnitDialog(form: IngredientForm, unitLabel: String, onAdd: (String, Double) -> Unit, onDismiss: () -> Unit) {
+private fun AddUnitDialog(
+    form: IngredientForm,
+    baseUnit: BaseUnit,
+    unitLabel: String,
+    onAdd: (String, Double) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var amount by rememberSaveable { mutableStateOf("") }
-    val factor = parseAmount(amount)?.takeIf { it > 0 }
+    // A weight or volume of a counted ingredient is asked per item: "Amount in one can (g)".
+    val perEach = isPerEachUnit(name, baseUnit)
+    val factor = parseAmount(amount)?.takeIf { it > 0 }?.let { unitFactorFor(name, baseUnit, it) }
     val duplicate = name.isNotBlank() && !form.canAddUnit(name)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -577,7 +596,15 @@ private fun AddUnitDialog(form: IngredientForm, unitLabel: String, onAdd: (Strin
                 OutlinedTextField(
                     value = amount,
                     onValueChange = { amount = it },
-                    label = { Text(stringResource(R.string.ingredient_unit_amount, unitLabel)) },
+                    label = {
+                        Text(
+                            if (perEach) {
+                                stringResource(R.string.ingredient_unit_amount_per_each, unitLabel, name.trim())
+                            } else {
+                                stringResource(R.string.ingredient_unit_amount, unitLabel)
+                            },
+                        )
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                 )
@@ -946,6 +973,30 @@ private fun IngredientDetailDeleteBlockedPreview() {
                         groceryItems = 1,
                         substitutions = 2,
                     ),
+                ),
+            ),
+            actions = DetailActions(),
+            onBack = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun IngredientDetailCountedUnitsPreview() {
+    SousTheme {
+        IngredientDetailScreen(
+            state = previewState.copy(
+                name = "Bagels",
+                isEdited = false,
+                form = previewForm.copy(
+                    protein = null,
+                    usualLocation = Location.PANTRY,
+                    baseUnit = BaseUnit.EACH,
+                    eachUnitName = "bagel",
+                    keepStocked = false,
+                    keepStockedMinText = "",
+                    units = listOf(UnitRow("g", 0.01, learned = false), UnitRow("package", 6.0, learned = false)),
                 ),
             ),
             actions = DetailActions(),
