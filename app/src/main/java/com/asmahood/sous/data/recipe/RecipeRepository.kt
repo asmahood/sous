@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.recipe
 
+import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import java.time.Duration
@@ -53,6 +54,16 @@ data class IngredientLineDraft(
 
 /** A saved recipe as the recipe list shows it. */
 data class RecipeSummary(val id: Long, val name: String, val type: RecipeType)
+
+/** The parts of a saved recipe the kitchen snapshot doesn't carry, for its detail screen. */
+data class RecipeExtras(
+    /** The method steps, in order. */
+    val steps: List<String>,
+    /** Spice rub and Marinade only: the proteins it works with. */
+    val suits: Set<Protein>,
+    /** The recipe's cook notes, newest first. */
+    val notes: List<CookNote>,
+)
 
 /** A required field of a recipe. */
 enum class RecipeField { NAME, TYPE, SERVINGS, INGREDIENTS }
@@ -145,6 +156,12 @@ interface RecipeRepository {
      * exist. Cuisines and tags come from the tag repository.
      */
     suspend fun getRecipeDraft(id: Long): RecipeDraft?
+
+    /**
+     * Recipe [id]'s steps, suits and cook notes; re-emits whenever any of them change, and emits
+     * null while the recipe doesn't exist.
+     */
+    fun observeRecipeExtras(id: Long): Flow<RecipeExtras?>
 
     /**
      * Saves [draft] over recipe [id] in one transaction, validating and normalising exactly as

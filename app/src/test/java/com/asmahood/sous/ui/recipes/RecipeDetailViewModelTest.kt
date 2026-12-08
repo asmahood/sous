@@ -1,0 +1,296 @@
+package com.asmahood.sous.ui.recipes
+
+import android.database.sqlite.SQLiteException
+import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
+import com.asmahood.sous.data.db.entity.RecipeStepEntity
+import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
+import com.asmahood.sous.data.kitchen.KitchenFixture
+import com.asmahood.sous.data.recipe.DeleteRecipeResult
+import com.asmahood.sous.data.recipe.RecipeRepository
+import com.asmahood.sous.data.recipe.recipeRepository
+import com.asmahood.sous.data.tag.OfflineTagRepository
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.MainDispatcherRule
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * The detail screen's state over a real database and the real kitchen state, so statuses come
+ * from the engine. Runs on real dispatchers, so waits are wall-clock with timeouts.
+ */
+@RunWith(RobolectricTestRunner::class)
+class RecipeDetailViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val f = KitchenFixture()
+    private val tags = OfflineTagRepository(f.db)
+    private val recipes: RecipeRepository = recipeRepository(f.db, f.clock)
+
+    /** "Chicken dinner", serves 2: chicken 800 g (600 g in stock), 2 cloves garlic, salt to taste, salsa 100 ml, a can of tomatoes (optional). */
+    private var recipeId = 0L
+
+    @Before
+    fun setUp(): Unit = runBlocking {
+        f.seed()
+        val i = f.inventory
+        recipeId = f.recipe("Chicken dinner", RecipeType.MAIN)
+        f.db.recipeDao().insertIngredients(
+            listOf(
+                line(0, i.chicken, 800.0, "g", prepNote = "skin on"),
+                line(1, i.garlic, 2.0, "clove"),
+                line(2, i.salt, null, null),
+                line(3, i.salsa, 100.0, "ml"),
+                line(4, i.cannedTomatoes, 1.0, null, optional = true),
+            ),
+        )
+    }
+
+    @After
+    fun tearDown() = f.close()
+
+    private fun line(position: Int, ingredientId: Long, amount: Double?, unit: String?, prepNote: String? = null, optional: Boolean = false) =
+        RecipeIngredientEntity(
+            recipeId = recipeId,
+            position = position,
+            originalText = "line $position",
+            ingredientId = ingredientId,
+            amount = amount,
+            unit = unit,
+            prepNote = prepNote,
+            optional = optional,
+        )
+
+    private fun viewModel(id: Long = recipeId, repository: RecipeRepository = recipes) =
+        RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to id)), repository, f.repository, tags)
+
+    /** Runs [block] while the state is collected, as the screen would. */
+    private fun withState(vm: RecipeDetailViewModel, block: suspend CoroutineScope.() -> Unit) = runBlocking {
+        val collector = launch(Dispatchers.Default) { vm.uiState.collect {} }
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    private suspend fun RecipeDetailViewModel.await(predicate: (RecipeDetailUiState) -> Boolean): RecipeDetailUiState =
+        withTimeout(5.seconds) { uiState.first(predicate) }
+
+    private suspend fun RecipeDetailViewModel.awaitLoaded(predicate: (RecipeDetailView) -> Boolean = { true }): RecipeDetailUiState.Loaded =
+        await { it is RecipeDetailUiState.Loaded && predicate(it.recipe) } as RecipeDetailUiState.Loaded
+
+    // ---- What it shows ---------------------------------------------------------------------------
+
+    @Test
+    fun `each line shows its status at the recipe's own servings, and the banner counts what's missing`() {
+        val vm = viewModel()
+        withState(vm) {
+            val recipe = vm.awaitLoaded().recipe
+
+            assertEquals("Chicken dinner", recipe.name)
+            assertEquals(2, recipe.servings)
+            assertEquals(2, recipe.portions)
+            assertEquals(
+                listOf(
+                    LineStatusView.Short("600 g", "800 g"),
+                    LineStatusView.InStock,
+                    LineStatusView.Staple(Level.FULL),
+                    LineStatusView.Missing,
+                    LineStatusView.Missing,
+                ),
+                recipe.lines.map { it.status },
+            )
+            assertEquals(listOf("Chicken thigh", "Garlic", "Salt", "Salsa", "Canned tomatoes"), recipe.lines.map { it.ingredientName })
+            assertEquals(listOf("800 g", "2 cloves", null, "100 ml", "1"), recipe.lines.map { it.amount })
+            assertEquals("skin on", recipe.lines[0].prepNote)
+            assertEquals(listOf(false, false, false, false, true), recipe.lines.map { it.optional })
+            // Short chicken and missing salsa; the optional tomatoes don't count.
+            assertEquals(Bucket.ALMOST, recipe.bucket)
+            assertEquals(2, recipe.missingCount)
+            assertEquals(f.today, recipe.today)
+        }
+    }
+
+    @Test
+    fun `statuses update live as the kitchen changes`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+
+            f.batch(f.inventory.salsa, 500.0, useBy = f.today.plusDays(30))
+            val slightly = vm.awaitLoaded { it.lines[3].status == LineStatusView.InStock }.recipe
+            assertEquals(1, slightly.missingCount)
+
+            // 700 g of 800 g is close enough to cook.
+            f.batch(f.inventory.chicken, 100.0, useBy = f.today.plusDays(5))
+            val ready = vm.awaitLoaded { it.lines[0].status is LineStatusView.SlightlyShort }.recipe
+            assertEquals(LineStatusView.SlightlyShort("700 g", "800 g"), ready.lines[0].status)
+            assertEquals(Bucket.READY, ready.bucket)
+            assertEquals(0, ready.missingCount)
+        }
+    }
+
+    @Test
+    fun `a line used by a planned meal says what's reserved and for when`() {
+        val tomorrow = f.today.plusDays(1)
+        f.meal(f.garlicChicken, MealStatus.PLANNED, tomorrow)
+        val vm = viewModel()
+        withState(vm) {
+            val chicken = vm.awaitLoaded { it.lines[0].reserved.isNotEmpty() }.recipe.lines[0]
+
+            val reserved = chicken.reserved.single()
+            assertEquals(tomorrow, reserved.date)
+            assertEquals(MealType.DINNER, reserved.mealType)
+            assertTrue(reserved.amount.endsWith(" g"))
+        }
+    }
+
+    @Test
+    fun `cook history, notes, steps, suits, cuisines and tags show when there are any`() {
+        runBlocking {
+            f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(3), Rating.UP)
+            f.meals.note(recipeId, "Older note", createdAt = f.clock.now.minusSeconds(86_400 * 5).toEpochMilli())
+            f.meals.note(recipeId, "Less salt", createdAt = f.clock.now.minusSeconds(86_400).toEpochMilli())
+            f.db.recipeDao().insertSteps(
+                listOf(RecipeStepEntity(recipeId = recipeId, position = 1, text = "Serve."), RecipeStepEntity(recipeId = recipeId, position = 0, text = "Brown the chicken.")),
+            )
+            f.db.recipeDao().insertSuits(listOf(RecipeSuitsEntity(recipeId, Protein.PORK), RecipeSuitsEntity(recipeId, Protein.CHICKEN)))
+            tags.setRecipeCuisines(recipeId, setOf(tags.addCuisine("Thai"), tags.addCuisine("Italian")))
+            tags.setRecipeTags(recipeId, listOf("weeknight", "Spicy"))
+        }
+        val vm = viewModel()
+        withState(vm) {
+            val recipe = vm.awaitLoaded { it.lastCooked != null && it.tags.size == 2 && it.cuisines.size == 2 }.recipe
+
+            assertEquals(LastCooked(f.today.minusDays(3), Rating.UP), recipe.lastCooked)
+            assertEquals(listOf("Less salt", "Older note"), recipe.notes.map { it.text })
+            assertEquals(f.today.minusDays(1), recipe.notes.first().date)
+            assertEquals(listOf("Brown the chicken.", "Serve."), recipe.steps)
+            assertEquals(listOf(Protein.CHICKEN, Protein.PORK), recipe.suits)
+            assertEquals(listOf("Italian", "Thai"), recipe.cuisines)
+            assertEquals(listOf("Spicy", "weeknight"), recipe.tags)
+        }
+    }
+
+    @Test
+    fun `a recipe never cooked has no history or notes`() {
+        val vm = viewModel()
+        withState(vm) {
+            val recipe = vm.awaitLoaded().recipe
+
+            assertNull(recipe.lastCooked)
+            assertTrue(recipe.notes.isEmpty())
+            assertTrue(recipe.steps.isEmpty())
+            assertNull(recipe.mainProtein)
+        }
+    }
+
+    @Test
+    fun `a recipe that doesn't exist is Gone`() {
+        val vm = viewModel(id = 9_999)
+        withState(vm) {
+            vm.await { it == RecipeDetailUiState.Gone }
+        }
+    }
+
+    // ---- Duplicate and Delete --------------------------------------------------------------------
+
+    @Test
+    fun `Duplicate copies the recipe and says which copy to open`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+
+            vm.onDuplicate()
+            val event = withTimeout(5.seconds) { vm.events.first() } as RecipeDetailEvent.Duplicated
+
+            assertNotEquals(recipeId, event.copyId)
+            assertEquals("Chicken dinner (copy)", recipes.getRecipeDraft(event.copyId)?.name)
+        }
+    }
+
+    @Test
+    fun `Delete asks to confirm with the planned days, then deletes and the state turns Gone`() {
+        val day = f.today.plusDays(2)
+        f.meal(recipeId, MealStatus.PLANNED, day)
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+
+            vm.onDelete()
+            val loaded = vm.await { (it as? RecipeDetailUiState.Loaded)?.confirmDelete != null } as RecipeDetailUiState.Loaded
+            assertEquals(ConfirmDelete("Chicken dinner", listOf(day)), loaded.confirmDelete)
+
+            vm.onConfirmDelete()
+            vm.await { it == RecipeDetailUiState.Gone }
+            assertNull(recipes.getRecipeDraft(recipeId))
+        }
+    }
+
+    @Test
+    fun `cancelling Delete deletes nothing`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+
+            vm.onDelete()
+            vm.await { (it as? RecipeDetailUiState.Loaded)?.confirmDelete != null }
+            vm.onDismissDialog()
+            vm.onConfirmDelete()
+
+            val loaded = vm.await { it is RecipeDetailUiState.Loaded && it.confirmDelete == null && !it.busy } as RecipeDetailUiState.Loaded
+            assertEquals("Chicken dinner", loaded.recipe.name)
+            assertEquals("Chicken dinner", recipes.getRecipeDraft(recipeId)?.name)
+        }
+    }
+
+    @Test
+    fun `a failed Duplicate or Delete says so and stays`() {
+        val failing = object : RecipeRepository by recipes {
+            override suspend fun duplicateRecipe(id: Long): Long? = throw SQLiteException("disk I/O error")
+
+            override suspend fun deleteRecipe(id: Long): DeleteRecipeResult = throw SQLiteException("disk I/O error")
+        }
+        val vm = viewModel(repository = failing)
+        withState(vm) {
+            vm.awaitLoaded()
+
+            vm.onDuplicate()
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.DUPLICATE), withTimeout(5.seconds) { vm.events.first() })
+
+            vm.onDelete()
+            vm.await { (it as? RecipeDetailUiState.Loaded)?.confirmDelete != null }
+            vm.onConfirmDelete()
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.DELETE), withTimeout(5.seconds) { vm.events.first() })
+
+            val loaded = vm.await { it is RecipeDetailUiState.Loaded && !it.busy } as RecipeDetailUiState.Loaded
+            assertFalse(loaded.busy)
+            assertEquals("Chicken dinner", loaded.recipe.name)
+        }
+    }
+}

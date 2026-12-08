@@ -79,8 +79,7 @@ import kotlinx.coroutines.launch
  * their line ids ([IngredientLineRow.savedLineId]); they count as already matched, so no suggestion
  * replaces a saved link until the row's ingredient words change, and the saved ingredient counts as
  * the suggestion, so only picking a different one teaches an alias. A saved main protein is the
- * user's pick. Save updates the recipe. The edit form also duplicates the recipe (opening the copy)
- * and deletes it, after confirming.
+ * user's pick. Save updates the recipe. Duplicate and Delete are on the recipe's detail screen.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
@@ -142,11 +141,6 @@ class RecipeFormViewModel @Inject constructor(
      * cuisines and tags then failed. Null until then, and Save creates one.
      */
     private var createdId: Long? = editedId
-
-    private val _menuFailures = Channel<RecipeMenuAction>(Channel.BUFFERED)
-
-    /** Emits when Duplicate or Delete fails in the database; the screen says so and the form stays. */
-    val menuFailures: Flow<RecipeMenuAction> = _menuFailures.receiveAsFlow()
 
     /** The Add a tag field's text, feeding [RecipeFormUiState.tagSuggestions]. */
     private val tagQuery = MutableStateFlow("")
@@ -252,62 +246,6 @@ class RecipeFormViewModel @Inject constructor(
             matchedText = row.ingredientText,
             suggestedId = ingredient.id,
         )
-    }
-
-    // ---- Duplicate and Delete -----------------------------------------------------------------
-
-    /** The menu's Duplicate: copies the saved recipe, first confirming if there are unsaved changes. */
-    fun onDuplicate() {
-        if (editedId == null || !uiState.canAct) return
-        if (uiState.isDirty) uiState = uiState.copy(dialog = RecipeFormDialog.ConfirmDuplicate) else duplicate(editedId)
-    }
-
-    fun onConfirmDuplicate() {
-        if (uiState.dialog != RecipeFormDialog.ConfirmDuplicate || editedId == null) return
-        uiState = uiState.copy(dialog = null)
-        duplicate(editedId)
-    }
-
-    private fun duplicate(id: Long) = runMenuAction(RecipeMenuAction.DUPLICATE) {
-        val copyId = repository.duplicateRecipe(id)
-        uiState = if (copyId == null) uiState.copy(recipeGone = true) else uiState.copy(duplicatedId = copyId)
-    }
-
-    /** The menu's Delete: finds the planned days it would change, then asks to confirm. */
-    fun onDelete() {
-        if (editedId == null || !uiState.canAct) return
-        runMenuAction(RecipeMenuAction.DELETE) {
-            val days = repository.upcomingPlannedDays(editedId)
-            uiState = uiState.copy(dialog = RecipeFormDialog.ConfirmDelete(initialForm.name.trim(), days))
-        }
-    }
-
-    fun onConfirmDelete() {
-        if (uiState.dialog !is RecipeFormDialog.ConfirmDelete || editedId == null) return
-        uiState = uiState.copy(dialog = null)
-        runMenuAction(RecipeMenuAction.DELETE) {
-            // Deleted, or already gone: either way the recipe no longer exists.
-            repository.deleteRecipe(editedId)
-            uiState = uiState.copy(recipeGone = true)
-        }
-    }
-
-    fun onDismissDialog() {
-        uiState = uiState.copy(dialog = null)
-    }
-
-    /** Runs [action] with the form busy, telling the screen if the database fails. */
-    private fun runMenuAction(which: RecipeMenuAction, action: suspend () -> Unit) {
-        uiState = uiState.copy(isBusy = true)
-        viewModelScope.launch {
-            try {
-                action()
-            } catch (e: SQLiteException) {
-                _menuFailures.send(which)
-            } finally {
-                uiState = uiState.copy(isBusy = false)
-            }
-        }
     }
 
     // ---- Basics ------------------------------------------------------------------------------
@@ -885,6 +823,3 @@ class RecipeFormViewModel @Inject constructor(
         }
     }
 }
-
-/** The edit form's menu actions, for saying which one failed. */
-enum class RecipeMenuAction { DUPLICATE, DELETE }

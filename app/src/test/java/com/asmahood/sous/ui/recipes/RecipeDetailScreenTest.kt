@@ -1,0 +1,288 @@
+package com.asmahood.sous.ui.recipes
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollAction
+import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.R
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.theme.SousTheme
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en-rGB")
+class RecipeDetailScreenTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
+
+    private val calls = mutableListOf<String>()
+
+    /** Mon 7 Dec 2026. */
+    private val today = LocalDate.of(2026, 12, 7)
+
+    private val recipe = RecipeDetailView(
+        id = 7,
+        name = "Garlic chicken",
+        type = RecipeType.MAIN,
+        servings = 4,
+        portions = 4,
+        prepMinutes = 15,
+        cookMinutes = null,
+        photoPath = null,
+        mainProtein = Protein.CHICKEN,
+        suits = emptyList(),
+        cuisines = listOf("Italian"),
+        tags = listOf("weeknight"),
+        bucket = Bucket.READY,
+        missingCount = 0,
+        caveats = emptyList(),
+        lastCooked = null,
+        notes = emptyList(),
+        lines = listOf(
+            line("800 g", "Chicken thigh", LineStatusView.InStock),
+        ),
+        steps = emptyList(),
+        today = today,
+    )
+
+    private fun line(amount: String?, name: String, status: LineStatusView, optional: Boolean = false) =
+        DetailLine(amount, false, name, null, status, optional, needsThaw = false, reserved = emptyList())
+
+    private fun show(state: RecipeDetailUiState) {
+        composeRule.setContent {
+            SousTheme {
+                RecipeDetailScreen(
+                    state = state,
+                    actions = RecipeDetailActions(
+                        onBack = { calls += "back" },
+                        onEdit = { calls += "edit($it)" },
+                        onDuplicate = { calls += "duplicate" },
+                        onDelete = { calls += "delete" },
+                        onConfirmDelete = { calls += "confirmDelete" },
+                        onDismissDialog = { calls += "dismiss" },
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun show(recipe: RecipeDetailView) = show(RecipeDetailUiState.Loaded(recipe))
+
+    private fun scrollTo(text: String) {
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(text, substring = true))
+    }
+
+    @Test
+    fun `shows the basics, cuisines and tags`() {
+        show(recipe)
+
+        composeRule.onNodeWithText("Main · Serves 4 · Prep 15 min").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_detail_main_protein, "Chicken")).assertIsDisplayed()
+        composeRule.onNodeWithText("Italian").assertIsDisplayed()
+        composeRule.onNodeWithText("weeknight").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a rub shows what it suits`() {
+        show(recipe.copy(type = RecipeType.SPICE_RUB, mainProtein = null, suits = listOf(Protein.CHICKEN, Protein.PORK)))
+
+        composeRule.onNodeWithText(string(R.string.recipe_detail_suits, "Chicken, Pork")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the banner says Ready when nothing is missing`() {
+        show(recipe)
+        composeRule.onNodeWithText(string(R.string.recipe_detail_ready)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the banner says Almost with the missing count, and the tonight caveats`() {
+        show(
+            recipe.copy(
+                bucket = Bucket.ALMOST,
+                missingCount = 2,
+                caveats = listOf(CaveatView.Thaw(listOf("Chicken thigh", "Peas")), CaveatView.MarinadeWontFit(4.0, 2.5)),
+            ),
+        )
+
+        composeRule.onNodeWithText("Almost — missing 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Thaw first: Chicken thigh, Peas").assertIsDisplayed()
+        composeRule.onNodeWithText("Needs 4 h to marinate; dinner is in 2.5 h").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the banner says Needs shopping with the missing count`() {
+        show(recipe.copy(bucket = Bucket.NEEDS_SHOPPING, missingCount = 5))
+
+        composeRule.onNodeWithText("Needs shopping — missing 5").assertIsDisplayed()
+    }
+
+    @Test
+    fun `each line shows its status`() {
+        show(
+            recipe.copy(
+                lines = listOf(
+                    line("800 g", "Chicken thigh", LineStatusView.InStock),
+                    line("1 kg", "Potatoes", LineStatusView.SlightlyShort("900 g", "1 kg")),
+                    line("800 g", "Beef mince", LineStatusView.Short("300 g", "800 g")),
+                    line("100 ml", "Salsa", LineStatusView.Missing),
+                    line(null, "Salt", LineStatusView.Staple(Level.LOW)),
+                    line(null, "Pepper", LineStatusView.Present(toTaste = true)),
+                    line("1 cup", "Broccoli", LineStatusView.Present(toTaste = false)),
+                ),
+            ),
+        )
+
+        scrollTo("Short: have 300 g of 800 g")
+        composeRule.onNodeWithText("Slightly short: have 900 g of 1 kg").assertIsDisplayed()
+        composeRule.onNodeWithText("Short: have 300 g of 800 g").assertIsDisplayed()
+        scrollTo("Have some")
+        composeRule.onNodeWithText(string(R.string.recipe_status_missing)).assertIsDisplayed()
+        composeRule.onNodeWithText("Staple: Low").assertIsDisplayed()
+        composeRule.onNodeWithText("Salt to taste").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_status_have_some)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an optional line is marked, and reservations and thawing are spelled out`() {
+        show(
+            recipe.copy(
+                lines = listOf(
+                    line("1 bunch", "Parsley", LineStatusView.Missing, optional = true),
+                    DetailLine(
+                        "800 g", false, "Chicken thigh", "skin on", LineStatusView.InStock, false, needsThaw = true,
+                        reserved = listOf(
+                            ReservedView("300 g", today.plusDays(3), MealType.DINNER),
+                            ReservedView("200 g", today.plusDays(1), MealType.DINNER),
+                            ReservedView("100 g", today.plusDays(10), MealType.LUNCH),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        scrollTo("100 g reserved")
+        composeRule.onNodeWithText("1 bunch Parsley (optional)").assertIsDisplayed()
+        composeRule.onNodeWithText("skin on").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_status_thaw)).assertIsDisplayed()
+        composeRule.onNodeWithText("300 g reserved for Thu").assertIsDisplayed()
+        composeRule.onNodeWithText("200 g reserved for tomorrow").assertIsDisplayed()
+        composeRule.onNodeWithText("100 g reserved for Thu 17 Dec").assertIsDisplayed()
+    }
+
+    @Test
+    fun `last cooked, rating and notes show when there are any`() {
+        show(
+            recipe.copy(
+                lastCooked = LastCooked(LocalDate.of(2026, 11, 28), Rating.UP),
+                notes = listOf(NoteView("Less salt next time.", LocalDate.of(2026, 11, 28))),
+            ),
+        )
+
+        composeRule.onNodeWithText("Last cooked Sat 28 Nov 2026 · Loved it").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_detail_notes)).assertIsDisplayed()
+        composeRule.onNodeWithText("Less salt next time.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an unrated cook shows just the date`() {
+        show(recipe.copy(lastCooked = LastCooked(LocalDate.of(2026, 11, 28), null)))
+        composeRule.onNodeWithText("Last cooked Sat 28 Nov 2026").assertIsDisplayed()
+    }
+
+    @Test
+    fun `never cooked shows no history, notes or steps`() {
+        show(recipe)
+
+        composeRule.onNodeWithText("Last cooked", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_detail_notes)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_detail_steps)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `steps are numbered`() {
+        show(recipe.copy(steps = listOf("Brown the chicken.", "Serve.")))
+
+        scrollTo("Serve.")
+        composeRule.onNodeWithText(string(R.string.recipe_detail_steps)).assertIsDisplayed()
+        composeRule.onNodeWithText("1.").assertIsDisplayed()
+        composeRule.onNodeWithText("Brown the chicken.").assertIsDisplayed()
+        composeRule.onNodeWithText("2.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the top bar offers Back, Edit, Duplicate and Delete`() {
+        show(recipe)
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_action_edit)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_action_duplicate)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_action_delete)).performClick()
+
+        assertEquals(listOf("back", "edit(7)", "duplicate", "delete"), calls)
+    }
+
+    @Test
+    fun `while loading, Edit and the menu are off`() {
+        show(RecipeDetailUiState.Loading)
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_action_edit)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_more)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `while busy, Edit and the menu are off`() {
+        show(RecipeDetailUiState.Loaded(recipe, busy = true))
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_action_edit)).assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_more)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the Delete confirmation lists the planned days that will change`() {
+        val days = listOf(LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 12))
+        show(RecipeDetailUiState.Loaded(recipe, confirmDelete = ConfirmDelete("Garlic chicken", days)))
+
+        composeRule.onNodeWithText(string(R.string.recipe_delete_title, "Garlic chicken")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_delete_planned)).assertIsDisplayed()
+        composeRule.onNodeWithText("• Thu 10 Dec").assertIsDisplayed()
+        composeRule.onNodeWithText("• Sat 12 Dec").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_delete_history)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_action_delete)).performClick()
+
+        assertEquals(listOf("dismiss", "confirmDelete"), calls)
+    }
+
+    @Test
+    fun `the Delete confirmation without planned days doesn't mention plans`() {
+        show(RecipeDetailUiState.Loaded(recipe, confirmDelete = ConfirmDelete("Garlic chicken", emptyList())))
+
+        composeRule.onNodeWithText(string(R.string.recipe_delete_planned)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_delete_history)).assertIsDisplayed()
+    }
+}
