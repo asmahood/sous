@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.kitchen
 
 import com.asmahood.sous.data.inventory.AddItemResult
+import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.AddItemsResult
 import com.asmahood.sous.data.inventory.AddOutcome
 import com.asmahood.sous.data.inventory.InventoryAdd
@@ -9,6 +10,7 @@ import com.asmahood.sous.data.inventory.InventoryItemDetail
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.SetUseByResult
+import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -90,4 +92,12 @@ class FakeInventoryRepository : InventoryRepository {
         opens += itemId to amount
         return onMarkOpened(itemId, amount)
     }
+
+    // Not used by the Kitchen tab yet.
+    override suspend fun setAmount(itemId: Long, amount: Double, unit: String?): AdjustResult = unused()
+    override suspend fun useSome(itemId: Long, amount: Double, unit: String?): AdjustResult = unused()
+    override suspend fun useAll(itemId: Long): AdjustResult = unused()
+    override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = unused()
+
+    private fun unused(): Nothing = throw UnsupportedOperationException("not used by these tests")
 }

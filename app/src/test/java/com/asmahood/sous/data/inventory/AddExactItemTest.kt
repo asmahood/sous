@@ -82,7 +82,7 @@ class AddExactItemTest {
     @Test
     fun `adding again at the same location makes a second batch with its own use-by`() = runTest {
         add(f.chicken, 500.0, "g")
-        val nextDay = OfflineInventoryRepository(f.db, Clock.fixed(f.now.plusSeconds(86_400), ZoneOffset.UTC))
+        val nextDay = OfflineInventoryRepository(f.db, Clock.fixed(f.now.plusSeconds(86_400), ZoneOffset.UTC), f.settings)
         nextDay.addItem(InventoryAdd(f.chicken, Location.FRIDGE, AddQuantity.Exact(300.0, "g")))
 
         val (first, next) = f.items(f.chicken)
