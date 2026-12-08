@@ -14,8 +14,6 @@ import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.shelflife.UseByStatus
-import com.asmahood.sous.engine.units.ConversionResult
-import com.asmahood.sous.engine.units.UnitConverter
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -81,7 +79,7 @@ data class KitchenSnapshot(
     private val linesByRecipe: Map<Long, List<RecipeLine>> by lazy {
         recipeIngredients
             .sortedWith(compareBy({ it.position }, { it.id }))
-            .mapNotNull { line -> ingredient(line.ingredientId)?.let { RecipeLine(line, it, amountOf(line, it)) } }
+            .mapNotNull { line -> ingredient(line.ingredientId)?.let { RecipeLine.of(line, it, unitsOf(it.id)) } }
             .groupBy { it.line.recipeId }
     }
     private val cuisinesByRecipe: Map<Long, Set<Long>> by lazy {
@@ -94,14 +92,6 @@ data class KitchenSnapshot(
     fun linesOf(recipeId: Long): List<RecipeLine> = linesByRecipe[recipeId].orEmpty()
 
     fun cuisinesOf(recipeId: Long): Set<Long> = cuisinesByRecipe[recipeId].orEmpty()
-
-    private fun amountOf(line: RecipeIngredient, ingredient: Ingredient): LineAmount {
-        val amount = line.amount ?: return LineAmount.ToTaste
-        return when (val result = UnitConverter.toBase(amount, line.unit, ingredient, unitsOf(ingredient.id))) {
-            is ConversionResult.Converted -> LineAmount.Base(result.amount, result.baseUnit)
-            is ConversionResult.NeedsConversion -> LineAmount.Unconverted(result.unit)
-        }
-    }
 
     // ---- Inventory ----
 
