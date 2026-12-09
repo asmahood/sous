@@ -978,4 +978,58 @@
     <string name="plan_msg_recipe_gone">That recipe was deleted</string>
     <string name="plan_msg_slot_taken">That slot has changed</string>
     <string name="plan_msg_cleared">%1$s · cleared leftovers on %2$s</string>
+    <string name="plan_msg_meal_added">%1$s planned for %2$s</string>
+    <string name="plan_msg_meal_added_leftovers">%1$s planned for %2$s · leftovers on %3$s</string>
+    <string name="plan_detail_add_meal">Add meal</string>
+    <!-- Add meal (#36 AC1-AC3) -->
+    <string name="add_meal_title">Add meal</string>
+    <string name="add_meal_main">Main</string>
+    <string name="add_meal_sides">Sides</string>
+    <string name="add_meal_pick_main">Pick a main</string>
+    <string name="add_meal_add_side">Add a side</string>
+    <string name="add_meal_change_main">Change the main</string>
+    <string name="add_meal_remove_side">Remove %s</string>
+    <string name="add_meal_picker_main">Pick a main</string>
+    <string name="add_meal_picker_side">Add a side</string>
+    <string name="add_meal_portions">Portions to cook</string>
+    <plurals name="add_meal_left_over">
+        <item quantity="one">%d left over</item>
+        <item quantity="other">%d left over</item>
+    </plurals>
+    <string name="add_meal_leftovers_title">Leftovers</string>
+    <plurals name="add_meal_leftovers_headline">
+        <item quantity="one">%d leftover portion</item>
+        <item quantity="other">%d leftover portions</item>
+    </plurals>
+    <string name="add_meal_leftovers_planned">%1$s is planned for %2$s. Where should the leftovers go?</string>
+    <string name="add_meal_suggested">Suggested</string>
+    <string name="add_meal_no_suggestion">No empty slot takes them before they go off. Pick slots to see why, or leave them for now.</string>
+    <string name="add_meal_accept">Accept</string>
+    <string name="add_meal_pick_slots">Pick slots</string>
+    <string name="add_meal_not_now">Not now</string>
+    <string name="add_meal_pick_title">Pick slots</string>
+    <string name="add_meal_assign">Assign</string>
+    <plurals name="add_meal_unassigned_of">
+        <item quantity="one">%1$d of %2$d portions unassigned</item>
+        <item quantity="other">%1$d of %2$d portions unassigned</item>
+    </plurals>
+    <string name="add_meal_all_assigned">All leftovers assigned</string>
+    <string name="add_meal_reason_before_cook">Before the cook</string>
+    <string name="add_meal_reason_skipped">Skipped</string>
+    <string name="add_meal_reason_taken">Taken</string>
+    <string name="add_meal_reason_taken_by">Taken · %s</string>
+    <string name="add_meal_reason_past_use_by">Past use-by</string>
+    <string name="add_meal_reason_past_use_by_date">Past use-by (good until %s)</string>
+    <plurals name="add_meal_reason_not_enough">
+        <item quantity="one">Needs %d portion; not enough left</item>
+        <item quantity="other">Needs %d portions; not enough left</item>
+    </plurals>
+    <string name="add_meal_msg_slot_taken">This slot was filled meanwhile</string>
+    <string name="add_meal_msg_leftover_taken">%s was filled meanwhile</string>
+    <string name="add_meal_msg_before_cook">%s is before the cook</string>
+    <string name="add_meal_msg_past_use_by">The leftovers are only good until %1$s, not %2$s</string>
+    <plurals name="add_meal_msg_not_enough">
+        <item quantity="one">Only %1$d portion left for %2$s</item>
+        <item quantity="other">Only %1$d portions left for %2$s</item>
+    </plurals>
 </resources>

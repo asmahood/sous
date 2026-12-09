@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -67,6 +68,7 @@ internal data class SlotDetailActions(
     val onSkipSlot: () -> Unit = {},
     val onClearSkip: () -> Unit = {},
     val onUnassign: () -> Unit = {},
+    val onAddMeal: (SlotRef) -> Unit = {},
 )
 
 /** The most portions the stepper offers. */
@@ -117,6 +119,7 @@ private fun SheetContent(detail: SlotDetailUi, picker: RecipePickerUi?, today: L
                 }
                 is SlotDetailUi.Empty -> {
                     Headline(stringResource(R.string.plan_detail_nothing_planned))
+                    Action(R.drawable.ic_add, stringResource(R.string.plan_detail_add_meal)) { actions.onAddMeal(detail.ref) }
                     Action(R.drawable.ic_remove, stringResource(R.string.plan_detail_skip_slot), actions.onSkipSlot)
                 }
             }
@@ -315,35 +318,59 @@ private fun ColumnScope.LeftoversDetail(detail: SlotDetailUi.Leftovers, today: L
 
 @Composable
 private fun RecipePicker(picker: RecipePickerUi, actions: SlotDetailActions) {
-    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+    RecipeSearch(
+        title = stringResource(if (picker.role == DishRole.MAIN) R.string.plan_picker_title_main else R.string.plan_picker_title_side),
+        query = picker.query,
+        candidates = picker.candidates,
+        onQueryChange = actions.onPickerQueryChange,
+        onPick = actions.onSwap,
+        onBack = actions.onDismissPicker,
+        modifier = Modifier.navigationBarsPadding(),
+        listModifier = Modifier.heightIn(max = 480.dp),
+    )
+}
+
+/**
+ * A recipe search: back and [title], the search field, then [candidates] with their bucket badges.
+ * The swap picker in the slot sheet and Add meal's main and side pickers.
+ */
+@Composable
+internal fun RecipeSearch(
+    title: String,
+    query: String,
+    candidates: List<RecipeOptionUi>,
+    onQueryChange: (String) -> Unit,
+    onPick: (recipeId: Long) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    listModifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+) {
+    Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
-            IconButton(onClick = actions.onDismissPicker) {
+            IconButton(onClick = onBack) {
                 Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
             }
-            Text(
-                stringResource(if (picker.role == DishRole.MAIN) R.string.plan_picker_title_main else R.string.plan_picker_title_side),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() },
-            )
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         }
         OutlinedTextField(
-            value = picker.query,
-            onValueChange = actions.onPickerQueryChange,
+            value = query,
+            onValueChange = onQueryChange,
             label = { Text(stringResource(R.string.plan_picker_search)) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
         )
-        if (picker.candidates.isEmpty()) {
+        if (candidates.isEmpty()) {
             Detail(stringResource(R.string.plan_picker_none), Modifier.padding(vertical = 16.dp))
         }
-        LazyColumn(Modifier.heightIn(max = 480.dp)) {
-            items(picker.candidates, key = { it.id }) { recipe ->
+        LazyColumn(listModifier) {
+            items(candidates, key = { it.id }) { recipe ->
                 ListItem(
                     headlineContent = { Text(recipe.name) },
                     trailingContent = recipe.bucket?.let { bucket -> { RecipeBucketBadge(bucket) } },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    modifier = Modifier.clickable { actions.onSwap(recipe.id) }.padding(horizontal = 8.dp),
+                    colors = ListItemDefaults.colors(containerColor = containerColor),
+                    modifier = Modifier.clickable { onPick(recipe.id) }.padding(horizontal = 8.dp),
                 )
             }
         }
@@ -451,6 +478,16 @@ internal fun messageText(message: PlanMessage, today: LocalDate): String {
         PlanMessage.MealGone -> withCleared(stringResource(R.string.plan_msg_meal_gone), emptyList())
         PlanMessage.RecipeGone -> withCleared(stringResource(R.string.plan_msg_recipe_gone), emptyList())
         PlanMessage.SlotTaken -> withCleared(stringResource(R.string.plan_msg_slot_taken), emptyList())
+        is PlanMessage.MealAdded -> {
+            val dishes = dishesText(message.dishes)
+            val slot = slotRefLabel(message.slot, today)
+            val text = if (message.leftoverSlots.isEmpty()) {
+                stringResource(R.string.plan_msg_meal_added, dishes, slot)
+            } else {
+                stringResource(R.string.plan_msg_meal_added_leftovers, dishes, slot, slotsText(message.leftoverSlots, today))
+            }
+            withCleared(text, emptyList())
+        }
     }
     return if (cleared.isEmpty()) text else stringResource(R.string.plan_msg_cleared, text, slotsText(cleared, today))
 }

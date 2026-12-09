@@ -192,6 +192,11 @@ class PlanViewModel @Inject constructor(
         act { if (plan.unassignLeftovers(slot)) PlanMessage.Unassigned else PlanMessage.MealGone }
     }
 
+    /** Reports what Add meal planned. */
+    fun onMealAdded(added: MealAdded) {
+        act { PlanMessage.MealAdded(added.dishes, added.slot, added.leftoverSlots) }
+    }
+
     private fun detail(): SlotDetailUi? = (uiState.value as? PlanUiState.Week)?.detail
 
     private fun openCook(): SlotDetailUi.Cook? = (detail() as? SlotDetailUi.Cook)?.takeIf { !it.cooked }
