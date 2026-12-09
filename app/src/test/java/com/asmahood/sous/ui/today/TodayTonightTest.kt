@@ -53,7 +53,7 @@ class TodayTonightTest {
     private val viewModel by lazy {
         TodayViewModel(
             kitchenState, SavedStateHandle(), inventory, DayTicker { days }, settings, ratings,
-            mainDispatcherRule.dispatcher, plan, clock,
+            mainDispatcherRule.dispatcher, plan, clock, FakeDayRollover(),
         )
     }
 
@@ -178,7 +178,8 @@ class TodayTonightTest {
         runCurrent()
 
         assertEquals(SlotRef(TODAY.plusDays(1), MealType.DINNER), viewModel.tonight.value?.slot)
-        assertEquals(TODAY.plusDays(1) to TODAY.plusDays(1), plan.ranges.last())
+        // Leftovers marked eaten ask for the days before, so look for tonight's range among them.
+        assertTrue(TODAY.plusDays(1) to TODAY.plusDays(1) in plan.ranges)
     }
 
     @Test

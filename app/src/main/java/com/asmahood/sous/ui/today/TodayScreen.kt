@@ -34,7 +34,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -58,15 +60,20 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.ui.components.RecipeThumbnail
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.kitchen.toUndoable
+import com.asmahood.sous.ui.plan.MoveDialog
+import com.asmahood.sous.ui.plan.PlanMessage
+import com.asmahood.sous.ui.plan.messageText
+import com.asmahood.sous.ui.plan.slotsText
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonCard
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
+import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
- * Today tab home: the Tonight card (#189) for today's planned lunch or dinner, the rating card (#44) for the newest cooked meal not yet rated, the Use soon card (#24 AC4) when something needs using soon and the Leftovers
- * card (#29 AC3) when there are leftovers, then "What can I make" for today's dinner (#29). A change
+ * Today tab home: a card per missed meal (#40 AC4), the Tonight card (#189) for today's planned lunch or dinner, the rating card (#44) for the newest cooked meal not yet rated, the Use soon card (#24 AC4) when something needs using soon and the Leftovers
+ * card (#29 AC3) when there are leftovers with the leftovers marked eaten lately (#43 AC4), then "What can I make" for today's dinner (#29). A change
  * returned from an item opened here, or a portion eaten from the Leftovers card, is offered for undo.
  */
 @Composable
@@ -90,16 +97,28 @@ fun TodayScreen(
     val leftovers by viewModel.leftovers.collectAsStateWithLifecycle()
     val rating by viewModel.rating.collectAsStateWithLifecycle()
     val tonight by viewModel.tonight.collectAsStateWithLifecycle()
+    val missed by viewModel.missed.collectAsStateWithLifecycle()
+    val rolled by viewModel.rolled.collectAsStateWithLifecycle()
+    val today by viewModel.today.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val locale = LocalConfiguration.current.locales[0]
+    // Messages that name slots are worded in composition, where slot labels are.
+    var ateShort by remember { mutableStateOf<TodayMessage.Ate?>(null) }
+    var planMessage by remember { mutableStateOf<PlanMessage?>(null) }
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
             val text = when (message) {
                 is TodayMessage.Ate -> {
-                    viewModel.onUndoable(message.done.toUndoable(resources, locale))
+                    if (message.short.isEmpty()) viewModel.onUndoable(message.done.toUndoable(resources, locale)) else ateShort = message
                     return@collect
                 }
+                is TodayMessage.Plan -> {
+                    planMessage = message.message
+                    return@collect
+                }
+                is TodayMessage.NotEaten -> resources.getString(R.string.today_msg_not_eaten, message.dishes.joinToString(" & "))
+                TodayMessage.NotEatenSuperseded -> resources.getString(R.string.today_msg_not_eaten_superseded)
                 TodayMessage.ItemGone -> resources.getString(R.string.item_detail_msg_gone)
                 TodayMessage.SaveFailed -> resources.getString(R.string.item_detail_msg_save_failed)
                 is TodayMessage.UndoFailed -> resources.getString(message.problem.message)
@@ -107,6 +126,24 @@ fun TodayScreen(
             }
             launch { snackbarHostState.showSnackbar(text) }
         }
+    }
+    ateShort?.let { ate ->
+        val slots = slotsText(ate.short, today)
+        LaunchedEffect(ate) {
+            val done = ate.done.toUndoable(resources, locale)
+            viewModel.onUndoable(done.copy(message = resources.getString(R.string.today_msg_ate_short, done.message, slots)))
+            ateShort = null
+        }
+    }
+    planMessage?.let { message ->
+        val text = messageText(message, today)
+        LaunchedEffect(message) {
+            planMessage = null
+            snackbarHostState.showSnackbar(text, withDismissAction = true)
+        }
+    }
+    viewModel.moveRequest?.let { request ->
+        MoveDialog(request.targets, today, onDismiss = viewModel::onDismissMove, onMove = viewModel::onMove)
     }
     UndoSnackbarEffect(
         action = viewModel.undoAction,
@@ -136,9 +173,32 @@ fun TodayScreen(
         tonight = tonight,
         onCookedMeal = onCookedMeal,
         onOpenMealRecipe = onOpenMealRecipe,
+        past = PastMeals(
+            today = today,
+            missed = missed,
+            rolled = rolled,
+            busy = viewModel.planBusy,
+            onMove = viewModel::onMoveMissed,
+            onRemove = viewModel::onRemoveMissed,
+            onNotEaten = viewModel::onNotEaten,
+        ),
         modifier = modifier,
     )
 }
+
+/**
+ * The missed meal cards (#40 AC4) and the leftovers marked eaten (#43 AC4) as of [today]. Cooked it
+ * on a missed meal is the Tonight card's Cooked it.
+ */
+internal data class PastMeals(
+    val today: LocalDate,
+    val missed: List<MissedMeal> = emptyList(),
+    val rolled: List<RolledLeftovers> = emptyList(),
+    val busy: Boolean = false,
+    val onMove: (Long) -> Unit = {},
+    val onRemove: (Long) -> Unit = {},
+    val onNotEaten: (RolledLeftovers) -> Unit = {},
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -176,9 +236,34 @@ internal fun TodayScreen(
     onCookedMeal: (Long) -> Unit = {},
     /** The Tonight card's Open recipe for a cooking slot: the recipe's and the planned meal's ids. */
     onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
+    /** Missed meals and leftovers marked eaten; none by default. */
+    past: PastMeals? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    var removing by remember { mutableStateOf<MissedMeal?>(null) }
+    removing?.let { meal ->
+        RemoveMissedDialog(meal, onDismiss = { removing = null }) {
+            removing = null
+            past?.onRemove?.invoke(meal.mealId)
+        }
+    }
+    val missedCard: @Composable (MissedMeal, Modifier) -> Unit = { meal, cardModifier ->
+        MissedMealCard(
+            meal,
+            past?.today ?: meal.slot.date,
+            busy = past?.busy == true,
+            onCookedIt = { onCookedMeal(meal.mealId) },
+            onMove = { past?.onMove?.invoke(meal.mealId) },
+            onRemove = { removing = meal },
+            modifier = cardModifier,
+        )
+    }
+    val rolledCard: @Composable (Modifier) -> Unit = { cardModifier ->
+        if (past != null && past.rolled.isNotEmpty()) {
+            RolledLeftoversCard(past.rolled, past.today, past.busy, past.onNotEaten, cardModifier)
+        }
+    }
     val onOpenTonightRecipe: (Long, Long?) -> Unit = { id, mealId -> if (mealId != null) onOpenMealRecipe(id, mealId) else onOpenRecipe(id) }
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -201,6 +286,7 @@ internal fun TodayScreen(
                 CircularProgressIndicator()
             }
             TodayUiState.NoRecipes -> Column(contentModifier) {
+                past?.missed.orEmpty().forEach { missedCard(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
                 if (tonight != null) {
                     TonightCardItem(tonight, onCookedMeal, onOpenTonightRecipe, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 }
@@ -219,6 +305,7 @@ internal fun TodayScreen(
                 if (leftovers.isNotEmpty()) {
                     LeftoversCard(leftovers, onOpenItem, onEat, eatBusy, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 }
+                rolledCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 NoRecipes(onNewRecipe, Modifier.fillMaxWidth().weight(1f))
             }
             is TodayUiState.Loaded -> LazyColumn(
@@ -226,7 +313,10 @@ internal fun TodayScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Cards above What can I make: tonight's meal, then the time-sensitive rating.
+                // Cards above What can I make: meals the plan missed, tonight's meal, then the time-sensitive rating.
+                past?.missed.orEmpty().forEach { meal ->
+                    item(key = "missed-${meal.mealId}") { missedCard(meal, Modifier) }
+                }
                 if (tonight != null) {
                     item(key = "tonight") { TonightCardItem(tonight, onCookedMeal, onOpenTonightRecipe) }
                 }
@@ -240,6 +330,9 @@ internal fun TodayScreen(
                 }
                 if (leftovers.isNotEmpty()) {
                     item(key = "leftovers") { LeftoversCard(leftovers, onOpenItem, onEat, eatBusy) }
+                }
+                if (past != null && past.rolled.isNotEmpty()) {
+                    item(key = "rolled") { rolledCard(Modifier) }
                 }
                 whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe, onCookedIt)
             }
