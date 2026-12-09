@@ -17,17 +17,36 @@ data class SlotRef(val date: LocalDate, val mealType: MealType)
 
 /**
  * What to plan (#37 AC1): the [dates] to plan, the dinners on them I can cook
- * ([cookDinners]), and [fixed] sessions to keep as they are (locked, #37 AC6).
+ * ([cookDinners]), [fixed] sessions to keep as they are (locked, #37 AC6), and
+ * recipes to [avoid] proposing (shown before, on Regenerate): they rank after
+ * every other candidate that fits the variety rule as well, but aren't removed.
  */
 data class WeekPlanRequest(
     val dates: Set<LocalDate>,
     val cookDinners: Set<LocalDate>,
     val fixed: List<FixedSession> = emptyList(),
+    val avoid: Set<Long> = emptySet(),
 ) {
     init {
         require(cookDinners.all { it in dates }) { "cook dinners must be planned days: ${cookDinners - dates}" }
         require(fixed.all { it.date in cookDinners }) { "fixed sessions must be on cook dinners" }
         require(fixed.map { it.date }.toSet().size == fixed.size) { "one fixed session per cook dinner" }
+    }
+
+    /**
+     * The request to Regenerate [previous] (#37 AC6): its PROPOSED sessions on
+     * [locked] dates are kept as [FixedSession]s, as are this request's fixed
+     * sessions; the picks of the other PROPOSED sessions join [avoid], so the
+     * new proposal tries other recipes. [avoid] builds up over repeated
+     * regenerations. KEPT sessions stay kept: they're on the plan.
+     */
+    fun regenerating(previous: WeekProposal, locked: Set<LocalDate>): WeekPlanRequest {
+        val proposed = previous.sessions.filter { it.status == SessionStatus.PROPOSED && it.date in cookDinners }
+        val (keep, redo) = proposed.partition { it.date in locked }
+        return copy(
+            fixed = fixed + keep.map { it.pick!!.toFixed(it.date) },
+            avoid = avoid + redo.map { it.pick!!.recipe.id },
+        )
     }
 }
 
@@ -63,18 +82,30 @@ data class SessionCandidate(
     val scored: ScoredRecipe,
     val portions: Int,
     val leftovers: LeftoverFill,
+    /** How it repeats its neighbouring cook days (#37 AC5); empty when it fits the variety rule. */
+    val clashes: List<VarietyClash> = emptyList(),
 ) {
     val recipe: Recipe get() = scored.match.recipe.recipe
+
+    /** This candidate kept as is for dinner on [date]: to lock it, or to swap it in. */
+    fun toFixed(date: LocalDate): FixedSession = FixedSession(date, recipe.id, portions, leftovers.slots)
 }
 
-/** The session for the cook dinner on [date]: its [candidates], best first. */
+/**
+ * The session for the cook dinner on [date]: its [candidates], best first, and
+ * for a PROPOSED session the [alternatives] to swap in (#37 AC6).
+ */
 data class SessionProposal(
     val date: LocalDate,
     val status: SessionStatus,
     val candidates: List<SessionCandidate>,
+    val alternatives: List<SessionCandidate> = emptyList(),
 ) {
     /** The session's main: the best candidate, unless [SessionStatus.KEPT] or there is none. */
     val pick: SessionCandidate? get() = candidates.firstOrNull()
+
+    /** How the pick repeats its neighbouring cook days: only when no candidate fit the variety rule. */
+    val clashes: List<VarietyClash> get() = pick?.clashes.orEmpty()
 }
 
 /**
@@ -101,15 +132,37 @@ data class WeekProposal(
  *   stand that day: what the plan (earlier sessions included) hasn't reserved
  *   and is still good on that day. Ranked with [Scorer.rank].
  * - Each candidate's leftovers are filled into the window by
- *   [LeftoverAllocator.suggestFill]. The best candidate joins the plan before
- *   the next session is planned, so its stock and slots are taken.
+ *   [LeftoverAllocator.suggestFill].
+ * - Variety (AC5): each candidate's clashes with its neighbouring cook days on
+ *   the plan so far are found by the variety rule (see [VarietyClash]): the
+ *   cook day before (planned meals, fixed sessions and earlier sessions) and
+ *   the one after if it's already on the plan. Candidates that fit come first,
+ *   then those that clash; within each, recipes not in
+ *   [WeekPlanRequest.avoid] come first; otherwise the [Scorer.rank] order is
+ *   kept. So when nothing fits, the best clashing candidate is the pick and
+ *   its clashes are reported.
+ * - The pick joins the plan before the next session is planned, so its stock
+ *   and slots are taken, and the next session varies from it.
  *
  * So stock an earlier session uses isn't counted for a later one (AC3), and
  * expiring stock goes to the earliest session that can use it and isn't counted
- * after its use-by (AC4). Nothing reads the clock and nothing is random: the
- * same inputs give the same proposal.
+ * after its use-by (AC4).
+ *
+ * Once every session is planned, each PROPOSED session gets up to
+ * [MAX_ALTERNATIVES] alternatives (AC6): the candidates after its pick, in
+ * order, with their clashes against the finished plan, so against the next
+ * session's pick too. When the pick fits the variety rule, only alternatives
+ * that also fit are offered; when it doesn't, nothing fits, and the next best
+ * are offered with their clashes. Alternatives are matched against the stock
+ * left by the earlier sessions; swapping one in doesn't re-plan later ones.
+ *
+ * Nothing reads the clock and nothing is random: the same inputs give the same
+ * proposal.
  */
 object WeekPlanner {
+
+    /** The most alternatives a session offers. */
+    const val MAX_ALTERNATIVES = 5
 
     fun propose(
         kitchen: KitchenSnapshot,
@@ -121,6 +174,7 @@ object WeekPlanner {
         val kept = request.cookDinners.filterTo(HashSet()) { SlotRef(it, MealType.DINNER) in onPlan }
         require(request.fixed.none { it.date in kept }) { "a fixed session's dinner is already on the plan" }
 
+        val variety = Variety(kitchen)
         var working = kitchen
         val fixedMeals = mutableMapOf<LocalDate, Long>()
         for (fixed in request.fixed.sortedBy { it.date }) {
@@ -148,13 +202,17 @@ object WeekPlanner {
             if (fixedMealId != null) {
                 val fixed = request.fixed.first { it.date == date }
                 val candidate = fixedCandidate(day, fixed, fixedMealId, weights)
-                sessions += SessionProposal(date, SessionStatus.FIXED, listOf(candidate))
+                val clashes = variety.around(working, date).clashesOf(candidate.recipe)
+                sessions += SessionProposal(date, SessionStatus.FIXED, listOf(candidate.copy(clashes = clashes)))
                 continue
             }
             val window = window(working, request.dates, date, cookDinners.getOrNull(index + 1))
             val mains = working.recipes.filter { it.type == RecipeType.MAIN }.sortedBy { it.id }
             val ranked = Scorer.rank(mains.map { candidate(day, it, window, weights) })
-            val candidates = ranked.map { candidateOf(day, it, window) }
+            val neighbours = variety.around(working, date)
+            val candidates = ranked
+                .map { candidateOf(day, it, window).let { c -> c.copy(clashes = neighbours.clashesOf(c.recipe)) } }
+                .sortedWith(compareBy({ it.clashes.isNotEmpty() }, { it.recipe.id in request.avoid }))
             val pick = candidates.firstOrNull()
             if (pick == null) {
                 sessions += SessionProposal(date, SessionStatus.NO_CANDIDATE, emptyList())
@@ -171,7 +229,23 @@ object WeekPlanner {
             ).kitchen
             sessions += SessionProposal(date, SessionStatus.PROPOSED, candidates)
         }
-        return WeekProposal(sessions, gaps(working, request.dates))
+        val final = working
+        val withAlternatives = sessions.map { session ->
+            if (session.status != SessionStatus.PROPOSED) return@map session
+            session.copy(alternatives = alternatives(session, variety.around(final, session.date)))
+        }
+        return WeekProposal(withAlternatives, gaps(working, request.dates))
+    }
+
+    /** The [session]'s next-best candidates after its pick, with their clashes with its final [neighbours]. */
+    private fun alternatives(session: SessionProposal, neighbours: Variety.Neighbours): List<SessionCandidate> {
+        val pickFits = session.clashes.isEmpty()
+        return session.candidates.asSequence()
+            .drop(1)
+            .map { it.copy(clashes = neighbours.clashesOf(it.recipe)) }
+            .filter { !pickFits || it.clashes.isEmpty() }
+            .take(MAX_ALTERNATIVES)
+            .toList()
     }
 
     /** The kitchen and plan simulation as they will stand on [date], for matching and scoring. */
