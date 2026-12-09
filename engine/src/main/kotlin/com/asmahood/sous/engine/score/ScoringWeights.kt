@@ -63,5 +63,8 @@ data class ScoringWeights(
 
     companion object {
         val DEFAULT = ScoringWeights()
+
+        /** The week planner's weights (#37 AC2): batch-friendliness counts for more. */
+        val PLANNER = ScoringWeights(batchFriendly = 25.0)
     }
 }

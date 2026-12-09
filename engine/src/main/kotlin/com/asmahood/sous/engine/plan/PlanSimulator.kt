@@ -57,8 +57,21 @@ object PlanSimulator {
             reservations = reservations,
             shortfalls = shortfalls,
             frozenDraws = frozenDraws,
-            available = availableNow(kitchen, remaining),
+            available = availableOn(kitchen, remaining, kitchen.today),
         )
+    }
+
+    /**
+     * Unreserved stock by ingredient as it will stand on [date]: like
+     * [PlanSimulation.available], but only batches still good on [date], so
+     * nothing counts after its use-by. [simulation] must come from [kitchen].
+     */
+    fun availableOn(kitchen: KitchenSnapshot, simulation: PlanSimulation, date: LocalDate): Map<Long, Availability> {
+        val reserved = simulation.reservations.groupBy({ it.batchId }, { it.amount }).mapValues { it.value.sum() }
+        val remaining = kitchen.inventory
+            .filter { it.id in reserved && it.amount != null }
+            .associate { it.id to it.amount!! - reserved.getValue(it.id) }
+        return availableOn(kitchen, remaining, date)
     }
 
     /** [amount] for the recipe's [servings], scaled to [portions]. */
@@ -86,9 +99,9 @@ object PlanSimulator {
 
     private fun goodOn(batch: InventoryItem, date: LocalDate): Boolean = batch.useBy?.let { !it.isBefore(date) } ?: true
 
-    private fun availableNow(kitchen: KitchenSnapshot, remaining: Map<Long, Double>): Map<Long, Availability> =
+    private fun availableOn(kitchen: KitchenSnapshot, remaining: Map<Long, Double>, date: LocalDate): Map<Long, Availability> =
         kitchen.ingredients.sortedBy { it.id }.mapNotNull { ingredient ->
-            val batches = kitchen.batchesOf(ingredient.id).filter { it.amount != null && goodOn(it, kitchen.today) }
+            val batches = kitchen.batchesOf(ingredient.id).filter { it.amount != null && goodOn(it, date) }
             if (batches.isEmpty()) return@mapNotNull null
             fun left(batch: InventoryItem) = (remaining[batch.id] ?: batch.amount!!).coerceAtLeast(0.0)
             ingredient.id to Availability(

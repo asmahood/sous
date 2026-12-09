@@ -281,4 +281,19 @@ class LeftoverAllocatorTest {
     fun `an unknown meal has none unassigned`() {
         LeftoverAllocator.unassignedPortions(emptyKitchen(), 42) shouldBe 0
     }
+
+    // ---- suggestFill: eligible slots ----
+
+    @Test
+    fun `only eligible slots are filled`() {
+        val result = LeftoverAllocator.suggestFill(
+            emptyKitchen(),
+            today,
+            DINNER,
+            portions = 3,
+            useBy = null,
+            eligible = { date, mealType -> !(date == tomorrow && mealType == LUNCH) },
+        )
+        result shouldBe fill(listOf(LeftoverSlot(tomorrow, DINNER, 2), LeftoverSlot(today.plusDays(2), LUNCH, 1)))
+    }
 }
