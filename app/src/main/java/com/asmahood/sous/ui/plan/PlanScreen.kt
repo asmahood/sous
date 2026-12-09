@@ -74,7 +74,8 @@ fun PlanScreen(
     modifier: Modifier = Modifier,
     /** Cook now on today's planned meal: Mark as cooked for it. */
     onCookNow: (mealId: Long) -> Unit = {},
-    onOpenRecipe: (recipeId: Long) -> Unit = {},
+    /** Opens a dish's recipe; [mealId] is its planned meal, null once cooked. */
+    onOpenRecipe: (recipeId: Long, mealId: Long?) -> Unit = { _, _ -> },
     /** Add meal on an empty slot. */
     onAddMeal: (SlotRef) -> Unit = {},
     viewModel: PlanViewModel = hiltViewModel(),

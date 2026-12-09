@@ -31,7 +31,7 @@ class SlotDetailSheetTest {
 
     private val actions = SlotDetailActions(
         onCookNow = { calls += "cookNow" to it },
-        onOpenRecipe = { calls += "recipe" to it },
+        onOpenRecipe = { recipe, meal -> calls += "recipe" to (recipe to meal) },
         onOpenSlot = { calls += "slot" to it },
         onPickSwap = { calls += "pickSwap" to it },
         onPickerQueryChange = { calls += "query" to it },
@@ -110,7 +110,7 @@ class SlotDetailSheetTest {
         composeRule.onNodeWithText("Chili").performClick()
         composeRule.onNodeWithContentDescription("Swap Rice").performClick()
 
-        assertEquals(listOf<Any>("cookNow" to 1L, "recipe" to 100L, "pickSwap" to 11L), calls)
+        assertEquals(listOf<Any>("cookNow" to 1L, "recipe" to (100L to 1L), "pickSwap" to 11L), calls)
     }
 
     @Test
@@ -125,6 +125,8 @@ class SlotDetailSheetTest {
         show(cook(cooked = true, canCookNow = false, bucket = null))
 
         composeRule.onNodeWithText("Cooked").assertIsDisplayed()
+        composeRule.onNodeWithText("Chili").performClick()
+        assertEquals(listOf<Any>("recipe" to (100L to null)), calls)
         composeRule.onNodeWithText("Move").assertDoesNotExist()
         composeRule.onNodeWithText("Remove").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Swap Chili").assertDoesNotExist()

@@ -170,9 +170,9 @@ fun SousNavHost(
                                 navController.navigate(MarkCooked(mealId = mealId))
                             }
                         },
-                        onOpenRecipe = { recipeId ->
+                        onOpenRecipe = { recipeId, mealId ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                navController.navigate(RecipeDetail(recipeId))
+                                navController.navigate(RecipeDetail(recipeId, mealId))
                             }
                         },
                     )
