@@ -445,6 +445,49 @@
     <string name="grocery_already_on_list">%s is already on the list</string>
     <string name="grocery_add_failed">Couldn’t change the grocery list. Try again.</string>
 
+    <!-- Put away (#28 AC2-AC6) -->
+    <string name="title_put_away">Put away</string>
+    <plurals name="put_away_action_confirm">
+        <item quantity="one">Put away %d item</item>
+        <item quantity="other">Put away %d items</item>
+    </plurals>
+    <string name="put_away_action_confirm_clear">Clear from the list</string>
+    <string name="put_away_action_freeze_instead">Freeze instead</string>
+    <string name="put_away_action_add_off_list">Add something not on the list</string>
+    <string name="put_away_action_reset_use_by">Use estimate</string>
+    <string name="put_away_action_remove">Remove %s</string>
+    <string name="put_away_off_list">Not on the list</string>
+    <string name="put_away_full">Full · no amount needed</string>
+    <string name="put_away_use_by">Use by %s</string>
+    <string name="put_away_set_use_by">Set use-by</string>
+    <string name="put_away_never_expires">Doesn’t expire</string>
+    <string name="put_away_needs_use_by">Not usually kept in the %s: set a use-by or pick another place</string>
+    <string name="put_away_freezer_reason">Needed for %1$s %2$s, after its fridge use-by (%3$s)</string>
+    <string name="put_away_thaw">Thaw reminder %1$s for %2$s</string>
+    <string name="put_away_pick_unit">Pick a unit for %s</string>
+    <string name="put_away_needs_amount">Enter how much you bought</string>
+    <string name="put_away_ingredient_gone">%s is no longer in the catalog. Close Put away and open it again.</string>
+    <string name="put_away_wont_be_stored">Won’t be stored</string>
+    <string name="put_away_wont_be_stored_hint">Cleared from the list when you put away.</string>
+    <string name="put_away_empty">Nothing in the cart. Add what you bought that wasn’t on the list.</string>
+    <string name="put_away_discard_text">Nothing will be put away.</string>
+    <string name="put_away_msg_check_rows">Check the highlighted items first</string>
+    <string name="put_away_msg_failed">Couldn’t put away. Try again.</string>
+    <plurals name="put_away_summary">
+        <item quantity="one">Put away %d item</item>
+        <item quantity="other">Put away %d items</item>
+    </plurals>
+    <plurals name="put_away_summary_cleared">
+        <item quantity="one">cleared %d from the list</item>
+        <item quantity="other">cleared %d from the list</item>
+    </plurals>
+    <plurals name="put_away_summary_cleared_only">
+        <item quantity="one">Cleared %d item from the list</item>
+        <item quantity="other">Cleared %d items from the list</item>
+    </plurals>
+    <string name="put_away_summary_both">%1$s, %2$s</string>
+    <string name="put_away_undo_superseded">Can’t undo: some of it has been used or changed since</string>
+
     <string name="discard_changes_title">Discard changes?</string>
     <string name="action_discard">Discard</string>
     <string name="action_keep_editing">Keep editing</string>
