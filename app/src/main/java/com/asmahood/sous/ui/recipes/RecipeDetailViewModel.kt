@@ -22,6 +22,7 @@ import com.asmahood.sous.engine.snapshot.RecipeCook
 import com.asmahood.sous.engine.snapshot.RecipeHistory
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.navigation.RecipeDetail
+import com.asmahood.sous.ui.plan.MealAdded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.ZoneId
@@ -151,6 +152,11 @@ class RecipeDetailViewModel @Inject constructor(
             // Null when it's already gone; the state then turns Gone by itself.
             recipes.duplicateRecipe(recipeId)?.let { _events.send(RecipeDetailEvent.Duplicated(it)) }
         }
+    }
+
+    /** Add to plan planned [added] (Add meal returned here): says so in a snackbar. */
+    fun onMealAdded(added: MealAdded) {
+        viewModelScope.launch { _events.send(RecipeDetailEvent.Planned(added)) }
     }
 
     /** The menu's Delete: finds the planned days it would change, then asks to confirm. */

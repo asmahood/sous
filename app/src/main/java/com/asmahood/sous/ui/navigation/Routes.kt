@@ -129,5 +129,11 @@ data class AddMeal(
     }
 }
 
+/**
+ * Picks the day and slot to plan recipe [recipeId] in (#36 AC1), then opens [AddMeal] for it,
+ * pre-filled, in its place. Open it with [openAddToPlan].
+ */
+@Serializable data class AddToPlan(val recipeId: Long)
+
 /** First-launch setup; the start destination until setup completes. */
 @Serializable data object Setup

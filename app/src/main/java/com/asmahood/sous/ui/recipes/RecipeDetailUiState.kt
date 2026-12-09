@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.plan.MealAdded
 import java.time.LocalDate
 
 /** What the recipe detail screen shows. */
@@ -159,4 +160,7 @@ sealed interface RecipeDetailEvent {
 
     /** [action] failed in the database; the screen says so and stays. */
     data class Failed(val action: RecipeMenuAction) : RecipeDetailEvent
+
+    /** Add to plan came back from Add meal having planned [added]; the screen says so. */
+    data class Planned(val added: MealAdded) : RecipeDetailEvent
 }

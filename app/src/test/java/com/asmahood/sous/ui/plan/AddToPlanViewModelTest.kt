@@ -1,0 +1,142 @@
+package com.asmahood.sous.ui.plan
+
+import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.engine.model.MealType.DINNER
+import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.navigation.AddMeal
+import com.asmahood.sous.ui.navigation.AddToPlan
+import com.asmahood.sous.ui.today.FakeKitchenStateRepository
+import com.asmahood.sous.ui.today.recipe
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+
+class AddToPlanViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val plan = FakePlanRepository()
+    private val kitchen = FakeKitchenStateRepository()
+    private val fixture = PlanFixture()
+    private val days = MutableStateFlow(TODAY)
+
+    private val recipes = listOf(
+        recipe(100, "Chili"),
+        recipe(200, "Rice", RecipeType.SIDE),
+        recipe(300, "Lemon marinade", RecipeType.MARINADE),
+    )
+
+    private var recipeId = 100L
+    private val viewModel by lazy {
+        AddToPlanViewModel(AddToPlan(recipeId), plan, kitchen, DayTicker { days }, mainDispatcherRule.dispatcher)
+    }
+
+    private val loaded get() = viewModel.uiState.value as AddToPlanUiState.Loaded
+
+    private fun runWithState(recipeId: Long = 100, block: suspend CoroutineScope.() -> Unit) = runTest {
+        this@AddToPlanViewModelTest.recipeId = recipeId
+        kitchen.state.value = fixture.kitchen(recipes = recipes)
+        plan.entries.value = fixture.entries()
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+        block()
+        collector.cancel()
+    }
+
+    @Test
+    fun `loading until the kitchen state is computed`() = runTest {
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+
+        assertEquals(AddToPlanUiState.Loading, viewModel.uiState.value)
+        collector.cancel()
+    }
+
+    @Test
+    fun `three weeks of slots from today for the recipe`() {
+        fixture.meal(1, "Beef stew")
+        fixture.cook(1, 1, DINNER)
+        runWithState {
+            assertEquals("Chili", loaded.recipeName)
+            assertEquals(TODAY, loaded.today)
+            assertEquals(21, loaded.days.size)
+            assertEquals(listOf(TODAY to TODAY.plusDays(20)), plan.ranges)
+            assertEquals(SlotChoice.Taken(ref(1, DINNER), Occupant.Cook(listOf("Beef stew"))), loaded.days[1].dinner)
+        }
+    }
+
+    @Test
+    fun `the slots follow the plan as it changes`() {
+        runWithState {
+            assertEquals(SlotChoice.Open(ref(0, DINNER)), loaded.days[0].dinner)
+
+            fixture.skip(0, DINNER)
+            plan.entries.value = fixture.entries()
+
+            assertEquals(SlotChoice.Taken(ref(0, DINNER), Occupant.Skip), loaded.days[0].dinner)
+        }
+    }
+
+    @Test
+    fun `the days move on at midnight`() {
+        runWithState {
+            days.value = TODAY.plusDays(1)
+
+            assertEquals(TODAY.plusDays(1), loaded.today)
+            assertEquals(TODAY.plusDays(1), loaded.days.first().date)
+            assertEquals(TODAY.plusDays(21), loaded.days.last().date)
+        }
+    }
+
+    @Test
+    fun `a deleted recipe is gone`() {
+        runWithState(recipeId = 999) {
+            assertEquals(AddToPlanUiState.Gone, viewModel.uiState.value)
+        }
+    }
+
+    @Test
+    fun `a rub or marinade can't be planned on its own, so it is gone`() {
+        runWithState(recipeId = 300) {
+            assertEquals(AddToPlanUiState.Gone, viewModel.uiState.value)
+        }
+    }
+
+    @Test
+    fun `an open slot opens Add meal with a main as the main`() {
+        runWithState {
+            assertEquals(AddMeal(ref(2, LUNCH), recipeId = 100), viewModel.addMealFor(ref(2, LUNCH)))
+        }
+    }
+
+    @Test
+    fun `an open slot opens Add meal with a side as a side, with no main`() {
+        runWithState(recipeId = 200) {
+            assertEquals(AddMeal(ref(0, DINNER), sideRecipeIds = listOf(200)), viewModel.addMealFor(ref(0, DINNER)))
+        }
+    }
+
+    @Test
+    fun `a taken slot, or one not shown, opens nothing`() {
+        fixture.skip(0, DINNER)
+        runWithState {
+            assertNull(viewModel.addMealFor(ref(0, DINNER)))
+            assertNull(viewModel.addMealFor(ref(21, DINNER)))
+            assertNull(viewModel.addMealFor(ref(-1, DINNER)))
+        }
+    }
+
+    @Test
+    fun `nothing opens while loading`() = runTest {
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+
+        assertNull(viewModel.addMealFor(ref(0, DINNER)))
+        collector.cancel()
+    }
+}

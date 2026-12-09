@@ -943,6 +943,10 @@
     <string name="plan_list_separator">", "</string>
 
     <!-- Plan: slot detail (#35 AC7) -->
+    <string name="add_to_plan_title">Add %s to plan</string>
+    <string name="slot_picker_leftovers">Leftovers: %s</string>
+    <string name="recipe_action_add_to_plan">Add to plan</string>
+    <string name="today_add_to_plan_card">Add %s to plan</string>
     <string name="plan_detail_title">%1$s · %2$s</string>
     <string name="plan_detail_swap">Swap</string>
     <string name="plan_detail_swap_description">Swap %s</string>
