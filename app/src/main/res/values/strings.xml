@@ -943,6 +943,39 @@
     <string name="plan_list_separator">", "</string>
 
     <!-- Plan: slot detail (#35 AC7) -->
+    <!-- Plan my week (#37) -->
+    <string name="plan_week_action">Plan week</string>
+    <string name="plan_week_title">Plan my week</string>
+    <string name="plan_week_days_section">Days to plan</string>
+    <string name="plan_week_starts">Starts</string>
+    <string name="plan_week_starts_description">Starts %s. Change start date</string>
+    <string name="plan_week_length">Days</string>
+    <string name="plan_week_length_fewer">Fewer days</string>
+    <string name="plan_week_length_more">More days</string>
+    <plurals name="plan_week_length_value">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="plan_week_dinners_section">Dinners I can cook</string>
+    <string name="plan_week_dinners_hint">Switch on the dinners you can cook. Meals already planned or skipped are kept.</string>
+    <string name="plan_week_dinner_cook">Cook dinner</string>
+    <string name="plan_week_dinner_no_cook">No cooking</string>
+    <string name="plan_week_dinner_kept">Dinner kept · %s</string>
+    <string name="plan_week_lunch_kept">Lunch kept · %s</string>
+    <string name="plan_week_kept_leftovers">%s leftovers</string>
+    <plurals name="plan_week_dinners_count">
+        <item quantity="one">%d dinner to cook</item>
+        <item quantity="other">%d dinners to cook</item>
+    </plurals>
+    <string name="plan_week_no_dinners">Choose at least one dinner to cook</string>
+    <string name="plan_week_plan">Plan</string>
+    <string name="plan_week_planning">Planning…</string>
+    <string name="plan_week_failed">Couldn’t plan the week. Try again.</string>
+    <string name="plan_week_draft_title">Your week</string>
+    <plurals name="plan_week_draft_ready">
+        <item quantity="one">Draft ready · %d cook session</item>
+        <item quantity="other">Draft ready · %d cook sessions</item>
+    </plurals>
     <string name="add_to_plan_title">Add %s to plan</string>
     <string name="slot_picker_leftovers">Leftovers: %s</string>
     <string name="recipe_action_add_to_plan">Add to plan</string>

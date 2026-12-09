@@ -618,6 +618,29 @@ class SousNavHostTest {
     }
 
     @Test
+    fun `plan week opens the setup from the plan tab, plan opens the draft, and back returns through the setup`() {
+        composeRule.onNode(tab(TopLevelTab.PLAN)).performClick()
+        composeRule.onNode(hasText(string(R.string.plan_week_action)) and hasClickAction()).performClick()
+
+        composeRule.onNode(title(R.string.plan_week_title)).assertIsDisplayed()
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+
+        val plan = hasText(string(R.string.plan_week_plan)) and hasClickAction()
+        waitForNode(plan)
+        composeRule.onNode(plan).performClick()
+
+        waitForNode(title(R.string.plan_week_draft_title))
+        waitForNode(hasText(context.resources.getQuantityString(R.plurals.plan_week_draft_ready, 0, 0)))
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(title(R.string.plan_week_title)).assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(title(R.string.tab_plan)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.PLAN)).assertIsSelected()
+    }
+
+    @Test
     fun `cuisines and tags opens without the bottom bar and back returns`() {
         composeRule.runOnUiThread { navController.navigate(CuisinesAndTags) }
 

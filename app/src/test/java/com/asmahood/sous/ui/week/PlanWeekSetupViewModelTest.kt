@@ -1,0 +1,234 @@
+package com.asmahood.sous.ui.week
+
+import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.data.week.WeekDraft
+import com.asmahood.sous.data.week.WeekSetup
+import com.asmahood.sous.engine.model.MealType.DINNER
+import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.plan.DraftSummary
+import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.plan.FakePlanRepository
+import com.asmahood.sous.ui.plan.PlanFixture
+import com.asmahood.sous.ui.plan.TODAY
+import java.time.DayOfWeek
+import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class PlanWeekSetupViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private fun day(offset: Long): LocalDate = TODAY.plusDays(offset)
+
+    /** The next 7 days from TODAY (a Tuesday), cooking Tue, Thu and Sat. */
+    private val week = (0L until 7L).map(::day).toSet()
+    private val repo = FakePlanMyWeekRepository(WeekSetup(week, setOf(day(0), day(2), day(4))))
+    private val plan = FakePlanRepository()
+    private val fixture = PlanFixture()
+    private val days = MutableStateFlow(TODAY)
+
+    private val viewModel by lazy { PlanWeekSetupViewModel(repo, plan, DayTicker { days }) }
+
+    private val ready get() = viewModel.uiState.value as PlanWeekSetupUiState.Ready
+
+    private val events = mutableListOf<PlanWeekSetupEvent>()
+
+    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
+        plan.entries.value = fixture.entries()
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+        val eventCollector = launch(mainDispatcherRule.dispatcher) { viewModel.events.toList(events) }
+        block()
+        collector.cancel()
+        eventCollector.cancel()
+    }
+
+    private fun draft() = WeekDraft(
+        kitchen = PlanFixture().kitchen().snapshot,
+        dates = week,
+        cookDinners = emptySet(),
+        sessions = emptyList(),
+        kept = emptyList(),
+        noCandidate = emptyList(),
+        gaps = emptyList(),
+        summary = DraftSummary(emptyList(), emptyList(), emptyList()),
+    )
+
+    @Test
+    fun `loading until the default setup is read`() = runTest {
+        repo.setupReady = CompletableDeferred()
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+
+        assertEquals(PlanWeekSetupUiState.Loading, viewModel.uiState.value)
+
+        repo.setupReady.complete(Unit)
+        assertTrue(viewModel.uiState.value is PlanWeekSetupUiState.Ready)
+        collector.cancel()
+    }
+
+    @Test
+    fun `starts with the next 7 days, cooking on the remembered dinners`() = runWithState {
+        assertEquals(TODAY, ready.start)
+        assertEquals(7, ready.length)
+        assertEquals((0L until 7L).map(::day), ready.days.map { it.date })
+        assertEquals(listOf(day(0), day(2), day(4)), ready.cookDinners)
+        assertEquals(listOf(TODAY to day(6)), plan.ranges)
+        assertTrue(ready.canPlan)
+    }
+
+    @Test
+    fun `dinners on the plan are kept and not cook dinners, lunches show as kept`() = runTest {
+        fixture.meal(1, "Chili", "Rice")
+        fixture.cook(1, 0, DINNER)
+        fixture.leftovers(1, 1, LUNCH)
+        fixture.leftovers(1, 2, DINNER)
+        fixture.skip(4, DINNER)
+        runWithState {
+            val byDate = ready.days.associateBy { it.date }
+            assertEquals(DinnerChoice.Kept(KeptSlot.Cook(listOf("Chili", "Rice"))), byDate.getValue(day(0)).dinner)
+            assertEquals(KeptSlot.Leftovers(listOf("Chili", "Rice")), byDate.getValue(day(1)).lunch)
+            assertEquals(DinnerChoice.Open(cook = false), byDate.getValue(day(1)).dinner)
+            assertEquals(DinnerChoice.Kept(KeptSlot.Leftovers(listOf("Chili", "Rice"))), byDate.getValue(day(2)).dinner)
+            assertEquals(DinnerChoice.Kept(KeptSlot.Skipped), byDate.getValue(day(4)).dinner)
+            assertEquals(emptyList<LocalDate>(), ready.cookDinners)
+            assertFalse(ready.canPlan)
+        }
+    }
+
+    @Test
+    fun `a dinner planned meanwhile becomes kept`() = runWithState {
+        fixture.skip(2, DINNER)
+        plan.entries.value = fixture.entries()
+
+        assertEquals(DinnerChoice.Kept(KeptSlot.Skipped), ready.days[2].dinner)
+        assertEquals(listOf(day(0), day(4)), ready.cookDinners)
+    }
+
+    @Test
+    fun `switching dinners on and off`() = runWithState {
+        viewModel.setCook(day(0), false)
+        viewModel.setCook(day(1), true)
+
+        assertEquals(listOf(day(1), day(2), day(4)), ready.cookDinners)
+    }
+
+    @Test
+    fun `a longer range cooks the new days by remembered weekday and keeps my switches`() = runWithState {
+        viewModel.setCook(day(2), false)
+        viewModel.setLength(10)
+
+        assertEquals(10, ready.length)
+        // Day 7 is a Tuesday like today, day 9 a Thursday: both remembered cook nights.
+        assertEquals(DayOfWeek.TUESDAY, day(7).dayOfWeek)
+        assertEquals(listOf(day(0), day(4), day(7), day(9)), ready.cookDinners)
+    }
+
+    @Test
+    fun `moving the start keeps my switches for days still shown`() = runWithState {
+        viewModel.setCook(day(3), true)
+        viewModel.setStart(day(2))
+
+        assertEquals(day(2), ready.start)
+        assertEquals((2L until 9L).map(::day), ready.days.map { it.date })
+        assertEquals(listOf(day(2), day(3), day(4), day(7)), ready.cookDinners)
+        assertEquals(day(2) to day(8), plan.ranges.last())
+    }
+
+    @Test
+    fun `length stays between 1 and 14`() = runWithState {
+        viewModel.setLength(0)
+        assertEquals(1, ready.length)
+
+        viewModel.setLength(30)
+        assertEquals(MAX_SETUP_DAYS, ready.length)
+    }
+
+    @Test
+    fun `a start before today starts today, and midnight moves a start that has passed`() = runWithState {
+        viewModel.setStart(day(-3))
+        assertEquals(TODAY, ready.start)
+
+        viewModel.setStart(day(1))
+        days.value = day(2)
+
+        assertEquals(day(2), ready.today)
+        assertEquals(day(2), ready.start)
+    }
+
+    @Test
+    fun `plan builds the days shown with the chosen dinners, then opens the draft`() = runWithState {
+        repo.buildGate = CompletableDeferred()
+        repo.buildResult = ::draft
+        viewModel.setCook(day(4), false)
+
+        viewModel.plan()
+
+        assertTrue(ready.building)
+        assertFalse(ready.canPlan)
+        assertEquals(listOf(WeekSetup(week, setOf(day(0), day(2)))), repo.builds)
+
+        repo.buildGate.complete(Unit)
+
+        assertEquals(listOf(PlanWeekSetupEvent.Built), events)
+        assertFalse(ready.building)
+    }
+
+    @Test
+    fun `plan leaves kept dinners out of the cook dinners`() = runTest {
+        fixture.skip(2, DINNER)
+        runWithState {
+            repo.buildResult = ::draft
+            viewModel.plan()
+
+            assertEquals(setOf(day(0), day(4)), repo.builds.single().cookDinners)
+            assertEquals(week, repo.builds.single().dates)
+        }
+    }
+
+    @Test
+    fun `a second tap while building builds once, and the controls are ignored`() = runWithState {
+        repo.buildGate = CompletableDeferred()
+        repo.buildResult = ::draft
+
+        viewModel.plan()
+        viewModel.plan()
+        viewModel.setLength(3)
+        viewModel.setCook(day(1), true)
+
+        assertEquals(1, repo.builds.size)
+        assertEquals(7, ready.length)
+        assertEquals(listOf(day(0), day(2), day(4)), ready.cookDinners)
+        repo.buildGate.complete(Unit)
+    }
+
+    @Test
+    fun `plan does nothing with no dinner chosen`() = runWithState {
+        listOf(day(0), day(2), day(4)).forEach { viewModel.setCook(it, false) }
+
+        viewModel.plan()
+
+        assertTrue(repo.builds.isEmpty())
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun `a failed build reports it and the setup can plan again`() = runWithState {
+        repo.buildResult = { error("engine failed") }
+
+        viewModel.plan()
+
+        assertEquals(listOf(PlanWeekSetupEvent.Failed), events)
+        assertFalse(ready.building)
+        assertTrue(ready.canPlan)
+    }
+}

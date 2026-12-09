@@ -97,7 +97,11 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object Digest
 
+/** Plan my week's setup (#37 AC1): the days and cook dinners to plan; Plan opens [PlanMyWeekDraft]. */
 @Serializable data object PlanMyWeek
+
+/** The Plan my week draft (#37) built by [PlanMyWeek]'s Plan, opened over the setup. */
+@Serializable data object PlanMyWeekDraft
 
 /**
  * Adds a meal to the empty slot [mealType] on [date] (#36 AC1-AC3), pre-filled with main

@@ -55,6 +55,8 @@ import com.asmahood.sous.ui.kitchen.KitchenViewModel
 import com.asmahood.sous.ui.plan.AddMealScreen
 import com.asmahood.sous.ui.plan.PlanScreen
 import com.asmahood.sous.ui.plan.PlanViewModel
+import com.asmahood.sous.ui.week.PlanWeekDraftScreen
+import com.asmahood.sous.ui.week.PlanWeekSetupScreen
 import com.asmahood.sous.ui.recipes.RecipeDetailScreen
 import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
 import com.asmahood.sous.ui.recipes.RecipeFormScreen
@@ -179,6 +181,7 @@ fun SousNavHost(
                                 navController.navigate(RecipeDetail(recipeId, mealId))
                             }
                         },
+                        onPlanWeek = dropUnlessResumed { navController.navigate(PlanMyWeek) },
                     )
                 }
             }
@@ -394,6 +397,19 @@ fun SousNavHost(
                 )
             }
             addToPlanDestination(navController)
+            composable<PlanMyWeek> { entry ->
+                PlanWeekSetupScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onBuilt = {
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(PlanMyWeekDraft)
+                        }
+                    },
+                )
+            }
+            composable<PlanMyWeekDraft> {
+                PlanWeekDraftScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            }
             composable<AddMeal> {
                 AddMealScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },
