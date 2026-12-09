@@ -11,6 +11,7 @@ import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.data.rating.RatingRepository
 import com.asmahood.sous.data.settings.SettingsRepository
@@ -23,7 +24,12 @@ import com.asmahood.sous.ui.kitchen.undoOrProblem
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import com.asmahood.sous.ui.usesoon.toSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Clock
+import java.time.LocalDate
+import java.time.LocalTime
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import com.asmahood.sous.di.DefaultDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,7 +38,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -58,6 +68,10 @@ import kotlinx.coroutines.launch
  * Above them all, the rating card (#44 AC1, AC3, AC4) for the newest cooked meal not yet rated or
  * dismissed; older ones wait their turn and stay rateable from History. It is part of the same
  * load gate as the other cards.
+ *
+ * At the very top, the Tonight card (#189): today's planned lunch until dinner time if lunch still
+ * has something to eat, else today's dinner. It follows the date from [DayTicker] and switches to
+ * dinner at Settings' dinner time by the [clock]. It is in the load gate too.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -69,6 +83,8 @@ class TodayViewModel @Inject constructor(
     settings: SettingsRepository,
     private val ratings: RatingRepository,
     @DefaultDispatcher dispatcher: CoroutineDispatcher,
+    plan: PlanRepository,
+    private val clock: Clock,
 ) : ViewModel() {
 
     private val sharingScope = viewModelScope + dispatcher
@@ -101,15 +117,33 @@ class TodayViewModel @Inject constructor(
             .map { meals -> CardLoad(meals.firstNotNullOfOrNull { it.toRatingCard() }) }
             .stateIn(sharingScope, started, null)
 
+    /** The Tonight card once the plan and kitchen state have loaded, null before. */
+    private val tonightCard: StateFlow<CardLoad<TonightCard?>?> =
+        dayTicker.days()
+            .flatMapLatest { today ->
+                val beforeDinner = settings.settings
+                    .map { it.dinnerTime }
+                    .distinctUntilChanged()
+                    .flatMapLatest { dinnerTime -> beforeDinner(today, dinnerTime) }
+                combine(plan.observeSlots(today, today), kitchenState.state.filterNotNull(), beforeDinner) { entries, kitchen, before ->
+                    CardLoad(tonightCard(today, before, entries, kitchen))
+                }
+            }
+            .stateIn(sharingScope, started, null)
+
     private val cardsLoaded: Flow<Boolean> =
-        combine(useSoonCard, leftoversCard, ratingCard) { useSoon, leftovers, rating ->
-            useSoon != null && leftovers != null && rating != null
+        combine(useSoonCard, leftoversCard, ratingCard, tonightCard) { useSoon, leftovers, rating, tonight ->
+            useSoon != null && leftovers != null && rating != null && tonight != null
         }
 
     val uiState: StateFlow<TodayUiState> =
         combine(kitchenState.state, cardsLoaded, filter, expanded) { state, loaded, filter, expanded ->
             if (!loaded) TodayUiState.Loading else state.toTodayUiState(filter, expanded)
         }.stateIn(sharingScope, started, TodayUiState.Loading)
+
+    /** The Tonight card; null (hidden) until it loads and while nothing is left to eat today. */
+    val tonight: StateFlow<TonightCard?> =
+        tonightCard.map { it?.value }.stateIn(sharingScope, started, null)
 
     /** The rating card; null (hidden) until it loads and while no cooked meal waits for a rating. */
     val rating: StateFlow<RatingCard?> =
@@ -229,6 +263,22 @@ class TodayViewModel @Inject constructor(
         return UndoableAction(message, actionId)
     }
 
+    /**
+     * Whether it is still before [dinnerTime] on [date] by the [clock]: true until then, and false
+     * from then on. The clock is read again at least every [MAX_CLOCK_WAIT], as delays stop while
+     * the device sleeps and the user may change the clock or zone.
+     */
+    private fun beforeDinner(date: LocalDate, dinnerTime: LocalTime): Flow<Boolean> = flow {
+        while (true) {
+            val now = clock.instant()
+            val dinner = date.atTime(dinnerTime).atZone(clock.zone).toInstant()
+            val before = now.isBefore(dinner)
+            emit(before)
+            if (!before) break
+            delay(minOf(java.time.Duration.between(now, dinner).toMillis().milliseconds + CLOCK_SLACK, MAX_CLOCK_WAIT))
+        }
+    }.distinctUntilChanged()
+
     /** A card's content once it has loaded; the content itself may be "hidden". */
     private data class CardLoad<T>(val value: T)
 
@@ -237,5 +287,9 @@ class TodayViewModel @Inject constructor(
         const val KEY_UNDO_MESSAGE = "today_undo_message"
         const val KEY_UNDO_ACTION_ID = "today_undo_action_id"
         private const val STOP_TIMEOUT_MILLIS = 5_000L
+        private val MAX_CLOCK_WAIT = 1.minutes
+
+        /** Past dinner time by a little, so the next read is surely after it. */
+        private val CLOCK_SLACK = 50.milliseconds
     }
 }
