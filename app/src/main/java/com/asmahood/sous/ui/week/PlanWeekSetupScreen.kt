@@ -282,7 +282,7 @@ private fun DayRow(day: SetupDay, today: LocalDate, enabled: Boolean, onCookChan
 }
 
 @Composable
-private fun keptText(slot: KeptSlot): String = when (slot) {
+internal fun keptText(slot: KeptSlot): String = when (slot) {
     is KeptSlot.Cook -> dishesText(slot.dishes)
     is KeptSlot.Leftovers -> stringResource(R.string.plan_week_kept_leftovers, slot.dishes.firstOrNull().orEmpty())
     KeptSlot.Skipped -> stringResource(R.string.plan_skipped)

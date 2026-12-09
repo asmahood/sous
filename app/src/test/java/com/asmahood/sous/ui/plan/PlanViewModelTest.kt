@@ -349,6 +349,15 @@ class PlanViewModelTest {
     }
 
     @Test
+    fun `an accepted week is reported`() = runWithState {
+        val accepted = WeekAccepted(2, emptyList(), listOf(ref(1, LUNCH)))
+
+        viewModel.onWeekAccepted(accepted)
+
+        assertEquals(PlanMessage.WeekAccepted(accepted), nextMessage())
+    }
+
+    @Test
     fun `leftovers fewer than the slot eats fill it with what is left`() = runWithState {
         planWithLeftovers(option(7, "Lasagne", 1))
         viewModel.onSlotClick(ref(3, DINNER))

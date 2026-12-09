@@ -164,6 +164,7 @@ fun SousNavHost(
                 composable<PlanHome> { entry ->
                     val planViewModel: PlanViewModel = hiltViewModel()
                     entry.MealAddedResultEffect(planViewModel::onMealAdded)
+                    entry.WeekAcceptedResultEffect(planViewModel::onWeekAccepted)
                     PlanScreen(
                         viewModel = planViewModel,
                         onAddMeal = { slot, recipeId ->
@@ -408,7 +409,10 @@ fun SousNavHost(
                 )
             }
             composable<PlanMyWeekDraft> {
-                PlanWeekDraftScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+                PlanWeekDraftScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onAccepted = { accepted -> navController.returnWeekAccepted(accepted) },
+                )
             }
             composable<AddMeal> {
                 AddMealScreen(

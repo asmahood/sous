@@ -85,7 +85,7 @@ private data class MealAddedDto(val dishes: List<String>, val slot: SlotDto, val
 }
 
 @Serializable
-private data class SlotDto(val date: String, val mealType: String) {
+internal data class SlotDto(val date: String, val mealType: String) {
     fun toSlotRef() = SlotRef(LocalDate.parse(date), MealType.valueOf(mealType))
 
     companion object {

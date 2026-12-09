@@ -71,7 +71,7 @@ internal fun buildSetupDays(
     }
 }
 
-private fun PlanEntry.toKept(): KeptSlot = when (slot.kind) {
+internal fun PlanEntry.toKept(): KeptSlot = when (slot.kind) {
     SlotKind.COOK -> KeptSlot.Cook(dishes.map { it.recipeName })
     SlotKind.LEFTOVERS -> KeptSlot.Leftovers(dishes.map { it.recipeName })
     SlotKind.SKIP -> KeptSlot.Skipped
