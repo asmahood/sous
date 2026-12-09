@@ -91,6 +91,7 @@ class RecipeDetailScreenTest {
                         onPortionsChange = { calls += "portions($it)" },
                         onOpenHistory = { calls += "history($it)" },
                         onCookedIt = { id, portions -> calls += "cookedIt($id, $portions)" },
+                        onAddToPlan = { calls += "addToPlan($it)" },
                     ),
                 )
             }
@@ -351,6 +352,24 @@ class RecipeDetailScreenTest {
         composeRule.onNodeWithText(string(R.string.recipe_action_delete)).performClick()
 
         assertEquals(listOf("back", "edit(7)", "duplicate", "delete"), calls)
+    }
+
+    @Test
+    fun `the menu's Add to plan opens the slot picker for a main or a side`() {
+        show(recipe)
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_action_add_to_plan)).performClick()
+
+        assertEquals(listOf("addToPlan(7)"), calls)
+    }
+
+    @Test
+    fun `a rub or marinade has no Add to plan`() {
+        show(recipe.copy(type = RecipeType.MARINADE, mainProtein = null, suits = listOf(Protein.CHICKEN)))
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_more)).performClick()
+
+        composeRule.onNodeWithText(string(R.string.recipe_action_duplicate)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_action_add_to_plan)).assertDoesNotExist()
     }
 
     @Test

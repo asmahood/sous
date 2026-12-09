@@ -80,6 +80,9 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.cook.shortDayText
+import com.asmahood.sous.ui.plan.MealAdded
+import com.asmahood.sous.ui.plan.PlanMessage
+import com.asmahood.sous.ui.plan.messageText
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
 import java.io.File
@@ -105,6 +108,8 @@ fun RecipeDetailScreen(
     onOpenHistory: (Long) -> Unit = {},
     /** Cooked it: the Mark as cooked review of recipe [Long] at the chosen portions [Int]. */
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
+    /** Add to plan: the day and slot picker for recipe [Long]. */
+    onAddToPlan: (Long) -> Unit = {},
     viewModel: RecipeDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -113,6 +118,8 @@ fun RecipeDetailScreen(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    // Worded in composition, where slot labels are.
+    var planned by remember { mutableStateOf<MealAdded?>(null) }
     // Each delivered once, and not dropped if it arrives while the screen is still animating in.
     LaunchedEffect(state is RecipeDetailUiState.Gone) {
         if (state !is RecipeDetailUiState.Gone) return@LaunchedEffect
@@ -133,7 +140,18 @@ fun RecipeDetailScreen(
                     }
                     launch { snackbarHostState.showSnackbar(resources.getString(message)) }
                 }
+                is RecipeDetailEvent.Planned -> planned = event.added
             }
+        }
+    }
+    val today = (state as? RecipeDetailUiState.Loaded)?.recipe?.today
+    planned?.let { added ->
+        if (today == null) return@let
+        val text = messageText(PlanMessage.MealAdded(added.dishes, added.slot, added.leftoverSlots), today)
+        LaunchedEffect(added) {
+            // Cleared only once shown: clearing first would leave composition and cancel this effect.
+            snackbarHostState.showSnackbar(text, withDismissAction = true)
+            planned = null
         }
     }
     RecipeDetailScreen(
@@ -148,6 +166,7 @@ fun RecipeDetailScreen(
             onPortionsChange = viewModel::onPortionsChange,
             onOpenHistory = onOpenHistory,
             onCookedIt = onCookedIt,
+            onAddToPlan = onAddToPlan,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -168,6 +187,8 @@ internal data class RecipeDetailActions(
     val onOpenHistory: (Long) -> Unit = {},
     /** Cooked it: the review of this recipe at these portions. */
     val onCookedIt: (Long, Int) -> Unit = { _, _ -> },
+    /** Add to plan: the day and slot picker for this recipe. */
+    val onAddToPlan: (Long) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -215,7 +236,14 @@ internal fun RecipeDetailScreen(
                     IconButton(onClick = { loaded?.let { actions.onEdit(it.recipe.id) } }, enabled = enabled) {
                         Icon(painterResource(R.drawable.ic_edit), contentDescription = stringResource(R.string.recipe_action_edit))
                     }
-                    DetailMenu(enabled = enabled, actions = actions)
+                    DetailMenu(
+                        enabled = enabled,
+                        // Rubs and marinades are planned with a main, not on their own.
+                        onAddToPlan = loaded?.recipe
+                            ?.takeIf { it.type == RecipeType.MAIN || it.type == RecipeType.SIDE }
+                            ?.let { recipe -> { actions.onAddToPlan(recipe.id) } },
+                        actions = actions,
+                    )
                 },
             )
         },
@@ -230,15 +258,24 @@ internal fun RecipeDetailScreen(
     }
 }
 
-/** The overflow menu: Duplicate and Delete. */
+/** The overflow menu: Add to plan ([onAddToPlan], when the recipe can be planned), Duplicate and Delete. */
 @Composable
-private fun DetailMenu(enabled: Boolean, actions: RecipeDetailActions) {
+private fun DetailMenu(enabled: Boolean, onAddToPlan: (() -> Unit)?, actions: RecipeDetailActions) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }, enabled = enabled) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.recipe_form_more))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (onAddToPlan != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.recipe_action_add_to_plan)) },
+                    onClick = {
+                        expanded = false
+                        onAddToPlan()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.recipe_action_duplicate)) },
                 onClick = {

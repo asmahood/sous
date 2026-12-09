@@ -10,6 +10,8 @@ import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.recipe.DeleteRecipeResult
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.recipeRepository
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.ui.plan.MealAdded
 import com.asmahood.sous.data.tag.OfflineTagRepository
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.RecipeMatch
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import java.time.LocalDate
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -427,6 +430,19 @@ class RecipeDetailViewModelTest {
         val fresh = viewModel()
         withState(fresh) {
             assertEquals(2, fresh.awaitLoaded().recipe.portions)
+        }
+    }
+
+    @Test
+    fun `a meal planned with Add to plan is reported to the screen`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+            val added = MealAdded(listOf("Chicken dinner"), SlotRef(LocalDate.of(2026, 12, 9), MealType.DINNER), emptyList())
+
+            vm.onMealAdded(added)
+
+            assertEquals(RecipeDetailEvent.Planned(added), withTimeout(5.seconds) { vm.events.first() })
         }
     }
 

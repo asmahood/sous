@@ -19,6 +19,7 @@ import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.ui.plan.MealAdded
 import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.data.rating.RatingRepository
@@ -327,6 +328,11 @@ class TodayViewModel @Inject constructor(
                 MoveMealResult.NotFound, MoveMealResult.NotPlanned -> PlanMessage.MealGone
             }.let(TodayMessage::Plan)
         }
+    }
+
+    /** Add to plan from a suggestion planned [added] (Add meal returned here): says so in a snackbar. */
+    fun onMealAdded(added: MealAdded) {
+        viewModelScope.launch { _messages.send(TodayMessage.Plan(PlanMessage.MealAdded(added.dishes, added.slot, added.leftoverSlots))) }
     }
 
     /** Removes missed meal [mealId] from the plan; says which leftovers slots went with it. */

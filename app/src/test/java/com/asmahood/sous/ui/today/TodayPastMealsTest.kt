@@ -19,6 +19,7 @@ import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.kitchen.FakeInventoryRepository
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import com.asmahood.sous.ui.plan.FakePlanRepository
+import com.asmahood.sous.ui.plan.MealAdded
 import com.asmahood.sous.ui.plan.PlanFixture
 import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.TODAY
@@ -185,6 +186,16 @@ class TodayPastMealsTest {
         plan.removeResult = RemoveMealResult.NotPlanned
         viewModel.onRemoveMissed(1)
         assertEquals(TodayMessage.Plan(PlanMessage.MealGone), viewModel.messages.first())
+    }
+
+    @Test
+    fun `a meal planned with a suggestion's Add to plan is reported`() = runWithState {
+        viewModel.onMealAdded(MealAdded(listOf("Chili", "Rice"), ref(1, MealType.DINNER), listOf(ref(2, MealType.LUNCH))))
+
+        assertEquals(
+            TodayMessage.Plan(PlanMessage.MealAdded(listOf("Chili", "Rice"), ref(1, MealType.DINNER), listOf(ref(2, MealType.LUNCH)))),
+            viewModel.messages.first(),
+        )
     }
 
     // ---- Leftovers marked eaten ----

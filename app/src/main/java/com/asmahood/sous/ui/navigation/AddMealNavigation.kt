@@ -6,17 +6,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavController
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.ui.plan.AddToPlanScreen
 import com.asmahood.sous.ui.plan.MealAdded
 import java.time.LocalDate
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 // Add meal's result as a navigation result: what was planned goes back to the screen below Add
-// meal (the Plan tab), which reports it in a snackbar with MealAddedResultEffect. A screen below
-// that doesn't read it just ignores it.
+// meal (the Plan tab, or where Add to plan was opened from: a recipe's detail or Today), which
+// reports it in a snackbar with MealAddedResultEffect. A screen below that doesn't read it just
+// ignores it.
 
 private const val MEAL_ADDED_RESULT_KEY = "meal_added_result"
 
@@ -41,6 +47,30 @@ fun NavBackStackEntry.MealAddedResultEffect(onResult: (MealAdded) -> Unit) {
         val json = encoded ?: return@LaunchedEffect
         handle.remove<String>(MEAL_ADDED_RESULT_KEY)
         currentOnResult(Json.decodeFromString<MealAddedDto>(json).toMealAdded())
+    }
+}
+
+/**
+ * Opens Add to plan for recipe [recipeId] over the current screen (a recipe's detail, Today). The
+ * slot it picks opens Add meal in its place, so Add meal returns its result to that screen.
+ */
+internal fun NavController.openAddToPlan(recipeId: Long) {
+    navigate(AddToPlan(recipeId))
+}
+
+/** The Add to plan route (#36 AC1): picks a slot, then Add meal pre-filled replaces it. */
+fun NavGraphBuilder.addToPlanDestination(navController: NavController) {
+    composable<AddToPlan> { entry ->
+        AddToPlanScreen(
+            onBack = dropUnlessResumed { navController.popBackStack() },
+            onAddMeal = { route ->
+                // Ignored once the entry starts leaving, so a double tap can't open Add meal twice.
+                if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    navController.navigate(route) { popUpTo<AddToPlan> { inclusive = true } }
+                }
+            },
+            onGone = { navController.popBackStack() },
+        )
     }
 }
 

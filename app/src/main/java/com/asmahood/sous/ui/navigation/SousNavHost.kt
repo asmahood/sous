@@ -56,6 +56,7 @@ import com.asmahood.sous.ui.plan.AddMealScreen
 import com.asmahood.sous.ui.plan.PlanScreen
 import com.asmahood.sous.ui.plan.PlanViewModel
 import com.asmahood.sous.ui.recipes.RecipeDetailScreen
+import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
 import com.asmahood.sous.ui.recipes.RecipeFormScreen
 import com.asmahood.sous.ui.recipes.RecipeFormViewModel
 import com.asmahood.sous.ui.recipes.RecipesScreen
@@ -125,6 +126,8 @@ fun SousNavHost(
                     val viewModel: TodayViewModel = hiltViewModel()
                     // Used all on a leftover opened from here comes back with its undo.
                     entry.UndoableResultEffect(viewModel::onUndoable)
+                    // As does a meal planned with a suggestion's Add to plan.
+                    entry.MealAddedResultEffect(viewModel::onMealAdded)
                     TodayScreen(
                         onOpenRecipe = { id ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -150,6 +153,7 @@ fun SousNavHost(
                                 navController.navigate(MarkCooked(mealId = mealId))
                             }
                         },
+                        onAddToPlan = { id -> if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openAddToPlan(id) },
                         viewModel = viewModel,
                     )
                 }
@@ -284,7 +288,10 @@ fun SousNavHost(
                 )
             }
             composable<RecipeDetail>(deepLinks = debugDeepLinks<RecipeDetail>(RECIPE_DETAIL_DEEP_LINK)) { entry ->
+                val viewModel: RecipeDetailViewModel = hiltViewModel()
+                entry.MealAddedResultEffect(viewModel::onMealAdded)
                 RecipeDetailScreen(
+                    viewModel = viewModel,
                     onBack = dropUnlessResumed { navController.popBackStack() },
                     onEdit = { id ->
                         if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -309,6 +316,7 @@ fun SousNavHost(
                             navController.openMarkCooked(id, portions)
                         }
                     },
+                    onAddToPlan = { id -> if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openAddToPlan(id) },
                 )
             }
             composable<History> { entry ->
@@ -385,6 +393,7 @@ fun SousNavHost(
                     onDone = { navController.popBackStack() },
                 )
             }
+            addToPlanDestination(navController)
             composable<AddMeal> {
                 AddMealScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },

@@ -52,6 +52,8 @@ class TodayScreenTest {
 
     private val cookedIt = mutableListOf<Pair<Long, Int>>()
 
+    private val addedToPlan = mutableListOf<Long>()
+
     private val eaten = mutableListOf<Long>()
 
     private val rated = mutableListOf<Pair<Long, Map<Long, Rating>>>()
@@ -90,6 +92,7 @@ class TodayScreenTest {
                     onNewRecipe = { newRecipeTaps++ },
                     onOpenHistory = { historyTaps++ },
                     onCookedIt = { id, portions -> cookedIt += id to portions },
+                    onAddToPlan = { addedToPlan += it },
                     tonight = tonight,
                     onCookedMeal = { cookedMeals += it },
                     onOpenMealRecipe = { id, mealId -> openedMealRecipes += id to mealId },
@@ -197,6 +200,17 @@ class TodayScreenTest {
 
         assertEquals(listOf(7L to 4), cookedIt)
         assertEquals(emptyList<Long>(), opened)
+    }
+
+    @Test
+    fun `a card's Add to plan opens the slot picker for its recipe, not the recipe`() {
+        show(loaded(TodaySection(Bucket.READY, listOf(card(7, "Garlic chicken", Bucket.READY)), 1, false), *emptySections.drop(1).toTypedArray()))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_add_to_plan_card, "Garlic chicken")).performClick()
+
+        assertEquals(listOf(7L), addedToPlan)
+        assertEquals(emptyList<Long>(), opened)
+        assertEquals(emptyList<Pair<Long, Int>>(), cookedIt)
     }
 
     @Test

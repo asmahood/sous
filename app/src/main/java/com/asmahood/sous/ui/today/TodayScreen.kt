@@ -90,6 +90,8 @@ fun TodayScreen(
     onCookedMeal: (Long) -> Unit = {},
     /** The Tonight card's Open recipe for a cooking slot: recipe detail of [recipeId] for planned meal [mealId]. */
     onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
+    /** A suggestion's Add to plan: the day and slot picker for recipe [Long]. */
+    onAddToPlan: (Long) -> Unit = {},
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -171,6 +173,7 @@ fun TodayScreen(
         onNewRecipe = onNewRecipe,
         onOpenHistory = onOpenHistory,
         onCookedIt = onCookedIt,
+        onAddToPlan = onAddToPlan,
         tonight = tonight,
         onCookedMeal = onCookedMeal,
         onOpenMealRecipe = onOpenMealRecipe,
@@ -231,6 +234,8 @@ internal fun TodayScreen(
     onOpenHistory: () -> Unit = {},
     /** A suggestion's Cooked it: recipe id and the portions it was matched at. */
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
+    /** A suggestion's Add to plan: the recipe's id. */
+    onAddToPlan: (Long) -> Unit = {},
     /** The Tonight card; null hides it. */
     tonight: TonightCard? = null,
     /** The Tonight card's Cooked it: the planned meal's id. */
@@ -335,7 +340,7 @@ internal fun TodayScreen(
                 if (past != null && past.rolled.isNotEmpty()) {
                     item(key = "rolled") { rolledCard(Modifier) }
                 }
-                whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe, onCookedIt)
+                whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe, onCookedIt, onAddToPlan)
             }
         }
     }
@@ -348,6 +353,7 @@ private fun LazyListScope.whatCanIMake(
     onToggleExpanded: (Bucket) -> Unit,
     onOpenRecipe: (Long) -> Unit,
     onCookedIt: (Long, Int) -> Unit,
+    onAddToPlan: (Long) -> Unit,
 ) {
     item(key = "what-can-i-make") {
         Column(Modifier.padding(top = 8.dp)) {
@@ -381,6 +387,7 @@ private fun LazyListScope.whatCanIMake(
                 onClick = { onOpenRecipe(card.recipeId) },
                 // Cooked at the portions the suggestions are matched at: today's dinner.
                 onCookedIt = { onCookedIt(card.recipeId, state.portions) },
+                onAddToPlan = { onAddToPlan(card.recipeId) },
             )
         }
         if (section.canExpand) {
@@ -436,7 +443,7 @@ private fun SectionHeader(section: TodaySection) {
 }
 
 @Composable
-private fun RecipeCardItem(card: RecipeCard, onClick: () -> Unit, onCookedIt: () -> Unit) {
+private fun RecipeCardItem(card: RecipeCard, onClick: () -> Unit, onCookedIt: () -> Unit, onAddToPlan: () -> Unit) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -464,6 +471,12 @@ private fun RecipeCardItem(card: RecipeCard, onClick: () -> Unit, onCookedIt: ()
                     )
                 }
                 card.caveats.forEach { CaveatLine(it) }
+            }
+            IconButton(onClick = onAddToPlan, modifier = Modifier.align(Alignment.CenterVertically)) {
+                Icon(
+                    painterResource(R.drawable.ic_calendar_month),
+                    contentDescription = stringResource(R.string.today_add_to_plan_card, card.name),
+                )
             }
             IconButton(onClick = onCookedIt, modifier = Modifier.align(Alignment.CenterVertically)) {
                 Icon(

@@ -35,6 +35,8 @@ import com.asmahood.sous.data.recipe.MealFixtures
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.model.MealType
 import java.time.LocalDate
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
@@ -60,6 +62,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
+import kotlin.reflect.KClass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import com.asmahood.sous.ui.theme.SousTheme
@@ -737,6 +740,97 @@ class SousNavHostTest {
 
         composeRule.onNodeWithText(string(R.string.action_undo)).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) { mealCount() == 0 }
+    }
+
+    /** Picks tonight's dinner in Add to plan; Add meal opens for it with recipe [id] as the main, over [origin]. */
+    private fun pickTonightIn(id: Long, origin: KClass<*>) {
+        waitForNode(hasText(string(R.string.add_to_plan_title, "Garlic chicken")) and isHeading())
+        assertEquals(AddToPlan(id), navController.currentBackStackEntry?.toRoute<AddToPlan>())
+        val dinner = hasText(string(R.string.meal_type_dinner)) and hasClickAction()
+        waitForNode(dinner)
+        composeRule.onAllNodes(dinner)[0].performClick()
+
+        waitForNode(title(R.string.add_meal_title))
+        val tonight = SlotRef(LocalDate.now(), MealType.DINNER)
+        assertEquals(AddMeal(tonight, recipeId = id), navController.currentBackStackEntry?.toRoute<AddMeal>())
+        // Add meal took the picker's place, so its result goes to the screen Add to plan opened from.
+        assertEquals(true, navController.previousBackStackEntry?.destination?.hasRoute(origin))
+    }
+
+    /** Saves the pre-filled meal in Add meal, leaving its leftovers for later. */
+    private fun saveMeal() {
+        val save = hasText(string(R.string.action_save)) and hasClickAction()
+        waitForNode(hasText("Garlic chicken"))
+        composeRule.onNode(save).performClick()
+        val notNow = hasText(string(R.string.add_meal_not_now)) and hasClickAction()
+        waitForNode(notNow)
+        composeRule.onNode(notNow).performClick()
+    }
+
+    @Test
+    fun `add to plan on a recipe's detail picks a slot, opens Add meal pre-filled, and saving returns to the detail with the snackbar`() {
+        val id = openSavedRecipe()
+        chooseFromMenu(R.string.recipe_action_add_to_plan)
+
+        pickTonightIn(id, RecipeDetail::class)
+        saveMeal()
+
+        waitForNode(hasText(string(R.string.plan_msg_meal_added, "Garlic chicken", string(R.string.plan_ref_today_dinner))))
+        assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
+        assertEquals(1, mealCount())
+    }
+
+    @Test
+    fun `closing Add meal opened from Add to plan returns to where it opened, not the picker`() {
+        val id = openSavedRecipe()
+        chooseFromMenu(R.string.recipe_action_add_to_plan)
+        pickTonightIn(id, RecipeDetail::class)
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
+
+        waitForNode(hasText("Garlic chicken") and isHeading())
+        assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
+        assertEquals(0, mealCount())
+    }
+
+    @Test
+    fun `back from Add to plan returns to the detail`() {
+        val id = openSavedRecipe()
+        chooseFromMenu(R.string.recipe_action_add_to_plan)
+        waitForNode(hasText(string(R.string.add_to_plan_title, "Garlic chicken")) and isHeading())
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+
+        waitForNode(hasText("Garlic chicken") and isHeading())
+        assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
+    }
+
+    @Test
+    fun `add to plan on a Today suggestion opens Add meal pre-filled, and saving returns to Today with the snackbar`() {
+        val id = runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            val draft = RecipeDraft(
+                name = "Garlic chicken",
+                type = RecipeType.MAIN,
+                servings = 4,
+                lines = listOf(IngredientLineDraft("1 bulb garlic", garlic, 1.0, "bulb")),
+            )
+            (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
+        }
+        val addToPlan = hasContentDescription(string(R.string.today_add_to_plan_card, "Garlic chicken")) and hasClickAction()
+        waitForNode(addToPlan)
+        // The card sits low on the small test screen, partly under the bottom bar.
+        composeRule.onNode(hasScrollAction()).performScrollToNode(addToPlan)
+        composeRule.onNode(addToPlan).performClick()
+
+        pickTonightIn(id, TodayHome::class)
+        saveMeal()
+
+        waitForNode(hasText(string(R.string.plan_msg_meal_added, "Garlic chicken", string(R.string.plan_ref_today_dinner))))
+        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
+        assertEquals(1, mealCount())
     }
 
     private fun mealCount(): Int = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM meal").use {
