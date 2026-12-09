@@ -2,17 +2,22 @@ package com.asmahood.sous.ui.today
 
 import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.plan.PlanEntry
+import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.rating.UnratedMeal
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.score.ScoredRecipe
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.kitchen.AdjustDone
 import com.asmahood.sous.ui.kitchen.UndoProblem
 import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.kitchen.useByDisplay
+import com.asmahood.sous.ui.plan.PlanMessage
+import com.asmahood.sous.ui.plan.mealName
 import java.time.LocalDate
 
 /** Which suggestions "What can I make" shows (#29 AC4). */
@@ -129,8 +134,20 @@ private fun ScoredRecipe.toCard(): RecipeCard {
 
 /** One-off messages for the Today tab's snackbar. */
 sealed interface TodayMessage {
-    /** A portion was eaten from the Leftovers card: the screen words [done] and offers its undo. */
-    data class Ate(val done: AdjustDone) : TodayMessage
+    /**
+     * A portion was eaten from the Leftovers card: the screen words [done] and offers its undo.
+     * [short] are planned leftovers slots the eat left uncovered (#43 AC3), in slot order.
+     */
+    data class Ate(val done: AdjustDone, val short: List<SlotRef> = emptyList()) : TodayMessage
+
+    /** A missed meal was moved or removed, or couldn't be: worded as on the Plan tab. */
+    data class Plan(val message: PlanMessage) : TodayMessage
+
+    /** A rolled-over leftovers slot of [dishes] was corrected to "didn't eat": its portions are back. */
+    data class NotEaten(val dishes: List<String>) : TodayMessage
+
+    /** "Didn't eat" changed nothing: a later change ate from the same leftovers. */
+    data object NotEatenSuperseded : TodayMessage
 
     /** The leftover was deleted before it could be eaten. */
     data object ItemGone : TodayMessage
@@ -206,3 +223,30 @@ internal fun List<InventoryEntry>.toLeftoverLines(today: LocalDate, useSoonWindo
                 portionsLeft = leftover.portions,
             )
         }
+
+/**
+ * A planned meal whose cook slot passed without it being marked cooked (#40 AC4): cooked at [slot]
+ * (a day that has ended), [dishes] its main and sides, main first.
+ */
+data class MissedMeal(val mealId: Long, val slot: SlotRef, val dishes: List<String>)
+
+/** The missed meals among [entries] (the rollover's, oldest first), in their order. */
+internal fun List<PlanEntry>.toMissedMeals(): List<MissedMeal> = mapNotNull { entry ->
+    val mealId = entry.slot.mealId ?: return@mapNotNull null
+    MissedMeal(mealId, SlotRef(entry.slot.date, entry.slot.mealType), mealName(entry.dishes))
+}
+
+/**
+ * A LEFTOVERS slot the day rollover marked eaten (#43 AC1), which can be corrected to "didn't eat"
+ * (#43 AC4): [dishes] of meal [mealId] at [slot].
+ */
+data class RolledLeftovers(val slot: SlotRef, val mealId: Long, val dishes: List<String>)
+
+/** The eaten LEFTOVERS slots among [entries], in slot order. */
+internal fun List<PlanEntry>.toRolledLeftovers(): List<RolledLeftovers> =
+    filter { it.slot.kind == SlotKind.LEFTOVERS && it.slot.consumedAt != null && it.slot.mealId != null }
+        .sortedWith(compareBy({ it.slot.date }, { it.slot.mealType.ordinal }))
+        .map { RolledLeftovers(SlotRef(it.slot.date, it.slot.mealType), it.slot.mealId!!, mealName(it.dishes)) }
+
+/** The Move dialog for missed meal [mealId]: [targets] are the empty slots it can move to, in slot order. */
+data class MoveRequest(val mealId: Long, val targets: List<SlotRef>)

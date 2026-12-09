@@ -163,5 +163,7 @@ class FakePlanRepository : PlanRepository {
         call("assignLeftovers", mealId, slots) { assignResult(slots) }
     override suspend fun unassignLeftovers(slot: SlotRef): Boolean = call("unassignLeftovers", slot) { unassignResult }
     override suspend fun leftoverOptions(slot: SlotRef): List<LeftoverOption> = leftoverOptions.invoke(slot)
-    override suspend fun uncoveredLeftoverSlots(from: LocalDate): List<PlanSlot> = error("not used")
+    /** What [uncoveredLeftoverSlots] returns, asked afresh on each call. */
+    var uncovered: () -> List<PlanSlot> = { emptyList() }
+    override suspend fun uncoveredLeftoverSlots(from: LocalDate): List<PlanSlot> = call("uncoveredLeftoverSlots", from) { uncovered() }
 }

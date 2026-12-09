@@ -11,7 +11,15 @@ import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.plan.DayRollover
+import com.asmahood.sous.data.plan.MoveMealResult
+import com.asmahood.sous.data.plan.NotEatenResult
 import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.RemoveMealResult
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.data.rating.RatingRepository
 import com.asmahood.sous.data.settings.SettingsRepository
@@ -37,6 +45,10 @@ import kotlinx.coroutines.plus
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
@@ -72,6 +84,15 @@ import kotlinx.coroutines.launch
  * At the very top, the Tonight card (#189): today's planned lunch until dinner time if lunch still
  * has something to eat, else today's dinner. It follows the date from [DayTicker] and switches to
  * dinner at Settings' dinner time by the [clock]. It is in the load gate too.
+ *
+ * Above that, a card for each missed meal (#40 AC4): a planned meal whose day ended before it was
+ * marked cooked, offering Cooked it, Move and Remove. When one leaves the list (cooked, say), the
+ * day rollover runs so a meal cooked late has its past leftovers slots eaten now, not at midnight.
+ * Below the Leftovers card, the leftovers slots the rollover marked eaten in the last two days
+ * (#43 AC1), each correctable to "didn't eat" (#43 AC4). Both are in the load gate.
+ *
+ * A portion eaten from the Leftovers card that leaves a planned leftovers slot short says which
+ * (#43 AC3).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -83,8 +104,9 @@ class TodayViewModel @Inject constructor(
     settings: SettingsRepository,
     private val ratings: RatingRepository,
     @DefaultDispatcher dispatcher: CoroutineDispatcher,
-    plan: PlanRepository,
+    private val plan: PlanRepository,
     private val clock: Clock,
+    private val dayRollover: DayRollover,
 ) : ViewModel() {
 
     private val sharingScope = viewModelScope + dispatcher
@@ -131,9 +153,28 @@ class TodayViewModel @Inject constructor(
             }
             .stateIn(sharingScope, started, null)
 
+    /** The missed meals, for as long as the view model lives: they also drive the rollover. */
+    private val missedMeals: SharedFlow<List<MissedMeal>> =
+        dayRollover.observeMissedMeals()
+            .map { it.toMissedMeals() }
+            .shareIn(sharingScope, SharingStarted.Eagerly, replay = 1)
+
+    /** The missed meals' cards once loaded, null before. */
+    private val missedCard: StateFlow<CardLoad<List<MissedMeal>>?> =
+        missedMeals.map { CardLoad(it) }.stateIn(sharingScope, started, null)
+
+    /** The leftovers slots of the last [ROLLED_DAYS] days the rollover marked eaten, once loaded. */
+    private val rolledCard: StateFlow<CardLoad<List<RolledLeftovers>>?> =
+        dayTicker.days()
+            .flatMapLatest { today ->
+                plan.observeSlots(today.minusDays(ROLLED_DAYS), today.minusDays(1)).map { CardLoad(it.toRolledLeftovers()) }
+            }
+            .stateIn(sharingScope, started, null)
+
     private val cardsLoaded: Flow<Boolean> =
-        combine(useSoonCard, leftoversCard, ratingCard, tonightCard) { useSoon, leftovers, rating, tonight ->
-            useSoon != null && leftovers != null && rating != null && tonight != null
+        combine(useSoonCard, leftoversCard, ratingCard, tonightCard, combine(missedCard, rolledCard, ::Pair)) {
+                useSoon, leftovers, rating, tonight, (missed, rolled) ->
+            useSoon != null && leftovers != null && rating != null && tonight != null && missed != null && rolled != null
         }
 
     val uiState: StateFlow<TodayUiState> =
@@ -144,6 +185,18 @@ class TodayViewModel @Inject constructor(
     /** The Tonight card; null (hidden) until it loads and while nothing is left to eat today. */
     val tonight: StateFlow<TonightCard?> =
         tonightCard.map { it?.value }.stateIn(sharingScope, started, null)
+
+    /** The day Today shows, for wording slots ("last night"). */
+    val today: StateFlow<LocalDate> =
+        dayTicker.days().stateIn(sharingScope, started, LocalDate.ofInstant(clock.instant(), clock.zone))
+
+    /** A card per missed meal, oldest first; empty (hidden) until they load and while there are none. */
+    val missed: StateFlow<List<MissedMeal>> =
+        missedCard.map { it?.value.orEmpty() }.stateIn(sharingScope, started, emptyList())
+
+    /** Leftovers slots marked eaten lately, in slot order; empty (hidden) until loaded and while none. */
+    val rolled: StateFlow<List<RolledLeftovers>> =
+        rolledCard.map { it?.value.orEmpty() }.stateIn(sharingScope, started, emptyList())
 
     /** The rating card; null (hidden) until it loads and while no cooked meal waits for a rating. */
     val rating: StateFlow<RatingCard?> =
@@ -171,9 +224,35 @@ class TodayViewModel @Inject constructor(
     var ratingBusy by mutableStateOf(false)
         private set
 
+    /** True while a missed meal or leftovers correction is being saved, so a second tap can't repeat it. */
+    var planBusy by mutableStateOf(false)
+        private set
+
+    /** The Move dialog for a missed meal while it is open. */
+    var moveRequest by mutableStateOf<MoveRequest?>(null)
+        private set
+
     /** The change offered for undo, until its snackbar goes; saved so it survives a restart. */
     var undoAction by mutableStateOf(restoredUndoAction())
         private set
+
+    init {
+        // A missed meal that leaves the list may have been cooked: roll its past leftovers over now.
+        sharingScope.launch {
+            var previous: Set<Long>? = null
+            missedMeals.map { meals -> meals.map { it.mealId }.toSet() }.distinctUntilChanged().collect { ids ->
+                val left = previous?.let { it - ids }.orEmpty()
+                previous = ids
+                if (left.isNotEmpty()) {
+                    try {
+                        dayRollover.rollOver()
+                    } catch (e: SQLiteException) {
+                        // The rollover runs again on the next day or app start.
+                    }
+                }
+            }
+        }
+    }
 
     fun onFilter(value: RecipeTypeFilter) {
         if (value == filter.value) return
@@ -194,8 +273,13 @@ class TodayViewModel @Inject constructor(
         busy = true
         viewModelScope.launch {
             try {
+                val today = LocalDate.ofInstant(clock.instant(), clock.zone)
+                val shortBefore = plan.uncoveredLeftoverSlots(today).map { it.ref() }.toSet()
                 when (val result = inventory.eatPortions(itemId, portions)) {
-                    is AdjustResult.Updated -> result.actionId?.let { _messages.send(TodayMessage.Ate(ateDone(line.name, portions, it))) }
+                    is AdjustResult.Updated -> result.actionId?.let { actionId ->
+                        val short = plan.uncoveredLeftoverSlots(today).map { it.ref() }.filter { it !in shortBefore }
+                        _messages.send(TodayMessage.Ate(ateDone(line.name, portions, actionId), short))
+                    }
                     AdjustResult.ItemNotFound -> _messages.send(TodayMessage.ItemGone)
                     // Portions have no unit to convert.
                     is AdjustResult.NeedsConversion -> _messages.send(TodayMessage.SaveFailed)
@@ -204,6 +288,76 @@ class TodayViewModel @Inject constructor(
                 _messages.send(TodayMessage.SaveFailed)
             } finally {
                 busy = false
+            }
+        }
+    }
+
+    /** Opens the Move dialog for missed meal [mealId], with the empty slots of the next [MOVE_DAYS] days. */
+    fun onMoveMissed(mealId: Long) {
+        if (planBusy) return
+        planBusy = true
+        viewModelScope.launch {
+            try {
+                val today = LocalDate.ofInstant(clock.instant(), clock.zone)
+                val taken = plan.observeSlots(today, today.plusDays(MOVE_DAYS - 1)).first().map { it.slot.ref() }.toSet()
+                val targets = (0 until MOVE_DAYS).flatMap { day ->
+                    MealType.entries.map { SlotRef(today.plusDays(day), it) }
+                }.filter { it !in taken }
+                moveRequest = MoveRequest(mealId, targets)
+            } catch (e: SQLiteException) {
+                _messages.send(TodayMessage.SaveFailed)
+            } finally {
+                planBusy = false
+            }
+        }
+    }
+
+    fun onDismissMove() {
+        moveRequest = null
+    }
+
+    /** Moves the meal of the open Move dialog to [to]; says where, and which leftovers slots it cleared. */
+    fun onMove(to: SlotRef) {
+        val request = moveRequest ?: return
+        moveRequest = null
+        planAction {
+            when (val result = plan.moveMeal(request.mealId, to)) {
+                is MoveMealResult.Moved -> PlanMessage.Moved(to, result.clearedSlots)
+                is MoveMealResult.SlotTaken -> PlanMessage.SlotTaken
+                MoveMealResult.NotFound, MoveMealResult.NotPlanned -> PlanMessage.MealGone
+            }.let(TodayMessage::Plan)
+        }
+    }
+
+    /** Removes missed meal [mealId] from the plan; says which leftovers slots went with it. */
+    fun onRemoveMissed(mealId: Long) = planAction {
+        when (val result = plan.removeMeal(mealId)) {
+            is RemoveMealResult.Removed -> PlanMessage.Removed(result.emptiedSlots)
+            RemoveMealResult.NotFound, RemoveMealResult.NotPlanned -> PlanMessage.MealGone
+        }.let(TodayMessage::Plan)
+    }
+
+    /** Corrects rolled-over leftovers [row] to "didn't eat": its portions go back, unassigned. */
+    fun onNotEaten(row: RolledLeftovers) = planAction {
+        when (dayRollover.correctNotEaten(row.slot)) {
+            NotEatenResult.Corrected -> TodayMessage.NotEaten(row.dishes)
+            NotEatenResult.Superseded -> TodayMessage.NotEatenSuperseded
+            // Already corrected: the row is on its way out.
+            NotEatenResult.NotRolled -> null
+        }
+    }
+
+    /** Runs [action] unless one is running, and sends the message it returns. */
+    private fun planAction(action: suspend () -> TodayMessage?) {
+        if (planBusy) return
+        planBusy = true
+        viewModelScope.launch {
+            try {
+                action()?.let { _messages.send(it) }
+            } catch (e: SQLiteException) {
+                _messages.send(TodayMessage.SaveFailed)
+            } finally {
+                planBusy = false
             }
         }
     }
@@ -279,6 +433,8 @@ class TodayViewModel @Inject constructor(
         }
     }.distinctUntilChanged()
 
+    private fun PlanSlot.ref() = SlotRef(date, mealType)
+
     /** A card's content once it has loaded; the content itself may be "hidden". */
     private data class CardLoad<T>(val value: T)
 
@@ -287,6 +443,12 @@ class TodayViewModel @Inject constructor(
         const val KEY_UNDO_MESSAGE = "today_undo_message"
         const val KEY_UNDO_ACTION_ID = "today_undo_action_id"
         private const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        /** How many days back the leftovers marked eaten are offered for correction. */
+        private const val ROLLED_DAYS = 2L
+
+        /** How many days, from today, a missed meal can move to. */
+        private const val MOVE_DAYS = 14L
         private val MAX_CLOCK_WAIT = 1.minutes
 
         /** Past dinner time by a little, so the next read is surely after it. */

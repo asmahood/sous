@@ -34,6 +34,8 @@ class DayRolloverRunnerTest {
         }
 
         override fun observeMissedMeals(): Flow<List<PlanEntry>> = error("not used")
+
+        override suspend fun correctNotEaten(slot: SlotRef): NotEatenResult = error("not used")
     }
 
     @After

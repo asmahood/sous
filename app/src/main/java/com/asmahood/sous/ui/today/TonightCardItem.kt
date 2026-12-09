@@ -158,7 +158,7 @@ private fun Chip(text: String, container: Color, content: Color) {
 
 /** "Chili", "Chili with rice", "Chili with rice and slaw". */
 @Composable
-private fun dishesText(dishes: List<String>): String = when (dishes.size) {
+internal fun dishesText(dishes: List<String>): String = when (dishes.size) {
     0 -> ""
     1 -> dishes.single()
     else -> {
