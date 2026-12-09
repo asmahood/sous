@@ -66,7 +66,7 @@ class PlanScreenTest {
                 day(
                     0,
                     lunch = SlotUi.Leftovers(ref(0, LUNCH), 3, listOf("Lasagne"), SessionRef.CookedOn(TODAY.minusDays(1)), portions = 2, accent = 0),
-                    dinner = SlotUi.Cook(ref(0, DINNER), 1, listOf("Chili", "Rice", "Slaw"), 6, eatsHere = 3, cooked = false, leftoverSlots = listOf(ref(1, LUNCH)), unassigned = 2, accent = 1),
+                    dinner = SlotUi.Cook(ref(0, DINNER), 1, listOf("Chili", "Rice", "Slaw"), 6, eatsHere = 3, cooked = false, leftoverSlots = listOf(ref(1, LUNCH), ref(2, LUNCH)), unassigned = 2, accent = 1),
                 ),
                 day(
                     1,
@@ -82,7 +82,7 @@ class PlanScreenTest {
         // On the cook and on its leftovers.
         assertEquals(2, composeRule.onAllNodesWithText("Chili with Rice and Slaw", useUnmergedTree = true).fetchSemanticsNodes().size)
         composeRule.onNodeWithText("Cooks 6 portions · 3 eaten here", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Leftovers: tomorrow’s lunch", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Leftovers: tomorrow’s lunch, Thu lunch", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("2 portions unassigned", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("From tonight", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("Cooked Mon 7 Dec · 2 portions", useUnmergedTree = true).assertIsDisplayed()

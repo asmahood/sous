@@ -902,5 +902,5 @@
     <string name="plan_ref_yesterday_dinner">last night</string>
     <string name="plan_ref_lunch">%s lunch</string>
     <string name="plan_ref_dinner">%s dinner</string>
-    <string name="plan_list_separator">, </string>
+    <string name="plan_list_separator">", "</string>
 </resources>
