@@ -15,7 +15,14 @@ import com.asmahood.sous.data.grocery.FreezerSuggestion
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.theme.SousTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -208,6 +215,36 @@ class PutAwayScreenTest {
         composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
         composeRule.onNodeWithText("Discard").performClick()
         assertEquals(listOf("close"), calls)
+    }
+
+    @Test
+    fun `the Grocery tab offers the put-away undo, and drops it when left`() {
+        val store = PutAwayUndoStore()
+        val repository = FakePutAwayRepository(com.asmahood.sous.data.grocery.PutAwayDraft(TODAY, emptyList(), emptySet(), emptySet()))
+        val viewModel = PutAwayUndoViewModel(store, repository)
+        store.offer(PendingPutAway("p1", FakePutAwayRepository.receipt(), stored = 5, cleared = 2))
+        var shown by mutableStateOf(true)
+        composeRule.setContent {
+            SousTheme {
+                val host = remember { SnackbarHostState() }
+                if (shown) PutAwayUndoEffect(host, viewModel)
+                SnackbarHost(host)
+            }
+        }
+
+        composeRule.onNodeWithText("Put away 5 items, cleared 2 from the list").assertIsDisplayed()
+        shown = false
+        composeRule.waitForIdle()
+
+        assertNull(store.pending.value)
+    }
+
+    @Test
+    fun `closing while saving waits for the save`() {
+        show(loaded(row(0, "Chicken thighs")).copy(isSaving = true))
+
+        composeRule.onNodeWithContentDescription("Close").performClick()
+        assertEquals(emptyList<String>(), calls)
     }
 
     @Test

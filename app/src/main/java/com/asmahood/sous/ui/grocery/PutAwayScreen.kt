@@ -143,12 +143,14 @@ internal fun PutAwayScreen(
     var confirmingDiscard by rememberSaveable { mutableStateOf(false) }
     val close = {
         when {
+            // The save finishes first, so its undo reaches the Grocery tab.
+            state.isSaving -> Unit
             state.searching -> actions.onCancelSearch()
             state.hasChanges -> confirmingDiscard = true
             else -> actions.onClose()
         }
     }
-    BackHandler(enabled = state.searching || state.hasChanges) { close() }
+    BackHandler(enabled = state.isSaving || state.searching || state.hasChanges) { close() }
     if (confirmingDiscard) {
         DiscardChangesDialog(
             text = stringResource(R.string.put_away_discard_text),

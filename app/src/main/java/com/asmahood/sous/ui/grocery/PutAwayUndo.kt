@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteException
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -89,6 +90,10 @@ fun PutAwayUndoEffect(snackbarHostState: SnackbarHostState, viewModel: PutAwayUn
         onUndo = viewModel::onUndo,
         onDismissed = { action?.let { viewModel.onDismissed(it.actionId) } },
     )
+    // Leaving the Grocery tab while the snackbar shows drops the offer, so it doesn't come back later.
+    DisposableEffect(action) {
+        onDispose { action?.let { viewModel.onDismissed(it.actionId) } }
+    }
     LaunchedEffect(viewModel) {
         viewModel.problems.collect { snackbarHostState.showSnackbar(resources.getString(it.message)) }
     }

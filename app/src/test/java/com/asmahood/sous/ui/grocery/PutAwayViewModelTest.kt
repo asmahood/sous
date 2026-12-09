@@ -15,6 +15,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -279,6 +280,38 @@ class PutAwayViewModelTest {
 
         assertEquals("Eggs", state.rows.last().name)
         assertFalse(state.searching)
+    }
+
+    @Test
+    fun `a new ingredient back before the cart loads is added once it has`() {
+        val gate = CompletableDeferred<Unit>()
+        repository.prepareGate = gate
+        run {
+            viewModel.onNewIngredient(eggs.id)
+            assertFalse(state.isLoaded)
+
+            gate.complete(Unit)
+
+            assertEquals("Eggs", state.rows.last().name)
+            assertTrue(state.rows.last().offList)
+        }
+    }
+
+    @Test
+    fun `small amounts start unrounded to zero`() {
+        repository.draft = PutAwayDraft(
+            today = TODAY,
+            rows = listOf(
+                PutAwayDraft.ingredientRow(0, chicken, 0.125, "kg", emptyList(), offList = false, today = TODAY),
+                PutAwayDraft.ingredientRow(1, cilantro, 0.0004, "kg", emptyList(), offList = false, today = TODAY),
+            ),
+            cartEntryIds = setOf(1),
+            manualItemIds = emptySet(),
+        )
+        run {
+            assertEquals("0.125", amount(0).text)
+            assertEquals("0.0004", amount(1).text)
+        }
     }
 
     @Test

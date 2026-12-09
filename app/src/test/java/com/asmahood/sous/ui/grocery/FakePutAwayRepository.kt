@@ -7,6 +7,7 @@ import com.asmahood.sous.data.grocery.PutAwayResult
 import com.asmahood.sous.engine.grocery.GroceryMealSource
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.data.inventory.UndoResult
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * [PutAwayRepository] for ViewModel tests: [prepare] returns [draft]; [addOffList] adds a real
@@ -24,7 +25,13 @@ class FakePutAwayRepository(var draft: PutAwayDraft) : PutAwayRepository {
     val undone = mutableListOf<PutAwayReceipt>()
     var onUndo: (PutAwayReceipt) -> UndoResult = { UndoResult.Undone }
 
-    override suspend fun prepare(): PutAwayDraft = draft
+    /** When set, [prepare] waits for it. */
+    var prepareGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun prepare(): PutAwayDraft {
+        prepareGate?.await()
+        return draft
+    }
 
     override suspend fun addOffList(draft: PutAwayDraft, ingredientId: Long, amount: Double?, unit: String?): PutAwayDraft? {
         val ingredient = ingredients[ingredientId] ?: return null

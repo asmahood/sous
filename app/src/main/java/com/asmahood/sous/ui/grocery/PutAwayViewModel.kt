@@ -102,12 +102,23 @@ class PutAwayViewModel @Inject constructor(
 
     private val query = MutableStateFlow("")
 
+    /** An off-list ingredient being added: further picks and confirm wait for it. */
+    private var adding = false
+
+    /** A new ingredient returned before the draft loaded; added once it has. */
+    private var waitingIngredient: Long? = null
+
     init {
         viewModelScope.launch {
             val prepared = putAway.prepare()
             edits = prepared.ingredientRows.mapNotNull { row -> amountEdit(row)?.let { row.key to it } }.toMap()
             draft = prepared
             render()
+            // A new ingredient that came back before the draft loaded (after process death).
+            waitingIngredient?.let { id ->
+                waitingIngredient = null
+                addOffList(id)
+            }
         }
         viewModelScope.launch {
             val searches = query.map { it.trim() }.distinctUntilChanged().flatMapLatest { q ->
@@ -180,22 +191,32 @@ class PutAwayViewModel @Inject constructor(
     fun onNewIngredient(ingredientId: Long) = addOffList(ingredientId)
 
     private fun addOffList(ingredientId: Long) {
-        val current = draft ?: return
+        val current = draft
+        if (current == null) {
+            waitingIngredient = ingredientId
+            return
+        }
+        if (adding || uiState.isSaving) return
+        adding = true
         viewModelScope.launch {
-            val added = putAway.addOffList(current, ingredientId)?.ingredientRows?.lastOrNull()
-            if (added == null) {
-                _messages.send(PutAwayMessage.INGREDIENT_GONE)
-                return@launch
+            try {
+                val added = putAway.addOffList(current, ingredientId)?.ingredientRows?.lastOrNull()
+                if (added == null) {
+                    _messages.send(PutAwayMessage.INGREDIENT_GONE)
+                    return@launch
+                }
+                val edit = amountEdit(added)
+                // Edits made while the ingredient loaded stay: the new row goes on the latest draft.
+                val latest = draft ?: return@launch
+                var key = -1
+                draft = latest.withRow { k -> added.copy(key = k).also { key = k } }
+                if (edit != null) edits = edits + (key to edit)
+                query.value = ""
+                uiState = uiState.copy(searching = false, query = "")
+                changed()
+            } finally {
+                adding = false
             }
-            val edit = amountEdit(added)
-            // Edits made while the ingredient loaded stay: the new row goes on the latest draft.
-            val latest = draft ?: return@launch
-            var key = -1
-            draft = latest.withRow { k -> added.copy(key = k).also { key = k } }
-            if (edit != null) edits = edits + (key to edit)
-            query.value = ""
-            uiState = uiState.copy(searching = false, query = "")
-            changed()
         }
     }
 
@@ -203,7 +224,7 @@ class PutAwayViewModel @Inject constructor(
 
     fun confirm() {
         val current = draft ?: return
-        if (!uiState.canConfirm) return
+        if (!uiState.canConfirm || adding) return
         val found = mutableMapOf<Int, PutAwayRowProblem>()
         var ready = current
         var blocked = false
@@ -363,8 +384,11 @@ class PutAwayViewModel @Inject constructor(
         const val MAX_AMOUNT_LENGTH = 9
         const val FACTOR_TOLERANCE = 1e-9
 
-        /** An amount as the field starts with it: "1.5", "250", "0.33". */
-        fun amountText(amount: Double): String =
-            BigDecimal.valueOf(amount).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+        /** An amount as the field starts with it: "1.5", "250", "0.125", "0.333"; never rounded to zero. */
+        fun amountText(amount: Double): String {
+            val rounded = BigDecimal.valueOf(amount).setScale(3, RoundingMode.HALF_UP)
+            val shown = if (rounded.signum() == 0) BigDecimal.valueOf(amount) else rounded
+            return shown.stripTrailingZeros().toPlainString()
+        }
     }
 }
