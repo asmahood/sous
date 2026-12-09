@@ -360,4 +360,24 @@ class PlanSimulatorTest {
         }
         expected.reservations.map { it.mealId } shouldBe listOf(3L, 3L, 3L, 2L, 2L, 1L, 1L)
     }
+
+    // ---- Availability on a later day ----
+
+    @Test
+    fun `availability on a day leaves out reserved stock and batches past their use-by then`() {
+        val k = kitchen {
+            val beef = ingredient("Beef")
+            stock(beef, 300.0, useBy = today.plusDays(1))
+            stock(beef, 500.0, useBy = today.plusDays(5))
+            stock(beef, 200.0, location = Location.FREEZER, useBy = null)
+            val chili = recipe("Chili", servings = 2) { line(beef, 400.0, "g") }
+            planned(chili, on = today)
+        }
+        val sim = PlanSimulator.simulate(k)
+
+        PlanSimulator.availableOn(k, sim, today) shouldBe sim.available
+        // Today's chili takes the 300 g batch and 100 g of the 500 g one; by day 2 nothing else has expired.
+        PlanSimulator.availableOn(k, sim, today.plusDays(2)) shouldBe mapOf(1L to Availability(600.0, 200.0))
+        PlanSimulator.availableOn(k, sim, today.plusDays(6)) shouldBe mapOf(1L to Availability(200.0, 200.0))
+    }
 }

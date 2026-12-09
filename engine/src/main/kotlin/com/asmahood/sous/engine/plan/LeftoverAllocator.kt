@@ -30,6 +30,9 @@ object LeftoverAllocator {
      * after cooking or [useBy]. Each slot takes its own portions; a slot needing more
      * than are left is passed over (no partial slots), and later slots that fit
      * are still filled. What no slot takes is [LeftoverFill.unassigned].
+     *
+     * Only slots [eligible] accepts are considered: the week planner keeps a
+     * session's leftovers to the days being planned, before the next cook dinner.
      */
     fun suggestFill(
         kitchen: KitchenSnapshot,
@@ -37,6 +40,7 @@ object LeftoverAllocator {
         cookMealType: MealType,
         portions: Int,
         useBy: LocalDate?,
+        eligible: (LocalDate, MealType) -> Boolean = { _, _ -> true },
     ): LeftoverFill {
         if (portions <= 0) return LeftoverFill(emptyList(), 0)
         val maxDate = cookDate.plusDays(kitchen.settings.maxLeftoverDays.toLong())
@@ -50,6 +54,7 @@ object LeftoverAllocator {
             for (mealType in MealType.entries) {
                 if (date == cookDate && mealType.ordinal <= cookMealType.ordinal) continue
                 if (date.isBefore(kitchen.today) || (date to mealType) in occupied) continue
+                if (!eligible(date, mealType)) continue
                 val need = kitchen.portionsFor(date, mealType)
                 if (need > left) continue
                 slots += LeftoverSlot(date, mealType, need)
