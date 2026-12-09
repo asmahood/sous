@@ -189,7 +189,7 @@ internal fun RecipeDetailScreen(
         floatingActionButton = {
             if (loaded != null && !loaded.busy) {
                 // The content overload: the icon-and-text one hides its label from accessibility.
-                ExtendedFloatingActionButton(onClick = { actions.onCookedIt(loaded.recipe.id, loaded.recipe.portions) }) {
+                ExtendedFloatingActionButton(onClick = { actions.onCookedIt(loaded.recipe.id, loaded.portions) }) {
                     Icon(painterResource(R.drawable.ic_check), contentDescription = null)
                     Text(stringResource(R.string.recipe_action_cooked_it), modifier = Modifier.padding(start = 12.dp))
                 }
@@ -226,7 +226,7 @@ internal fun RecipeDetailScreen(
             }
             return@Scaffold
         }
-        RecipeDetailContent(loaded.recipe, actions.onPortionsChange, actions.onOpenHistory, Modifier.padding(innerPadding))
+        RecipeDetailContent(loaded.recipe, loaded.portions, actions.onPortionsChange, actions.onOpenHistory, Modifier.padding(innerPadding))
     }
 }
 
@@ -293,6 +293,7 @@ internal fun DeleteRecipeDialog(dialog: ConfirmDelete, onConfirm: () -> Unit, on
 @Composable
 private fun RecipeDetailContent(
     recipe: RecipeDetailView,
+    portions: Int,
     onPortionsChange: (Int) -> Unit,
     onOpenHistory: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -308,7 +309,7 @@ private fun RecipeDetailContent(
         item(key = "header") { Header(recipe) }
         item(key = "portions") {
             PortionsControl(
-                portions = recipe.portions,
+                portions = portions,
                 servings = recipe.servings,
                 household = recipe.householdPortions,
                 onPortionsChange = onPortionsChange,
