@@ -3,6 +3,10 @@ package com.asmahood.sous.ui.plan
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.toKitchenSettings
 import com.asmahood.sous.data.plan.AddMealResult
+import com.asmahood.sous.data.plan.AssignLeftoversResult
+import com.asmahood.sous.data.plan.LeftoverAssignment
+import com.asmahood.sous.data.plan.LeftoverOption
+import com.asmahood.sous.data.plan.MoveMealResult
 import com.asmahood.sous.data.plan.PlanChangeResult
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.PlanRepository
@@ -20,6 +24,7 @@ import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.plan.FrozenDraw
+import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import java.time.Instant
@@ -114,4 +119,10 @@ class FakePlanRepository : PlanRepository {
     override suspend fun clearSkip(slot: SlotRef): Boolean = error("not used")
     override suspend fun setPortions(mealId: Long, portions: Int): PlanChangeResult = error("not used")
     override suspend fun removeMeal(mealId: Long): RemoveMealResult = error("not used")
+    override suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult = error("not used")
+    override suspend fun suggestLeftoverFill(mealId: Long): LeftoverFill? = error("not used")
+    override suspend fun assignLeftovers(mealId: Long, slots: List<LeftoverAssignment>): AssignLeftoversResult = error("not used")
+    override suspend fun unassignLeftovers(slot: SlotRef): Boolean = error("not used")
+    override suspend fun leftoverOptions(slot: SlotRef): List<LeftoverOption> = error("not used")
+    override suspend fun uncoveredLeftoverSlots(from: LocalDate): List<PlanSlot> = error("not used")
 }
