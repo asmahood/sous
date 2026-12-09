@@ -1,0 +1,78 @@
+package com.asmahood.sous.ui.grocery
+
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.MealType
+import java.time.LocalDate
+
+/**
+ * The Grocery tab: what's still to buy by category in store order, then what's in the cart.
+ * [today] dates the meals each row is for; null until loaded.
+ */
+data class GroceryUiState(
+    val isLoaded: Boolean = false,
+    val today: LocalDate? = null,
+    val sections: List<GrocerySection> = emptyList(),
+    val inCart: List<GroceryRow> = emptyList(),
+) {
+    /** Loaded with nothing to buy and nothing in the cart. */
+    val isEmpty: Boolean get() = isLoaded && sections.isEmpty() && inCart.isEmpty()
+}
+
+/** One store section; [title] is null for the trailing group without a category (shown as Other). */
+data class GrocerySection(
+    val key: String,
+    val title: String?,
+    val rows: List<GroceryRow>,
+)
+
+/** What a row ticks and removes: an ingredient's whole row, or one plain text item. */
+sealed interface GroceryTarget {
+    data class Ingredient(val ingredientId: Long) : GroceryTarget
+    data class Text(val manualItemId: Long) : GroceryTarget
+}
+
+/** Why a staple or keep-stocked ingredient is on the list (#25 AC3). */
+sealed interface GroceryRowState {
+    /** A level-tracked staple at [level] (Low or Out). */
+    data class Staple(val level: Level) : GroceryRowState
+
+    /** A keep-stocked ingredient with [have] left, below its [min] ("2 left, keep 6"). */
+    data class KeepStocked(val have: String, val min: String) : GroceryRowState
+}
+
+/** A planned meal a row is for (#25 AC2); [amount] is what it's short, null when not known. */
+data class GroceryMealLine(
+    val mealId: Long,
+    val date: LocalDate,
+    val mealType: MealType,
+    val name: String,
+    val amount: String?,
+)
+
+/** What removing a row does: dismiss its auto item, remove the user's items, or both. */
+enum class GroceryRemoval { DISMISS, REMOVE, BOTH, NONE }
+
+/**
+ * One row of the list.
+ *
+ * [amount] is what to buy, combined ("1.2 kg + 2 cups"); [bought] what was entered as bought,
+ * for rows in the cart. [notes] and [recipes] come from the items the user added. [unitChoices]
+ * are the units the amount bought can be entered in (null for a plain text item: any unit),
+ * [defaultUnit] the one picked first.
+ */
+data class GroceryRow(
+    val key: String,
+    val target: GroceryTarget,
+    val name: String,
+    val amount: String?,
+    val state: GroceryRowState?,
+    val meals: List<GroceryMealLine>,
+    val notes: List<String>,
+    val recipes: List<String>,
+    val inCart: Boolean,
+    val bought: String?,
+    val expanded: Boolean,
+    val removal: GroceryRemoval,
+    val unitChoices: List<String?>?,
+    val defaultUnit: String?,
+)

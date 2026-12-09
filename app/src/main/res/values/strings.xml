@@ -1094,4 +1094,38 @@
         <item quantity="one">Only %1$d portion left for %2$s</item>
         <item quantity="other">Only %1$d portions left for %2$s</item>
     </plurals>
+
+    <!-- Grocery list -->
+    <string name="grocery_action_add_item">Add item</string>
+    <string name="grocery_action_reorder_categories">Reorder categories</string>
+    <string name="grocery_action_more">More options</string>
+    <string name="grocery_action_more_for">More options for %s</string>
+    <string name="grocery_action_put_away">Put away</string>
+    <string name="grocery_action_amount_bought">Amount bought…</string>
+    <string name="grocery_action_add_amount">Add amount</string>
+    <string name="grocery_action_remove">Remove</string>
+    <string name="grocery_section_other">Other</string>
+    <string name="grocery_section_in_cart">In cart (%d)</string>
+    <string name="grocery_state_low">low</string>
+    <string name="grocery_state_out">out</string>
+    <string name="grocery_state_keep_stocked">%1$s left, keep %2$s</string>
+    <plurals name="grocery_meals_more">
+        <item quantity="one">+%d more</item>
+        <item quantity="other">+%d more</item>
+    </plurals>
+    <string name="grocery_meals_show_all">Show all meals</string>
+    <string name="grocery_meals_show_less">Show fewer meals</string>
+    <string name="grocery_meal_short">%1$s %2$s</string>
+    <string name="grocery_meal_line">%1$s · %2$s · %3$s</string>
+    <string name="grocery_meal_line_amount">%1$s · %2$s · %3$s — %4$s</string>
+    <string name="grocery_for_recipe">for %s</string>
+    <string name="grocery_bought">Bought %s</string>
+    <string name="grocery_day_today">Today</string>
+    <string name="grocery_day_tomorrow">Tomorrow</string>
+    <string name="grocery_removed">Removed %s</string>
+    <string name="grocery_empty_title">Nothing to buy</string>
+    <string name="grocery_empty_body">Planned meals that are short, staples running low and items you add show up here.</string>
+    <string name="grocery_amount_dialog_title">Amount bought</string>
+    <string name="grocery_unit_free">Unit</string>
+    <string name="grocery_tick_with_amount">Tick with amount</string>
 </resources>

@@ -1,0 +1,118 @@
+package com.asmahood.sous.ui.grocery
+
+import com.asmahood.sous.engine.grocery.GroceryAmount
+import com.asmahood.sous.engine.grocery.GroceryList
+import com.asmahood.sous.engine.grocery.GroceryListItem
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.IngredientUnit
+import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.engine.units.UnitNames
+import com.asmahood.sous.ui.kitchen.addItemUnits
+import com.asmahood.sous.ui.kitchen.formatAmount
+
+/*
+ * Turns the assembled grocery list into the rows the Grocery tab shows.
+ */
+
+/** [list]'s groups as sections, with [expanded] row keys open and recipe names from [recipeNames]. */
+internal fun groceryState(
+    list: GroceryList,
+    expanded: Set<String>,
+    recipeNames: Map<Long, String>,
+    units: Map<Long, List<IngredientUnit>>,
+): Pair<List<GrocerySection>, List<GroceryRow>> {
+    fun row(item: GroceryListItem) = item.toRow(expanded, recipeNames, units)
+    val sections = list.groups.map { group ->
+        GrocerySection(
+            key = group.category?.let { "c:${it.id}" } ?: "c:none",
+            title = group.category?.name,
+            rows = group.items.map(::row),
+        )
+    }
+    return sections to list.inCart.map(::row)
+}
+
+/** The key a row keeps across updates: its ingredient, or its text item. */
+internal val GroceryListItem.key: String
+    get() = when (this) {
+        is GroceryListItem.IngredientItem -> "i:${ingredient.id}"
+        is GroceryListItem.TextItem -> "t:${manualItem.id}"
+    }
+
+internal fun GroceryListItem.toRow(
+    expanded: Set<String>,
+    recipeNames: Map<Long, String>,
+    units: Map<Long, List<IngredientUnit>>,
+): GroceryRow = when (this) {
+    is GroceryListItem.IngredientItem -> {
+        val auto = auto
+        val ingredient = ingredient
+        val choices = addItemUnits(ingredient, units[ingredient.id].orEmpty())
+        GroceryRow(
+            key = key,
+            target = GroceryTarget.Ingredient(ingredient.id),
+            name = ingredient.name,
+            amount = amounts.joined(),
+            state = when {
+                auto?.stapleLevel != null -> GroceryRowState.Staple(auto.stapleLevel!!)
+                auto?.keepStocked != null -> auto.keepStocked!!.let { ks ->
+                    GroceryRowState.KeepStocked(
+                        have = haveText(ks.have, ingredient.baseUnit, ingredient.eachUnitName),
+                        min = haveText(ks.min, ingredient.baseUnit, ingredient.eachUnitName),
+                    )
+                }
+                else -> null
+            },
+            meals = auto?.sources.orEmpty().map { source ->
+                GroceryMealLine(
+                    mealId = source.mealId,
+                    date = source.date,
+                    mealType = source.mealType,
+                    name = source.name,
+                    amount = source.amount?.takeIf { it > 0 }?.let { formatAmount(it, ingredient.baseUnit, ingredient.eachUnitName) },
+                )
+            },
+            notes = manualItems.mapNotNull { it.note },
+            recipes = manualItems.mapNotNull { m -> m.recipeId?.let { recipeNames[it] } }.distinct(),
+            inCart = inCart,
+            bought = bought.joined(),
+            expanded = key in expanded,
+            removal = when {
+                auto != null && manualItems.isNotEmpty() -> GroceryRemoval.BOTH
+                auto != null -> GroceryRemoval.DISMISS
+                manualItems.isNotEmpty() -> GroceryRemoval.REMOVE
+                else -> GroceryRemoval.NONE
+            },
+            unitChoices = choices,
+            defaultUnit = defaultUnit(amounts, choices),
+        )
+    }
+    is GroceryListItem.TextItem -> GroceryRow(
+        key = key,
+        target = GroceryTarget.Text(manualItem.id),
+        name = manualItem.text.orEmpty(),
+        amount = amounts.joined(),
+        state = null,
+        meals = emptyList(),
+        notes = listOfNotNull(manualItem.note),
+        recipes = emptyList(),
+        inCart = inCart,
+        bought = bought.joined(),
+        expanded = key in expanded,
+        removal = GroceryRemoval.REMOVE,
+        unitChoices = null,
+        defaultUnit = amounts.firstOrNull()?.unit ?: manualItem.unit,
+    )
+}
+
+private fun List<GroceryAmount>.joined(): String? = takeIf { it.isNotEmpty() }?.joinToString(" + ") { it.display }
+
+/** A keep-stocked amount: a count as a bare number ("2 left, keep 6"), otherwise with its unit. */
+private fun haveText(amount: Double, baseUnit: BaseUnit, eachUnitName: String?): String =
+    if (baseUnit == BaseUnit.EACH) UnitFormatter.format(amount, null) else formatAmount(amount, baseUnit, eachUnitName)
+
+/** The unit of the first amount to buy if it can be entered, else the first choice (the base unit). */
+private fun defaultUnit(amounts: List<GroceryAmount>, choices: List<String?>): String? {
+    val wanted = amounts.firstOrNull()?.let { UnitNames.normalise(it.unit) } ?: return choices.firstOrNull()
+    return choices.firstOrNull { UnitNames.normalise(it) == wanted } ?: choices.firstOrNull()
+}
