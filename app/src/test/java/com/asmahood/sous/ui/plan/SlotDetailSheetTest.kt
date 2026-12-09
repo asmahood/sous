@@ -1,0 +1,233 @@
+package com.asmahood.sous.ui.plan
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealType.DINNER
+import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.ui.theme.SousTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h2000dp")
+class SlotDetailSheetTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val calls = mutableListOf<Any>()
+
+    private val actions = SlotDetailActions(
+        onCookNow = { calls += "cookNow" to it },
+        onOpenRecipe = { calls += "recipe" to it },
+        onOpenSlot = { calls += "slot" to it },
+        onPickSwap = { calls += "pickSwap" to it },
+        onPickerQueryChange = { calls += "query" to it },
+        onDismissPicker = { calls += "dismissPicker" },
+        onSwap = { calls += "swap" to it },
+        onMove = { calls += "move" to it },
+        onSetPortions = { calls += "portions" to it },
+        onSkipMeal = { calls += "skipMeal" },
+        onRemove = { calls += "remove" },
+        onSkipSlot = { calls += "skipSlot" },
+        onClearSkip = { calls += "clearSkip" },
+        onUnassign = { calls += "unassign" },
+    )
+
+    private val week = WeekUi(
+        0,
+        TODAY,
+        (0L until 7L).map { DayUi(TODAY.plusDays(it), emptyList(), SlotUi.Empty(ref(it, LUNCH)), SlotUi.Empty(ref(it, DINNER))) },
+    )
+
+    private fun show(detail: SlotDetailUi, picker: RecipePickerUi? = null, message: PlanMessage? = null) {
+        composeRule.setContent {
+            SousTheme {
+                PlanScreen(
+                    state = PlanUiState.Week(TODAY, listOf(week), canLoadMore = false, detail = detail, picker = picker),
+                    onSlotClick = {},
+                    onLoadMore = {},
+                    actions = actions,
+                    message = message,
+                )
+            }
+        }
+    }
+
+    private fun cook(
+        ref: SlotRef = ref(0, DINNER),
+        cooked: Boolean = false,
+        canCookNow: Boolean = true,
+        missing: List<MissingUi> = emptyList(),
+        bucket: Bucket? = Bucket.READY,
+    ) = SlotDetailUi.Cook(
+        ref = ref,
+        mealId = 1,
+        dishes = listOf(DishUi(10, 100, "Chili", DishRole.MAIN), DishUi(11, null, "Rice", DishRole.SIDE)),
+        portions = 6,
+        eatsHere = null,
+        cooked = cooked,
+        leftoverSlots = listOf(ref(1, LUNCH)),
+        unassigned = 3,
+        bucket = bucket,
+        missing = missing,
+        canCookNow = canCookNow,
+        moveTargets = listOf(ref(3, DINNER)),
+    )
+
+    @Test
+    fun `a planned meal shows its dishes, portions, leftovers, bucket and what's missing`() {
+        show(cook(missing = listOf(MissingUi.Short("Chicken", "300 g"), MissingUi.Out("Olive oil")), bucket = Bucket.ALMOST))
+
+        composeRule.onNodeWithText("Today · Dinner").assertIsDisplayed()
+        composeRule.onNodeWithText("Chili with Rice").assertIsDisplayed()
+        composeRule.onNodeWithText("Cooks 6 portions").assertIsDisplayed()
+        composeRule.onNodeWithText("Leftovers: tomorrow’s lunch").assertIsDisplayed()
+        composeRule.onNodeWithText("Almost").assertIsDisplayed()
+        composeRule.onNodeWithText("Chicken: 300 g short").assertIsDisplayed()
+        composeRule.onNodeWithText("Olive oil: out").assertIsDisplayed()
+        composeRule.onNodeWithText("Recipe deleted").assertIsDisplayed()
+    }
+
+    @Test
+    fun `cook now, opening a recipe and swapping call through`() {
+        show(cook())
+
+        composeRule.onNodeWithText("Cook now").performClick()
+        composeRule.onNodeWithText("Chili").performClick()
+        composeRule.onNodeWithContentDescription("Swap Rice").performClick()
+
+        assertEquals(listOf<Any>("cookNow" to 1L, "recipe" to 100L, "pickSwap" to 11L), calls)
+    }
+
+    @Test
+    fun `cook now is only offered today`() {
+        show(cook(ref = ref(1, DINNER), canCookNow = false))
+        composeRule.onNodeWithText("Cook now").assertDoesNotExist()
+        composeRule.onNodeWithText("Move").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a cooked meal has no plan actions`() {
+        show(cook(cooked = true, canCookNow = false, bucket = null))
+
+        composeRule.onNodeWithText("Cooked").assertIsDisplayed()
+        composeRule.onNodeWithText("Move").assertDoesNotExist()
+        composeRule.onNodeWithText("Remove").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Swap Chili").assertDoesNotExist()
+    }
+
+    @Test
+    fun `portions are changed with a stepper`() {
+        show(cook())
+
+        composeRule.onNodeWithText("Change portions").performClick()
+        composeRule.onNodeWithContentDescription("Fewer portions").performClick()
+        composeRule.onNodeWithContentDescription("Fewer portions").performClick()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf<Any>("portions" to 4), calls)
+    }
+
+    @Test
+    fun `moving picks an empty slot`() {
+        show(cook())
+
+        composeRule.onNodeWithText("Move").performClick()
+        composeRule.onNodeWithText("Move to").assertIsDisplayed()
+        composeRule.onNodeWithText(dayTitle(3, "Dinner")).performClick()
+
+        assertEquals(listOf<Any>("move" to ref(3, DINNER)), calls)
+    }
+
+    @Test
+    fun `skip and remove are confirmed, naming the leftovers they empty`() {
+        show(cook())
+
+        composeRule.onNodeWithText("Skip").performClick()
+        composeRule.onNodeWithText("Skip tonight?").assertIsDisplayed()
+        composeRule.onNodeWithText("Its leftovers on tomorrow’s lunch will be emptied too.").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Skip").performClick()
+        composeRule.onNodeWithText("Skip tonight?").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Skip").let { it[it.fetchSemanticsNodes().size - 1].performClick() }
+
+        composeRule.onNodeWithText("Remove").performClick()
+        composeRule.onNodeWithText("Remove Chili with Rice?").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Remove").let { it[it.fetchSemanticsNodes().size - 1].performClick() }
+
+        assertEquals(listOf<Any>("skipMeal", "remove"), calls)
+    }
+
+    @Test
+    fun `the recipe picker searches and swaps`() {
+        show(
+            cook(),
+            picker = RecipePickerUi(10, DishRole.MAIN, "", listOf(RecipeOptionUi(101, "Beef stew", Bucket.READY), RecipeOptionUi(102, "Bean chili", null))),
+        )
+
+        composeRule.onNodeWithText("Swap the main").assertIsDisplayed()
+        composeRule.onNodeWithText("Ready").assertIsDisplayed()
+        composeRule.onNodeWithText("Search recipes").performTextInput("be")
+        composeRule.onNodeWithText("Beef stew").performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        assertEquals(listOf<Any>("query" to "be", "swap" to 101L, "dismissPicker"), calls)
+    }
+
+    @Test
+    fun `a leftovers slot opens its session and unassigns`() {
+        show(SlotDetailUi.Leftovers(ref(1, LUNCH), 1, listOf("Chili", "Rice"), SessionRef.Slot(ref(0, DINNER)), portions = 1))
+
+        composeRule.onNodeWithText("Chili with Rice").assertIsDisplayed()
+        composeRule.onNodeWithText("1 portion").assertIsDisplayed()
+        composeRule.onNodeWithText("From tonight").performClick()
+        composeRule.onNodeWithText("Unassign leftovers").performClick()
+
+        assertEquals(listOf<Any>("slot" to ref(0, DINNER), "unassign"), calls)
+    }
+
+    @Test
+    fun `a skip slot can be cleared`() {
+        show(SlotDetailUi.Skip(ref(2, DINNER)))
+        composeRule.onNodeWithText("Clear skip").performClick()
+
+        assertEquals(listOf<Any>("clearSkip"), calls)
+    }
+
+    @Test
+    fun `an empty slot can be skipped`() {
+        show(SlotDetailUi.Empty(ref(2, LUNCH)))
+
+        composeRule.onNodeWithText("Nothing planned").assertIsDisplayed()
+        composeRule.onNodeWithText("Skip this slot").performClick()
+
+        assertEquals(listOf<Any>("skipSlot"), calls)
+    }
+
+    @Test
+    fun `a plan change shows a snackbar with the leftover slots it cleared`() {
+        show(cook(), message = PlanMessage.Moved(ref(1, DINNER), listOf(ref(2, LUNCH), ref(3, LUNCH))))
+
+        composeRule.onNodeWithText(
+            "Moved to tomorrow’s dinner · cleared leftovers on ${day(2)} lunch and ${day(3)} lunch",
+        ).assertIsDisplayed()
+    }
+
+    private fun day(days: Long) = TODAY.plusDays(days).format(java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.getDefault()))
+
+    private fun dayTitle(days: Long, mealType: String) =
+        "${TODAY.plusDays(days).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.getDefault()))} · $mealType"
+}

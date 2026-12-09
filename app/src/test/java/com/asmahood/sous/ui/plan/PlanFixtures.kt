@@ -13,19 +13,24 @@ import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.data.plan.SkipResult
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.plan.SwapDishResult
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.plan.FrozenDraw
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.engine.plan.PlanSimulation
+import com.asmahood.sous.engine.plan.Shortfall
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import java.time.Instant
 import java.time.LocalDate
@@ -46,13 +51,13 @@ class PlanFixture {
     val dishes = mutableListOf<MealDish>()
     val slots = mutableListOf<PlanSlot>()
 
-    fun meal(id: Long, vararg names: String, portions: Int = 4, status: MealStatus = MealStatus.PLANNED, cookedAt: Instant? = null, mainRecipeId: Long? = null, leftoverPortions: Int? = null) {
+    fun meal(id: Long, vararg names: String, portions: Int = 4, status: MealStatus = MealStatus.PLANNED, cookedAt: Instant? = null, mainRecipeId: Long? = null, leftoverPortions: Int? = null, sideRecipeIds: List<Long?> = emptyList()) {
         meals += Meal(id = id, status = status, portions = portions, leftoverPortions = leftoverPortions, cookedAt = cookedAt, createdAt = NOW)
         names.forEachIndexed { i, name ->
             dishes += MealDish(
                 id = id * 10 + i,
                 mealId = id,
-                recipeId = if (i == 0) mainRecipeId else null,
+                recipeId = if (i == 0) mainRecipeId else sideRecipeIds.getOrNull(i - 1),
                 recipeName = name,
                 role = if (i == 0) DishRole.MAIN else DishRole.SIDE,
             )
@@ -79,34 +84,58 @@ class PlanFixture {
         recipes: List<Recipe> = emptyList(),
         ingredients: List<Ingredient> = emptyList(),
         frozenDraws: List<FrozenDraw> = emptyList(),
-    ) = KitchenState(
-        snapshot = KitchenSnapshot(
+        shortfalls: List<Shortfall> = emptyList(),
+        inventory: List<InventoryItem> = emptyList(),
+        recipeIngredients: List<RecipeIngredient> = emptyList(),
+    ): KitchenState {
+        val snapshot = KitchenSnapshot(
             now = NOW,
             zone = ZoneOffset.UTC,
             settings = PLAN_SETTINGS.toKitchenSettings(),
             ingredients = ingredients,
             ingredientUnits = emptyList(),
-            inventory = emptyList(),
+            inventory = inventory,
             recipes = recipes,
-            recipeIngredients = emptyList(),
+            recipeIngredients = recipeIngredients,
             recipeCuisines = emptyList(),
             meals = meals.toList(),
             mealDishes = dishes.toList(),
             planSlots = slots.toList(),
-        ),
-        simulation = PlanSimulation(emptyList(), emptyList(), frozenDraws, emptyMap()),
-        portions = PLAN_SETTINGS.dinnerPortions,
-        suggestions = emptyList(),
-        matches = emptyMap(),
-    )
+        )
+        val simulation = PlanSimulation(emptyList(), shortfalls, frozenDraws, emptyMap())
+        return KitchenState(
+            snapshot = snapshot,
+            simulation = simulation,
+            portions = PLAN_SETTINGS.dinnerPortions,
+            suggestions = emptyList(),
+            matches = recipes.associate { it.id to Matcher.match(snapshot, simulation, it.id, PLAN_SETTINGS.dinnerPortions)!! },
+        )
+    }
 }
 
 fun ref(days: Long, type: MealType) = SlotRef(TODAY.plusDays(days), type)
 
-/** A [PlanRepository] whose plan the test sets; records each range observed. */
+/**
+ * A [PlanRepository] whose plan the test sets; records each range observed, and each plan change
+ * as a call (name and arguments) answered with the result the test scripts.
+ */
 class FakePlanRepository : PlanRepository {
     val entries = MutableStateFlow<List<PlanEntry>>(emptyList())
     val ranges = mutableListOf<Pair<LocalDate, LocalDate>>()
+    val calls = mutableListOf<List<Any>>()
+
+    var skipResult: SkipResult = SkipResult.Skipped
+    var clearSkipResult = true
+    var portionsResult: PlanChangeResult = PlanChangeResult.Changed()
+    var removeResult: RemoveMealResult = RemoveMealResult.Removed(emptyList())
+    var swapResult: SwapDishResult = SwapDishResult.Swapped()
+    var moveResult: MoveMealResult = MoveMealResult.Moved(emptyList())
+    var unassignResult = true
+
+    private fun <T> call(name: String, vararg args: Any, result: () -> T): T {
+        calls += listOf(name, *args)
+        return result()
+    }
 
     override fun observeSlots(from: LocalDate, to: LocalDate): Flow<List<PlanEntry>> {
         ranges += from to to
@@ -115,14 +144,17 @@ class FakePlanRepository : PlanRepository {
 
     override suspend fun defaultPortions(mealType: MealType, mainRecipeId: Long): Int? = error("not used")
     override suspend fun addMeal(slot: SlotRef, mainRecipeId: Long, sideRecipeIds: List<Long>, portions: Int?): AddMealResult = error("not used")
-    override suspend fun skip(slot: SlotRef): SkipResult = error("not used")
-    override suspend fun clearSkip(slot: SlotRef): Boolean = error("not used")
-    override suspend fun setPortions(mealId: Long, portions: Int): PlanChangeResult = error("not used")
-    override suspend fun removeMeal(mealId: Long): RemoveMealResult = error("not used")
-    override suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult = error("not used")
+    override suspend fun skip(slot: SlotRef): SkipResult = call("skip", slot) { skipResult }
+    override suspend fun clearSkip(slot: SlotRef): Boolean = call("clearSkip", slot) { clearSkipResult }
+    override suspend fun setPortions(mealId: Long, portions: Int): PlanChangeResult = call("setPortions", mealId, portions) { portionsResult }
+    override suspend fun removeMeal(mealId: Long): RemoveMealResult = call("removeMeal", mealId) { removeResult }
+    override suspend fun skipMeal(mealId: Long): RemoveMealResult = call("skipMeal", mealId) { removeResult }
+    override suspend fun swapDish(mealId: Long, dishId: Long, recipeId: Long): SwapDishResult =
+        call("swapDish", mealId, dishId, recipeId) { swapResult }
+    override suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult = call("moveMeal", mealId, to) { moveResult }
     override suspend fun suggestLeftoverFill(mealId: Long): LeftoverFill? = error("not used")
     override suspend fun assignLeftovers(mealId: Long, slots: List<LeftoverAssignment>): AssignLeftoversResult = error("not used")
-    override suspend fun unassignLeftovers(slot: SlotRef): Boolean = error("not used")
+    override suspend fun unassignLeftovers(slot: SlotRef): Boolean = call("unassignLeftovers", slot) { unassignResult }
     override suspend fun leftoverOptions(slot: SlotRef): List<LeftoverOption> = error("not used")
     override suspend fun uncoveredLeftoverSlots(from: LocalDate): List<PlanSlot> = error("not used")
 }

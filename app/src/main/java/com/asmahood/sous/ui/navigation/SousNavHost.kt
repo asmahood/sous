@@ -147,7 +147,20 @@ fun SousNavHost(
                 }
             }
             navigation<PlanGraph>(startDestination = PlanHome) {
-                composable<PlanHome> { PlanScreen() }
+                composable<PlanHome> { entry ->
+                    PlanScreen(
+                        onCookNow = { mealId ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(MarkCooked(mealId = mealId))
+                            }
+                        },
+                        onOpenRecipe = { recipeId ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(RecipeDetail(recipeId))
+                            }
+                        },
+                    )
+                }
             }
             navigation<RecipesGraph>(startDestination = RecipesHome) {
                 composable<RecipesHome> { entry ->

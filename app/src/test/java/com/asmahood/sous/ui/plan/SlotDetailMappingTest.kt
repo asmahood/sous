@@ -1,0 +1,163 @@
+package com.asmahood.sous.ui.plan
+
+import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.model.InventoryKind
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType.DINNER
+import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.RecipeIngredient
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.plan.Shortfall
+import com.asmahood.sous.ui.today.ingredient
+import com.asmahood.sous.ui.today.recipe
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SlotDetailMappingTest {
+
+    private val plan = PlanFixture()
+
+    private fun detail(ref: com.asmahood.sous.data.plan.SlotRef, kitchen: KitchenState = plan.kitchen()): SlotDetailUi? {
+        val weeks = buildWeeks(TODAY, 1, plan.entries(), kitchen)
+        return buildSlotDetail(ref, weeks, plan.entries(), kitchen)
+    }
+
+    @Test
+    fun `a planned cook slot has its dishes, portions, leftovers and where it can move`() {
+        plan.meal(1, "Chili", "Rice", portions = 6, mainRecipeId = 100, sideRecipeIds = listOf(200))
+        plan.cook(1, 0, DINNER)
+        plan.leftovers(1, 1, LUNCH)
+        plan.skip(2, DINNER)
+
+        val cook = detail(ref(0, DINNER)) as SlotDetailUi.Cook
+
+        assertEquals(1L, cook.mealId)
+        assertEquals(
+            listOf(DishUi(10, 100, "Chili", DishRole.MAIN), DishUi(11, 200, "Rice", DishRole.SIDE)),
+            cook.dishes,
+        )
+        assertEquals(6, cook.portions)
+        assertEquals(listOf(ref(1, LUNCH)), cook.leftoverSlots)
+        assertEquals(3, cook.unassigned)
+        assertFalse(cook.cooked)
+        assertEquals(Bucket.READY, cook.bucket)
+        assertTrue(cook.missing.isEmpty())
+        assertTrue(cook.canCookNow)
+        // Every empty slot of the week: not its own, its leftovers' or the skip.
+        assertEquals(14 - 3, cook.moveTargets.size)
+        assertFalse(ref(0, DINNER) in cook.moveTargets)
+        assertFalse(ref(1, LUNCH) in cook.moveTargets)
+        assertFalse(ref(2, DINNER) in cook.moveTargets)
+        assertTrue(ref(0, LUNCH) in cook.moveTargets)
+    }
+
+    @Test
+    fun `only today's slot can be cooked now`() {
+        plan.meal(1, "Chili")
+        plan.cook(1, 1, DINNER)
+
+        assertFalse((detail(ref(1, DINNER)) as SlotDetailUi.Cook).canCookNow)
+    }
+
+    @Test
+    fun `missing ingredients are the plan's shortfalls and required staples that are out`() {
+        val chicken = ingredient(1, "Chicken")
+        val oil = ingredient(2, "Olive oil").copy(trackingMode = TrackingMode.LEVEL)
+        val salt = ingredient(3, "Salt").copy(trackingMode = TrackingMode.LEVEL)
+        val pepper = ingredient(4, "Pepper").copy(trackingMode = TrackingMode.LEVEL)
+        plan.meal(1, "Roast chicken", mainRecipeId = 100)
+        plan.cook(1, 1, DINNER)
+        fun line(id: Long, ingredientId: Long, optional: Boolean = false) =
+            RecipeIngredient(id = id, recipeId = 100, position = id.toInt(), originalText = "x", ingredientId = ingredientId, optional = optional)
+        fun level(id: Long, ingredientId: Long, level: Level) = InventoryItem(
+            id = id,
+            kind = InventoryKind.INGREDIENT,
+            ingredientId = ingredientId,
+            location = Location.PANTRY,
+            level = level,
+            useBy = null,
+            addedAt = TODAY.atStartOfDay().toInstant(ZoneOffset.UTC),
+        )
+        val kitchen = plan.kitchen(
+            recipes = listOf(recipe(100, "Roast chicken")),
+            ingredients = listOf(chicken, oil, salt, pepper),
+            shortfalls = listOf(Shortfall(mealId = 1, ingredientId = 1, needed = 500.0, missing = 300.0)),
+            inventory = listOf(level(1, 2, Level.OUT), level(2, 3, Level.LOW)),
+            recipeIngredients = listOf(line(1, 1), line(2, 2), line(3, 3), line(4, 4, optional = true)),
+        )
+
+        val cook = detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook
+
+        assertEquals(listOf(MissingUi.Short("Chicken", "300 g"), MissingUi.Out("Olive oil")), cook.missing)
+        assertEquals(Bucket.ALMOST, cook.bucket)
+    }
+
+    @Test
+    fun `a cooked meal has no bucket, no cook now and nowhere to move`() {
+        plan.meal(1, "Chili", portions = 4, status = MealStatus.COOKED, cookedAt = TODAY.atTime(12, 0).toInstant(ZoneOffset.UTC), leftoverPortions = 2)
+        plan.cook(1, 0, LUNCH)
+
+        val cook = detail(ref(0, LUNCH)) as SlotDetailUi.Cook
+
+        assertTrue(cook.cooked)
+        assertNull(cook.bucket)
+        assertFalse(cook.canCookNow)
+        assertTrue(cook.moveTargets.isEmpty())
+        assertEquals(2, cook.eatsHere)
+    }
+
+    @Test
+    fun `a leftovers slot names its session and its portions, default or overridden`() {
+        plan.meal(1, "Chili", "Rice", portions = 6)
+        plan.cook(1, 0, DINNER)
+        plan.leftovers(1, 1, LUNCH)
+        plan.leftovers(1, 1, DINNER, portions = 3)
+
+        assertEquals(
+            SlotDetailUi.Leftovers(ref(1, LUNCH), 1, listOf("Chili", "Rice"), SessionRef.Slot(ref(0, DINNER)), portions = 1),
+            detail(ref(1, LUNCH)),
+        )
+        assertEquals(3, (detail(ref(1, DINNER)) as SlotDetailUi.Leftovers).portions)
+    }
+
+    @Test
+    fun `skip and empty slots have their own small details, and a slot outside the weeks has none`() {
+        plan.skip(2, DINNER)
+
+        assertEquals(SlotDetailUi.Skip(ref(2, DINNER)), detail(ref(2, DINNER)))
+        assertEquals(SlotDetailUi.Empty(ref(2, LUNCH)), detail(ref(2, LUNCH)))
+        assertNull(detail(ref(9, LUNCH)))
+    }
+
+    @Test
+    fun `the picker offers recipes of the dish's type not already in the meal, ready first, matching the query`() {
+        val kitchen = plan.kitchen(
+            recipes = listOf(
+                recipe(100, "Chili"),
+                recipe(101, "Beef stew"),
+                recipe(102, "Bean chili"),
+                recipe(200, "Rice", RecipeType.SIDE),
+                recipe(201, "Cornbread", RecipeType.SIDE),
+                recipe(300, "Cajun rub", RecipeType.SPICE_RUB),
+            ),
+        )
+        val main = DishUi(10, 100, "Chili", DishRole.MAIN)
+        val side = DishUi(11, 200, "Rice", DishRole.SIDE)
+
+        val mains = buildRecipePicker(main, listOf(main, side), "", kitchen)
+        assertEquals(listOf(102L, 101L), mains.candidates.map { it.id })
+        assertEquals(Bucket.READY, mains.candidates.first().bucket)
+        assertEquals(listOf(201L), buildRecipePicker(side, listOf(main, side), "", kitchen).candidates.map { it.id })
+        assertEquals(listOf(101L), buildRecipePicker(main, listOf(main, side), " STEW", kitchen).candidates.map { it.id })
+    }
+}

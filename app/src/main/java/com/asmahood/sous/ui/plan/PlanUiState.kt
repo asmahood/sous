@@ -17,8 +17,45 @@ import kotlin.math.roundToLong
 sealed interface PlanUiState {
     data object Loading : PlanUiState
 
-    /** [weeks] from [today] on; [canLoadMore] while more weeks can be loaded below them. */
-    data class Week(val today: LocalDate, val weeks: List<WeekUi>, val canLoadMore: Boolean) : PlanUiState
+    /**
+     * [weeks] from [today] on; [canLoadMore] while more weeks can be loaded below them. [detail] is
+     * the tapped slot's sheet, and [picker] the recipe picker open over it for a swap.
+     */
+    data class Week(
+        val today: LocalDate,
+        val weeks: List<WeekUi>,
+        val canLoadMore: Boolean,
+        val detail: SlotDetailUi? = null,
+        val picker: RecipePickerUi? = null,
+    ) : PlanUiState
+}
+
+/** What a plan change did, for a snackbar. [cleared] are leftover slots it emptied. */
+sealed interface PlanMessage {
+    data class Moved(val to: SlotRef, val cleared: List<SlotRef>) : PlanMessage
+
+    data class PortionsChanged(val portions: Int, val cleared: List<SlotRef>) : PlanMessage
+
+    data class Swapped(val recipe: String, val cleared: List<SlotRef>) : PlanMessage
+
+    data class Removed(val cleared: List<SlotRef>) : PlanMessage
+
+    data class MealSkipped(val cleared: List<SlotRef>) : PlanMessage
+
+    data object SlotSkipped : PlanMessage
+
+    data object SkipCleared : PlanMessage
+
+    data object Unassigned : PlanMessage
+
+    /** The meal was cooked or removed meanwhile, so nothing changed. */
+    data object MealGone : PlanMessage
+
+    /** The recipe picked for a swap was deleted meanwhile, so nothing changed. */
+    data object RecipeGone : PlanMessage
+
+    /** The slot was filled meanwhile, so nothing changed. */
+    data object SlotTaken : PlanMessage
 }
 
 /** Seven days from [start]; [index] 0 is the week starting today. */
