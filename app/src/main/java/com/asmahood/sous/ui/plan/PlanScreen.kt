@@ -266,7 +266,8 @@ private fun CookContent(slot: SlotUi.Cook, today: LocalDate) {
         Text(
             pluralStringResource(R.plurals.plan_unassigned, slot.unassigned, slot.unassigned),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.tertiary,
+            // Not an accent colour: it would read as a link to another session.
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
