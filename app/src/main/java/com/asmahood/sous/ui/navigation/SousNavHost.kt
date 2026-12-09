@@ -254,7 +254,7 @@ fun SousNavHost(
                     onBack = dropUnlessResumed { navController.popBackStack() },
                 )
             }
-            composable<RecipeDetail> { entry ->
+            composable<RecipeDetail>(deepLinks = debugDeepLinks<RecipeDetail>(RECIPE_DETAIL_DEEP_LINK)) { entry ->
                 RecipeDetailScreen(
                     onBack = dropUnlessResumed { navController.popBackStack() },
                     onEdit = { id ->
@@ -390,6 +390,12 @@ internal const val CUISINES_AND_TAGS_DEEP_LINK = "sous://cuisines-tags"
  * -d "sous://mark-cooked?recipeId=<id>&portions=<n>"` (or `?mealId=<id>` for a planned meal).
  */
 internal const val MARK_COOKED_DEEP_LINK = "sous://mark-cooked"
+
+/**
+ * Opens a recipe in debug builds: `adb shell am start -a android.intent.action.VIEW -d
+ * "sous://recipe/<recipeId>"`, or `"sous://recipe/<recipeId>?mealId=<id>"` as opened from a planned meal.
+ */
+internal const val RECIPE_DETAIL_DEEP_LINK = "sous://recipe"
 
 /**
  * Opens the library searched by ingredient: `adb shell am start -a android.intent.action.VIEW -d
