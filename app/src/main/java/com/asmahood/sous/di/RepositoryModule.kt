@@ -6,6 +6,8 @@ import com.asmahood.sous.data.cook.CookRepository
 import com.asmahood.sous.data.cook.OfflineCookRepository
 import com.asmahood.sous.data.grocery.GroceryRepository
 import com.asmahood.sous.data.grocery.OfflineGroceryRepository
+import com.asmahood.sous.data.grocery.OfflinePutAwayRepository
+import com.asmahood.sous.data.grocery.PutAwayRepository
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.kitchen.ClockDayTicker
 import com.asmahood.sous.data.kitchen.DayTicker
@@ -84,4 +86,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindGroceryRepository(impl: OfflineGroceryRepository): GroceryRepository
+
+    @Binds
+    abstract fun bindPutAwayRepository(impl: OfflinePutAwayRepository): PutAwayRepository
 }
