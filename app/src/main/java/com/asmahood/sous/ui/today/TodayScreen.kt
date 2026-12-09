@@ -138,8 +138,9 @@ fun TodayScreen(
     planMessage?.let { message ->
         val text = messageText(message, today)
         LaunchedEffect(message) {
-            planMessage = null
+            // Cleared only once shown: clearing first would leave composition and cancel this effect.
             snackbarHostState.showSnackbar(text, withDismissAction = true)
+            planMessage = null
         }
     }
     viewModel.moveRequest?.let { request ->

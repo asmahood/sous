@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,6 +16,7 @@ import com.asmahood.sous.data.inventory.InventoryEntry
 import com.asmahood.sous.data.inventory.UseSoonList
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.MutableClock
+import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
@@ -159,26 +161,33 @@ class TodayPastMealsScreenTest {
     }
 
     @Test
+    fun `removing a missed meal names the leftovers slots it emptied`() {
+        val plan = FakePlanRepository().apply { removeResult = RemoveMealResult.Removed(listOf(ref(1, MealType.LUNCH))) }
+        val viewModel = viewModel(plan = plan)
+        composeRule.setContent {
+            SousTheme {
+                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel)
+            }
+        }
+
+        viewModel.onRemoveMissed(1)
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Meal removed · cleared leftovers on tomorrow’s lunch").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
     fun `eating that leaves a slot short says so in the undo snackbar`() {
         val inventory = FakeInventoryRepository()
         val plan = FakePlanRepository()
-        val fixture = PlanFixture()
-        val kitchen = FakeKitchenStateRepository().apply { state.value = fixture.kitchen() }
-        val ratings = FakeRatingRepository()
-        val days = MutableStateFlow(TODAY)
-        runBlocking {
-            for (day in -1L..1L) inventory.useSoon(TODAY.plusDays(day)).emit(UseSoonList(emptyList(), emptyList()))
-            inventory.inventory(null).emit(
-                listOf(InventoryEntry.Leftover(1, 1, "Chili", Location.FRIDGE, 2.0, TODAY.plusDays(2), false, TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), null)),
-            )
-            ratings.unratedMeals.emit(emptyList())
-        }
         var eaten = false
         inventory.onAdjust = { eaten = true; AdjustResult.Updated(it.itemId, removed = false, lowOnStock = false, actionId = "eat-1") }
         plan.uncovered = { if (eaten) listOf(PlanSlot(TODAY.plusDays(1), MealType.LUNCH, SlotKind.LEFTOVERS, 1)) else emptyList() }
-        val viewModel = TodayViewModel(
-            kitchen, SavedStateHandle(), inventory, DayTicker { days }, FakeSettingsRepository(), ratings,
-            Dispatchers.Main, plan, MutableClock(TODAY.atTime(20, 0).toInstant(ZoneOffset.UTC)), FakeDayRollover(),
+        val viewModel = viewModel(
+            inventory,
+            plan,
+            listOf(InventoryEntry.Leftover(1, 1, "Chili", Location.FRIDGE, 2.0, TODAY.plusDays(2), false, TODAY.atStartOfDay().toInstant(ZoneOffset.UTC), null)),
         )
         composeRule.setContent {
             SousTheme {
@@ -190,5 +199,24 @@ class TodayPastMealsScreenTest {
 
         composeRule.waitUntil(5_000) { viewModel.undoAction != null }
         assertEquals("Ate 1 portion of chili. Not enough left for tomorrow’s lunch.", viewModel.undoAction?.message)
+    }
+
+    /** A real Today view model over fakes, with the cards loaded and [leftovers] in stock. */
+    private fun viewModel(
+        inventory: FakeInventoryRepository = FakeInventoryRepository(),
+        plan: FakePlanRepository = FakePlanRepository(),
+        leftovers: List<InventoryEntry> = emptyList(),
+    ): TodayViewModel {
+        val ratings = FakeRatingRepository()
+        runBlocking {
+            for (day in -1L..1L) inventory.useSoon(TODAY.plusDays(day)).emit(UseSoonList(emptyList(), emptyList()))
+            inventory.inventory(null).emit(leftovers)
+            ratings.unratedMeals.emit(emptyList())
+        }
+        return TodayViewModel(
+            FakeKitchenStateRepository().apply { state.value = PlanFixture().kitchen() }, SavedStateHandle(), inventory,
+            DayTicker { MutableStateFlow(TODAY) }, FakeSettingsRepository(), ratings,
+            Dispatchers.Main, plan, MutableClock(TODAY.atTime(20, 0).toInstant(ZoneOffset.UTC)), FakeDayRollover(),
+        )
     }
 }
