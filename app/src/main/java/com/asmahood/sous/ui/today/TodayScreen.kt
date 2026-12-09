@@ -65,7 +65,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
- * Today tab home: the rating card (#44) for the newest cooked meal not yet rated, the Use soon card (#24 AC4) when something needs using soon and the Leftovers
+ * Today tab home: the Tonight card (#189) for today's planned lunch or dinner, the rating card (#44) for the newest cooked meal not yet rated, the Use soon card (#24 AC4) when something needs using soon and the Leftovers
  * card (#29 AC3) when there are leftovers, then "What can I make" for today's dinner (#29). A change
  * returned from an item opened here, or a portion eaten from the Leftovers card, is offered for undo.
  */
@@ -79,12 +79,15 @@ fun TodayScreen(
     onOpenHistory: () -> Unit = {},
     /** A suggestion's Cooked it: the Mark as cooked review of recipe [Long] at dinner portions [Int]. */
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
+    /** The Tonight card's Cooked it: the Mark as cooked review of planned meal [Long]. */
+    onCookedMeal: (Long) -> Unit = {},
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val useSoon by viewModel.useSoon.collectAsStateWithLifecycle()
     val leftovers by viewModel.leftovers.collectAsStateWithLifecycle()
     val rating by viewModel.rating.collectAsStateWithLifecycle()
+    val tonight by viewModel.tonight.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val locale = LocalConfiguration.current.locales[0]
@@ -128,6 +131,8 @@ fun TodayScreen(
         onNewRecipe = onNewRecipe,
         onOpenHistory = onOpenHistory,
         onCookedIt = onCookedIt,
+        tonight = tonight,
+        onCookedMeal = onCookedMeal,
         modifier = modifier,
     )
 }
@@ -162,6 +167,10 @@ internal fun TodayScreen(
     onOpenHistory: () -> Unit = {},
     /** A suggestion's Cooked it: recipe id and the portions it was matched at. */
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
+    /** The Tonight card; null hides it. */
+    tonight: TonightCard? = null,
+    /** The Tonight card's Cooked it: the planned meal's id. */
+    onCookedMeal: (Long) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -186,6 +195,9 @@ internal fun TodayScreen(
                 CircularProgressIndicator()
             }
             TodayUiState.NoRecipes -> Column(contentModifier) {
+                if (tonight != null) {
+                    TonightCardItem(tonight, onCookedMeal, onOpenRecipe, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+                }
                 if (rating != null) {
                     RatingCard(
                         rating,
@@ -208,7 +220,10 @@ internal fun TodayScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Cards above What can I make, the time-sensitive rating first.
+                // Cards above What can I make: tonight's meal, then the time-sensitive rating.
+                if (tonight != null) {
+                    item(key = "tonight") { TonightCardItem(tonight, onCookedMeal, onOpenRecipe) }
+                }
                 if (rating != null) {
                     item(key = "rating-${rating.mealId}") {
                         RatingCard(rating, { onRate(rating.mealId, it) }, { onDismissRating(rating.mealId) }, ratingBusy)
@@ -376,7 +391,7 @@ private fun cardDetails(card: RecipeCard): String? {
 }
 
 @Composable
-private fun CaveatLine(caveat: CardCaveat) {
+internal fun CaveatLine(caveat: CardCaveat) {
     val text = when (caveat) {
         is CardCaveat.Thaw -> stringResource(R.string.today_caveat_thaw, caveat.ingredients.joinToString(", "))
         is CardCaveat.Marinade -> {

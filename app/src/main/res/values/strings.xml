@@ -762,6 +762,10 @@
     <string name="setup_skip_hint">You can bulk add any time from the Kitchen tab.</string>
 
     <!-- Today: What can I make -->
+    <string name="today_tonight_dinner">Tonight</string>
+    <string name="today_tonight_lunch">Lunch today</string>
+    <string name="today_tonight_cooked_it">Cooked it</string>
+    <string name="today_tonight_open_recipe">Open recipe</string>
     <string name="today_what_can_i_make">What can I make</string>
     <!-- %d is the portions every suggestion is matched at. -->
     <plurals name="today_dinner_for">

@@ -7,6 +7,9 @@ import com.asmahood.sous.data.inventory.UseSoonItem
 import com.asmahood.sous.data.inventory.UseSoonList
 import com.asmahood.sous.data.inventory.UseSoonQuantity
 import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.data.kitchen.MutableClock
+import com.asmahood.sous.ui.plan.FakePlanRepository
+import java.time.ZoneOffset
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.engine.model.BaseUnit
@@ -61,7 +64,11 @@ class TodayViewModelTest {
     private val inventory = FakeInventoryRepository()
     private val settings = FakeSettingsRepository()
     private val ratings = FakeRatingRepository()
-    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher) }
+    private val plan = FakePlanRepository()
+
+    // After dinner time, so the Tonight card has no switch to wait for (its own tests cover that).
+    private val clock = MutableClock(today.atTime(20, 0).toInstant(ZoneOffset.UTC))
+    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock) }
 
     /**
      * Runs [block] with the state flows subscribed. Unless [cardsLoaded] is false, the rating, Use
@@ -171,7 +178,7 @@ class TodayViewModelTest {
 
     @Test
     fun `the switch survives a new view model`() = runTest {
-        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher).onFilter(RecipeTypeFilter.SIDES)
+        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock).onFilter(RecipeTypeFilter.SIDES)
 
         assertEquals(RecipeTypeFilter.SIDES, savedStateHandle.get<RecipeTypeFilter>(TodayViewModel.KEY_FILTER))
         repository.state.value = kitchenState(listOf(suggestion(chicken), suggestion(rice)))
@@ -548,7 +555,7 @@ class TodayViewModelTest {
         viewModel.onUndoable(usedAll)
 
         assertEquals(usedAll, viewModel.undoAction)
-        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher).undoAction)
+        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock).undoAction)
     }
 
     @Test
@@ -579,7 +586,7 @@ class TodayViewModelTest {
         viewModel.onUndoDismissed()
 
         assertNull(viewModel.undoAction)
-        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher).undoAction)
+        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock).undoAction)
     }
 
     // The rating card (#44 AC1, AC3, AC4)

@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -55,6 +57,8 @@ class TodayScreenTest {
     private val rated = mutableListOf<Pair<Long, Map<Long, Rating>>>()
     private val dismissedRatings = mutableListOf<Long>()
 
+    private val cookedMeals = mutableListOf<Long>()
+
     private fun show(
         state: TodayUiState,
         useSoon: UseSoonSummary? = null,
@@ -62,6 +66,7 @@ class TodayScreenTest {
         eatBusy: Boolean = false,
         rating: RatingCard? = null,
         ratingBusy: Boolean = false,
+        tonight: TonightCard? = null,
     ) {
         composeRule.setContent {
             SousTheme {
@@ -83,6 +88,8 @@ class TodayScreenTest {
                     onNewRecipe = { newRecipeTaps++ },
                     onOpenHistory = { historyTaps++ },
                     onCookedIt = { id, portions -> cookedIt += id to portions },
+                    tonight = tonight,
+                    onCookedMeal = { cookedMeals += it },
                 )
             }
         }
@@ -434,6 +441,113 @@ class TodayScreenTest {
         show(TodayUiState.NoRecipes, rating = chiliCard)
 
         text(R.string.today_rating_title, "Chili").assertIsDisplayed()
+        text(R.string.today_no_recipes_title).assertIsDisplayed()
+    }
+
+    // ---- Tonight card (#189) ----
+
+    private val today = java.time.LocalDate.of(2026, 12, 8)
+
+    private fun tonightCook(
+        bucket: Bucket = Bucket.READY,
+        missing: List<String> = emptyList(),
+        mealType: com.asmahood.sous.engine.model.MealType = com.asmahood.sous.engine.model.MealType.DINNER,
+        recipeId: Long? = 10,
+    ) = TonightCard.Cook(
+        slot = com.asmahood.sous.data.plan.SlotRef(today, mealType),
+        mealId = 7,
+        dishes = listOf("Garlic chicken", "Rice"),
+        recipeId = recipeId,
+        portions = 4,
+        eatsHere = 2,
+        bucket = bucket,
+        missing = missing,
+        thaw = emptyList(),
+    )
+
+    @Test
+    fun `the tonight card sits above every other card and What can I make`() {
+        show(loaded(*emptySections.toTypedArray()), summary, leftovers, rating = chiliCard, tonight = tonightCook())
+
+        val tonightTop = text(R.string.today_tonight_dinner).getUnclippedBoundsInRoot().top
+        val ratingTop = composeRule.onNodeWithText("How was", substring = true).getUnclippedBoundsInRoot().top
+        val whatTop = text(R.string.today_what_can_i_make).getUnclippedBoundsInRoot().top
+        assert(tonightTop < ratingTop) { "Tonight should be above the rating card" }
+        assert(ratingTop < whatTop) { "What can I make stays below" }
+    }
+
+    @Test
+    fun `the tonight card shows the meal, portions and bucket`() {
+        show(loaded(*emptySections.toTypedArray()), tonight = tonightCook(Bucket.ALMOST, listOf("Lemon", "Parsley")))
+
+        composeRule.onNodeWithText("Garlic chicken with Rice").assertIsDisplayed()
+        composeRule.onNodeWithText("Cooks 4 portions · 2 eaten here").assertIsDisplayed()
+        // The chip, and the Almost section's header.
+        composeRule.onAllNodesWithText(context.getString(R.string.today_section_almost)).assertCountEquals(2)
+        text(R.string.today_missing, "Lemon, Parsley").assertIsDisplayed()
+    }
+
+    @Test
+    fun `cooked it opens mark as cooked for the meal, open recipe its main`() {
+        show(loaded(*emptySections.toTypedArray()), tonight = tonightCook())
+
+        text(R.string.today_tonight_cooked_it).performClick()
+        assertEquals(listOf(7L), cookedMeals)
+
+        text(R.string.today_tonight_open_recipe).performClick()
+        assertEquals(listOf(10L), opened)
+    }
+
+    @Test
+    fun `lunch is labelled lunch`() {
+        show(loaded(*emptySections.toTypedArray()), tonight = tonightCook(mealType = com.asmahood.sous.engine.model.MealType.LUNCH))
+
+        text(R.string.today_tonight_lunch).assertIsDisplayed()
+        text(R.string.today_tonight_dinner).assertDoesNotExist()
+    }
+
+    @Test
+    fun `no recipe left means no open recipe`() {
+        show(loaded(*emptySections.toTypedArray()), tonight = tonightCook(recipeId = null))
+
+        text(R.string.today_tonight_open_recipe).assertDoesNotExist()
+        text(R.string.today_tonight_cooked_it).assertIsDisplayed()
+    }
+
+    @Test
+    fun `leftovers tonight say where they're from and can't be marked cooked`() {
+        val leftoversCard = TonightCard.Leftovers(
+            slot = com.asmahood.sous.data.plan.SlotRef(today, com.asmahood.sous.engine.model.MealType.DINNER),
+            mealId = 3,
+            dishes = listOf("Chili"),
+            recipeId = 12,
+            from = com.asmahood.sous.ui.plan.SessionRef.Slot(
+                com.asmahood.sous.data.plan.SlotRef(today.minusDays(1), com.asmahood.sous.engine.model.MealType.DINNER),
+            ),
+            portions = 2,
+        )
+        show(loaded(*emptySections.toTypedArray()), tonight = leftoversCard)
+
+        composeRule.onNodeWithText("Chili").assertIsDisplayed()
+        composeRule.onNodeWithText("From last night · 2 portions").assertIsDisplayed()
+        text(R.string.today_tonight_cooked_it).assertDoesNotExist()
+        text(R.string.today_tonight_open_recipe).performClick()
+        assertEquals(listOf(12L), opened)
+    }
+
+    @Test
+    fun `no tonight card when nothing is planned`() {
+        show(loaded(*emptySections.toTypedArray()))
+
+        text(R.string.today_tonight_dinner).assertDoesNotExist()
+        text(R.string.today_tonight_lunch).assertDoesNotExist()
+    }
+
+    @Test
+    fun `with no recipes the tonight card still shows`() {
+        show(TodayUiState.NoRecipes, tonight = tonightCook())
+
+        text(R.string.today_tonight_dinner).assertIsDisplayed()
         text(R.string.today_no_recipes_title).assertIsDisplayed()
     }
 }
