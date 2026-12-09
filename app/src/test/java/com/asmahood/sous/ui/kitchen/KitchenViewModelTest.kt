@@ -284,6 +284,14 @@ class KitchenViewModelTest {
     }
 
     @Test
+    fun `named units pluralise with the count and global units stay as written`() {
+        assertEquals("bulb", countedUnit("bulb", 1.0))
+        assertEquals("cloves", countedUnit("clove", 3.0))
+        assertEquals("cup", countedUnit("cup", 2.0))
+        assertEquals("g", countedUnit("g", 200.0))
+    }
+
+    @Test
     fun `level items show their level, and Out has no use-by`() = runWithState {
         emitAll(
             ingredient(1, "Olive oil", listOf(batch(1, level = Level.LOW, useBy = today.plusDays(30))), Location.PANTRY),

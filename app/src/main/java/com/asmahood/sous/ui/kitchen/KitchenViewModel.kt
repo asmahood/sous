@@ -19,8 +19,10 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.plan.Reservation
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
+import com.asmahood.sous.engine.units.GlobalUnit
 import com.asmahood.sous.engine.units.Plurals
 import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.engine.units.UnitNames
 import com.asmahood.sous.ui.components.UndoableAction
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -350,6 +352,10 @@ internal fun formatAmount(amount: Double, baseUnit: BaseUnit, eachUnitName: Stri
     BaseUnit.MILLILITRE -> UnitFormatter.format(amount, "ml")
     BaseUnit.EACH -> UnitFormatter.format(amount, eachUnitName?.let { Plurals.forCount(it, amount) })
 }
+
+/** [unit] as read with [amount]: a named unit pluralises ("3 bulbs"); g, cup and the other global units stay as written. */
+internal fun countedUnit(unit: String, amount: Double): String =
+    if (GlobalUnit.of(UnitNames.normalise(unit)) == null) Plurals.forCount(unit, amount) else unit
 
 internal fun useByDisplay(useBy: LocalDate?, today: LocalDate, useSoonWindowDays: Int): UseByDisplay? {
     val label = UseByLabel.of(useBy, today) ?: return null

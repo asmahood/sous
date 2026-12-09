@@ -56,7 +56,9 @@ import com.asmahood.sous.ui.kitchen.AmountUnitFields
 import com.asmahood.sous.ui.kitchen.LevelChoice
 import com.asmahood.sous.ui.kitchen.LocationChoice
 import com.asmahood.sous.ui.kitchen.UseByField
+import com.asmahood.sous.ui.kitchen.countedUnit
 import com.asmahood.sous.ui.kitchen.label
+import com.asmahood.sous.ui.kitchen.parseAmount
 import com.asmahood.sous.ui.kitchen.unitLabel
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
@@ -281,10 +283,12 @@ private fun ReviewEditor(row: BulkAddReviewRow, actions: BulkAddReviewActions, t
     }
 }
 
-/** "200 g", "6", "1 kg", or the level. */
+/** "200 g", "6", "2 bulbs", or the level. */
 @Composable
 private fun quantityText(row: BulkAddReviewRow): String = if (row.isExact) {
-    listOfNotNull(row.amount.trim().ifEmpty { "–" }, row.unit?.trim()?.ifEmpty { null }).joinToString(" ")
+    val amount = parseAmount(row.amount.trim())
+    val unit = row.unit?.trim()?.ifEmpty { null }?.let { if (amount != null) countedUnit(it, amount) else it }
+    listOfNotNull(row.amount.trim().ifEmpty { "–" }, unit).joinToString(" ")
 } else {
     stringResource(row.level.label)
 }
