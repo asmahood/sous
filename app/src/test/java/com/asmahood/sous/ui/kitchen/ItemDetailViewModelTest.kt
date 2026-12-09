@@ -40,6 +40,7 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -61,9 +62,10 @@ class ItemDetailViewModelTest {
     private val inventory = FakeInventoryRepository()
     private val catalog = FakeCatalogRepository()
     private val settings = FakeSettingsRepository()
+    private val kitchen = FakeKitchenStateRepository()
     private val savedState = SavedStateHandle(mapOf("itemId" to ITEM_ID))
     private val viewModel by lazy {
-        ItemDetailViewModel(savedState, inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC))
+        ItemDetailViewModel(savedState, inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen)
     }
     private val messages = mutableListOf<ItemDetailMessage>()
 
@@ -167,6 +169,29 @@ class ItemDetailViewModelTest {
 
         show(null)
         assertEquals(ItemDetailUiState.Gone, viewModel.uiState.value)
+    }
+
+    @Test
+    fun `an item held for planned meals lists each meal in cooking order with its amount`() = runWithState {
+        show(item(ingredient = chicken, amount = 800.0))
+        assertTrue(loaded.reserved.isEmpty())
+
+        kitchen.state.value = reservationState(
+            now,
+            listOf(
+                reservation(ITEM_ID, mealId = 2, date = today.plusDays(1), amount = 300.0, ingredientId = chicken.id),
+                reservation(ITEM_ID, mealId = 5, date = today.plusDays(3), amount = 450.0, ingredientId = chicken.id),
+                reservation(ITEM_ID + 1, mealId = 5, date = today.plusDays(3), amount = 100.0, ingredientId = chicken.id),
+            ),
+            ingredients = listOf(chicken),
+            mealNames = mapOf(5L to "Tray bake"),
+        )
+
+        val reserved = loaded.reserved
+        assertEquals(listOf("300 g", "450 g"), reserved.map { it.amount })
+        assertEquals(listOf(2L, 5L), reserved.map { it.meal.mealId })
+        assertEquals(listOf(1L, 3L), reserved.map { it.meal.daysAway })
+        assertEquals(listOf(null, "Tray bake"), reserved.map { it.meal.name })
     }
 
     @Test
@@ -859,7 +884,7 @@ class ItemDetailViewModelTest {
         viewModel.onEatSeveral()
         viewModel.onEatIncrease()
 
-        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC))
+        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen)
         val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
         show(leftoverWith(3.0))
         assertEquals(EatDialog(1.5, 3.0), (restored.uiState.value as ItemDetailUiState.Loaded).eat)
@@ -918,7 +943,7 @@ class ItemDetailViewModelTest {
         viewModel.onThrowOutAmountChange("40")
         viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
 
-        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC))
+        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen)
         val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
         show(item(ingredient = salsa, amount = 100.0))
         assertEquals(
@@ -1231,7 +1256,7 @@ class ItemDetailViewModelTest {
         viewModel.onMoveAmountChange("200")
         viewModel.onMoveUseByChange(today.plusDays(3))
 
-        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC))
+        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen)
         val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
         show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.minusDays(1)))
         assertEquals(

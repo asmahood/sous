@@ -12,9 +12,11 @@ import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.Stock
 import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.plan.Reservation
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.engine.units.UnitFormatter
@@ -44,6 +46,9 @@ import kotlinx.coroutines.launch
  * item). Above the list, how many items to use soon (#24 AC4).
  *
  * Use-by labels and the use-soon count follow the date from [DayTicker], so they move on at midnight.
+ *
+ * Ingredient rows and their batches say what planned meals hold of them (#40 AC1), from the shared
+ * kitchen state; until it first computes they say nothing.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -52,9 +57,18 @@ class KitchenViewModel @Inject constructor(
     private val inventory: InventoryRepository,
     settings: SettingsRepository,
     dayTicker: DayTicker,
+    kitchen: KitchenStateRepository,
 ) : ViewModel() {
 
     private val days = dayTicker.days()
+
+    /** Today, and each batch's reservations for planned meals (none until the kitchen state is ready). */
+    private val dayAndReservations: Flow<Pair<LocalDate, (Long) -> List<Reservation>>> = combine(
+        days,
+        kitchen.state.map { it?.simulation }.distinctUntilChanged(),
+    ) { today, simulation ->
+        today to { batchId: Long -> simulation?.reservationsOf(batchId).orEmpty() }
+    }
 
     private val selected = savedStateHandle.getStateFlow(KEY_TAB, KitchenTab.ALL.name)
         .map { name -> KitchenTab.entries.firstOrNull { it.name == name } ?: KitchenTab.ALL }
@@ -101,7 +115,7 @@ class KitchenViewModel @Inject constructor(
         days.flatMapLatest { today -> inventory.observeUseSoonCount(today) }.onStart<UseSoonCount?> { emit(null) }
 
     private val list: Flow<KitchenUiState> =
-        combine(options, loaded, settings.settings, expanded, days) { (tab, order, open), loadedList, s, expandedKeys, today ->
+        combine(options, loaded, settings.settings, expanded, dayAndReservations) { (tab, order, open), loadedList, s, expandedKeys, (today, reservations) ->
             if (loadedList.tab != tab) {
                 KitchenUiState(isLoaded = false, selected = tab, sort = order, searching = open)
             } else {
@@ -115,7 +129,7 @@ class KitchenViewModel @Inject constructor(
                         KitchenSection(
                             key = group.key,
                             header = group.header,
-                            rows = group.entries.map { it.toRow(tab, today, s.useSoonWindowDays, expandedKeys) },
+                            rows = group.entries.map { it.toRow(tab, today, s.useSoonWindowDays, expandedKeys, reservations) },
                         )
                     },
                 )
@@ -254,14 +268,22 @@ private fun InventoryEntry.useByRank(): Int = when {
     else -> 0
 }
 
-internal fun InventoryEntry.toRow(tab: KitchenTab, today: LocalDate, useSoonWindowDays: Int, expanded: Set<String>): KitchenRow {
+/** [reservations] gives a batch's reservations for planned meals, by batch id. */
+internal fun InventoryEntry.toRow(
+    tab: KitchenTab,
+    today: LocalDate,
+    useSoonWindowDays: Int,
+    expanded: Set<String>,
+    reservations: (Long) -> List<Reservation> = { emptyList() },
+): KitchenRow {
     val shownLocation = location.takeIf { tab == KitchenTab.ALL }
     return when (this) {
         is InventoryEntry.Ingredient -> {
             val key = "ingredient-$ingredientId-$location"
             val out = (stock as? Stock.AtLevel)?.level == Level.OUT
+            fun summary(of: List<InventoryBatch>) = reservedSummary(of.flatMap { reservations(it.itemId) }, today, baseUnit, eachUnitName)
             val batchRows = if (batches.size > 1) {
-                batches.map { it.toRow(this, today, useSoonWindowDays) }
+                batches.map { it.toRow(this, today, useSoonWindowDays, summary(listOf(it))) }
             } else {
                 emptyList()
             }
@@ -279,6 +301,7 @@ internal fun InventoryEntry.toRow(tab: KitchenTab, today: LocalDate, useSoonWind
                 itemId = batches.singleOrNull()?.itemId,
                 opened = batches.singleOrNull()?.openedAt != null,
                 lowOnStock = lowOnStock,
+                reserved = summary(batches),
             )
         }
         is InventoryEntry.Leftover -> KitchenRow.Leftover(
@@ -300,7 +323,7 @@ internal fun InventoryEntry.toRow(tab: KitchenTab, today: LocalDate, useSoonWind
     }
 }
 
-private fun InventoryBatch.toRow(entry: InventoryEntry.Ingredient, today: LocalDate, useSoonWindowDays: Int) = BatchRow(
+private fun InventoryBatch.toRow(entry: InventoryEntry.Ingredient, today: LocalDate, useSoonWindowDays: Int, reserved: ReservedSummary?) = BatchRow(
     itemId = itemId,
     quantity = when {
         level != null -> Quantity.AtLevel(level)
@@ -308,7 +331,17 @@ private fun InventoryBatch.toRow(entry: InventoryEntry.Ingredient, today: LocalD
     },
     useBy = if (level == Level.OUT) null else useByDisplay(useBy, today, useSoonWindowDays),
     opened = openedAt != null,
+    reserved = reserved,
 )
+
+/** [reservations] (in base unit) summed: by day for one meal, by count for several; null for none. */
+internal fun reservedSummary(reservations: List<Reservation>, today: LocalDate, baseUnit: BaseUnit, eachUnitName: String?): ReservedSummary? {
+    if (reservations.isEmpty()) return null
+    val amount = formatAmount(reservations.sumOf { it.amount }, baseUnit, eachUnitName)
+    val meals = reservations.distinctBy { it.mealId }
+    return meals.singleOrNull()?.let { ReservedSummary.OneMeal(amount, it.date, today) }
+        ?: ReservedSummary.SeveralMeals(amount, meals.size)
+}
 
 /** An amount in the ingredient's base unit as it reads: "1.5 kg", "250 ml", "6 egg" (a plain "6" without a name). */
 internal fun formatAmount(amount: Double, baseUnit: BaseUnit, eachUnitName: String?): String = when (baseUnit) {

@@ -121,6 +121,25 @@ class KitchenScreenTest {
     }
 
     @Test
+    fun `a reserved row says how much is held and for when, its batches too`() {
+        val batches = listOf(
+            BatchRow(10, Quantity.Amount("300 g"), null, opened = false, reserved = ReservedSummary.OneMeal("300 g", today.plusDays(3), today)),
+            BatchRow(11, Quantity.Amount("500 g"), null, opened = false),
+        )
+        show(
+            loaded(
+                ingredient("Chicken", quantity = Quantity.Amount("800 g"), batches = batches, expanded = true)
+                    .copy(reserved = ReservedSummary.SeveralMeals("450 g", 2)),
+                ingredient("Beef").copy(reserved = ReservedSummary.OneMeal("200 g", today.plusDays(1), today)),
+            ),
+        )
+
+        composeRule.onNodeWithText("450 g reserved for 2 meals").assertIsDisplayed()
+        composeRule.onNodeWithText("300 g reserved for Thu").assertIsDisplayed()
+        composeRule.onNodeWithText("200 g reserved for tomorrow").assertIsDisplayed()
+    }
+
+    @Test
     fun `a level item at Low reads Low as its amount, with no pill`() {
         show(loaded(ingredient("Olive oil", quantity = Quantity.AtLevel(Level.LOW), location = Location.PANTRY)))
 

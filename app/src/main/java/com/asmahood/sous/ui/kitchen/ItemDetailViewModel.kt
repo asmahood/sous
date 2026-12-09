@@ -14,6 +14,8 @@ import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.MoveResult
 import com.asmahood.sous.data.inventory.PreparedShelfLife
 import com.asmahood.sous.data.inventory.SetUseByResult
+import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DiscardReason
@@ -26,6 +28,8 @@ import com.asmahood.sous.engine.shelflife.ShelfLife
 import com.asmahood.sous.engine.shelflife.UseByEstimate
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.engine.units.UnitNames
+import com.asmahood.sous.ui.cook.ReservedUseView
+import com.asmahood.sous.ui.cook.reservedMealView
 import com.asmahood.sous.ui.navigation.ItemDetail
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
@@ -39,6 +43,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -65,6 +70,9 @@ import kotlinx.coroutines.launch
  * is no shelf life, and a warning first when it is past its use-by and going into the freezer. The
  * screen then follows the moved stock, and undoing the move returns to the item it started from.
  *
+ * What planned meals hold of it (#40 AC1) comes from the shared kitchen state: one entry per meal,
+ * in cooking order; none until the state is ready.
+ *
  * Its history (#22) lists what happened to it, newest first, from its inventory events; a batch
  * split off another also lists that batch's events from before the split.
  */
@@ -76,6 +84,7 @@ class ItemDetailViewModel @Inject constructor(
     catalog: CatalogRepository,
     settings: SettingsRepository,
     private val clock: Clock,
+    kitchen: KitchenStateRepository,
 ) : ViewModel() {
 
     /** The item shown: the route's, until opening moves the screen to the opened item. */
@@ -171,7 +180,11 @@ class ItemDetailViewModel @Inject constructor(
                 }
             }
 
-    val uiState: StateFlow<ItemDetailUiState> =
+    /** The shown item's reservations for planned meals, per meal in cooking order. */
+    private val reserved: Flow<List<ReservedUseView>> =
+        combine(itemId, kitchen.state) { id, state -> state?.let { reservedUses(it, id) }.orEmpty() }.distinctUntilChanged()
+
+    private val itemState: Flow<ItemDetailUiState> =
         combine(itemWithUnits, settings.settings, busy, dialogs, undo) { (detail, units, history), s, isBusy, (openDialog, throwOut, move, eat), done ->
             if (detail == null) {
                 ItemDetailUiState.Gone
@@ -199,6 +212,11 @@ class ItemDetailViewModel @Inject constructor(
                     history = historyEntries(history, detail.ingredient, detail.item, clock.zone),
                 )
             }
+        }
+
+    val uiState: StateFlow<ItemDetailUiState> =
+        combine(itemState, reserved) { state, uses ->
+            if (state is ItemDetailUiState.Loaded && uses.isNotEmpty()) state.copy(item = state.item.copy(reserved = uses)) else state
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), ItemDetailUiState.Loading)
 
     fun today(): LocalDate = LocalDate.now(clock)
@@ -653,6 +671,19 @@ internal fun InventoryItemDetail.moveNeedsUseBy(to: Location, today: LocalDate):
 private fun amountText(amount: Double): String {
     val rounded = Math.round(amount * 1000) / 1000.0
     return if (rounded == Math.floor(rounded)) rounded.toLong().toString() else rounded.toString()
+}
+
+/** Item [itemId]'s reservations in [state], one per planned meal, amounts in the ingredient's unit. */
+internal fun reservedUses(state: KitchenState, itemId: Long): List<ReservedUseView> {
+    val snapshot = state.snapshot
+    return state.simulation.reservationsOf(itemId).groupBy { it.mealId }.map { (mealId, list) ->
+        val first = list.first()
+        val ingredient = snapshot.ingredient(first.ingredientId)
+        ReservedUseView(
+            meal = reservedMealView(snapshot, mealId, first.date, first.mealType),
+            amount = formatAmount(list.sumOf { it.amount }, ingredient?.baseUnit ?: BaseUnit.EACH, ingredient?.eachUnitName),
+        )
+    }
 }
 
 /** The item as the screen shows it on [today]; its added and opened times are read as dates in [zone]. */

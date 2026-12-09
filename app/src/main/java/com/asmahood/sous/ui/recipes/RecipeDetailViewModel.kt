@@ -48,7 +48,9 @@ import kotlinx.coroutines.launch
  * follows the kitchen state, so statuses change as inventory does without leaving (#8 AC5).
  *
  * The lines are matched at the portions chosen with the portions control (#153), the recipe's own
- * servings until the user changes it. Scaling only changes what's shown: the saved recipe and its
+ * servings until the user changes it. Opened from a planned meal's slot ([RecipeDetail.mealId]), it
+ * starts at that meal's portions and is matched in its context: what the meal has reserved counts as
+ * available, and its lines don't say it's reserved for the meal itself (#40). Scaling only changes what's shown: the saved recipe and its
  * times never change. The choice is kept in the [SavedStateHandle], so it survives rotation and
  * process death, but opening the recipe again starts back at its own servings. The menu duplicates the recipe (the screen then opens the copy) and deletes it after
  * confirming; once it's gone the state is [RecipeDetailUiState.Gone] and the screen leaves.
@@ -62,7 +64,11 @@ class RecipeDetailViewModel @Inject constructor(
     tags: TagRepository,
 ) : ViewModel() {
 
-    private val recipeId = savedStateHandle.toRoute<RecipeDetail>().recipeId
+    private val route = savedStateHandle.toRoute<RecipeDetail>()
+    private val recipeId = route.recipeId
+
+    /** The planned meal the recipe was opened from, whose own reservations count as available. */
+    private val mealId = route.mealId
 
     /** The portions to match at; null for the recipe's own servings. */
     private val portions: StateFlow<Int?> = savedStateHandle.getStateFlow(PORTIONS_KEY, null)
@@ -77,11 +83,22 @@ class RecipeDetailViewModel @Inject constructor(
 
     private val states = kitchen.state.filterNotNull()
 
-    /** The recipe matched at [portions]; null until the kitchen state has the recipe. */
+    /**
+     * The portions shown before the user picks any: the planned meal's when opened from one still
+     * planned, else the recipe's servings; null until the kitchen state has the recipe.
+     */
+    private val defaultPortions: Flow<Int?> = states.map { state ->
+        val snapshot = state.snapshot
+        snapshot.recipe(recipeId)?.let { recipe ->
+            mealId?.let { id -> snapshot.plannedCookMeals().firstOrNull { it.meal.id == id }?.meal?.portions } ?: recipe.servings
+        }
+    }.distinctUntilChanged()
+
+    /** The recipe matched at [portions], in the planned meal's context if any; null until the kitchen state has the recipe. */
     private val match: Flow<RecipeMatch?> =
-        combine(states.map { it.snapshot.recipe(recipeId)?.servings }.distinctUntilChanged(), portions) { servings, chosen ->
-            servings?.let { chosen ?: it }
-        }.distinctUntilChanged().flatMapLatest { p -> if (p == null) flowOf(null) else kitchen.observeMatch(recipeId, p) }
+        combine(defaultPortions, portions) { default, chosen -> default?.let { chosen ?: it } }
+            .distinctUntilChanged()
+            .flatMapLatest { p -> if (p == null) flowOf(null) else kitchen.observeMatch(recipeId, p, mealId) }
 
     private val history: Flow<HistoryAt> =
         states.map {

@@ -33,7 +33,8 @@ import kotlinx.serialization.Serializable
 // Shown without the bottom bar, with close/back in the top bar. Declared up front; each is
 // wired into SousNavHost by the task that builds its screen.
 
-@Serializable data class RecipeDetail(val recipeId: Long)
+/** A recipe; opened from planned meal [mealId]'s slot, it is matched in that meal's context (#40). */
+@Serializable data class RecipeDetail(val recipeId: Long, val mealId: Long? = null)
 
 /**
  * The recipe library searched by ingredient [ingredientId] (#12 AC5): the Recipes tab's screen,

@@ -175,6 +175,40 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
+    fun `opened from its planned meal, the meal's own reservations count and its portions are the default`() {
+        // One portion of Chicken dinner tomorrow reserves 400 g of the 600 g of chicken.
+        val mealId = f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
+        f.db.openHelper.writableDatabase.execSQL("UPDATE meal SET portions = 1 WHERE id = ?", arrayOf<Any>(mealId))
+
+        val plain = viewModel()
+        withState(plain) {
+            val chicken = plain.awaitLoaded { it.lines[0].reserved.isNotEmpty() }.recipe.lines[0]
+            assertTrue(chicken.status is LineStatusView.Short)
+        }
+
+        val fromSlot = viewModel(saved = mapOf("mealId" to mealId))
+        withState(fromSlot) {
+            val recipe = fromSlot.awaitLoaded { it.portions == 1 }.recipe
+            assertEquals(LineStatusView.InStock, recipe.lines[0].status)
+            assertTrue(recipe.lines[0].reserved.isEmpty())
+
+            fromSlot.onPortionsChange(2)
+            val atTwo = fromSlot.awaitLoaded { it.portions == 2 }.recipe
+            // 800 g needed, 600 g there counting its own 400 g.
+            assertTrue(atTwo.lines[0].status is LineStatusView.Short)
+            assertTrue(atTwo.lines[0].reserved.isEmpty())
+        }
+    }
+
+    @Test
+    fun `opened from a meal that isn't planned, it starts at the recipe's servings`() {
+        val vm = viewModel(saved = mapOf("mealId" to 999L))
+        withState(vm) {
+            assertEquals(2, vm.awaitLoaded().recipe.portions)
+        }
+    }
+
+    @Test
     fun `cook history, notes, steps, suits, cuisines and tags show when there are any`() {
         runBlocking {
             f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(3), Rating.UP)

@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.kitchen
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.ui.cook.ReservedUseView
 import java.time.LocalDate
 
 /** What the item screen shows. */
@@ -258,6 +259,8 @@ data class ItemDetailView(
      * isn't low (or isn't kept stocked).
      */
     val lowOnStockMin: String? = null,
+    /** What planned meals hold of this item, per meal in cooking order (#40); empty when none do. */
+    val reserved: List<ReservedUseView> = emptyList(),
 )
 
 /** What opening an item does. */

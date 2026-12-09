@@ -48,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -78,7 +77,6 @@ import com.asmahood.sous.ui.theme.extendedColors
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
 /**
@@ -650,31 +648,6 @@ private fun levelLabel(level: Level): String = stringResource(
         Level.OUT -> R.string.level_out
     },
 )
-
-@Composable
-private fun mealTypeLower(type: MealType): String = stringResource(
-    when (type) {
-        MealType.LUNCH -> R.string.meal_type_lunch_lower
-        MealType.DINNER -> R.string.meal_type_dinner_lower
-    },
-)
-
-/**
- * A planned meal in a sentence: "Thursday’s Stew" or "tomorrow’s dinner" within the week ahead,
- * "Stew on Thu 17 Dec" further out. A meal without dishes goes by its type.
- */
-@Composable
-private fun reservedMealText(meal: ReservedMealView): String {
-    val locale = LocalConfiguration.current.locales[0]
-    val name = meal.name ?: mealTypeLower(meal.mealType)
-    val day = when (meal.daysAway) {
-        0L -> stringResource(R.string.cook_reserved_day_today)
-        1L -> stringResource(R.string.cook_reserved_day_tomorrow)
-        in 2L..6L -> meal.date.format(DateTimeFormatter.ofPattern("EEEE", locale))
-        else -> return stringResource(R.string.cook_reserved_meal_far, name, meal.date.format(DateTimeFormatter.ofPattern("EEE d MMM", locale)))
-    }
-    return stringResource(R.string.cook_reserved_meal_near, day, name)
-}
 
 /** An ingredient's name mid-sentence: "Chicken" reads "chicken", but "BBQ sauce" stays as it is. */
 internal fun sentenceName(name: String): String =

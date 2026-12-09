@@ -458,6 +458,14 @@
         <item quantity="other">%d batches</item>
     </plurals>
     <string name="kitchen_batch_opened">Opened</string>
+    <!-- Stock held for several planned meals, on a Kitchen row: "450 g reserved for 2 meals". -->
+    <plurals name="kitchen_reserved_meals">
+        <item quantity="one">%1$s reserved for %2$d meal</item>
+        <item quantity="other">%1$s reserved for %2$d meals</item>
+    </plurals>
+    <string name="item_reserved_title">Reserved for planned meals</string>
+    <!-- One planned meal's hold on an item: "300 g · Thursday’s Tray bake". -->
+    <string name="item_reserved_meal">%1$s · %2$s</string>
     <!-- A keep-stocked ingredient below its minimum; distinct from a Level item at Low. -->
     <string name="kitchen_low_on_stock">Low</string>
     <string name="kitchen_low_on_stock_description">Running low</string>

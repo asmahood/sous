@@ -13,7 +13,6 @@ import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.recipes.detailLineText
-import java.time.temporal.ChronoUnit
 
 /** [plan] as the review screen shows it. */
 internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val plan: DeductionPlan) {
@@ -80,13 +79,8 @@ internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val 
             .map { (source, amounts) -> ReservedUseView(reservedMeal(source), ingredient.amount(amounts.sum())) },
     )
 
-    private fun reservedMeal(source: AllocationSource.OtherMeal) = ReservedMealView(
-        mealId = source.mealId,
-        date = source.date,
-        daysAway = ChronoUnit.DAYS.between(snapshot.today, source.date),
-        mealType = source.mealType,
-        name = snapshot.dishesOf(source.mealId).takeIf { it.isNotEmpty() }?.joinToString(" & ") { it.recipeName },
-    )
+    private fun reservedMeal(source: AllocationSource.OtherMeal) =
+        reservedMealView(snapshot, source.mealId, source.date, source.mealType)
 
     private fun text(dish: CookDish, scaled: ScaledLine): String {
         val servings = snapshot.recipe(dish.recipeId)?.servings ?: dish.portions
