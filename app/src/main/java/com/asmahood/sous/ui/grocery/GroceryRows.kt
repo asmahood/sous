@@ -72,7 +72,10 @@ internal fun GroceryListItem.toRow(
                     amount = source.amount?.takeIf { it > 0 }?.let { formatAmount(it, ingredient.baseUnit, ingredient.eachUnitName) },
                 )
             },
-            notes = manualItems.mapNotNull { it.note },
+            notes = manualItems.mapNotNull { m ->
+                // A note that only repeats the item's recipe ("for Chickpea curry" says it already).
+                m.note?.takeUnless { note -> m.recipeId?.let { recipeNames[it] }.equals(note, ignoreCase = true) }
+            },
             recipes = manualItems.mapNotNull { m -> m.recipeId?.let { recipeNames[it] } }.distinct(),
             inCart = inCart,
             bought = bought.joined(),

@@ -70,6 +70,13 @@ class GroceryRowsTest {
     }
 
     @Test
+    fun `a note that repeats the recipe name is left out`() {
+        val r = row(ingredientItem(chicken, manualItems = listOf(manual(5, ingredientId = 1, note = "chili", recipeId = 9))), recipes = mapOf(9L to "Chili"))
+        assertEquals(emptyList<String>(), r.notes)
+        assertEquals(listOf("Chili"), r.recipes)
+    }
+
+    @Test
     fun `removal follows what the row holds`() {
         assertEquals(GroceryRemoval.DISMISS, row(ingredientItem(chicken, auto = auto(chicken))).removal)
         assertEquals(GroceryRemoval.REMOVE, row(ingredientItem(chicken, manualItems = listOf(manual(5, ingredientId = 1)))).removal)
