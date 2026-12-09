@@ -94,11 +94,13 @@ class RecipeDetailViewModel @Inject constructor(
         }
     }.distinctUntilChanged()
 
-    /** The recipe matched at [portions], in the planned meal's context if any; null until the kitchen state has the recipe. */
+    /** The portions chosen, else the default; null until the kitchen state has the recipe. */
+    private val chosenPortions: Flow<Int?> =
+        combine(defaultPortions, portions) { default, chosen -> default?.let { chosen ?: it } }.distinctUntilChanged()
+
+    /** The recipe matched at [chosenPortions], in the planned meal's context if any; null until the kitchen state has the recipe. */
     private val match: Flow<RecipeMatch?> =
-        combine(defaultPortions, portions) { default, chosen -> default?.let { chosen ?: it } }
-            .distinctUntilChanged()
-            .flatMapLatest { p -> if (p == null) flowOf(null) else kitchen.observeMatch(recipeId, p, mealId) }
+        chosenPortions.flatMapLatest { p -> if (p == null) flowOf(null) else kitchen.observeMatch(recipeId, p, mealId) }
 
     private val history: Flow<HistoryAt> =
         states.map {
@@ -111,10 +113,14 @@ class RecipeDetailViewModel @Inject constructor(
             c.map { it.name }.sortedWith(String.CASE_INSENSITIVE_ORDER) to t.map { it.name }.sortedWith(String.CASE_INSENSITIVE_ORDER)
         }
 
-    private val actions: Flow<Pair<Boolean, ConfirmDelete?>> = combine(busy, confirmDelete) { b, d -> b to d }
+    /**
+     * Busy, the Delete confirmation and the chosen portions. The portions skip the match, which runs
+     * off the main thread, so the control and Cooked it follow a tap at once (#190).
+     */
+    private val actions: Flow<Triple<Boolean, ConfirmDelete?, Int?>> = combine(busy, confirmDelete, chosenPortions, ::Triple)
 
     val uiState: StateFlow<RecipeDetailUiState> =
-        combine(recipes.observeRecipeExtras(recipeId), match, history, labels, actions) { extras, m, h, (cuisines, tagNames), (isBusy, dialog) ->
+        combine(recipes.observeRecipeExtras(recipeId), match, history, labels, actions) { extras, m, h, (cuisines, tagNames), (isBusy, dialog, chosen) ->
             when {
                 // The database is the truth for whether it exists; the kitchen state can lag a moment behind.
                 extras == null -> RecipeDetailUiState.Gone
@@ -123,6 +129,7 @@ class RecipeDetailViewModel @Inject constructor(
                     recipe = toView(m, extras, h, cuisines, tagNames),
                     busy = isBusy,
                     confirmDelete = dialog,
+                    portions = chosen ?: m.recipe.portions,
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipeDetailUiState.Loading)

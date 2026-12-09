@@ -294,6 +294,17 @@ class RecipeDetailScreenTest {
     }
 
     @Test
+    fun `the stepper and Cooked it use the chosen portions while the lines are still at the old ones`() {
+        show(RecipeDetailUiState.Loaded(recipe.copy(portions = 4), portions = 5))
+        composeRule.onNodeWithContentDescription(context.resources.getQuantityString(R.plurals.recipe_portions_value, 5, 5)).assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_portions_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_action_cooked_it)).performClick()
+
+        assertEquals(listOf("portions(6)", "cookedIt(7, 5)"), calls)
+    }
+
+    @Test
     fun `no Cooked it while Duplicate or Delete is working`() {
         show(RecipeDetailUiState.Loaded(recipe, busy = true))
         composeRule.onNodeWithText(string(R.string.recipe_action_cooked_it)).assertDoesNotExist()
