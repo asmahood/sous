@@ -52,8 +52,9 @@ sealed interface SlotUi {
     val ref: SlotRef
 
     /**
-     * Meal [mealId] ([dishes], main first) cooks [portions] here; [eatsHere] is the slot's own portions when
-     * overridden (AC5). [leftoverSlots] eat its leftovers and [unassigned] portions have no slot
+     * Meal [mealId] ([dishes], main first) cooks [portions] here, or cooked them if [cooked];
+     * [eatsHere] is the slot's own portions when overridden (AC5), or for a cooked meal the
+     * portions not kept as leftovers. [leftoverSlots] eat its leftovers and [unassigned] portions have no slot
      * (AC3). [accent] links it to its leftover slots: null when it has neither.
      */
     data class Cook(
@@ -129,7 +130,13 @@ internal fun buildWeeks(today: LocalDate, weeks: Int, entries: List<PlanEntry>, 
                 mealId = mealId,
                 dishes = mealName(entry.dishes),
                 portions = meal.portions,
-                eatsHere = entry.slot.portions,
+                eatsHere = if (meal.status == MealStatus.COOKED) {
+                    // Mark as cooked records the portions kept, and gives an unplanned cook's slot
+                    // the portions cooked, so what was eaten is the difference.
+                    meal.leftoverPortions?.let { meal.portions - it }
+                } else {
+                    entry.slot.portions
+                },
                 cooked = meal.status == MealStatus.COOKED,
                 leftoverSlots = leftoverSlotsByMeal[mealId].orEmpty(),
                 unassigned = unassignedOf(mealId),

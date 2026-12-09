@@ -90,6 +90,13 @@ class PlanScreenTest {
     }
 
     @Test
+    fun `a cooked meal says what it cooked`() {
+        show(week(0, day(0, dinner = SlotUi.Cook(ref(0, DINNER), 1, listOf("Salmon"), 4, eatsHere = 2, cooked = true, leftoverSlots = emptyList(), unassigned = 2, accent = 0))))
+
+        composeRule.onNodeWithText("Cooked 4 portions · 2 eaten here", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
     fun `shows prep on its day`() {
         show(
             week(

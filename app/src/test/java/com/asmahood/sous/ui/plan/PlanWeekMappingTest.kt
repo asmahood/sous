@@ -110,6 +110,28 @@ class PlanWeekMappingTest {
     }
 
     @Test
+    fun `a cooked meal shows what it cooked, what was eaten and its unassigned leftovers from the cook record`() {
+        // Mark as cooked off the plan: 4 cooked, 2 kept, and the slot it adds carries the 4 cooked.
+        plan.meal(1, "Salmon with rice", portions = 4, status = MealStatus.COOKED, cookedAt = TODAY.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC), leftoverPortions = 2)
+        plan.cook(1, 0, DINNER, portions = 4)
+        plan.meal(2, "Chili", portions = 6, status = MealStatus.COOKED, cookedAt = TODAY.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC), leftoverPortions = 3)
+        plan.cook(2, 0, LUNCH)
+        plan.leftovers(2, 1, LUNCH) // 1 of the 3 kept
+
+        val weeks = weeks()
+
+        val salmon = weeks.slot(0, DINNER) as SlotUi.Cook
+        assertTrue(salmon.cooked)
+        assertEquals(4, salmon.portions)
+        assertEquals(2, salmon.eatsHere)
+        assertEquals(2, salmon.unassigned)
+        val chili = weeks.slot(0, LUNCH) as SlotUi.Cook
+        assertEquals(6, chili.portions)
+        assertEquals(3, chili.eatsHere)
+        assertEquals(2, chili.unassigned)
+    }
+
+    @Test
     fun `a cooked meal on the plan is marked cooked`() {
         plan.meal(1, "Tacos", portions = 2, status = MealStatus.COOKED, cookedAt = TODAY.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC))
         plan.cook(1, 0, LUNCH)

@@ -875,7 +875,10 @@
         <item quantity="one">%d eaten here</item>
         <item quantity="other">%d eaten here</item>
     </plurals>
-    <string name="plan_cooked">Cooked</string>
+    <plurals name="plan_cooked_portions">
+        <item quantity="one">Cooked %d portion</item>
+        <item quantity="other">Cooked %d portions</item>
+    </plurals>
     <string name="plan_leftovers_to">Leftovers: %s</string>
     <plurals name="plan_unassigned">
         <item quantity="one">%d portion unassigned</item>

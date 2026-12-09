@@ -249,9 +249,9 @@ private fun SlotRow(slot: SlotUi, today: LocalDate, onSlotClick: (SlotRef) -> Un
 private fun CookContent(slot: SlotUi.Cook, today: LocalDate) {
     Text(dishesText(slot.dishes), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
     val portions = buildList {
-        add(pluralStringResource(R.plurals.plan_cooks_portions, slot.portions, slot.portions))
+        val cooks = if (slot.cooked) R.plurals.plan_cooked_portions else R.plurals.plan_cooks_portions
+        add(pluralStringResource(cooks, slot.portions, slot.portions))
         slot.eatsHere?.let { add(pluralStringResource(R.plurals.plan_eats_here, it, it)) }
-        if (slot.cooked) add(stringResource(R.string.plan_cooked))
     }
     Text(portions.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (slot.leftoverSlots.isNotEmpty()) {

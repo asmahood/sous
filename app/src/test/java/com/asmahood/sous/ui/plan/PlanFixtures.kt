@@ -41,8 +41,8 @@ class PlanFixture {
     val dishes = mutableListOf<MealDish>()
     val slots = mutableListOf<PlanSlot>()
 
-    fun meal(id: Long, vararg names: String, portions: Int = 4, status: MealStatus = MealStatus.PLANNED, cookedAt: Instant? = null, mainRecipeId: Long? = null) {
-        meals += Meal(id = id, status = status, portions = portions, cookedAt = cookedAt, createdAt = NOW)
+    fun meal(id: Long, vararg names: String, portions: Int = 4, status: MealStatus = MealStatus.PLANNED, cookedAt: Instant? = null, mainRecipeId: Long? = null, leftoverPortions: Int? = null) {
+        meals += Meal(id = id, status = status, portions = portions, leftoverPortions = leftoverPortions, cookedAt = cookedAt, createdAt = NOW)
         names.forEachIndexed { i, name ->
             dishes += MealDish(
                 id = id * 10 + i,
