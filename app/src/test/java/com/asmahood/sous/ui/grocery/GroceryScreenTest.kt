@@ -190,6 +190,24 @@ class GroceryScreenTest {
         composeRule.onNodeWithText("Reorder categories").assertIsDisplayed()
     }
 
+    @Test
+    fun `reorder categories opens the reorder screen`() {
+        var reorders = 0
+        composeRule.setContent {
+            SousTheme {
+                GroceryContent(
+                    state = loaded(),
+                    onTick = {}, onUntick = {}, onSetAmountBought = { _, _, _ -> }, onRemove = {}, onToggleMeals = {},
+                    onReorderCategories = { reorders++ },
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Reorder categories").performClick()
+        assertEquals(1, reorders)
+        composeRule.onNodeWithText("Coming soon").assertDoesNotExist()
+    }
+
     private val edits = mutableListOf<List<ManualItemEdit>>()
 
     private fun showEditable(r: GroceryRow) {

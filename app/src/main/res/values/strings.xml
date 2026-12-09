@@ -1194,6 +1194,10 @@
     <!-- Grocery list -->
     <string name="grocery_action_add_item">Add item</string>
     <string name="grocery_action_reorder_categories">Reorder categories</string>
+    <string name="grocery_category_order_hint">Drag the categories into the order you walk your store. The grocery list follows it.</string>
+    <string name="grocery_category_order_reset">Reset to default</string>
+    <string name="grocery_category_move_up">Move up</string>
+    <string name="grocery_category_move_down">Move down</string>
     <string name="grocery_action_more">More options</string>
     <string name="grocery_action_more_for">More options for %s</string>
     <string name="grocery_action_put_away">Put away</string>
