@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.today
 
+import com.asmahood.sous.data.grocery.FakeGroceryAdds
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.inventory.UseSoonList
 import com.asmahood.sous.data.kitchen.DayTicker
@@ -53,7 +54,7 @@ class TodayTonightTest {
     private val viewModel by lazy {
         TodayViewModel(
             kitchenState, SavedStateHandle(), inventory, DayTicker { days }, settings, ratings,
-            mainDispatcherRule.dispatcher, plan, clock, FakeDayRollover(),
+            mainDispatcherRule.dispatcher, plan, clock, FakeDayRollover(), FakeGroceryAdds(),
         )
     }
 

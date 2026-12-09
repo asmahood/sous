@@ -150,8 +150,8 @@ sealed interface LineStatusView {
 /** [amount] reserved for the [mealType] planned on [date]. */
 data class ReservedView(val amount: String, val date: LocalDate, val mealType: MealType)
 
-/** The detail screen's menu actions, for saying which one failed. */
-enum class RecipeMenuAction { DUPLICATE, DELETE }
+/** The detail screen's actions that can fail in the database, for saying which one did. */
+enum class RecipeMenuAction { DUPLICATE, DELETE, ADD_TO_LIST }
 
 /** One-off results of the detail screen's actions. */
 sealed interface RecipeDetailEvent {

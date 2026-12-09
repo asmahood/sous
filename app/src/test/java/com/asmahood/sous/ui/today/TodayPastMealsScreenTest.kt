@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.today
 
+import com.asmahood.sous.data.grocery.FakeGroceryAdds
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -216,7 +217,7 @@ class TodayPastMealsScreenTest {
         return TodayViewModel(
             FakeKitchenStateRepository().apply { state.value = PlanFixture().kitchen() }, SavedStateHandle(), inventory,
             DayTicker { MutableStateFlow(TODAY) }, FakeSettingsRepository(), ratings,
-            Dispatchers.Main, plan, MutableClock(TODAY.atTime(20, 0).toInstant(ZoneOffset.UTC)), FakeDayRollover(),
+            Dispatchers.Main, plan, MutableClock(TODAY.atTime(20, 0).toInstant(ZoneOffset.UTC)), FakeDayRollover(), FakeGroceryAdds(),
         )
     }
 }

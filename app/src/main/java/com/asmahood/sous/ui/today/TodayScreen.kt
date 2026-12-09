@@ -22,11 +22,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -64,6 +64,7 @@ import com.asmahood.sous.ui.plan.MoveDialog
 import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.messageText
 import com.asmahood.sous.ui.plan.slotsText
+import com.asmahood.sous.ui.recipes.GroceryAddSnackbarEffect
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonCard
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
@@ -125,6 +126,7 @@ fun TodayScreen(
                 TodayMessage.SaveFailed -> resources.getString(R.string.item_detail_msg_save_failed)
                 is TodayMessage.UndoFailed -> resources.getString(message.problem.message)
                 TodayMessage.RatingDismissed -> resources.getString(R.string.today_rating_msg_dismissed)
+                TodayMessage.GroceryFailed -> resources.getString(R.string.grocery_add_failed)
             }
             launch { snackbarHostState.showSnackbar(text) }
         }
@@ -154,6 +156,12 @@ fun TodayScreen(
         onUndo = viewModel::onUndo,
         onDismissed = viewModel::onUndoDismissed,
     )
+    GroceryAddSnackbarEffect(
+        offer = viewModel.groceryAdd.offer,
+        snackbarHostState = snackbarHostState,
+        onUndo = viewModel.groceryAdd::onUndo,
+        onDismissed = viewModel.groceryAdd::onDismissed,
+    )
     TodayScreen(
         state = state,
         useSoon = useSoon,
@@ -174,6 +182,7 @@ fun TodayScreen(
         onOpenHistory = onOpenHistory,
         onCookedIt = onCookedIt,
         onAddToPlan = onAddToPlan,
+        onAddMissingToList = viewModel::onAddMissingToList,
         tonight = tonight,
         onCookedMeal = onCookedMeal,
         onOpenMealRecipe = onOpenMealRecipe,
@@ -236,6 +245,8 @@ internal fun TodayScreen(
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     /** A suggestion's Add to plan: the recipe's id. */
     onAddToPlan: (Long) -> Unit = {},
+    /** An Almost suggestion's Add missing to list: the recipe's id. */
+    onAddMissingToList: (Long) -> Unit = {},
     /** The Tonight card; null hides it. */
     tonight: TonightCard? = null,
     /** The Tonight card's Cooked it: the planned meal's id. */
@@ -340,7 +351,7 @@ internal fun TodayScreen(
                 if (past != null && past.rolled.isNotEmpty()) {
                     item(key = "rolled") { rolledCard(Modifier) }
                 }
-                whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe, onCookedIt, onAddToPlan)
+                whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe, onCookedIt, onAddToPlan, onAddMissingToList)
             }
         }
     }
@@ -354,6 +365,7 @@ private fun LazyListScope.whatCanIMake(
     onOpenRecipe: (Long) -> Unit,
     onCookedIt: (Long, Int) -> Unit,
     onAddToPlan: (Long) -> Unit,
+    onAddMissingToList: (Long) -> Unit,
 ) {
     item(key = "what-can-i-make") {
         Column(Modifier.padding(top = 8.dp)) {
@@ -388,6 +400,7 @@ private fun LazyListScope.whatCanIMake(
                 // Cooked at the portions the suggestions are matched at: today's dinner.
                 onCookedIt = { onCookedIt(card.recipeId, state.portions) },
                 onAddToPlan = { onAddToPlan(card.recipeId) },
+                onAddMissingToList = { onAddMissingToList(card.recipeId) },
             )
         }
         if (section.canExpand) {
@@ -443,7 +456,13 @@ private fun SectionHeader(section: TodaySection) {
 }
 
 @Composable
-private fun RecipeCardItem(card: RecipeCard, onClick: () -> Unit, onCookedIt: () -> Unit, onAddToPlan: () -> Unit) {
+private fun RecipeCardItem(
+    card: RecipeCard,
+    onClick: () -> Unit,
+    onCookedIt: () -> Unit,
+    onAddToPlan: () -> Unit,
+    onAddMissingToList: () -> Unit,
+) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -471,6 +490,15 @@ private fun RecipeCardItem(card: RecipeCard, onClick: () -> Unit, onCookedIt: ()
                     )
                 }
                 card.caveats.forEach { CaveatLine(it) }
+            }
+            // An Almost recipe's two ways to get cooking (#33 AC1): add missing to the list, or plan it.
+            if (card.bucket == Bucket.ALMOST) {
+                IconButton(onClick = onAddMissingToList, modifier = Modifier.align(Alignment.CenterVertically)) {
+                    Icon(
+                        painterResource(R.drawable.ic_shopping_cart),
+                        contentDescription = stringResource(R.string.today_add_missing_card, card.name),
+                    )
+                }
             }
             IconButton(onClick = onAddToPlan, modifier = Modifier.align(Alignment.CenterVertically)) {
                 Icon(

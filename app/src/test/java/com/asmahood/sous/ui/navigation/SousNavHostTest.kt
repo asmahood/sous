@@ -10,6 +10,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.hasClickAction
@@ -313,13 +315,15 @@ class SousNavHostTest {
         val row = hasText("Garlic chicken") and hasClickAction()
         waitForNode(row)
         composeRule.onNode(row).performClick()
-        waitForNode(hasText(string(R.string.recipe_status_missing)))
+        // Matched: the garlic is missing, so it's Almost (its lines may be below the fold).
+        waitForNode(hasText(string(R.string.recipe_action_add_missing)))
         return id
     }
 
     private fun chooseFromMenu(@StringRes item: Int) {
         composeRule.onNodeWithContentDescription(string(R.string.recipe_form_more)).performClick()
-        composeRule.onNodeWithText(string(item)).performClick()
+        // The menu opens in its own window, after the screen's: Add to plan is on an Almost recipe's banner too.
+        composeRule.onAllNodesWithText(string(item)).onLast().performClick()
     }
 
     @Test
@@ -328,9 +332,10 @@ class SousNavHostTest {
 
         assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
         composeRule.onNode(hasText("Garlic chicken") and isHeading()).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.recipe_status_missing)).assertIsDisplayed()
         // The line as typed, not the catalog name.
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("1 bulb garlic"))
         composeRule.onNodeWithText("1 bulb garlic").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_status_missing)).assertIsDisplayed()
         TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
     }
 
@@ -346,7 +351,8 @@ class SousNavHostTest {
 
         // Untouched, so it closes without asking.
         composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
-        waitForNode(hasText(string(R.string.recipe_status_missing)))
+        // Matched: the garlic is missing, so it's Almost (its lines may be below the fold).
+        waitForNode(hasText(string(R.string.recipe_action_add_missing)))
         assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
 
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()

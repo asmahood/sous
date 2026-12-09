@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -92,6 +93,8 @@ class RecipeDetailScreenTest {
                         onOpenHistory = { calls += "history($it)" },
                         onCookedIt = { id, portions -> calls += "cookedIt($id, $portions)" },
                         onAddToPlan = { calls += "addToPlan($it)" },
+                        onAddMissingToList = { calls += "addMissing" },
+                        onAddLineToList = { calls += "addLine($it)" },
                     ),
                 )
             }
@@ -463,5 +466,47 @@ class RecipeDetailScreenTest {
         composeRule.onNodeWithText(string(R.string.recipe_portions_recipe, 4)).assertIsSelected()
         composeRule.onNodeWithText(string(R.string.recipe_portions_household, 4)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.recipe_portions_double, 8)).assertIsDisplayed()
+    }
+
+    // ---- Adding to the grocery list (#33 AC1, #26 AC4) -----------------------------------------------
+
+    private val almost = recipe.copy(
+        bucket = Bucket.ALMOST,
+        missingCount = 1,
+        lines = listOf(line("800 g chicken thighs", LineStatusView.InStock), line("100 ml salsa", LineStatusView.Missing)),
+    )
+
+    @Test
+    fun `an Almost recipe offers Add to plan and Add missing to list`() {
+        show(almost)
+
+        composeRule.onNodeWithText(string(R.string.recipe_action_add_missing)).assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_action_add_to_plan)).assertIsDisplayed().performClick()
+
+        assertEquals(listOf("addMissing", "addToPlan(7)"), calls)
+    }
+
+    @Test
+    fun `an Almost rub offers Add missing to list but not Add to plan`() {
+        show(almost.copy(type = RecipeType.SPICE_RUB, mainProtein = null))
+
+        composeRule.onNodeWithText(string(R.string.recipe_action_add_missing)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_action_add_to_plan)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Ready and Needs shopping recipes don't offer Add missing to list`() {
+        show(recipe)
+        composeRule.onNodeWithText(string(R.string.recipe_action_add_missing)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `each line can be added to the list`() {
+        show(almost)
+
+        scrollTo("100 ml salsa")
+        composeRule.onAllNodesWithContentDescription(string(R.string.recipe_line_add_to_list, "Catalog name"))[1].performClick()
+
+        assertEquals(listOf("addLine(1)"), calls)
     }
 }

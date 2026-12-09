@@ -93,6 +93,7 @@ class TodayScreenTest {
                     onOpenHistory = { historyTaps++ },
                     onCookedIt = { id, portions -> cookedIt += id to portions },
                     onAddToPlan = { addedToPlan += it },
+                    onAddMissingToList = { addedMissing += it },
                     tonight = tonight,
                     onCookedMeal = { cookedMeals += it },
                     onOpenMealRecipe = { id, mealId -> openedMealRecipes += id to mealId },
@@ -568,5 +569,26 @@ class TodayScreenTest {
 
         text(R.string.today_tonight_dinner).assertIsDisplayed()
         text(R.string.today_no_recipes_title).assertIsDisplayed()
+    }
+
+    private val addedMissing = mutableListOf<Long>()
+
+    @Test
+    fun `an Almost card's Add missing to list adds its recipe's missing items, not opening it`() {
+        show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, listOf(card(6, "Chili", Bucket.ALMOST, missing = listOf("beans"))), 1, false), emptySections[2]))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_add_missing_card, "Chili")).performClick()
+
+        assertEquals(listOf(6L), addedMissing)
+        assertEquals(emptyList<Long>(), opened)
+        // Add to plan stays the other way.
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_add_to_plan_card, "Chili")).assertExists()
+    }
+
+    @Test
+    fun `Ready cards don't offer Add missing to list`() {
+        show(loaded(TodaySection(Bucket.READY, listOf(card(7, "Garlic chicken", Bucket.READY)), 1, false), *emptySections.drop(1).toTypedArray()))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_add_missing_card, "Garlic chicken")).assertDoesNotExist()
     }
 }

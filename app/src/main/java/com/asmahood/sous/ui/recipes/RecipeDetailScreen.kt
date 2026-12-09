@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -32,6 +33,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -137,6 +139,7 @@ fun RecipeDetailScreen(
                     val message = when (event.action) {
                         RecipeMenuAction.DUPLICATE -> R.string.recipe_msg_duplicate_failed
                         RecipeMenuAction.DELETE -> R.string.recipe_msg_delete_failed
+                        RecipeMenuAction.ADD_TO_LIST -> R.string.grocery_add_failed
                     }
                     launch { snackbarHostState.showSnackbar(resources.getString(message)) }
                 }
@@ -154,6 +157,12 @@ fun RecipeDetailScreen(
             planned = null
         }
     }
+    GroceryAddSnackbarEffect(
+        offer = viewModel.groceryAdd.offer,
+        snackbarHostState = snackbarHostState,
+        onUndo = viewModel.groceryAdd::onUndo,
+        onDismissed = viewModel.groceryAdd::onDismissed,
+    )
     RecipeDetailScreen(
         state = state,
         actions = RecipeDetailActions(
@@ -167,6 +176,8 @@ fun RecipeDetailScreen(
             onOpenHistory = onOpenHistory,
             onCookedIt = onCookedIt,
             onAddToPlan = onAddToPlan,
+            onAddMissingToList = viewModel::onAddMissingToList,
+            onAddLineToList = viewModel::onAddLineToList,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -189,6 +200,10 @@ internal data class RecipeDetailActions(
     val onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     /** Add to plan: the day and slot picker for this recipe. */
     val onAddToPlan: (Long) -> Unit = {},
+    /** An Almost recipe's Add missing to list. */
+    val onAddMissingToList: () -> Unit = {},
+    /** A line's add to list: the line's index. */
+    val onAddLineToList: (Int) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -240,7 +255,7 @@ internal fun RecipeDetailScreen(
                         enabled = enabled,
                         // Rubs and marinades are planned with a main, not on their own.
                         onAddToPlan = loaded?.recipe
-                            ?.takeIf { it.type == RecipeType.MAIN || it.type == RecipeType.SIDE }
+                            ?.takeIf { it.type.plannable }
                             ?.let { recipe -> { actions.onAddToPlan(recipe.id) } },
                         actions = actions,
                     )
@@ -254,7 +269,7 @@ internal fun RecipeDetailScreen(
             }
             return@Scaffold
         }
-        RecipeDetailContent(loaded.recipe, loaded.portions, actions.onPortionsChange, actions.onOpenHistory, Modifier.padding(innerPadding))
+        RecipeDetailContent(loaded.recipe, loaded.portions, actions, Modifier.padding(innerPadding))
     }
 }
 
@@ -331,8 +346,7 @@ internal fun DeleteRecipeDialog(dialog: ConfirmDelete, onConfirm: () -> Unit, on
 private fun RecipeDetailContent(
     recipe: RecipeDetailView,
     portions: Int,
-    onPortionsChange: (Int) -> Unit,
-    onOpenHistory: (Long) -> Unit,
+    actions: RecipeDetailActions,
     modifier: Modifier = Modifier,
 ) {
     var showAllCooks by rememberSaveable(recipe.id) { mutableStateOf(false) }
@@ -349,15 +363,23 @@ private fun RecipeDetailContent(
                 portions = portions,
                 servings = recipe.servings,
                 household = recipe.householdPortions,
-                onPortionsChange = onPortionsChange,
+                onPortionsChange = actions.onPortionsChange,
             )
         }
-        item(key = "readiness") { ReadinessBanner(recipe) }
+        item(key = "readiness") {
+            ReadinessBanner(
+                recipe,
+                onAddToPlan = { actions.onAddToPlan(recipe.id) }.takeIf { recipe.type.plannable },
+                onAddMissingToList = actions.onAddMissingToList,
+            )
+        }
         if (recipe.lastCooked != null || recipe.notes.isNotEmpty()) {
             item(key = "history") { History(recipe) }
         }
         item(key = "ingredients") { SectionTitle(stringResource(R.string.recipe_detail_ingredients)) }
-        itemsIndexed(recipe.lines, key = { index, _ -> "line$index" }) { _, line -> IngredientLine(line, recipe.today) }
+        itemsIndexed(recipe.lines, key = { index, _ -> "line$index" }) { index, line ->
+            IngredientLine(line, recipe.today, onAddToList = { actions.onAddLineToList(index) })
+        }
         if (recipe.steps.isNotEmpty()) {
             item(key = "steps") { SectionTitle(stringResource(R.string.recipe_detail_steps)) }
             itemsIndexed(recipe.steps, key = { index, _ -> "step$index" }) { index, step -> Step(index + 1, step) }
@@ -366,7 +388,7 @@ private fun RecipeDetailContent(
             recipe.cookHistory,
             showAll = showAllCooks,
             onToggleShowAll = { showAllCooks = !showAllCooks },
-            onOpenHistory = { onOpenHistory(recipe.id) },
+            onOpenHistory = { actions.onOpenHistory(recipe.id) },
         )
     }
 }
@@ -581,8 +603,15 @@ internal fun PortionsControl(portions: Int, servings: Int, household: Int, onPor
     }
 }
 
+/** Rubs and marinades are planned with a main, not on their own. */
+private val RecipeType.plannable: Boolean get() = this == RecipeType.MAIN || this == RecipeType.SIDE
+
+/**
+ * How the recipe stands. An Almost recipe offers its two ways to get cooking (#33 AC1): Add to plan
+ * ([onAddToPlan], when it can be planned on its own) and Add missing to list.
+ */
 @Composable
-private fun ReadinessBanner(recipe: RecipeDetailView) {
+private fun ReadinessBanner(recipe: RecipeDetailView, onAddToPlan: (() -> Unit)?, onAddMissingToList: () -> Unit) {
     val extended = MaterialTheme.extendedColors
     val (container, content) = when (recipe.bucket) {
         Bucket.READY -> extended.ready.colorContainer to extended.ready.onColorContainer
@@ -602,6 +631,21 @@ private fun ReadinessBanner(recipe: RecipeDetailView) {
             }
             recipe.caveats.forEach { caveat ->
                 Text(caveatText(caveat), style = MaterialTheme.typography.bodyMedium)
+            }
+            if (recipe.bucket == Bucket.ALMOST) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    onAddToPlan?.let {
+                        OutlinedButton(onClick = it, colors = ButtonDefaults.outlinedButtonColors(contentColor = content)) {
+                            Text(stringResource(R.string.recipe_action_add_to_plan))
+                        }
+                    }
+                    Button(
+                        onClick = onAddMissingToList,
+                        colors = ButtonDefaults.buttonColors(containerColor = content, contentColor = container),
+                    ) {
+                        Text(stringResource(R.string.recipe_action_add_missing))
+                    }
+                }
             }
         }
     }
@@ -681,10 +725,24 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun IngredientLine(line: DetailLine, today: LocalDate) {
+private fun IngredientLine(line: DetailLine, today: LocalDate, onAddToList: () -> Unit) {
+    Row(verticalAlignment = Alignment.Top) {
+        IngredientLineText(line, today, Modifier.weight(1f))
+        IconButton(onClick = onAddToList) {
+            Icon(
+                painterResource(R.drawable.ic_playlist_add),
+                contentDescription = stringResource(R.string.recipe_line_add_to_list, line.ingredientName),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun IngredientLineText(line: DetailLine, today: LocalDate, modifier: Modifier) {
     val (statusText, tone) = statusOf(line.status)
     val color = if (line.optional) MaterialTheme.colorScheme.onSurfaceVariant else tone.color()
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(line.text, style = MaterialTheme.typography.bodyLarge)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(

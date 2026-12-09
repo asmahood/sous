@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.asmahood.sous.data.grocery.GroceryAdds
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.recipe.RecipeExtras
 import com.asmahood.sous.data.recipe.RecipeRepository
@@ -55,6 +56,11 @@ import kotlinx.coroutines.launch
  * times never change. The choice is kept in the [SavedStateHandle], so it survives rotation and
  * process death, but opening the recipe again starts back at its own servings. The menu duplicates the recipe (the screen then opens the copy) and deletes it after
  * confirming; once it's gone the state is [RecipeDetailUiState.Gone] and the screen leaves.
+ *
+ * An Almost recipe's Add missing to list (#33 AC2) puts what each missing or short line still needs,
+ * at the chosen portions, on the grocery list as manual items for the recipe; a line's own button
+ * (#26 AC4) puts that whole line there. Adding again replaces the recipe's item for the ingredient
+ * rather than adding another, and the snackbar offers Undo ([groceryAdd]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -63,6 +69,7 @@ class RecipeDetailViewModel @Inject constructor(
     private val recipes: RecipeRepository,
     kitchen: KitchenStateRepository,
     tags: TagRepository,
+    private val groceryAdds: GroceryAdds,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<RecipeDetail>()
@@ -81,6 +88,15 @@ class RecipeDetailViewModel @Inject constructor(
 
     /** Duplicate's copy to open, and failures for a snackbar. */
     val events: Flow<RecipeDetailEvent> = _events.receiveAsFlow()
+
+    /** The latest add to the grocery list and its Undo. */
+    val groceryAdd = GroceryAddUndo(groceryAdds, viewModelScope) {
+        _events.send(RecipeDetailEvent.Failed(RecipeMenuAction.ADD_TO_LIST))
+    }
+
+    /** The match the screen shows now, for adding to the grocery list what it shows. */
+    @Volatile
+    private var shownMatch: RecipeMatch? = null
 
     private val states = kitchen.state.filterNotNull()
 
@@ -154,6 +170,27 @@ class RecipeDetailViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Add missing to list: what each missing or short required line still needs, at the portions
+     * shown, goes on the grocery list for this recipe (#33 AC2-AC3).
+     */
+    fun onAddMissingToList() {
+        val match = shownMatch ?: return
+        val needs = GroceryShortfall.of(match)
+        if (needs.isEmpty()) return
+        val name = match.recipe.recipe.name
+        groceryAdd.add({ GroceryAddMessage.Missing(name, it.count) }) { groceryAdds.addForRecipe(recipeId, name, needs) }
+    }
+
+    /** A line's add to list: line [index] as shown, all of it, goes on the grocery list for this recipe (#26 AC4). */
+    fun onAddLineToList(index: Int) {
+        val match = shownMatch ?: return
+        val line = match.lines.getOrNull(index) ?: return
+        val need = GroceryShortfall.ofLine(line)
+        val name = match.recipe.recipe.name
+        groceryAdd.add({ GroceryAddMessage.Added(line.ingredient.name) }) { groceryAdds.addForRecipe(recipeId, name, listOf(need)) }
+    }
+
     /** Add to plan planned [added] (Add meal returned here): says so in a snackbar. */
     fun onMealAdded(added: MealAdded) {
         viewModelScope.launch { _events.send(RecipeDetailEvent.Planned(added)) }
@@ -208,6 +245,7 @@ class RecipeDetailViewModel @Inject constructor(
         cuisines: List<String>,
         tagNames: List<String>,
     ): RecipeDetailView {
+        shownMatch = match
         val recipe = match.recipe.recipe
         val history = at.history
         return RecipeDetailView(

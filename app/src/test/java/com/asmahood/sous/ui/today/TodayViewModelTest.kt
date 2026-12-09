@@ -1,5 +1,15 @@
 package com.asmahood.sous.ui.today
 
+import com.asmahood.sous.engine.score.ScoredRecipe
+import com.asmahood.sous.ui.recipes.GroceryAddMessage
+import com.asmahood.sous.engine.snapshot.RecipeLine
+import com.asmahood.sous.engine.snapshot.LineAmount
+import com.asmahood.sous.engine.scaling.ScaledLine
+import com.asmahood.sous.engine.model.RecipeIngredient
+import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.match.LineMatch
+import com.asmahood.sous.data.grocery.GroceryNeed
+import com.asmahood.sous.data.grocery.FakeGroceryAdds
 import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.inventory.UseSoonCount
@@ -66,10 +76,11 @@ class TodayViewModelTest {
     private val ratings = FakeRatingRepository()
     private val plan = FakePlanRepository()
     private val rollover = FakeDayRollover()
+    private val groceryAdds = FakeGroceryAdds()
 
     // After dinner time, so the Tonight card has no switch to wait for (its own tests cover that).
     private val clock = MutableClock(today.atTime(20, 0).toInstant(ZoneOffset.UTC))
-    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover) }
+    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds) }
 
     /**
      * Runs [block] with the state flows subscribed. Unless [cardsLoaded] is false, the rating, Use
@@ -179,7 +190,7 @@ class TodayViewModelTest {
 
     @Test
     fun `the switch survives a new view model`() = runTest {
-        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover).onFilter(RecipeTypeFilter.SIDES)
+        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds).onFilter(RecipeTypeFilter.SIDES)
 
         assertEquals(RecipeTypeFilter.SIDES, savedStateHandle.get<RecipeTypeFilter>(TodayViewModel.KEY_FILTER))
         repository.state.value = kitchenState(listOf(suggestion(chicken), suggestion(rice)))
@@ -556,7 +567,7 @@ class TodayViewModelTest {
         viewModel.onUndoable(usedAll)
 
         assertEquals(usedAll, viewModel.undoAction)
-        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover).undoAction)
+        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds).undoAction)
     }
 
     @Test
@@ -587,7 +598,7 @@ class TodayViewModelTest {
         viewModel.onUndoDismissed()
 
         assertNull(viewModel.undoAction)
-        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover).undoAction)
+        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds).undoAction)
     }
 
     // The rating card (#44 AC1, AC3, AC4)
@@ -705,5 +716,61 @@ class TodayViewModelTest {
         assertEquals(listOf(7L to mapOf<Long, Rating?>(70L to Rating.UP)), ratings.rated)
         assertTrue(ratings.dismissed.isEmpty())
         assertFalse(viewModel.ratingBusy)
+    }
+
+    // ---- Add missing to list (#33) -----------------------------------------------------------------
+
+    /** Chili, Almost: 800 g of kidney beans missing at the 4 portions suggestions are matched at. */
+    private fun almostChili(): ScoredRecipe {
+        val beans = ingredient(20, "Kidney beans")
+        val line = RecipeLine(
+            RecipeIngredient(recipeId = 6, position = 0, originalText = "400 g kidney beans", ingredientId = 20, amount = 400.0, unit = "g"),
+            beans,
+            LineAmount.Base(400.0, BaseUnit.GRAM),
+        )
+        val needed = LineAmount.Base(800.0, BaseUnit.GRAM)
+        val scaled = ScaledLine(line, 800.0, "g", "800 g", approximate = false, base = needed, exactBase = needed)
+        val base = suggestion(recipe(6, "Chili"), Bucket.ALMOST, missing = listOf(beans))
+        return base.copy(match = base.match.copy(lines = listOf(LineMatch(scaled, LineStatus.Missing, false, false, emptyList()))))
+    }
+
+    @Test
+    fun `an Almost card's Add missing to list puts what it needs on the list, offered for undo`() = runWithState {
+        repository.state.value = kitchenState(listOf(almostChili()))
+
+        viewModel.onAddMissingToList(6)
+
+        assertEquals(
+            listOf(FakeGroceryAdds.RecipeAdd(6, "Chili", listOf(GroceryNeed(20, 800.0, "g")))),
+            groceryAdds.recipeAdds,
+        )
+        val offer = viewModel.groceryAdd.offer!!
+        assertEquals(GroceryAddMessage.Missing("Chili", 1), offer.message)
+
+        viewModel.groceryAdd.onUndo(offer.id)
+
+        assertEquals(listOf(offer.add), groceryAdds.undone)
+        assertNull(viewModel.groceryAdd.offer)
+    }
+
+    @Test
+    fun `Add missing to list for a recipe no longer suggested does nothing`() = runWithState {
+        repository.state.value = kitchenState(listOf(almostChili()))
+
+        viewModel.onAddMissingToList(99)
+
+        assertTrue(groceryAdds.recipeAdds.isEmpty())
+        assertNull(viewModel.groceryAdd.offer)
+    }
+
+    @Test
+    fun `a failed Add missing to list says so`() = runWithState {
+        repository.state.value = kitchenState(listOf(almostChili()))
+        groceryAdds.failing = true
+
+        viewModel.onAddMissingToList(6)
+
+        assertEquals(TodayMessage.GroceryFailed, viewModel.messages.first())
+        assertNull(viewModel.groceryAdd.offer)
     }
 }
