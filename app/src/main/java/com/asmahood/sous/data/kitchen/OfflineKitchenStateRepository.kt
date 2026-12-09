@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * [KitchenStateRepository] over Room. A write to any table the snapshot reads
- * ([KitchenStateDao.TABLES]), a settings change or a new local day triggers a
+ * ([KitchenStateDao.TABLES]), a change to a setting the engine reads or a new local day triggers a
  * recompute; bursts within [DEBOUNCE] become one, but the first trigger of a
  * collection computes at once so a cold start doesn't wait. Each recompute reads every
  * table in one transaction and runs the engine on [dispatcher]; a newer
@@ -61,7 +61,8 @@ class OfflineKitchenStateRepository @Inject constructor(
     override val state: StateFlow<KitchenState?> =
         combine(
             db.invalidationTracker.createFlow(*KitchenStateDao.TABLES),
-            settingsRepository.settings,
+            // Only settings the engine reads: a grocery category reorder, say, mustn't recompute.
+            settingsRepository.settings.distinctUntilChanged { old, new -> old.toKitchenSettings() == new.toKitchenSettings() },
             ticker.days(),
         ) { _, settings, _ -> settings }
             .debounceAfterFirst(DEBOUNCE)

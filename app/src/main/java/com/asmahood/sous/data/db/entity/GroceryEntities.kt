@@ -89,3 +89,31 @@ data class GroceryDismissalEntity(
     @ColumnInfo(name = "dismissed_level") val dismissedLevel: Level?,
     @ColumnInfo(name = "dismissed_at") val dismissedAt: Instant,
 )
+
+/**
+ * "Buy the original instead" (#25 AC4): buy [ingredientId] for planned meal
+ * [mealId] even though a substitute covers it. Goes with its meal or ingredient.
+ */
+@Entity(
+    tableName = "grocery_buy_original",
+    primaryKeys = ["meal_id", "ingredient_id"],
+    foreignKeys = [
+        ForeignKey(
+            entity = MealEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["meal_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = IngredientEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["ingredient_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index(value = ["ingredient_id"])],
+)
+data class GroceryBuyOriginalEntity(
+    @ColumnInfo(name = "meal_id") val mealId: Long,
+    @ColumnInfo(name = "ingredient_id") val ingredientId: Long,
+)

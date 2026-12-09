@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.asmahood.sous.data.db.Converters
 import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.db.entity.GroceryBuyOriginalEntity
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.InventoryItem
@@ -25,7 +26,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Migrating a version 1 database: nothing is lost, and events no longer lose their item when it is deleted. */
+/**
+ * Migrating older databases. From version 1: nothing is lost, and events no longer lose their item
+ * when it is deleted. From version 2: every row survives and the buy-original table is added.
+ */
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
 
@@ -94,8 +98,8 @@ class MigrationTest {
     }
 
     /** Every row of [table] by id, as column name to value. */
-    private fun SupportSQLiteDatabase.rows(table: String): List<Map<String, Any?>> =
-        query("SELECT * FROM $table ORDER BY id").use { cursor ->
+    private fun SupportSQLiteDatabase.rows(table: String, orderBy: String = "id"): List<Map<String, Any?>> =
+        query("SELECT * FROM $table ORDER BY $orderBy").use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
                     add(
@@ -180,6 +184,136 @@ class MigrationTest {
         assertEquals(DiscardReason.SPOILED, discard.discardReason)
         assertEquals(deletedSnapshot, discard.itemSnapshot)
         assertEquals(listOf(1L, 3L), db.inventoryEventDao().getForItem(1).map { it.id })
+    }
+
+    // ---- Version 2 to 3 ----
+
+    /** Every table version 2 has rows in, by rowid (plan slots and dismissals have no id column). */
+    private val v2Tables = listOf(
+        "category", "ingredient", "recipe", "recipe_ingredient", "meal", "meal_dish", "plan_slot",
+        "inventory_item", "inventory_event", "grocery_manual_item", "grocery_cart_entry", "grocery_dismissal",
+    )
+
+    /** Creates a populated version 2 database and returns each table's rows, as [rows] reads them. */
+    private fun createVersion2(): Map<String, List<Map<String, Any?>>> =
+        helper.createDatabase(TEST_DB, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO category (id, name, sort_order, default_tracking_mode, default_base_unit, default_location) " +
+                    "VALUES (1, 'Produce', 1, 'EXACT', 'GRAM', 'FRIDGE'), (2, 'Pantry', 2, 'LEVEL', 'GRAM', 'PANTRY')",
+            )
+            db.execSQL(
+                "INSERT INTO ingredient (id, name, category_id, tracking_mode, base_unit, usual_location, never_expires, " +
+                    "shelf_life_source, user_modified) VALUES " +
+                    "(1, 'Chicken thigh', 1, 'EXACT', 'GRAM', 'FRIDGE', 0, 'FOODKEEPER', 0), " +
+                    "(2, 'Paprika', 2, 'LEVEL', 'GRAM', 'PANTRY', 1, 'FOODKEEPER', 0), " +
+                    "(3, 'Salsa', 2, 'EXACT', 'MILLILITRE', 'PANTRY', 0, 'FOODKEEPER', 1)",
+            )
+            db.execSQL(
+                "INSERT INTO recipe (id, name, type, servings, freezes_well, seasoning, source, created_at, updated_at) " +
+                    "VALUES (1, 'Tray bake', 'MAIN', 4, 1, 'NONE', 'MANUAL', 1000, 2000)",
+            )
+            db.execSQL(
+                "INSERT INTO recipe_ingredient (id, recipe_id, position, original_text, ingredient_id, amount, unit, optional) " +
+                    "VALUES (1, 1, 0, '800 g chicken thighs', 1, 800.0, 'g', 0), (2, 1, 1, 'paprika', 2, NULL, NULL, 0), " +
+                    "(3, 1, 2, '100 ml salsa', 3, 100.0, 'ml', 1)",
+            )
+            db.execSQL(
+                "INSERT INTO meal (id, status, portions, leftover_portions, cooked_at, rating_dismissed, created_at) VALUES " +
+                    "(1, 'COOKED', 4, 2.0, 5000, 0, 1000), (2, 'PLANNED', 2, NULL, NULL, 0, 6000)",
+            )
+            db.execSQL(
+                "INSERT INTO meal_dish (id, meal_id, recipe_id, recipe_name, role, rating, rated_at) VALUES " +
+                    "(1, 1, 1, 'Tray bake', 'MAIN', 'LOVED', 7000), (2, 2, 1, 'Tray bake', 'MAIN', NULL, NULL)",
+            )
+            db.execSQL(
+                "INSERT INTO plan_slot (date, meal_type, kind, meal_id, portions, consumed_at) VALUES " +
+                    "(20790, 'DINNER', 'COOK', 1, NULL, NULL), (20791, 'LUNCH', 'LEFTOVER', 1, 1, 8000), " +
+                    "(20792, 'DINNER', 'COOK', 2, 3, NULL), (20793, 'DINNER', 'SKIP', NULL, NULL, NULL)",
+            )
+            db.execSQL(
+                "INSERT INTO inventory_item (id, kind, ingredient_id, location, amount, use_by, use_by_user_set, added_at) " +
+                    "VALUES (1, 'INGREDIENT', 1, 'FRIDGE', 300.0, 20795, 0, 1000)",
+            )
+            db.execSQL(
+                "INSERT INTO inventory_item (id, kind, ingredient_id, location, level, use_by_user_set, added_at, opened_at) " +
+                    "VALUES (2, 'INGREDIENT', 2, 'PANTRY', 'LOW', 0, 1000, 3000)",
+            )
+            db.execSQL(
+                "INSERT INTO inventory_item (id, kind, meal_id, name, location, amount, use_by, use_by_user_set, added_at) " +
+                    "VALUES (3, 'LEFTOVER', 1, 'Tray bake', 'FRIDGE', 2.0, 20793, 0, 5000)",
+            )
+            event(db, id = 1, type = EventType.ADD, itemId = 1, extra = "amount_delta = 300.0, location_to = 'FRIDGE'")
+            event(db, id = 2, type = EventType.ADD, itemId = 2, extra = "level_after = 'LOW', location_to = 'PANTRY'")
+            db.execSQL(
+                "INSERT INTO grocery_manual_item (id, ingredient_id, text, amount, unit, note, recipe_id, created_at) VALUES " +
+                    "(1, 1, NULL, 1.0, 'kg', 'thighs', 1, 9000), (2, NULL, 'Paper towels', 2.0, 'roll', NULL, NULL, 9100)",
+            )
+            db.execSQL(
+                "INSERT INTO grocery_cart_entry (id, ingredient_id, manual_item_id, amount_bought, unit, ticked_at) VALUES " +
+                    "(1, 3, NULL, 250.0, 'ml', 9200), (2, NULL, 2, NULL, NULL, 9300)",
+            )
+            db.execSQL(
+                "INSERT INTO grocery_dismissal (ingredient_id, dismissed_shortfall, dismissed_level, dismissed_at) VALUES " +
+                    "(1, 500.0, NULL, 9400), (2, NULL, 'LOW', 9500)",
+            )
+            v2Tables.associateWith { db.rows(it, orderBy = "rowid") }
+        }
+
+    @Test
+    fun `every row of a populated version 2 database survives the migration to version 3`() {
+        val before = createVersion2()
+
+        helper.runMigrationsAndValidate(TEST_DB, 3, true, MIGRATION_2_3).use { db ->
+            val counts = mapOf(
+                "category" to 2L, "ingredient" to 3L, "recipe" to 1L, "recipe_ingredient" to 3L, "meal" to 2L,
+                "meal_dish" to 2L, "plan_slot" to 4L, "inventory_item" to 3L, "inventory_event" to 2L,
+                "grocery_manual_item" to 2L, "grocery_cart_entry" to 2L, "grocery_dismissal" to 2L,
+            )
+            assertEquals(counts.keys, v2Tables.toSet())
+            for ((table, count) in counts) {
+                assertEquals("rows in $table", count, db.long("SELECT COUNT(*) FROM $table"))
+                assertEquals("$table changed", before.getValue(table), db.rows(table, orderBy = "rowid"))
+            }
+            assertEquals(0L, db.long("SELECT COUNT(*) FROM grocery_buy_original"))
+        }
+    }
+
+    @Test
+    fun `after the migration to version 3 buy-original rows go with their meal or ingredient`() {
+        createVersion2()
+
+        helper.runMigrationsAndValidate(TEST_DB, 3, true, MIGRATION_2_3).use { db ->
+            db.execSQL("PRAGMA foreign_keys = ON")
+            // A meal and an ingredient nothing else refers to, so they can be deleted.
+            db.execSQL("INSERT INTO meal (id, status, portions, rating_dismissed, created_at) VALUES (3, 'PLANNED', 2, 0, 0)")
+            db.execSQL(
+                "INSERT INTO ingredient (id, name, category_id, tracking_mode, base_unit, usual_location, never_expires, " +
+                    "shelf_life_source, user_modified) VALUES (4, 'Lime', 1, 'EXACT', 'EACH', 'FRIDGE', 0, 'FOODKEEPER', 0)",
+            )
+            db.execSQL("INSERT INTO grocery_buy_original (meal_id, ingredient_id) VALUES (2, 1), (2, 4), (3, 1)")
+
+            db.execSQL("DELETE FROM meal WHERE id = 3")
+            assertEquals(2L, db.long("SELECT COUNT(*) FROM grocery_buy_original"))
+            db.execSQL("DELETE FROM ingredient WHERE id = 4")
+            assertEquals(1L, db.long("SELECT COUNT(*) FROM grocery_buy_original WHERE meal_id = 2 AND ingredient_id = 1"))
+            assertEquals(1L, db.long("SELECT COUNT(*) FROM grocery_buy_original"))
+        }
+    }
+
+    @Test
+    fun `the app opens a migrated version 2 database`() = runTest {
+        createVersion2()
+
+        val db = SousDatabase.build(context, TEST_DB)
+        helper.closeWhenFinished(db)
+
+        val overlays = db.groceryDao().loadOverlays()
+        assertEquals(listOf("Paper towels"), overlays.manualItems.mapNotNull { it.text })
+        assertEquals(listOf(250.0), overlays.cartEntries.mapNotNull { it.amountBought })
+        assertEquals(Level.LOW, overlays.dismissals.single { it.ingredientId == 2L }.dismissedLevel)
+        assertEquals(300.0, db.inventoryItemDao().getById(1)?.amount)
+        db.groceryDao().insertBuyOriginal(GroceryBuyOriginalEntity(mealId = 2, ingredientId = 1))
+        assertEquals(1, db.groceryDao().loadOverlays().buyOriginal.size)
     }
 
     private companion object {

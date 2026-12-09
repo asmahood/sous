@@ -141,6 +141,13 @@ class OfflineSettingsRepository @Inject constructor(
         set(Keys.APPLIED_SEED_VERSION, version)
     }
 
+    override suspend fun setGroceryCategoryOrder(categoryIds: List<Long>) {
+        val ids = categoryIds.distinct()
+        dataStore.edit {
+            if (ids.isEmpty()) it.remove(Keys.GROCERY_CATEGORY_ORDER) else it[Keys.GROCERY_CATEGORY_ORDER] = ids.joinToString(",")
+        }
+    }
+
     private suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         dataStore.edit { it[key] = value }
     }
@@ -166,6 +173,9 @@ class OfflineSettingsRepository @Inject constructor(
         val SETUP_COMPLETED = booleanPreferencesKey("setup_completed")
         val REMEMBERED_COOK_NIGHTS = stringSetPreferencesKey("remembered_cook_nights")
         val APPLIED_SEED_VERSION = intPreferencesKey("applied_seed_version")
+
+        /** Comma-separated category ids: a string set would lose the order. */
+        val GROCERY_CATEGORY_ORDER = stringPreferencesKey("grocery_category_order")
     }
 
     private companion object {
@@ -208,7 +218,11 @@ class OfflineSettingsRepository @Inject constructor(
             rememberedCookNights =
                 this[Keys.REMEMBERED_COOK_NIGHTS]?.toEnumSet() ?: DEFAULTS.rememberedCookNights,
             appliedSeedVersion = this[Keys.APPLIED_SEED_VERSION] ?: DEFAULTS.appliedSeedVersion,
+            groceryCategoryOrder = this[Keys.GROCERY_CATEGORY_ORDER]?.toIdList() ?: DEFAULTS.groceryCategoryOrder,
         )
+
+        /** Ids in order; parts that aren't ids are dropped, and repeats after the first. */
+        fun String.toIdList(): List<Long> = split(',').mapNotNull { it.trim().toLongOrNull() }.distinct()
 
         fun encodeCookLimit(minutes: Int?): Int {
             require(minutes == null || minutes >= 1) {
