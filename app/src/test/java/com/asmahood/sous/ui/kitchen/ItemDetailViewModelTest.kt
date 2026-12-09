@@ -207,7 +207,7 @@ class ItemDetailViewModelTest {
                 name = "Canned tomatoes",
                 isLeftover = false,
                 location = Location.PANTRY,
-                quantity = Quantity.Amount("3 can"),
+                quantity = Quantity.Amount("3 cans"),
                 portions = null,
                 addedOn = today.minusDays(3),
                 openedOn = null,
@@ -244,7 +244,7 @@ class ItemDetailViewModelTest {
     fun `the minimum of a counted ingredient reads in its unit`() = runWithState {
         show(item(ingredient = cans.copy(keepStockedMin = 6.0), amount = 2.0).copy(lowOnStock = true))
 
-        assertEquals("6 can", loaded.lowOnStockMin)
+        assertEquals("6 cans", loaded.lowOnStockMin)
     }
 
     @Test
@@ -1525,7 +1525,7 @@ class ItemDetailViewModelTest {
     fun `the history follows the item when opening moves the screen to the opened part`() = runWithState {
         show(item(amount = 3.0))
         history(own(event(EventType.ADD, delta = 3.0, to = Location.PANTRY)))
-        assertEquals(listOf("Added 3 can to the pantry"), historyLines)
+        assertEquals(listOf("Added 3 cans to the pantry"), historyLines)
 
         inventory.onMarkOpened = { _, _ -> MarkOpenedResult.Opened(NEW_ID, today.plusDays(5), Location.FRIDGE, FakeInventoryRepository.ACTION_ID) }
         show(item(id = NEW_ID, amount = 1.0, location = Location.FRIDGE, opened = true), id = NEW_ID)

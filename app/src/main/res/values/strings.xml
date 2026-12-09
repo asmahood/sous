@@ -1087,6 +1087,21 @@
     <string name="plan_draft_session_changed">That session has changed, so nothing was done</string>
     <string name="plan_draft_failed">Couldn’t update the draft. Try again.</string>
     <string name="plan_draft_accept_failed">Couldn’t add the week to your plan. Try again.</string>
+    <string name="plan_draft_sides">Sides</string>
+    <string name="plan_draft_add_side">Add side</string>
+    <string name="plan_draft_remove_side">Remove %s</string>
+    <string name="plan_draft_change_leftovers">Change leftovers</string>
+    <string name="plan_draft_assign_leftovers">Assign leftovers</string>
+    <string name="plan_draft_sides_title">Add a side to %s</string>
+    <string name="plan_draft_no_sides">No sides to suggest. Add side recipes to see them here.</string>
+    <string name="plan_draft_same_cuisine">Same cuisine</string>
+    <plurals name="plan_draft_add_sides">
+        <item quantity="one">Add %d side</item>
+        <item quantity="other">Add %d sides</item>
+    </plurals>
+    <string name="plan_draft_leftovers_title">Leftovers of %s</string>
+    <string name="plan_draft_leftovers_save">Save</string>
+    <string name="plan_draft_leftovers_none">Nothing assigned</string>
     <string name="add_to_plan_title">Add %s to plan</string>
     <string name="slot_picker_leftovers">Leftovers: %s</string>
     <string name="recipe_action_add_to_plan">Add to plan</string>

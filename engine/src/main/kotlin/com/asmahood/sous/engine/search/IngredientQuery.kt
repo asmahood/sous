@@ -1,5 +1,6 @@
 package com.asmahood.sous.engine.search
 
+import com.asmahood.sous.engine.units.Plurals
 import java.text.Normalizer
 import java.util.Locale
 
@@ -74,44 +75,17 @@ class IngredientQuery private constructor(
                 .toCollection(LinkedHashSet())
         }
 
-        /** English singular for common ingredient plurals; other words come back unchanged. */
-        fun singular(word: String): String {
-            IRREGULAR_SINGULAR[word]?.let { return it }
-            if (word.length <= 3 || word in INVARIANT) return word
-            return when {
-                word.endsWith("ies") && word.length > 4 -> word.dropLast(3) + "y"
-                word.endsWith("oes") -> word.dropLast(2)
-                ES_ENDINGS.any { word.endsWith(it) } -> word.dropLast(2)
-                word.endsWith("s") && !KEEP_S_ENDINGS.any { word.endsWith(it) } -> word.dropLast(1)
-                else -> word
-            }
-        }
+        /**
+         * English singular for common ingredient plurals ([Plurals.singular]);
+         * words of three letters or fewer stay as typed, so a short prefix
+         * isn't cut down to an even shorter one.
+         */
+        fun singular(word: String): String = if (word.length <= 3) word else Plurals.singular(word)
 
-        /** English plural of a singular [word]. */
-        fun plural(word: String): String {
-            IRREGULAR_PLURAL[word]?.let { return it }
-            if (word in INVARIANT) return word
-            return when {
-                word.length > 1 && word.endsWith("y") && word[word.length - 2] !in VOWELS ->
-                    word.dropLast(1) + "ies"
-                ES_ENDINGS.any { word.endsWith(it.dropLast(2)) } -> word + "es"
-                else -> word + "s"
-            }
-        }
+        /** English plural of a singular [word] ([Plurals.plural]). */
+        fun plural(word: String): String = Plurals.plural(word)
 
         private val COMBINING_MARKS = Regex("\\p{Mn}+")
         private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
-        private const val VOWELS = "aeiou"
-        private val ES_ENDINGS = listOf("ches", "shes", "sses", "xes", "zes")
-        private val KEEP_S_ENDINGS = listOf("ss", "us")
-        private val INVARIANT = setOf("molasses", "series", "species", "swiss")
-        private val IRREGULAR_PLURAL = mapOf(
-            "leaf" to "leaves",
-            "loaf" to "loaves",
-            "half" to "halves",
-            "calf" to "calves",
-            "knife" to "knives",
-        )
-        private val IRREGULAR_SINGULAR = IRREGULAR_PLURAL.entries.associate { (s, p) -> p to s }
     }
 }

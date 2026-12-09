@@ -3,9 +3,13 @@ package com.asmahood.sous.ui.week
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.data.plan.LeftoverAssignment
 import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.SLOT_REF_ORDER
+import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.week.AcceptResult
 import com.asmahood.sous.data.week.DraftEditResult
+import com.asmahood.sous.data.week.DraftLeftoversResult
 import com.asmahood.sous.data.week.PlanMyWeekRepository
 import com.asmahood.sous.data.week.WeekDraft
 import com.asmahood.sous.ui.plan.WeekAccepted
@@ -22,10 +26,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What a draft action did, once each. */
@@ -41,12 +45,16 @@ sealed interface PlanWeekDraftEvent {
 
     /** Accepting failed; the draft is kept. */
     data object AcceptFailed : PlanWeekDraftEvent
+
+    /** Saving where the leftovers go was refused for [refusal]; the draft is as it was. */
+    data class LeftoversRefused(val refusal: DraftLeftoversResult) : PlanWeekDraftEvent
 }
 
 /**
  * The Plan my week draft (#37 AC2, AC6, AC7, AC9): the shared draft by day, with what the plan
- * already holds on its days. I can swap, lock or remove a session and Regenerate the unlocked ones,
- * one action at a time; Accept writes the draft into the plan and [discard] drops it.
+ * already holds on its days. I can swap, lock or remove a session, add or take off its sides,
+ * change where its leftovers go, and Regenerate the unlocked ones, one action at a time; Accept
+ * writes the draft into the plan and [discard] drops it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -58,6 +66,12 @@ class PlanWeekDraftViewModel @Inject constructor(
 
     private val busy = MutableStateFlow(false)
     private val edited = MutableStateFlow(false)
+
+    /** The Add side sheet, while it's open. */
+    private val sides = MutableStateFlow<SidesInput?>(null)
+
+    /** The leftover slots view, while it's open. */
+    private val leftoverEdit = MutableStateFlow<LeftoversInput?>(null)
 
     /** Set as the draft is accepted or discarded: its clearing then isn't shown as [PlanWeekDraftUiState.Gone]. */
     private val closing = MutableStateFlow(false)
@@ -86,7 +100,9 @@ class PlanWeekDraftViewModel @Inject constructor(
                         val draft = shown.draft
                         val from = draft.dates.minOrNull() ?: today
                         val to = draft.dates.maxOrNull() ?: today
-                        plan.observeSlots(from, to).map { entries -> buildDraftReady(draft, entries, today) }
+                        combine(plan.observeSlots(from, to), sides, leftoverEdit) { entries, sides, leftovers ->
+                            buildDraftReady(draft, entries, today).withOverlays(draft, today, sides, leftovers)
+                        }
                     }
                 }
             }
@@ -103,6 +119,146 @@ class PlanWeekDraftViewModel @Inject constructor(
 
     /** Removes the session on [date]: its dinner and leftover slots become gaps. */
     fun remove(date: LocalDate) = edit { planMyWeek.remove(date) }
+
+    /** Takes side [recipeId] off the session on [date]. */
+    fun removeSide(date: LocalDate, recipeId: Long) = edit { planMyWeek.removeSide(date, recipeId) }
+
+    // ---- Add a side ----
+
+    /** Opens the Add side sheet for the session on [date] and loads its suggestions. */
+    fun openSides(date: LocalDate) {
+        if (busy.value) return
+        val input = SidesInput(date)
+        sides.value = input
+        viewModelScope.launch {
+            try {
+                val options = planMyWeek.sideSuggestions(date).map {
+                    SideOptionUi(it.recipe.id, it.recipe.name, it.scored.match.bucket, it.scored.match.missingCount, it.sharesCuisine)
+                }
+                sides.update { if (it === input) it.copy(loading = false, options = options) else it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                sides.compareAndSet(input, null)
+                _events.send(PlanWeekDraftEvent.Failed)
+            }
+        }
+    }
+
+    /** Ticks or unticks suggested side [recipeId]. */
+    fun toggleSide(recipeId: Long) = sides.update { input ->
+        if (input == null || input.loading || input.options.none { it.recipeId == recipeId }) {
+            input
+        } else {
+            input.copy(picked = if (recipeId in input.picked) input.picked - recipeId else input.picked + recipeId)
+        }
+    }
+
+    fun dismissSides() {
+        sides.value = null
+    }
+
+    /** Adds the ticked sides, best first, and closes the sheet; stops at the first one refused. */
+    fun addSides() {
+        val input = sides.value ?: return
+        val picked = input.options.filter { it.recipeId in input.picked }.map { it.recipeId }
+        if (input.loading || picked.isEmpty() || busy.value) return
+        sides.value = null
+        edit {
+            var result: DraftEditResult = DraftEditResult.NoDraft
+            for (recipeId in picked) {
+                result = planMyWeek.addSide(input.date, recipeId)
+                if (result !is DraftEditResult.Updated) break
+                edited.value = true
+            }
+            result
+        }
+    }
+
+    // ---- Leftovers ----
+
+    /** Opens where the leftovers of the session on [date] go, ticked as they are now. */
+    fun openLeftovers(date: LocalDate) {
+        if (busy.value) return
+        val session = planMyWeek.draft.value?.session(date) ?: return
+        leftoverEdit.value = LeftoversInput(date, session.leftovers.mapTo(HashSet()) { SlotRef(it.date, it.mealType) })
+    }
+
+    /** Ticks or unticks [ref]; a row that can't be toggled is ignored. */
+    fun toggleLeftover(ref: SlotRef) {
+        val row = (uiState.value as? PlanWeekDraftUiState.Ready)?.leftoverPick?.rows?.firstOrNull { it.ref == ref } ?: return
+        if (!row.enabled) return
+        leftoverEdit.update { input ->
+            input?.copy(ticked = if (row.checked) input.ticked - ref else input.ticked + ref)
+        }
+    }
+
+    fun dismissLeftovers() {
+        leftoverEdit.value = null
+    }
+
+    /**
+     * Saves the ticked slots: takes the session's leftovers out of the unticked ones, then assigns
+     * the newly ticked ones. If that's refused, the slots taken out are put back as they were and
+     * [PlanWeekDraftEvent.LeftoversRefused] is sent, keeping the view open.
+     */
+    fun saveLeftovers() {
+        val pick = (uiState.value as? PlanWeekDraftUiState.Ready)?.leftoverPick ?: return
+        val session = planMyWeek.draft.value?.session(pick.date) ?: return
+        if (!pick.canSave || !busy.compareAndSet(expect = false, update = true)) return
+        val ticked = pick.ticked
+        val removed = session.leftovers.filter { SlotRef(it.date, it.mealType) !in ticked }
+        val added = ticked - pick.current
+        viewModelScope.launch {
+            val unassigned = mutableListOf<LeftoverAssignment>()
+            try {
+                for (slot in removed) {
+                    val ref = SlotRef(slot.date, slot.mealType)
+                    when (planMyWeek.unassignLeftovers(ref)) {
+                        is DraftEditResult.Updated -> unassigned += LeftoverAssignment(ref, slot.portions)
+                        DraftEditResult.NoDraft -> return@launch
+                        else -> {
+                            restore(pick.date, unassigned)
+                            _events.send(PlanWeekDraftEvent.SessionChanged)
+                            return@launch
+                        }
+                    }
+                }
+                if (added.isNotEmpty()) {
+                    val assignments = added.sortedWith(SLOT_REF_ORDER).map { LeftoverAssignment(it) }
+                    when (val result = planMyWeek.assignLeftovers(pick.date, assignments)) {
+                        is DraftLeftoversResult.Assigned -> Unit
+                        DraftLeftoversResult.NoDraft -> return@launch
+                        is DraftLeftoversResult.NoSession -> {
+                            leftoverEdit.value = null
+                            _events.send(PlanWeekDraftEvent.SessionChanged)
+                            return@launch
+                        }
+                        else -> {
+                            restore(pick.date, unassigned)
+                            _events.send(PlanWeekDraftEvent.LeftoversRefused(result))
+                            return@launch
+                        }
+                    }
+                }
+                leftoverEdit.value = null
+                edited.value = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (unassigned.isNotEmpty()) edited.value = true
+                _events.send(PlanWeekDraftEvent.Failed)
+            } finally {
+                busy.value = false
+            }
+        }
+    }
+
+    /** Puts back [slots] taken out of the session on [date]'s leftovers by a save that was refused. */
+    private suspend fun restore(date: LocalDate, slots: List<LeftoverAssignment>) {
+        if (slots.isEmpty()) return
+        if (planMyWeek.assignLeftovers(date, slots) !is DraftLeftoversResult.Assigned) edited.value = true
+    }
 
     /** Re-plans the unlocked sessions. */
     fun regenerate() = edit { planMyWeek.regenerate() }
@@ -163,6 +319,32 @@ class PlanWeekDraftViewModel @Inject constructor(
             }
         }
     }
+
+    /** The Add side sheet's input: the session's [date], its suggestions once loaded, the [picked] ones. */
+    private data class SidesInput(
+        val date: LocalDate,
+        val loading: Boolean = true,
+        val options: List<SideOptionUi> = emptyList(),
+        val picked: Set<Long> = emptySet(),
+    )
+
+    /** The leftover slots view's input: the session's [date] and the [ticked] slots. */
+    private data class LeftoversInput(val date: LocalDate, val ticked: Set<SlotRef>)
+
+    /** The open sheets on top of the draft; one whose session is gone isn't shown. */
+    private fun PlanWeekDraftUiState.Ready.withOverlays(
+        draft: WeekDraft,
+        today: LocalDate,
+        sides: SidesInput?,
+        leftovers: LeftoversInput?,
+    ) = copy(
+        sidePicker = sides?.let { input ->
+            session(input.date)?.let { SidePickerUi(input.date, it.name, input.loading, input.options, input.picked) }
+        },
+        leftoverPick = leftovers?.let { input ->
+            draft.session(input.date)?.let { buildDraftLeftoverPick(draft, it, today, input.ticked) }
+        },
+    )
 
     private sealed interface Shown {
         data object Loading : Shown

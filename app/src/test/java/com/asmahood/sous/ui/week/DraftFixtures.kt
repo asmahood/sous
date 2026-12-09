@@ -64,10 +64,11 @@ internal fun candidate(
     missing: List<Ingredient> = emptyList(),
     leftovers: List<LeftoverSlot> = emptyList(),
     clashes: List<VarietyClash> = emptyList(),
+    keepDays: Int? = null,
 ) = SessionCandidate(
     scored = ScoredRecipe(
         RecipeMatch(
-            recipe = ScaledRecipe(Recipe(id = id, name = name, type = RecipeType.MAIN, servings = 4, source = RecipeSource.MANUAL, createdAt = NOW, updatedAt = NOW), portions, portions / 4.0, emptyList()),
+            recipe = ScaledRecipe(Recipe(id = id, name = name, type = RecipeType.MAIN, servings = 4, leftoversKeepDays = keepDays, source = RecipeSource.MANUAL, createdAt = NOW, updatedAt = NOW), portions, portions / 4.0, emptyList()),
             lines = emptyList(),
             missing = missing,
             bucket = bucket,
@@ -79,6 +80,9 @@ internal fun candidate(
     leftovers = LeftoverFill(leftovers, 0),
     clashes = clashes,
 )
+
+internal fun side(id: Long, name: String, keepDays: Int? = null) =
+    Recipe(id = id, name = name, type = RecipeType.SIDE, servings = 4, leftoversKeepDays = keepDays, source = RecipeSource.MANUAL, createdAt = NOW, updatedAt = NOW)
 
 internal val coriander = ingredient(10, "Coriander")
 internal val spinach = ingredient(11, "Spinach")

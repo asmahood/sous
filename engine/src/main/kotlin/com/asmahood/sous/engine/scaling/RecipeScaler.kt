@@ -5,6 +5,7 @@ import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.RecipeLine
 import com.asmahood.sous.engine.units.GlobalUnit
+import com.asmahood.sous.engine.units.Plurals
 import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.engine.units.UnitNames
@@ -83,7 +84,7 @@ object RecipeScaler {
         val rounds = countUnit != null && factor != 1.0
         val shown = if (rounds) wholeAtLeast(exact) else exact
         val display = if (countUnit != null) {
-            UnitFormatter.format(shown, countUnit.takeIf { it != UnitConverter.PLAIN_COUNT_UNIT }?.let { plural(it, shown) })
+            UnitFormatter.format(shown, countUnit.takeIf { it != UnitConverter.PLAIN_COUNT_UNIT }?.let { Plurals.forCount(it, shown) })
         } else {
             UnitFormatter.format(shown, unit)
         }
@@ -117,23 +118,5 @@ object RecipeScaler {
     private fun scaledBase(amount: LineAmount, by: Double): LineAmount = when (amount) {
         is LineAmount.Base -> amount.copy(amount = amount.amount * by)
         LineAmount.ToTaste, is LineAmount.Unconverted -> amount
-    }
-
-    private val pluralOfIrregular: Map<String, String> =
-        UnitNames.irregularPlurals.entries.associate { (plural, singular) -> singular to plural }
-    private val esEnding = Regex("(ch|sh|ss|x)$")
-    private val consonantY = Regex("[^aeiou]y$")
-
-    /** The singular count [unit] as read with [amount]: "clove", "cloves". */
-    internal fun plural(unit: String, amount: Double): String {
-        if (amount <= 1) return unit
-        val words = unit.split(' ')
-        val last = words.last()
-        val plural = pluralOfIrregular[last] ?: when {
-            esEnding.containsMatchIn(last) -> last + "es"
-            consonantY.containsMatchIn(last) -> last.dropLast(1) + "ies"
-            else -> last + "s"
-        }
-        return (words.dropLast(1) + plural).joinToString(" ")
     }
 }
