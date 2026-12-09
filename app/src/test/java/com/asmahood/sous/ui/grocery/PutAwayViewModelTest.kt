@@ -120,6 +120,21 @@ class PutAwayViewModelTest {
     }
 
     @Test
+    fun `a plain count of an each ingredient is its each unit, not a unit to pick`() {
+        repository.draft = PutAwayDraft(
+            today = TODAY,
+            rows = listOf(PutAwayDraft.ingredientRow(0, eggs, 6.0, null, emptyList(), offList = false, today = TODAY)),
+            cartEntryIds = setOf(1),
+            manualItemIds = emptySet(),
+        )
+        run {
+            assertEquals("6", amount(0).text)
+            assertEquals("egg", amount(0).unit)
+            assertNull(row(0).problem)
+        }
+    }
+
+    @Test
     fun `a row needed after its fridge use-by suggests the freezer`() = run {
         val suggestion = checkNotNull(row(0).freezerSuggestion)
         assertEquals(curry, suggestion.meal)

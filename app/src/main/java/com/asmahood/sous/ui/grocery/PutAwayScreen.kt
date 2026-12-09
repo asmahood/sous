@@ -314,7 +314,7 @@ private fun PutAwayRowCard(row: PutAwayRowUi, today: LocalDate, actions: PutAway
                 )
             }
             LocationChoice(selected = row.location, onSelect = { actions.onLocationChange(row.key, it) })
-            UseByLine(row, onPickUseBy = onPickUseBy, onReset = { actions.onResetUseBy(row.key) })
+            UseByLine(row, today, onPickUseBy = onPickUseBy, onReset = { actions.onResetUseBy(row.key) })
             row.thaw?.let { thaw ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(
@@ -381,7 +381,7 @@ private fun FreezerBanner(suggestion: FreezerSuggestion, today: LocalDate, onFre
 }
 
 @Composable
-private fun UseByLine(row: PutAwayRowUi, onPickUseBy: () -> Unit, onReset: () -> Unit) {
+private fun UseByLine(row: PutAwayRowUi, today: LocalDate, onPickUseBy: () -> Unit, onReset: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             when {
@@ -404,7 +404,7 @@ private fun UseByLine(row: PutAwayRowUi, onPickUseBy: () -> Unit, onReset: () ->
                         Icon(painterResource(R.drawable.ic_calendar_month), contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(
                             if (useBy != null) {
-                                stringResource(R.string.put_away_use_by, fullDate(useBy))
+                                stringResource(R.string.put_away_use_by, fullDate(useBy, today))
                             } else {
                                 stringResource(R.string.put_away_set_use_by)
                             },
@@ -475,10 +475,12 @@ private fun dayText(date: LocalDate, today: LocalDate): String {
     }
 }
 
-/** "Thu 10 Dec". */
+/** "Thu 10 Dec", with the year when it isn't [today]'s ("Tue 5 Oct 2027"). */
 @Composable
-private fun fullDate(date: LocalDate): String =
-    date.format(DateTimeFormatter.ofPattern("EEE d MMM", LocalConfiguration.current.locales[0]))
+private fun fullDate(date: LocalDate, today: LocalDate): String {
+    val pattern = if (date.year == today.year) "EEE d MMM" else "EEE d MMM yyyy"
+    return date.format(DateTimeFormatter.ofPattern(pattern, LocalConfiguration.current.locales[0]))
+}
 
 @PreviewLightDark
 @Composable

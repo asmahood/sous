@@ -15,8 +15,12 @@ import com.asmahood.sous.data.grocery.PutAwayQuantity
 import com.asmahood.sous.data.grocery.PutAwayRepository
 import com.asmahood.sous.data.grocery.PutAwayResult
 import com.asmahood.sous.data.grocery.PutAwayRow
+import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByEstimate
+import com.asmahood.sous.engine.units.ConversionResult
+import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.engine.units.UnitNames
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
@@ -28,6 +32,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.util.UUID
+import kotlin.math.abs
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -288,16 +293,34 @@ class PutAwayViewModel @Inject constructor(
         val quantity = row.quantity as? PutAwayQuantity.Amount ?: return null
         val detail = catalog.observeIngredient(row.ingredient.id).first()
         val ingredient = detail?.ingredient ?: row.ingredient
+        val units = detail?.units.orEmpty()
         val choices = detail?.let { addItemUnits(it.ingredient, it.units) } ?: listOf(baseUnitName(row.ingredient))
-        val known = quantity.amount == null && quantity.unit == null
-        val index = choices.indexOfFirst { UnitNames.normalise(it) == UnitNames.normalise(quantity.unit) }
+        val unit = when {
+            // Nothing known yet: the default unit, nothing to fix.
+            quantity.amount == null && quantity.unit == null -> choices.firstOrNull()
+            else -> matchingChoice(quantity.unit, choices, ingredient, units)
+        }
         return AmountEdit(
             text = quantity.amount?.let(::amountText).orEmpty(),
-            unit = if (index >= 0) choices[index] else choices.firstOrNull(),
+            unit = unit ?: choices.firstOrNull(),
             choices = choices,
             baseUnitName = baseUnitName(ingredient),
-            pickUnit = index < 0 && !known,
+            pickUnit = unit == null && choices.isNotEmpty(),
         )
+    }
+
+    /**
+     * The choice [unit] is entered as: the same unit by name, else one that converts the same way
+     * (a plain count of peppers is the "pepper" unit); null when the ingredient can't take [unit].
+     */
+    private fun matchingChoice(unit: String?, choices: List<String?>, ingredient: Ingredient, units: List<IngredientUnit>): String? {
+        val byName = choices.indexOfFirst { UnitNames.normalise(it) == UnitNames.normalise(unit) }
+        if (byName >= 0) return choices[byName]
+        val factor = (UnitConverter.toBase(1.0, unit, ingredient, units) as? ConversionResult.Converted)?.amount ?: return null
+        return choices.firstOrNull { choice ->
+            val converted = UnitConverter.toBase(1.0, choice, ingredient, units) as? ConversionResult.Converted
+            converted != null && abs(converted.amount - factor) < FACTOR_TOLERANCE
+        }
     }
 
     private fun render() {
@@ -338,6 +361,7 @@ class PutAwayViewModel @Inject constructor(
 
     private companion object {
         const val MAX_AMOUNT_LENGTH = 9
+        const val FACTOR_TOLERANCE = 1e-9
 
         /** An amount as the field starts with it: "1.5", "250", "0.33". */
         fun amountText(amount: Double): String =

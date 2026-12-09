@@ -86,6 +86,13 @@ class PutAwayScreenTest {
     }
 
     @Test
+    fun `a use-by in another year shows the year`() {
+        show(loaded(row(0, "Stewing beef", location = Location.FREEZER, useBy = TODAY.plusDays(300))))
+
+        composeRule.onNodeWithText("Use by Tue 5 Oct 2027").assertIsDisplayed()
+    }
+
+    @Test
     fun `a level row shows Full and a never-expiring one no use-by`() {
         show(loaded(row(0, "Paprika", amount = PutAwayAmountUi.Full, location = Location.PANTRY, useBy = null, neverExpires = true)))
 
