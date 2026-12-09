@@ -26,6 +26,8 @@ import com.asmahood.sous.data.tag.OfflineTagRepository
 import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.data.setup.OfflineSetupRepository
 import com.asmahood.sous.data.setup.SetupRepository
+import com.asmahood.sous.data.week.OfflinePlanMyWeekRepository
+import com.asmahood.sous.data.week.PlanMyWeekRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -74,4 +76,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindSetupRepository(impl: OfflineSetupRepository): SetupRepository
+
+    @Binds
+    abstract fun bindPlanMyWeekRepository(impl: OfflinePlanMyWeekRepository): PlanMyWeekRepository
 }

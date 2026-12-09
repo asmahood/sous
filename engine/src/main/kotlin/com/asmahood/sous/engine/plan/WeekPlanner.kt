@@ -50,12 +50,16 @@ data class WeekPlanRequest(
     }
 }
 
-/** A session kept as is: [recipeId] cooked for dinner on [date] for [portions], with its [leftovers]. */
+/**
+ * A session kept as is: [recipeId] cooked for dinner on [date] for [portions],
+ * with its [leftovers] and [sides] (recipe ids), which reserve their stock too.
+ */
 data class FixedSession(
     val date: LocalDate,
     val recipeId: Long,
     val portions: Int,
     val leftovers: List<LeftoverSlot>,
+    val sides: List<Long> = emptyList(),
 )
 
 /** How a cook dinner's session came about. */
@@ -87,8 +91,9 @@ data class SessionCandidate(
 ) {
     val recipe: Recipe get() = scored.match.recipe.recipe
 
-    /** This candidate kept as is for dinner on [date]: to lock it, or to swap it in. */
-    fun toFixed(date: LocalDate): FixedSession = FixedSession(date, recipe.id, portions, leftovers.slots)
+    /** This candidate kept as is for dinner on [date], with [sides]: to lock it, or to swap it in. */
+    fun toFixed(date: LocalDate, sides: List<Long> = emptyList()): FixedSession =
+        FixedSession(date, recipe.id, portions, leftovers.slots, sides)
 }
 
 /**
@@ -182,7 +187,8 @@ object WeekPlanner {
                 date = fixed.date,
                 mealType = MealType.DINNER,
                 portions = fixed.portions,
-                dishes = listOf(ProposedDish(fixed.recipeId, DishRole.MAIN)),
+                dishes = listOf(ProposedDish(fixed.recipeId, DishRole.MAIN)) +
+                    fixed.sides.map { ProposedDish(it, DishRole.SIDE) },
                 leftovers = fixed.leftovers,
             )
             val added = working.withProposedMeal(proposed)
@@ -236,6 +242,16 @@ object WeekPlanner {
         }
         return WeekProposal(withAlternatives, gaps(working, request.dates))
     }
+
+    /**
+     * How [recipe] as the main cooked for dinner on [date] repeats the mains on
+     * its neighbouring cook days on [plan]'s plan (#37 AC5), by the variety rule
+     * the planner uses (see [VarietyClash]): to refresh a draft's warnings after
+     * an edit, with the draft's meals added to [plan] ([withProposedMeal]).
+     * Meals cooked on [date] itself never count. Empty when it fits.
+     */
+    fun clashes(plan: KitchenSnapshot, date: LocalDate, recipe: Recipe): List<VarietyClash> =
+        Variety(plan).around(plan, date).clashesOf(recipe)
 
     /** The [session]'s next-best candidates after its pick, with their clashes with its final [neighbours]. */
     private fun alternatives(session: SessionProposal, neighbours: Variety.Neighbours): List<SessionCandidate> {

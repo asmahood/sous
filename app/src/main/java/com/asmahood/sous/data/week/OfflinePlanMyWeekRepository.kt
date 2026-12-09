@@ -1,0 +1,182 @@
+package com.asmahood.sous.data.week
+
+import androidx.room.withTransaction
+import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.db.entity.MealDishEntity
+import com.asmahood.sous.data.db.entity.MealEntity
+import com.asmahood.sous.data.db.entity.PlanSlotEntity
+import com.asmahood.sous.data.db.entity.RecipeEntity
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.plan.LeftoverAssignment
+import com.asmahood.sous.data.plan.SLOT_REF_ORDER
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.settings.SettingsRepository
+import com.asmahood.sous.di.DefaultDispatcher
+import com.asmahood.sous.engine.compose.SideSuggestion
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.SlotKind
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * [PlanMyWeekRepository] over the shared kitchen state and the Room database. A singleton, so
+ * the setup and draft screens share one draft; the draft lives in memory only.
+ */
+@Singleton
+class OfflinePlanMyWeekRepository @Inject constructor(
+    private val db: SousDatabase,
+    private val clock: Clock,
+    private val settingsRepository: SettingsRepository,
+    private val kitchenStateRepository: KitchenStateRepository,
+    @DefaultDispatcher private val dispatcher: CoroutineDispatcher,
+) : PlanMyWeekRepository {
+
+    private val planDao = db.planDao()
+    private val mutex = Mutex()
+    private val current = MutableStateFlow<WeekDraft?>(null)
+
+    override val draft: StateFlow<WeekDraft?> = current.asStateFlow()
+
+    override suspend fun defaultSetup(): WeekSetup {
+        val today = LocalDate.now(clock)
+        val dates = (0L until WEEK_DAYS).map { today.plusDays(it) }.toSet()
+        val remembered = settingsRepository.settings.first().rememberedCookNights.ifEmpty { DayOfWeek.entries.toSet() }
+        return WeekSetup(dates, dates.filterTo(HashSet()) { it.dayOfWeek in remembered })
+    }
+
+    override suspend fun build(setup: WeekSetup): WeekDraft = mutex.withLock {
+        val remembered = settingsRepository.settings.first().rememberedCookNights
+        val planned = setup.dates.mapTo(HashSet()) { it.dayOfWeek }
+        settingsRepository.setRememberedCookNights(
+            remembered - planned + setup.cookDinners.mapTo(HashSet()) { it.dayOfWeek },
+        )
+        val kitchen = kitchenStateRepository.state.filterNotNull().first().snapshot
+        withContext(dispatcher) { WeekDrafts.build(kitchen, setup) }.also { current.value = it }
+    }
+
+    override suspend fun swap(date: LocalDate, recipeId: Long) = edit { WeekDrafts.swap(it, date, recipeId) }
+
+    override suspend fun setLocked(date: LocalDate, locked: Boolean) = edit { WeekDrafts.setLocked(it, date, locked) }
+
+    override suspend fun remove(date: LocalDate) = edit { WeekDrafts.remove(it, date) }
+
+    override suspend fun sideSuggestions(date: LocalDate): List<SideSuggestion> {
+        val draft = current.value ?: return emptyList()
+        return withContext(dispatcher) { WeekDrafts.sideSuggestions(draft, date) }
+    }
+
+    override suspend fun addSide(date: LocalDate, recipeId: Long) = edit { WeekDrafts.addSide(it, date, recipeId) }
+
+    override suspend fun removeSide(date: LocalDate, recipeId: Long) = edit { WeekDrafts.removeSide(it, date, recipeId) }
+
+    override suspend fun assignLeftovers(date: LocalDate, slots: List<LeftoverAssignment>): DraftLeftoversResult =
+        mutex.withLock {
+            val draft = current.value ?: return@withLock DraftLeftoversResult.NoDraft
+            withContext(dispatcher) { WeekDrafts.assignLeftovers(draft, date, slots) }
+                .also { if (it is DraftLeftoversResult.Assigned) current.value = it.draft }
+        }
+
+    override suspend fun unassignLeftovers(slot: SlotRef) = edit { WeekDrafts.unassignLeftovers(it, slot) }
+
+    override suspend fun regenerate() = edit { DraftEditResult.Updated(WeekDrafts.regenerate(it)) }
+
+    override suspend fun accept(): AcceptResult = mutex.withLock {
+        val draft = current.value ?: return@withLock AcceptResult.NoDraft
+        val result = db.withTransaction { write(draft) }
+        current.value = null
+        result
+    }
+
+    override fun discard() {
+        current.value = null
+    }
+
+    /** Runs [change] on the current draft off the main thread and keeps the result if it changed it. */
+    private suspend fun edit(change: (WeekDraft) -> DraftEditResult): DraftEditResult = mutex.withLock {
+        val draft = current.value ?: return@withLock DraftEditResult.NoDraft
+        withContext(dispatcher) { change(draft) }
+            .also { if (it is DraftEditResult.Updated) current.value = it.draft }
+    }
+
+    /** Writes [draft]'s sessions into the plan, keeping what is there. Call in a transaction. */
+    private suspend fun write(draft: WeekDraft): AcceptResult.Accepted {
+        val today = LocalDate.now(clock)
+        val createdAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
+        val mealIds = linkedMapOf<LocalDate, Long>()
+        val skipped = mutableListOf<SkippedSession>()
+        val kept = mutableListOf<SlotRef>()
+        for (session in draft.sessions.sortedBy { it.date }) {
+            val reason = when {
+                session.date.isBefore(today) -> SkipReason.PAST
+                planDao.getSlot(session.date, MealType.DINNER) != null -> SkipReason.DINNER_TAKEN
+                else -> null
+            }
+            if (reason != null) {
+                skipped += SkippedSession(session.date, reason)
+                continue
+            }
+            val recipes = planDao.getRecipes(listOf(session.main.recipe.id) + session.sides.map { it.id })
+                .associateBy { it.id }
+            val main = recipes[session.main.recipe.id]
+            if (main == null) {
+                skipped += SkippedSession(session.date, SkipReason.RECIPE_GONE)
+                continue
+            }
+            val mealId = planDao.insertMeal(
+                MealEntity(
+                    status = MealStatus.PLANNED,
+                    portions = session.portions,
+                    leftoverPortions = null,
+                    cookedAt = null,
+                    ratingDismissed = false,
+                    createdAt = createdAt,
+                ),
+            )
+            planDao.insertDishes(
+                listOf(dish(mealId, main, DishRole.MAIN)) +
+                    session.sides.mapNotNull { recipes[it.id] }.map { dish(mealId, it, DishRole.SIDE) },
+            )
+            planDao.insertSlot(slot(session.date, MealType.DINNER, SlotKind.COOK, mealId, portions = null))
+            for (leftover in session.leftovers) {
+                if (planDao.getSlot(leftover.date, leftover.mealType) != null) {
+                    kept += SlotRef(leftover.date, leftover.mealType)
+                    continue
+                }
+                planDao.insertSlot(slot(leftover.date, leftover.mealType, SlotKind.LEFTOVERS, mealId, leftover.portions))
+            }
+            mealIds[session.date] = mealId
+        }
+        return AcceptResult.Accepted(mealIds, skipped, kept.sortedWith(SLOT_REF_ORDER))
+    }
+
+    private fun slot(date: LocalDate, mealType: MealType, kind: SlotKind, mealId: Long, portions: Int?) =
+        PlanSlotEntity(date = date, mealType = mealType, kind = kind, mealId = mealId, portions = portions, consumedAt = null)
+
+    private fun dish(mealId: Long, recipe: RecipeEntity, role: DishRole) = MealDishEntity(
+        mealId = mealId,
+        recipeId = recipe.id,
+        recipeName = recipe.name,
+        role = role,
+        rating = null,
+        ratedAt = null,
+    )
+
+    private companion object {
+        const val WEEK_DAYS = 7L
+    }
+}

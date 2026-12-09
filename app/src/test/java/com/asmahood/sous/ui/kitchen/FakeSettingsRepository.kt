@@ -8,7 +8,7 @@ import java.time.LocalTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
-/** Settings held in memory; only what the Kitchen tab and first-launch setup use can be changed. */
+/** Settings held in memory; only what the Kitchen tab, first-launch setup and Plan my week use can be changed. */
 class FakeSettingsRepository(initial: Settings = Settings()) : SettingsRepository {
 
     override val settings = MutableStateFlow(initial)
@@ -32,8 +32,8 @@ class FakeSettingsRepository(initial: Settings = Settings()) : SettingsRepositor
     override suspend fun setGoEasyNutrients(nutrients: Set<Nutrient>) = unused()
     override suspend fun setProteinThresholdGrams(grams: Int) = unused()
     override suspend fun setSetupCompleted(completed: Boolean) = settings.update { it.copy(setupCompleted = completed) }
-    override suspend fun setRememberedCookNights(days: Set<DayOfWeek>) = unused()
+    override suspend fun setRememberedCookNights(days: Set<DayOfWeek>) = settings.update { it.copy(rememberedCookNights = days) }
     override suspend fun setAppliedSeedVersion(version: Int) = unused()
 
-    private fun unused(): Nothing = throw NotImplementedError("Not used by the Kitchen tab or setup")
+    private fun unused(): Nothing = throw NotImplementedError("Not used by the Kitchen tab, setup or Plan my week")
 }
