@@ -75,4 +75,30 @@ data class GroceryRow(
     val removal: GroceryRemoval,
     val unitChoices: List<String?>?,
     val defaultUnit: String?,
+    /** The items the user added to this row, which Edit changes (#26 AC3); empty for an auto-only row. */
+    val editable: List<EditableItem> = emptyList(),
+)
+
+/**
+ * One item the user added, as the Edit dialog shows it: [text] for a plain text item (null for an
+ * ingredient), its [amount] in [unit] and [note], and the [recipe] it was added for. [unitChoices]
+ * are the units it can be in (null for a text item: any unit).
+ */
+data class EditableItem(
+    val manualItemId: Long,
+    val text: String?,
+    val amount: Double?,
+    val unit: String?,
+    val note: String?,
+    val recipe: String?,
+    val unitChoices: List<String?>?,
+)
+
+/** What Edit saves for manual item [manualItemId]; [text] only for a text item. */
+data class ManualItemEdit(
+    val manualItemId: Long,
+    val text: String?,
+    val amount: Double?,
+    val unit: String?,
+    val note: String?,
 )

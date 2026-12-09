@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.grocery
 
+import android.database.sqlite.SQLiteException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,6 +17,8 @@ import com.asmahood.sous.ui.components.UndoableAction
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,13 +26,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
  * The Grocery tab's list (#25, #27, #28 AC1): rows by category from [GroceryRepository.list],
- * ticked into the cart with one tap, an optional amount bought, and removal with undo.
+ * ticked into the cart with one tap, an optional amount bought, edits to the items the user
+ * added (#26 AC3), and removal with undo.
  *
  * Removing a row dismisses its auto item (it stays hidden until the need changes, #25 AC6)
  * and removes the user's items for it. Undo shows the auto item again and adds the user's
@@ -67,6 +72,11 @@ class GroceryViewModel @Inject constructor(
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), GroceryUiState())
 
+    private val _messages = Channel<GroceryMessage>(Channel.BUFFERED)
+
+    /** One-off messages for a snackbar. */
+    val messages: Flow<GroceryMessage> = _messages.receiveAsFlow()
+
     /** The removal offered for undo, until its snackbar goes. */
     var undoAction by mutableStateOf<UndoableAction?>(null)
         private set
@@ -88,6 +98,26 @@ class GroceryViewModel @Inject constructor(
                 is GroceryTarget.Ingredient -> grocery.untickIngredient(target.ingredientId)
                 is GroceryTarget.Text -> grocery.untickManualItem(target.manualItemId)
             }
+        }
+    }
+
+    /**
+     * Saves [edits] to the items the user added (#26 AC3). Each is its own write; one that fails
+     * (the item went, or the database refused) says so and the rest still save.
+     */
+    fun onEdit(edits: List<ManualItemEdit>) {
+        viewModelScope.launch {
+            var failed = false
+            for (edit in edits) {
+                try {
+                    grocery.updateManualItem(edit.manualItemId, edit.amount, edit.unit, edit.note, edit.text)
+                } catch (e: SQLiteException) {
+                    failed = true
+                } catch (e: IllegalArgumentException) {
+                    failed = true
+                }
+            }
+            if (failed) _messages.send(GroceryMessage.EDIT_FAILED)
         }
     }
 
@@ -157,4 +187,10 @@ class GroceryViewModel @Inject constructor(
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
     }
+}
+
+/** One-off messages the Grocery tab shows as a snackbar. */
+enum class GroceryMessage {
+    /** An edit couldn't be saved. */
+    EDIT_FAILED,
 }

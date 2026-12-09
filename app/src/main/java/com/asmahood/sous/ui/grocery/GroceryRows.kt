@@ -88,6 +88,17 @@ internal fun GroceryListItem.toRow(
             },
             unitChoices = choices,
             defaultUnit = defaultUnit(amounts, choices),
+            editable = manualItems.map { m ->
+                EditableItem(
+                    manualItemId = m.id,
+                    text = null,
+                    amount = m.amount,
+                    unit = m.unit,
+                    note = m.note,
+                    recipe = m.recipeId?.let { recipeNames[it] },
+                    unitChoices = unitChoicesWith(choices, m.unit),
+                )
+            },
         )
     }
     is GroceryListItem.TextItem -> GroceryRow(
@@ -105,6 +116,17 @@ internal fun GroceryListItem.toRow(
         removal = GroceryRemoval.REMOVE,
         unitChoices = null,
         defaultUnit = amounts.firstOrNull()?.unit ?: manualItem.unit,
+        editable = listOf(
+            EditableItem(
+                manualItemId = manualItem.id,
+                text = manualItem.text.orEmpty(),
+                amount = manualItem.amount,
+                unit = manualItem.unit,
+                note = manualItem.note,
+                recipe = null,
+                unitChoices = null,
+            ),
+        ),
     )
 }
 

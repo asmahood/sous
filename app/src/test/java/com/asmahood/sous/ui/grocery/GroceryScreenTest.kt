@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import com.asmahood.sous.engine.model.Level
@@ -187,5 +188,55 @@ class GroceryScreenTest {
         composeRule.onAllNodesWithText("Coming soon")[0].assertIsDisplayed()
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Reorder categories").assertIsDisplayed()
+    }
+
+    private val edits = mutableListOf<List<ManualItemEdit>>()
+
+    private fun showEditable(r: GroceryRow) {
+        composeRule.setContent {
+            SousTheme {
+                GroceryContent(
+                    state = loaded(sections = listOf(GrocerySection("c:4", "Meat", listOf(r)))),
+                    onTick = {}, onUntick = {}, onSetAmountBought = { _, _, _ -> }, onRemove = {}, onToggleMeals = {},
+                    onEdit = { edits += it },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `auto-only rows have no Edit`() {
+        show(loaded(sections = listOf(GrocerySection("c:4", "Meat", listOf(row("i:1", "Chicken thighs"))))))
+        composeRule.onNodeWithContentDescription("More options for Chicken thighs").performClick()
+        composeRule.onNodeWithText("Remove").assertIsDisplayed()
+        composeRule.onNodeWithText("Edit").assertDoesNotExist()
+    }
+
+    @Test
+    fun `editing a text item saves its new name and amount`() {
+        val item = EditableItem(4, "Paper towels", 2.0, "roll", null, null, null)
+        showEditable(row("t:4", "Paper towels", unitChoices = null).copy(target = GroceryTarget.Text(4), editable = listOf(item)))
+        composeRule.onNodeWithContentDescription("More options for Paper towels").performClick()
+        composeRule.onNodeWithText("Edit").performClick()
+        composeRule.onNode(hasSetTextAction() and hasText("Paper towels")).performTextReplacement("Kitchen roll")
+        composeRule.onNode(hasSetTextAction() and hasText("2")).performTextReplacement("")
+        composeRule.onNodeWithText("Save").performClick()
+        assertEquals(listOf(listOf(ManualItemEdit(4, "Kitchen roll", null, null, null))), edits)
+    }
+
+    @Test
+    fun `a row with several items edits each, saving only what changed`() {
+        val mine = EditableItem(5, null, 200.0, "g", null, null, listOf("g", "kg"))
+        val forCurry = EditableItem(6, null, 1.0, "kg", null, "Curry", listOf("g", "kg"))
+        showEditable(row("i:1", "Chicken thighs").copy(editable = listOf(mine, forCurry)))
+        composeRule.onNodeWithContentDescription("More options for Chicken thighs").performClick()
+        composeRule.onNodeWithText("Edit").performClick()
+        composeRule.onNodeWithText("Added by you").assertIsDisplayed()
+        composeRule.onNodeWithText("For Curry").assertIsDisplayed()
+        composeRule.onNode(hasSetTextAction() and hasText("200")).performTextReplacement("0")
+        composeRule.onNodeWithText("Save").assertIsNotEnabled()
+        composeRule.onNode(hasSetTextAction() and hasText("0")).performTextReplacement("300")
+        composeRule.onNodeWithText("Save").assertIsEnabled().performClick()
+        assertEquals(listOf(listOf(ManualItemEdit(5, null, 300.0, "g", null))), edits)
     }
 }

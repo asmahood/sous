@@ -129,4 +129,34 @@ class GroceryRowsTest {
         assertEquals(listOf("c:4", "c:none"), sections.map { it.key })
         assertEquals(listOf("i:3"), inCart.map { it.key })
     }
+
+    @Test
+    fun `editable items are what the user added, with the row's units`() {
+        val units = mapOf(1L to listOf(IngredientUnit(id = 1, ingredientId = 1, unit = "pack", factor = 500.0)))
+        val r = row(
+            ingredientItem(
+                chicken,
+                auto = auto(chicken),
+                manualItems = listOf(manual(5, ingredientId = 1, amount = 2.0, unit = "tray", recipeId = 9), manual(6, ingredientId = 1, note = "skin on")),
+            ),
+            recipes = mapOf(9L to "Chili"),
+            units = units,
+        )
+        assertEquals(listOf(5L, 6L), r.editable.map { it.manualItemId })
+        val forChili = r.editable[0]
+        assertEquals("Chili", forChili.recipe)
+        assertNull(forChili.text)
+        assertEquals(2.0, forChili.amount)
+        // A unit the ingredient doesn't convert stays a choice, after the base unit.
+        assertEquals(listOf("g", "tray"), forChili.unitChoices!!.take(2))
+        assertEquals("skin on", r.editable[1].note)
+        assertEquals(r.unitChoices, r.editable[1].unitChoices)
+    }
+
+    @Test
+    fun `auto-only rows have nothing to edit, text items edit their text`() {
+        assertEquals(emptyList<EditableItem>(), row(ingredientItem(chicken, auto = auto(chicken))).editable)
+        val t = row(textItem(manual(4, text = "Paper towels", amount = 2.0, unit = "roll"))).editable.single()
+        assertEquals(EditableItem(4, "Paper towels", 2.0, "roll", null, null, null), t)
+    }
 }
