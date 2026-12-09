@@ -131,6 +131,11 @@ class FakePlanRepository : PlanRepository {
     var swapResult: SwapDishResult = SwapDishResult.Swapped()
     var moveResult: MoveMealResult = MoveMealResult.Moved(emptyList())
     var unassignResult = true
+    var defaultPortions: (MealType, Long) -> Int? = { _, _ -> null }
+    var addResult: AddMealResult = AddMealResult.Added(1, 4)
+    var fill: LeftoverFill? = LeftoverFill(emptyList(), 0)
+    var assignResult: (List<LeftoverAssignment>) -> AssignLeftoversResult = { AssignLeftoversResult.Assigned(emptyList()) }
+    var leftoverOptions: (SlotRef) -> List<LeftoverOption> = { emptyList() }
 
     private fun <T> call(name: String, vararg args: Any, result: () -> T): T {
         calls += listOf(name, *args)
@@ -142,8 +147,9 @@ class FakePlanRepository : PlanRepository {
         return entries.map { list -> list.filter { !it.slot.date.isBefore(from) && !it.slot.date.isAfter(to) } }
     }
 
-    override suspend fun defaultPortions(mealType: MealType, mainRecipeId: Long): Int? = error("not used")
-    override suspend fun addMeal(slot: SlotRef, mainRecipeId: Long, sideRecipeIds: List<Long>, portions: Int?): AddMealResult = error("not used")
+    override suspend fun defaultPortions(mealType: MealType, mainRecipeId: Long): Int? = defaultPortions.invoke(mealType, mainRecipeId)
+    override suspend fun addMeal(slot: SlotRef, mainRecipeId: Long, sideRecipeIds: List<Long>, portions: Int?): AddMealResult =
+        call("addMeal", slot, mainRecipeId, sideRecipeIds, portions ?: "default") { addResult }
     override suspend fun skip(slot: SlotRef): SkipResult = call("skip", slot) { skipResult }
     override suspend fun clearSkip(slot: SlotRef): Boolean = call("clearSkip", slot) { clearSkipResult }
     override suspend fun setPortions(mealId: Long, portions: Int): PlanChangeResult = call("setPortions", mealId, portions) { portionsResult }
@@ -152,10 +158,11 @@ class FakePlanRepository : PlanRepository {
     override suspend fun swapDish(mealId: Long, dishId: Long, recipeId: Long): SwapDishResult =
         call("swapDish", mealId, dishId, recipeId) { swapResult }
     override suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult = call("moveMeal", mealId, to) { moveResult }
-    override suspend fun suggestLeftoverFill(mealId: Long): LeftoverFill? = error("not used")
-    override suspend fun assignLeftovers(mealId: Long, slots: List<LeftoverAssignment>): AssignLeftoversResult = error("not used")
+    override suspend fun suggestLeftoverFill(mealId: Long): LeftoverFill? = fill
+    override suspend fun assignLeftovers(mealId: Long, slots: List<LeftoverAssignment>): AssignLeftoversResult =
+        call("assignLeftovers", mealId, slots) { assignResult(slots) }
     override suspend fun unassignLeftovers(slot: SlotRef): Boolean = call("unassignLeftovers", slot) { unassignResult }
-    override suspend fun leftoverOptions(slot: SlotRef): List<LeftoverOption> = error("not used")
+    override suspend fun leftoverOptions(slot: SlotRef): List<LeftoverOption> = leftoverOptions.invoke(slot)
     /** What [uncoveredLeftoverSlots] returns, asked afresh on each call. */
     var uncovered: () -> List<PlanSlot> = { emptyList() }
     override suspend fun uncoveredLeftoverSlots(from: LocalDate): List<PlanSlot> = call("uncoveredLeftoverSlots", from) { uncovered() }

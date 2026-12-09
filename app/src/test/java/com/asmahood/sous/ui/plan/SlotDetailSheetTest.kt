@@ -44,6 +44,7 @@ class SlotDetailSheetTest {
         onSkipSlot = { calls += "skipSlot" },
         onClearSkip = { calls += "clearSkip" },
         onUnassign = { calls += "unassign" },
+        onAddMeal = { calls += "addMeal" to it },
     )
 
     private val week = WeekUi(
@@ -217,6 +218,24 @@ class SlotDetailSheetTest {
         composeRule.onNodeWithText("Skip this slot").performClick()
 
         assertEquals(listOf<Any>("skipSlot"), calls)
+    }
+
+    @Test
+    fun `an empty slot opens Add meal`() {
+        show(SlotDetailUi.Empty(ref(2, LUNCH)))
+
+        composeRule.onNodeWithText("Add meal").performClick()
+
+        assertEquals(listOf<Any>("addMeal" to ref(2, LUNCH)), calls)
+    }
+
+    @Test
+    fun `a meal added shows a snackbar with its leftover slots`() {
+        show(SlotDetailUi.Empty(ref(2, LUNCH)), message = PlanMessage.MealAdded(listOf("Chili", "Rice"), ref(0, DINNER), listOf(ref(1, LUNCH), ref(2, LUNCH))))
+
+        composeRule.onNodeWithText(
+            "Chili with Rice planned for tonight · leftovers on tomorrow’s lunch and ${day(2)} lunch",
+        ).assertIsDisplayed()
     }
 
     @Test

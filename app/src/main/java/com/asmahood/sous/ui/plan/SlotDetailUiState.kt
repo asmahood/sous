@@ -49,7 +49,7 @@ sealed interface SlotDetailUi {
 
     data class Skip(override val ref: SlotRef) : SlotDetailUi
 
-    /** Nothing planned; the sheet offers Skip (adding a meal comes with #182). */
+    /** Nothing planned; the sheet offers Add meal and Skip. */
     data class Empty(override val ref: SlotRef) : SlotDetailUi
 }
 
@@ -175,10 +175,17 @@ private fun missingOf(mealId: Long, entry: PlanEntry?, kitchen: KitchenState): L
 internal fun buildRecipePicker(dish: DishUi, dishes: List<DishUi>, query: String, kitchen: KitchenState): RecipePickerUi {
     val type = if (dish.role == DishRole.MAIN) RecipeType.MAIN else RecipeType.SIDE
     val inMeal = dishes.mapNotNull { it.recipeId }.toSet()
+    return RecipePickerUi(dish.id, dish.role, query, recipeOptions(type, inMeal, query, kitchen))
+}
+
+/**
+ * Recipes of [type] not in [exclude] whose name contains [query], each with its bucket now: ready
+ * first, then by name. The search behind the swap picker and Add meal's main and side pickers.
+ */
+internal fun recipeOptions(type: RecipeType, exclude: Set<Long>, query: String, kitchen: KitchenState): List<RecipeOptionUi> {
     val needle = query.trim()
-    val candidates = kitchen.snapshot.recipes
-        .filter { it.type == type && it.id !in inMeal && it.name.contains(needle, ignoreCase = true) }
+    return kitchen.snapshot.recipes
+        .filter { it.type == type && it.id !in exclude && it.name.contains(needle, ignoreCase = true) }
         .map { RecipeOptionUi(it.id, it.name, kitchen.matches[it.id]?.bucket) }
         .sortedWith(compareBy({ it.bucket?.ordinal ?: Bucket.entries.size }, { it.name.lowercase() }))
-    return RecipePickerUi(dish.id, dish.role, query, candidates)
 }

@@ -1,0 +1,369 @@
+package com.asmahood.sous.ui.plan
+
+import com.asmahood.sous.data.plan.AddMealResult
+import com.asmahood.sous.data.plan.AssignLeftoversResult
+import com.asmahood.sous.data.plan.LeftoverAssignment
+import com.asmahood.sous.data.plan.LeftoverOption
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType.DINNER
+import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.plan.LeftoverFill
+import com.asmahood.sous.engine.plan.LeftoverSlot
+import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.navigation.AddMeal
+import com.asmahood.sous.ui.today.FakeKitchenStateRepository
+import com.asmahood.sous.ui.today.recipe
+import java.time.LocalDate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class AddMealViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val plan = FakePlanRepository()
+    private val kitchen = FakeKitchenStateRepository()
+    private val fixture = PlanFixture()
+    private val events = mutableListOf<AddMealEvent>()
+
+    /** Tonight's dinner: 2 portions eaten here (PLAN_SETTINGS), max leftover days 2. */
+    private val tonight = ref(0, DINNER)
+    private var route = AddMeal(tonight)
+    private val viewModel by lazy { AddMealViewModel(route, plan, kitchen, mainDispatcherRule.dispatcher) }
+
+    private val recipes = listOf(
+        recipe(100, "Chili"),
+        recipe(101, "Beef stew"),
+        recipe(200, "Rice", RecipeType.SIDE),
+        recipe(201, "Cornbread", RecipeType.SIDE),
+    )
+
+    private fun runWithState(route: AddMeal = AddMeal(tonight), block: suspend CoroutineScope.() -> Unit) = runTest {
+        this@AddMealViewModelTest.route = route
+        kitchen.state.value = fixture.kitchen(recipes = recipes)
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+        val eventCollector = launch(mainDispatcherRule.dispatcher) { viewModel.events.collect { events += it } }
+        block()
+        collector.cancel()
+        eventCollector.cancel()
+    }
+
+    private val form get() = viewModel.uiState.value as AddMealUiState.Form
+    private val leftovers get() = viewModel.uiState.value as AddMealUiState.Leftovers
+    private val pick get() = leftovers.pick!!
+
+    private fun row(ref: SlotRef) = pick.rows.single { it.ref == ref }
+
+    private fun option(mealId: Long = 1, lastDate: LocalDate? = TODAY.plusDays(2)) =
+        LeftoverOption(mealId, "Chili", MealStatus.PLANNED, portions = 4, lastDate = lastDate, frozen = false)
+
+    // ---- The meal (AC1, AC2) ----
+
+    @Test
+    fun `loading until the kitchen state is computed`() = runTest {
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+
+        assertEquals(AddMealUiState.Loading, viewModel.uiState.value)
+        collector.cancel()
+    }
+
+    @Test
+    fun `an empty form eats the slot's portions and can't be saved`() = runWithState {
+        assertEquals(tonight, form.slot)
+        assertNull(form.main)
+        assertEquals(2, form.portions)
+        assertEquals(2, form.eatsHere)
+        assertEquals(0, form.leftovers)
+        assertFalse(form.canSave)
+    }
+
+    @Test
+    fun `the route pre-fills the main and sides, with the main's default portions`() {
+        plan.defaultPortions = { type, id -> if (type == DINNER && id == 100L) 4 else null }
+        runWithState(AddMeal(tonight, recipeId = 100, sideRecipeIds = listOf(200))) {
+            assertEquals("Chili", form.main?.name)
+            assertEquals(listOf("Rice"), form.sides.map { it.name })
+            assertEquals(4, form.portions)
+            assertEquals(2, form.leftovers)
+            assertTrue(form.canSave)
+        }
+    }
+
+    @Test
+    fun `portions from the route stick when the main changes`() {
+        plan.defaultPortions = { _, _ -> 4 }
+        runWithState(AddMeal(tonight, recipeId = 100, portions = 6)) {
+            assertEquals(6, form.portions)
+
+            viewModel.onPickMain()
+            viewModel.onPick(101)
+
+            assertEquals("Beef stew", form.main?.name)
+            assertEquals(6, form.portions)
+        }
+    }
+
+    @Test
+    fun `portions follow the main until they are changed by hand`() = runWithState {
+        plan.defaultPortions = { _, id -> if (id == 100L) 4 else 8 }
+
+        viewModel.onPickMain()
+        viewModel.onPick(100)
+        assertEquals(4, form.portions)
+
+        viewModel.onPickMain()
+        viewModel.onPick(101)
+        assertEquals(8, form.portions)
+
+        viewModel.onPortionsChange(5)
+        viewModel.onPickMain()
+        viewModel.onPick(100)
+        assertEquals(5, form.portions)
+    }
+
+    @Test
+    fun `portions stay between 1 and 99`() = runWithState {
+        viewModel.onPortionsChange(0)
+        assertEquals(1, form.portions)
+
+        viewModel.onPortionsChange(100)
+        assertEquals(99, form.portions)
+    }
+
+    @Test
+    fun `the main picker searches mains with their buckets`() = runWithState {
+        viewModel.onPickMain()
+
+        assertEquals(DishRole.MAIN, form.picker?.role)
+        assertEquals(setOf("Chili", "Beef stew"), form.picker!!.candidates.map { it.name }.toSet())
+
+        viewModel.onPickerQueryChange("stew")
+
+        assertEquals(listOf("Beef stew"), form.picker!!.candidates.map { it.name })
+        assertEquals(form.picker!!.candidates.single().bucket, viewModel.let { kitchen.state.value!!.matches[101]?.bucket })
+
+        viewModel.onDismissPicker()
+        assertNull(form.picker)
+        assertNull(form.main)
+    }
+
+    @Test
+    fun `the side picker leaves out the sides already picked, and sides can be removed`() = runWithState {
+        viewModel.onAddSide()
+        viewModel.onPick(200)
+        viewModel.onAddSide()
+
+        assertEquals(listOf("Cornbread"), form.picker!!.candidates.map { it.name })
+
+        viewModel.onPick(201)
+        assertEquals(listOf("Rice", "Cornbread"), form.sides.map { it.name })
+
+        viewModel.onRemoveSide(200)
+        assertEquals(listOf("Cornbread"), form.sides.map { it.name })
+    }
+
+    @Test
+    fun `saving plans the meal and finishes when it has no leftovers`() {
+        plan.defaultPortions = { _, _ -> 2 }
+        runWithState(AddMeal(tonight, recipeId = 100, sideRecipeIds = listOf(200))) {
+            plan.addResult = AddMealResult.Added(7, 2)
+
+            viewModel.onSave()
+
+            assertEquals(listOf("addMeal", tonight, 100L, listOf(200L), 2), plan.calls.single())
+            assertEquals(listOf(AddMealEvent.Finished(MealAdded(listOf("Chili", "Rice"), tonight, emptyList()))), events)
+        }
+    }
+
+    @Test
+    fun `saving before the default portions load leaves them to the plan`() = runWithState(AddMeal(tonight, recipeId = 100)) {
+        viewModel.onSave()
+
+        assertEquals(listOf("addMeal", tonight, 100L, emptyList<Long>(), "default"), plan.calls.single())
+    }
+
+    @Test
+    fun `a slot filled meanwhile is reported and the form stays`() = runWithState(AddMeal(tonight, recipeId = 100)) {
+        plan.addResult = AddMealResult.SlotTaken(PlanSlot(tonight.date, DINNER, SlotKind.SKIP))
+
+        viewModel.onSave()
+
+        assertEquals(listOf(AddMealEvent.Message(AddMealMessage.SlotTaken)), events)
+        assertFalse(form.saving)
+        assertTrue(form.canSave)
+    }
+
+    @Test
+    fun `a deleted recipe is reported`() = runWithState(AddMeal(tonight, recipeId = 100)) {
+        plan.addResult = AddMealResult.RecipeNotFound
+
+        viewModel.onSave()
+
+        assertEquals(listOf(AddMealEvent.Message(AddMealMessage.RecipeGone)), events)
+    }
+
+    @Test
+    fun `a pre-filled recipe that no longer exists isn't picked`() = runWithState(AddMeal(tonight, recipeId = 999, sideRecipeIds = listOf(998))) {
+        assertNull(form.main)
+        assertTrue(form.sides.isEmpty())
+        assertFalse(form.canSave)
+    }
+
+    // ---- Leftovers (AC3) ----
+
+    /** Chili (& Rice) planned tonight cooking 6: 4 leftover, the fill taking tomorrow's lunch and dinner. */
+    private fun saveWithLeftovers(fill: LeftoverFill = LeftoverFill(listOf(LeftoverSlot(TODAY.plusDays(1), LUNCH, 1), LeftoverSlot(TODAY.plusDays(1), DINNER, 2)), 1)) {
+        plan.addResult = AddMealResult.Added(1, 6)
+        plan.fill = fill
+        viewModel.onPickMain()
+        viewModel.onPick(100)
+        viewModel.onAddSide()
+        viewModel.onPick(200)
+        viewModel.onPortionsChange(6)
+        viewModel.onSave()
+    }
+
+    @Test
+    fun `leftovers show the suggested fill`() = runWithState {
+        saveWithLeftovers()
+
+        assertEquals(4, leftovers.total)
+        assertEquals(listOf("Chili", "Rice"), leftovers.dishes)
+        assertEquals(listOf(LeftoverSlotUi(ref(1, LUNCH), 1), LeftoverSlotUi(ref(1, DINNER), 2)), leftovers.suggestion)
+        assertEquals(1, leftovers.suggestionUnassigned)
+        assertNull(leftovers.pick)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun `accepting assigns the suggested slots and finishes`() = runWithState {
+        saveWithLeftovers()
+        plan.assignResult = { slots ->
+            AssignLeftoversResult.Assigned(slots.map { PlanSlot(it.slot.date, it.slot.mealType, SlotKind.LEFTOVERS, 1) })
+        }
+
+        viewModel.onAcceptSuggestion()
+
+        assertEquals(listOf("assignLeftovers", 1L, listOf(LeftoverAssignment(ref(1, LUNCH)), LeftoverAssignment(ref(1, DINNER)))), plan.calls.last())
+        assertEquals(
+            AddMealEvent.Finished(MealAdded(listOf("Chili", "Rice"), tonight, listOf(ref(1, LUNCH), ref(1, DINNER)))),
+            events.single(),
+        )
+    }
+
+    @Test
+    fun `not now keeps the meal with its leftovers unassigned`() = runWithState {
+        saveWithLeftovers()
+
+        viewModel.onNotNow()
+
+        assertEquals(AddMealEvent.Finished(MealAdded(listOf("Chili", "Rice"), tonight, emptyList())), events.single())
+        assertEquals(1, plan.calls.size)
+    }
+
+    @Test
+    fun `picking slots says why each slot that can't take them is disabled`() = runWithState {
+        fixture.meal(2, "Roast chicken", portions = 2)
+        fixture.cook(2, 1, DINNER)
+        fixture.skip(2, DINNER)
+        kitchen.state.value = fixture.kitchen(recipes = recipes)
+        // Good through tomorrow only: the day after is past use-by.
+        plan.leftoverOptions = { slot -> if (slot == ref(1, LUNCH)) listOf(option(mealId = 9), option(lastDate = TODAY.plusDays(1))) else emptyList() }
+        saveWithLeftovers(LeftoverFill(listOf(LeftoverSlot(TODAY.plusDays(1), LUNCH, 1)), 3))
+
+        viewModel.onPickSlots()
+
+        assertEquals(
+            listOf(ref(0, LUNCH), ref(1, LUNCH), ref(1, DINNER), ref(2, LUNCH), ref(2, DINNER)),
+            pick.rows.map { it.ref },
+        )
+        assertEquals(DisabledReason.BeforeCook, row(ref(0, LUNCH)).disabled)
+        assertNull(row(ref(1, LUNCH)).disabled)
+        assertTrue(row(ref(1, LUNCH)).checked)
+        assertEquals(DisabledReason.Taken(listOf("Roast chicken")), row(ref(1, DINNER)).disabled)
+        assertEquals(DisabledReason.PastUseBy(TODAY.plusDays(1)), row(ref(2, LUNCH)).disabled)
+        assertEquals(DisabledReason.Skipped, row(ref(2, DINNER)).disabled)
+        assertEquals(3, pick.unassigned)
+        assertFalse(pick.loading)
+    }
+
+    @Test
+    fun `ticking counts the unassigned portions and disables slots that need more`() = runWithState {
+        plan.leftoverOptions = { listOf(option()) }
+        saveWithLeftovers(LeftoverFill(listOf(LeftoverSlot(TODAY.plusDays(1), DINNER, 2)), 2))
+        viewModel.onPickSlots()
+
+        viewModel.onToggleSlot(ref(1, LUNCH))
+        viewModel.onToggleSlot(ref(2, LUNCH))
+
+        // 4 - 2 - 1 - 1: nothing left for the day after's dinner.
+        assertEquals(0, pick.unassigned)
+        assertEquals(DisabledReason.NotEnough, row(ref(2, DINNER)).disabled)
+        assertTrue(row(ref(1, DINNER)).checked)
+
+        viewModel.onToggleSlot(ref(2, DINNER))
+        assertFalse(row(ref(2, DINNER)).checked)
+
+        viewModel.onToggleSlot(ref(1, DINNER))
+        assertEquals(2, pick.unassigned)
+        assertNull(row(ref(2, DINNER)).disabled)
+
+        viewModel.onAssign()
+
+        assertEquals(listOf("assignLeftovers", 1L, listOf(LeftoverAssignment(ref(1, LUNCH)), LeftoverAssignment(ref(2, LUNCH)))), plan.calls.last())
+    }
+
+    @Test
+    fun `nothing ticked can't be assigned`() = runWithState {
+        plan.leftoverOptions = { listOf(option()) }
+        saveWithLeftovers(LeftoverFill(emptyList(), 4))
+        viewModel.onPickSlots()
+
+        assertFalse(pick.canAssign)
+        viewModel.onAssign()
+        assertEquals(1, plan.calls.size)
+
+        viewModel.onDismissPick()
+        assertNull(leftovers.pick)
+    }
+
+    @Test
+    fun `a refused assignment is reported and the slots shown as they are now`() = runWithState {
+        plan.leftoverOptions = { listOf(option()) }
+        saveWithLeftovers()
+        plan.assignResult = { AssignLeftoversResult.NotEnoughPortions(ref(1, DINNER), 1) }
+
+        viewModel.onAcceptSuggestion()
+
+        assertEquals(AddMealEvent.Message(AddMealMessage.NotEnough(ref(1, DINNER), 1)), events.single())
+        assertFalse(leftovers.saving)
+        assertTrue(row(ref(1, LUNCH)).checked)
+        assertTrue(row(ref(1, DINNER)).checked)
+    }
+
+    @Test
+    fun `a meal removed meanwhile finishes with nothing to report`() = runWithState {
+        saveWithLeftovers()
+        plan.assignResult = { AssignLeftoversResult.MealNotFound }
+
+        viewModel.onAcceptSuggestion()
+
+        assertEquals(
+            listOf(AddMealEvent.Message(AddMealMessage.MealGone), AddMealEvent.Finished(null)),
+            events,
+        )
+    }
+}

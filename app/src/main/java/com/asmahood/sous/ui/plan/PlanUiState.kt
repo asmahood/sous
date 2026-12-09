@@ -56,6 +56,9 @@ sealed interface PlanMessage {
 
     /** The slot was filled meanwhile, so nothing changed. */
     data object SlotTaken : PlanMessage
+
+    /** Add meal planned [dishes] at [slot], with leftovers on [leftoverSlots]. */
+    data class MealAdded(val dishes: List<String>, val slot: SlotRef, val leftoverSlots: List<SlotRef>) : PlanMessage
 }
 
 /** Seven days from [start]; [index] 0 is the week starting today. */

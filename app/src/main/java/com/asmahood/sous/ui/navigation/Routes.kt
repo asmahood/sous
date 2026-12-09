@@ -1,5 +1,8 @@
 package com.asmahood.sous.ui.navigation
 
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.model.MealType
+import java.time.LocalDate
 import kotlinx.serialization.Serializable
 
 // Type-safe routes for Navigation Compose. Every destination is a @Serializable object or
@@ -97,12 +100,34 @@ import kotlinx.serialization.Serializable
 @Serializable data object PlanMyWeek
 
 /**
- * Adds a meal to the plan.
+ * Adds a meal to the empty slot [mealType] on [date] (#36 AC1-AC3), pre-filled with main
+ * [recipeId], sides [sideRecipeIds] and [portions] when they are set (Add to plan from a recipe, or
+ * a suggestion). Build it from a slot with [AddMeal.Companion.invoke]; read it back with [slot].
  *
  * @param date ISO-8601 local date (`2026-11-30`).
- * @param mealType meal slot name; becomes the engine's meal type once it exists.
+ * @param mealType a [MealType] name.
+ * @param portions portions to cook; the default (the main's yield, or the slot's portions if
+ *   larger) when null.
  */
-@Serializable data class AddMeal(val date: String, val mealType: String)
+@Serializable
+data class AddMeal(
+    val date: String,
+    val mealType: String,
+    val recipeId: Long? = null,
+    val sideRecipeIds: List<Long> = emptyList(),
+    val portions: Int? = null,
+) {
+    val slot: SlotRef get() = SlotRef(LocalDate.parse(date), MealType.valueOf(mealType))
+
+    companion object {
+        operator fun invoke(
+            slot: SlotRef,
+            recipeId: Long? = null,
+            sideRecipeIds: List<Long> = emptyList(),
+            portions: Int? = null,
+        ) = AddMeal(slot.date.toString(), slot.mealType.name, recipeId, sideRecipeIds, portions)
+    }
+}
 
 /** First-launch setup; the start destination until setup completes. */
 @Serializable data object Setup

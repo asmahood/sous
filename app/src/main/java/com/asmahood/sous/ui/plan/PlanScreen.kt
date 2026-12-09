@@ -76,6 +76,8 @@ fun PlanScreen(
     onCookNow: (mealId: Long) -> Unit = {},
     /** Opens a dish's recipe; [mealId] is its planned meal, null once cooked. */
     onOpenRecipe: (recipeId: Long, mealId: Long?) -> Unit = { _, _ -> },
+    /** Add meal on an empty slot. */
+    onAddMeal: (SlotRef) -> Unit = {},
     viewModel: PlanViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -105,6 +107,10 @@ fun PlanScreen(
             onSkipSlot = viewModel::onSkipSlot,
             onClearSkip = viewModel::onClearSkip,
             onUnassign = viewModel::onUnassign,
+            onAddMeal = { slot ->
+                viewModel.onDismissDetail()
+                onAddMeal(slot)
+            },
         ),
         message = message,
         onMessageShown = { message = null },

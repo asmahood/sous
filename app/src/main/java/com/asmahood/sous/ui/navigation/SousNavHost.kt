@@ -52,7 +52,9 @@ import com.asmahood.sous.ui.kitchen.AddItemViewModel
 import com.asmahood.sous.ui.kitchen.ItemDetailScreen
 import com.asmahood.sous.ui.kitchen.KitchenScreen
 import com.asmahood.sous.ui.kitchen.KitchenViewModel
+import com.asmahood.sous.ui.plan.AddMealScreen
 import com.asmahood.sous.ui.plan.PlanScreen
+import com.asmahood.sous.ui.plan.PlanViewModel
 import com.asmahood.sous.ui.recipes.RecipeDetailScreen
 import com.asmahood.sous.ui.recipes.RecipeFormScreen
 import com.asmahood.sous.ui.recipes.RecipeFormViewModel
@@ -154,7 +156,15 @@ fun SousNavHost(
             }
             navigation<PlanGraph>(startDestination = PlanHome) {
                 composable<PlanHome> { entry ->
+                    val planViewModel: PlanViewModel = hiltViewModel()
+                    entry.MealAddedResultEffect(planViewModel::onMealAdded)
                     PlanScreen(
+                        viewModel = planViewModel,
+                        onAddMeal = { slot ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(AddMeal(slot))
+                            }
+                        },
                         onCookNow = { mealId ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 navController.navigate(MarkCooked(mealId = mealId))
@@ -373,6 +383,12 @@ fun SousNavHost(
                     onClose = dropUnlessResumed { navController.popBackStack() },
                     // Saved (the shell offers the undo), or the meal or recipe is gone.
                     onDone = { navController.popBackStack() },
+                )
+            }
+            composable<AddMeal> {
+                AddMealScreen(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
+                    onFinished = { result -> navController.returnMealAdded(result) },
                 )
             }
             composable<IngredientDetail> {
