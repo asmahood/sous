@@ -66,7 +66,7 @@ class BulkAddReviewScreenTest {
         show()
 
         composeRule.onNode(hasText("Review") and isHeading()).assertIsDisplayed()
-        composeRule.onNodeWithText("Pantry · 2 bulb").assertIsDisplayed()
+        composeRule.onNodeWithText("Pantry · 2 bulbs").assertIsDisplayed()
         composeRule.onNodeWithText("Fridge · 6").assertIsDisplayed()
         composeRule.onNodeWithText("Pantry · Low").assertIsDisplayed()
         composeRule.onNodeWithText("Save all 3 items").assertIsEnabled()

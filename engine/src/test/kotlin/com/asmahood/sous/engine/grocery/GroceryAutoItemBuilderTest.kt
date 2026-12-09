@@ -394,6 +394,7 @@ class GroceryAutoItemBuilderTest {
             ingredient("Stock", baseUnit = BaseUnit.MILLILITRE)
             ingredient("Lemons", baseUnit = BaseUnit.EACH, eachUnitName = "lemon")
             ingredient("Limes", baseUnit = BaseUnit.EACH)
+            ingredient("Potatoes", baseUnit = BaseUnit.EACH, eachUnitName = "potato")
         }
         fun show(index: Int, amount: Double) = GroceryAutoItemBuilder.displayAmount(amount, k.ingredients[index])
         show(0, 1500.0) shouldBe "1.5 kg"
@@ -403,6 +404,8 @@ class GroceryAutoItemBuilderTest {
         show(2, 1.0) shouldBe "1 lemon"
         show(2, 1.0 + 1e-12) shouldBe "1 lemon"
         show(3, 2.2) shouldBe "3"
+        show(4, 2.0) shouldBe "2 potatoes"
+        show(4, 1.0) shouldBe "1 potato"
     }
 
     // ---- Determinism ----

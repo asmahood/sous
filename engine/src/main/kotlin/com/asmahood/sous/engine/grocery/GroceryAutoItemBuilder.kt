@@ -8,10 +8,10 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.plan.PlanSimulator
-import com.asmahood.sous.engine.scaling.RecipeScaler
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.PlannedMeal
+import com.asmahood.sous.engine.units.Plurals
 import com.asmahood.sous.engine.units.UnitFormatter
 import kotlin.math.ceil
 
@@ -181,7 +181,7 @@ object GroceryAutoItemBuilder {
         BaseUnit.MILLILITRE -> UnitFormatter.format(amount, "ml")
         BaseUnit.EACH -> {
             val count = ceil(amount - EPSILON)
-            UnitFormatter.format(count, ingredient.eachUnitName?.let { RecipeScaler.plural(it, count) })
+            UnitFormatter.format(count, ingredient.eachUnitName?.let { Plurals.forCount(it, count) })
         }
     }
 }

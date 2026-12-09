@@ -582,7 +582,7 @@ class SousNavHostTest {
         waitForNode(title(R.string.title_bulk_add))
         composeRule.onNode(garlic).assertIsOn()
         composeRule.onNode(hasText("Onion") and isToggleable()).assertIsOn()
-        composeRule.onNodeWithText("3 bulb").assertIsDisplayed()
+        composeRule.onNodeWithText("3 bulbs").assertIsDisplayed()
         composeRule.onNode(review).performClick()
 
         waitForNode(title(R.string.title_bulk_add_review))
@@ -594,8 +594,8 @@ class SousNavHostTest {
         waitForNode(title(R.string.tab_kitchen))
         assertEquals(true, navController.currentDestination?.hasRoute<KitchenHome>())
         waitForNode(hasText(context.resources.getQuantityString(R.plurals.kitchen_msg_bulk_added, 2, 2)))
-        waitForNode(hasText("Garlic") and hasText("3 bulb", substring = true))
-        waitForNode(hasText("Onion") and hasText("2 bulb", substring = true))
+        waitForNode(hasText("Garlic") and hasText("3 bulbs", substring = true))
+        waitForNode(hasText("Onion") and hasText("2 bulbs", substring = true))
 
         // Bulk add is off the back stack.
         assertEquals(null, navController.currentBackStack.value.firstOrNull { it.destination.hasRoute<BulkAdd>() })

@@ -269,9 +269,26 @@ class KitchenViewModelTest {
         )
 
         assertEquals(
-            listOf("1.5 kg", "250 ml", "6 egg", "2½"),
+            listOf("1.5 kg", "250 ml", "6 eggs", "2½"),
             state.rows.map { ((it as KitchenRow.Ingredient).quantity as Quantity.Amount).text },
         )
+    }
+
+    @Test
+    fun `counted amounts read singular up to one and plural above`() {
+        assertEquals("1 bulb", formatAmount(1.0, BaseUnit.EACH, "bulb"))
+        assertEquals("3 bulbs", formatAmount(3.0, BaseUnit.EACH, "bulb"))
+        assertEquals("2 potatoes", formatAmount(2.0, BaseUnit.EACH, "potato"))
+        assertEquals("1½ tomatoes", formatAmount(1.5, BaseUnit.EACH, "tomato"))
+        assertEquals("2", formatAmount(2.0, BaseUnit.EACH, null))
+    }
+
+    @Test
+    fun `named units pluralise with the count and global units stay as written`() {
+        assertEquals("bulb", countedUnit("bulb", 1.0))
+        assertEquals("cloves", countedUnit("clove", 3.0))
+        assertEquals("cup", countedUnit("cup", 2.0))
+        assertEquals("g", countedUnit("g", 200.0))
     }
 
     @Test
