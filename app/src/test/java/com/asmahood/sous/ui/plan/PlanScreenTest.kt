@@ -142,4 +142,14 @@ class PlanScreenTest {
 
         assertTrue(loadMore >= 1)
     }
+
+    @Test
+    fun `the plan week action opens Plan my week`() {
+        var opened = 0
+        composeRule.setContent { SousTheme { PlanScreen(PlanUiState.Loading, {}, {}, onPlanWeek = { opened++ }) } }
+
+        composeRule.onNodeWithText("Plan week").performClick()
+
+        assertEquals(1, opened)
+    }
 }

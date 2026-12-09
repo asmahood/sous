@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,12 +24,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -43,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -78,6 +82,8 @@ fun PlanScreen(
     onOpenRecipe: (recipeId: Long, mealId: Long?) -> Unit = { _, _ -> },
     /** Add meal on an empty slot, with main [recipeId] when a suggestion was picked. */
     onAddMeal: (slot: SlotRef, recipeId: Long?) -> Unit = { _, _ -> },
+    /** Opens Plan my week's setup (#37). */
+    onPlanWeek: () -> Unit = {},
     viewModel: PlanViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -119,6 +125,7 @@ fun PlanScreen(
         ),
         message = message,
         onMessageShown = { message = null },
+        onPlanWeek = onPlanWeek,
     )
 }
 
@@ -132,6 +139,7 @@ internal fun PlanScreen(
     actions: SlotDetailActions = SlotDetailActions(),
     message: PlanMessage? = null,
     onMessageShown: () -> Unit = {},
+    onPlanWeek: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -148,6 +156,12 @@ internal fun PlanScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.tab_plan), modifier = Modifier.semantics { heading() }) },
+                actions = {
+                    TextButton(onClick = onPlanWeek) {
+                        Icon(painterResource(R.drawable.ic_calendar_month), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.plan_week_action), modifier = Modifier.padding(start = 8.dp))
+                    }
+                },
                 scrollBehavior = scrollBehavior,
             )
         },
