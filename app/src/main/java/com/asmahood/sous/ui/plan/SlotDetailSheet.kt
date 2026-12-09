@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.asmahood.sous.R
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.week.SkipReason
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
@@ -559,6 +560,31 @@ internal fun messageText(message: PlanMessage, today: LocalDate): String {
             }
             withCleared(text, emptyList())
         }
+        is PlanMessage.WeekAccepted -> withCleared(weekAcceptedText(message.accepted, today), emptyList())
     }
     return if (cleared.isEmpty()) text else stringResource(R.string.plan_msg_cleared, text, slotsText(cleared, today))
+}
+
+/** "Added 3 cook sessions to your plan · skipped Fri dinner (already planned) · kept 2 slots already planned". */
+@Composable
+private fun weekAcceptedText(accepted: WeekAccepted, today: LocalDate): String {
+    var text = if (accepted.sessions == 0) {
+        stringResource(R.string.plan_msg_week_none)
+    } else {
+        pluralStringResource(R.plurals.plan_msg_week_added, accepted.sessions, accepted.sessions)
+    }
+    if (accepted.skipped.isNotEmpty()) {
+        val skipped = accepted.skipped.map { session ->
+            val slot = slotRefLabel(SlotRef(session.date, MealType.DINNER), today)
+            when (session.reason) {
+                SkipReason.DINNER_TAKEN -> stringResource(R.string.plan_msg_week_skip_taken, slot)
+                SkipReason.PAST -> stringResource(R.string.plan_msg_week_skip_past, slot)
+                SkipReason.RECIPE_GONE -> stringResource(R.string.plan_msg_week_skip_recipe_gone, slot)
+            }
+        }
+        text = stringResource(R.string.plan_msg_week_skipped, text, listText(skipped))
+    }
+    val kept = accepted.keptSlots.size
+    if (kept > 0) text = pluralStringResource(R.plurals.plan_msg_week_kept, kept, text, kept)
+    return text
 }

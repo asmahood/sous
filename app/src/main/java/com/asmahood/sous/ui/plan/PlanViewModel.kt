@@ -240,6 +240,11 @@ class PlanViewModel @Inject constructor(
         act { PlanMessage.MealAdded(added.dishes, added.slot, added.leftoverSlots) }
     }
 
+    /** Reports what accepting a Plan my week draft wrote (#37 AC9). */
+    fun onWeekAccepted(accepted: WeekAccepted) {
+        act { PlanMessage.WeekAccepted(accepted) }
+    }
+
     private fun detail(): SlotDetailUi? = (uiState.value as? PlanUiState.Week)?.detail
 
     private fun openCook(): SlotDetailUi.Cook? = (detail() as? SlotDetailUi.Cook)?.takeIf { !it.cooked }

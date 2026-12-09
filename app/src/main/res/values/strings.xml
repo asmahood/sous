@@ -972,10 +972,65 @@
     <string name="plan_week_planning">Planning…</string>
     <string name="plan_week_failed">Couldn’t plan the week. Try again.</string>
     <string name="plan_week_draft_title">Your week</string>
-    <plurals name="plan_week_draft_ready">
-        <item quantity="one">Draft ready · %d cook session</item>
-        <item quantity="other">Draft ready · %d cook sessions</item>
+    <plurals name="plan_draft_needs_grocery">
+        <item quantity="one">Needs %d grocery item</item>
+        <item quantity="other">Needs %d grocery items</item>
     </plurals>
+    <string name="plan_draft_nothing_to_buy">Nothing to buy</string>
+    <plurals name="plan_draft_uses_use_soon">
+        <item quantity="one">Uses %1$d of %2$d expiring item you could still use</item>
+        <item quantity="other">Uses %1$d of %2$d expiring items you could still use</item>
+    </plurals>
+    <string name="plan_draft_summary">%1$s · %2$s</string>
+    <string name="plan_draft_summary_show">Show details</string>
+    <string name="plan_draft_summary_hide">Hide details</string>
+    <string name="plan_draft_to_buy">To buy</string>
+    <string name="plan_draft_use_soon">Expiring soon</string>
+    <string name="plan_draft_used_description">Used by this week</string>
+    <string name="plan_draft_lunch">Lunch</string>
+    <string name="plan_draft_dinner">Dinner</string>
+    <plurals name="plan_draft_leftovers_line">
+        <item quantity="one">%1$s leftovers · from %3$s · %2$d portion</item>
+        <item quantity="other">%1$s leftovers · from %3$s · %2$d portions</item>
+    </plurals>
+    <string name="plan_draft_on_plan">%s · on your plan</string>
+    <string name="plan_draft_no_candidate">No recipe to propose</string>
+    <string name="plan_draft_gap">Nothing planned</string>
+    <plurals name="plan_draft_cooks">
+        <item quantity="one">Cooks %d portion</item>
+        <item quantity="other">Cooks %d portions</item>
+    </plurals>
+    <string name="plan_draft_leftovers_for">Leftovers for %s</string>
+    <string name="plan_draft_slot_portions">%1$s (%2$d)</string>
+    <plurals name="plan_draft_spare">
+        <item quantity="one">%d spare portion to freeze</item>
+        <item quantity="other">%d spare portions to freeze</item>
+    </plurals>
+    <plurals name="plan_draft_missing">
+        <item quantity="one">%d missing</item>
+        <item quantity="other">%d missing</item>
+    </plurals>
+    <string name="plan_draft_clash_cuisine">Same cuisine as %s</string>
+    <string name="plan_draft_clash_protein">Same main protein as %s</string>
+    <string name="plan_draft_clash_recipe">Same recipe as %s</string>
+    <string name="plan_draft_locked">Locked</string>
+    <string name="plan_draft_swap">Swap</string>
+    <string name="plan_draft_lock">Lock</string>
+    <string name="plan_draft_unlock">Unlock</string>
+    <string name="plan_draft_remove">Remove</string>
+    <string name="plan_draft_swap_title">Swap %s</string>
+    <string name="plan_draft_swap_current">Instead of %s</string>
+    <string name="plan_draft_remove_title">Remove %s?</string>
+    <string name="plan_draft_remove_text">Its dinner and leftover slots become gaps, and Regenerate won’t plan it again.</string>
+    <string name="plan_draft_discard_title">Discard this draft?</string>
+    <string name="plan_draft_discard_text">Your changes to the draft will be lost.</string>
+    <string name="plan_draft_regenerate">Regenerate</string>
+    <string name="plan_draft_accept">Accept</string>
+    <string name="plan_draft_gone">This draft is no longer available</string>
+    <string name="plan_draft_back_to_setup">Back to setup</string>
+    <string name="plan_draft_session_changed">That session has changed, so nothing was done</string>
+    <string name="plan_draft_failed">Couldn’t update the draft. Try again.</string>
+    <string name="plan_draft_accept_failed">Couldn’t add the week to your plan. Try again.</string>
     <string name="add_to_plan_title">Add %s to plan</string>
     <string name="slot_picker_leftovers">Leftovers: %s</string>
     <string name="recipe_action_add_to_plan">Add to plan</string>
@@ -1043,6 +1098,19 @@
     <string name="plan_reason_liked">Rated well last time</string>
     <string name="plan_msg_leftovers_assigned">%1$s leftovers planned for %2$s</string>
     <string name="plan_msg_leftovers_unavailable">Those leftovers can’t fill this slot any more</string>
+    <string name="plan_msg_week_none">Nothing was added to your plan</string>
+    <plurals name="plan_msg_week_added">
+        <item quantity="one">Added %d cook session to your plan</item>
+        <item quantity="other">Added %d cook sessions to your plan</item>
+    </plurals>
+    <string name="plan_msg_week_skipped">%1$s · skipped %2$s</string>
+    <string name="plan_msg_week_skip_taken">%s (already planned)</string>
+    <string name="plan_msg_week_skip_past">%s (now past)</string>
+    <string name="plan_msg_week_skip_recipe_gone">%s (recipe deleted)</string>
+    <plurals name="plan_msg_week_kept">
+        <item quantity="one">%1$s · kept %2$d slot already planned</item>
+        <item quantity="other">%1$s · kept %2$d slots already planned</item>
+    </plurals>
     <!-- Add meal (#36 AC1-AC3) -->
     <string name="add_meal_title">Add meal</string>
     <string name="add_meal_main">Main</string>

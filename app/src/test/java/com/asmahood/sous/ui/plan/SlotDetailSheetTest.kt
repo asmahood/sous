@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.week.SkipReason
+import com.asmahood.sous.data.week.SkippedSession
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType.DINNER
@@ -306,6 +308,31 @@ class SlotDetailSheetTest {
         composeRule.onNodeWithText(
             "Chili with Rice planned for tonight · leftovers on tomorrow’s lunch and ${day(2)} lunch",
         ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an accepted week says what was added, skipped and kept`() {
+        val accepted = WeekAccepted(
+            sessions = 2,
+            skipped = listOf(SkippedSession(TODAY.plusDays(2), SkipReason.DINNER_TAKEN), SkippedSession(TODAY, SkipReason.RECIPE_GONE)),
+            keptSlots = listOf(ref(1, LUNCH)),
+        )
+        show(SlotDetailUi.Empty(ref(2, LUNCH), portions = 1), message = PlanMessage.WeekAccepted(accepted))
+
+        composeRule.onNodeWithText(
+            "Added 2 cook sessions to your plan · skipped ${day(2)} dinner (already planned) and tonight (recipe deleted)" +
+                " · kept 1 slot already planned",
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an accepted week with nothing written says so`() {
+        show(
+            SlotDetailUi.Empty(ref(2, LUNCH), portions = 1),
+            message = PlanMessage.WeekAccepted(WeekAccepted(0, listOf(SkippedSession(TODAY, SkipReason.PAST)), emptyList())),
+        )
+
+        composeRule.onNodeWithText("Nothing was added to your plan · skipped tonight (now past)").assertIsDisplayed()
     }
 
     @Test

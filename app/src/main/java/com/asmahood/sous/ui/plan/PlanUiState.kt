@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.plan
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.week.SkippedSession
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
@@ -65,7 +66,17 @@ sealed interface PlanMessage {
 
     /** Add meal planned [dishes] at [slot], with leftovers on [leftoverSlots]. */
     data class MealAdded(val dishes: List<String>, val slot: SlotRef, val leftoverSlots: List<SlotRef>) : PlanMessage
+
+    /** A Plan my week draft was accepted (#37 AC9). */
+    data class WeekAccepted(val accepted: com.asmahood.sous.ui.plan.WeekAccepted) : PlanMessage
 }
+
+/**
+ * What accepting a Plan my week draft did (#37 AC9), handed back to the plan for its snackbar:
+ * [sessions] cook sessions written; [skipped] sessions weren't; [keptSlots] leftover slots filled on
+ * the plan meanwhile were kept as they are.
+ */
+data class WeekAccepted(val sessions: Int, val skipped: List<SkippedSession>, val keptSlots: List<SlotRef>)
 
 /** Seven days from [start]; [index] 0 is the week starting today. */
 data class WeekUi(val index: Int, val start: LocalDate, val days: List<DayUi>)

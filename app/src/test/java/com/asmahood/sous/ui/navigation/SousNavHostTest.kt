@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
@@ -65,6 +66,7 @@ import javax.inject.Inject
 import kotlin.reflect.KClass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import com.asmahood.sous.ui.theme.SousTheme
 import androidx.navigation.toRoute
 import kotlinx.coroutines.flow.first
@@ -401,7 +403,7 @@ class SousNavHostTest {
         // The extended FAB keeps its label out of the merged tree, so click the label itself.
         composeRule.onNodeWithText(string(R.string.kitchen_action_add_item), useUnmergedTree = true)
 
-    private fun waitForNode(matcher: SemanticsMatcher) = composeRule.waitUntil(timeoutMillis = 5_000) {
+    private fun waitForNode(matcher: SemanticsMatcher, timeoutMillis: Long = 5_000) = composeRule.waitUntil(timeoutMillis = timeoutMillis) {
         composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
     }
 
@@ -630,7 +632,7 @@ class SousNavHostTest {
         composeRule.onNode(plan).performClick()
 
         waitForNode(title(R.string.plan_week_draft_title))
-        waitForNode(hasText(context.resources.getQuantityString(R.plurals.plan_week_draft_ready, 0, 0)))
+        waitForNode(hasText(string(R.string.plan_draft_nothing_to_buy)))
 
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
         composeRule.onNode(title(R.string.plan_week_title)).assertIsDisplayed()
@@ -638,6 +640,38 @@ class SousNavHostTest {
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
         composeRule.onNode(title(R.string.tab_plan)).assertIsDisplayed()
         composeRule.onNode(tab(TopLevelTab.PLAN)).assertIsSelected()
+    }
+
+    @Test
+    fun `accepting the draft returns to the plan tab, closing the setup, and reports what was added`() {
+        runBlocking {
+            val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
+            val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
+            val draft = RecipeDraft(
+                name = "Garlic chicken",
+                type = RecipeType.MAIN,
+                servings = 4,
+                lines = listOf(IngredientLineDraft("1 bulb garlic", garlic, 1.0, "bulb")),
+            )
+            val saved = (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
+            // The draft is built from the kitchen state: plan once it has the recipe.
+            withTimeout(10_000) { kitchen.state.first { state -> state?.snapshot?.recipe(saved) != null } }
+        }
+        composeRule.onNode(tab(TopLevelTab.PLAN)).performClick()
+        composeRule.onNode(hasText(string(R.string.plan_week_action)) and hasClickAction()).performClick()
+        val plan = hasText(string(R.string.plan_week_plan)) and hasClickAction()
+        waitForNode(plan)
+        composeRule.onNode(plan).performClick()
+
+        val accept = hasText(string(R.string.plan_draft_accept)) and hasClickAction() and isEnabled()
+        // Building the draft and writing it run the planner off the main thread: allow for a slow machine.
+        waitForNode(accept, timeoutMillis = 20_000)
+        composeRule.onNode(accept).performClick()
+
+        waitForNode(title(R.string.tab_plan), timeoutMillis = 20_000)
+        composeRule.onNode(tab(TopLevelTab.PLAN)).assertIsSelected()
+        waitForNode(hasText("to your plan", substring = true))
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).assertDoesNotExist()
     }
 
     @Test
