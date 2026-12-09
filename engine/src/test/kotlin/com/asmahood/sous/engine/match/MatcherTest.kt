@@ -386,6 +386,59 @@ class MatcherTest {
         match(k, recipeId = 2).lines.single().reserved.shouldBeEmpty()
     }
 
+    // ---- Matching for a planned meal ----
+
+    @Test
+    fun `a planned meal's own reservations count as available, other meals' don't`() {
+        val k = kitchen {
+            val beef = ingredient("Ground beef")
+            stock(beef, 500.0)
+            val chili = recipe("Chili", servings = 2) { line(beef, 300.0, "g") }
+            planned(chili, on = today.plusDays(1), portions = 2) // meal 1: 300 g
+            planned(chili, on = today.plusDays(2), portions = 2) // meal 2: 200 g, 100 g short
+        }
+        val sim = PlanSimulator.simulate(k)
+        val plain = Matcher.match(k, sim, recipeId = 1, portions = 2)!!
+        plain.lines.single().status shouldBe LineStatus.Missing
+
+        val forFirst = Matcher.match(k, sim, recipeId = 1, portions = 2, forMealId = 1)!!
+        forFirst.lines.single().status shouldBe LineStatus.InStock(300.0, 300.0, BaseUnit.GRAM)
+        forFirst.lines.single().reserved shouldBe listOf(
+            LineReservation(mealId = 2, date = today.plusDays(2), mealType = MealType.DINNER, amount = 200.0),
+        )
+        forFirst.bucket shouldBe Bucket.READY
+
+        val forSecond = Matcher.match(k, sim, recipeId = 1, portions = 2, forMealId = 2)!!
+        forSecond.lines.single().status shouldBe LineStatus.Short(200.0, 300.0, BaseUnit.GRAM)
+        forSecond.lines.single().reserved.map { it.mealId } shouldBe listOf(1L)
+    }
+
+    @Test
+    fun `a planned meal's own frozen reservation needs thawing`() {
+        val k = kitchen {
+            val chicken = ingredient("Chicken thighs")
+            stock(chicken, 600.0, location = Location.FREEZER)
+            val curry = recipe("Curry") { line(chicken, 600.0, "g") }
+            planned(curry, on = today.plusDays(1), portions = 4)
+        }
+        val m = Matcher.match(k, PlanSimulator.simulate(k), recipeId = 1, portions = 4, forMealId = 1)!!
+        m.lines.single().status shouldBe LineStatus.InStock(600.0, 600.0, BaseUnit.GRAM)
+        m.lines.single().needsThaw shouldBe true
+        m.caveats shouldBe listOf(TonightCaveat.Thaw(listOf(k.ingredient(1)!!)))
+    }
+
+    @Test
+    fun `a meal with nothing reserved matches as without one`() {
+        val k = kitchen {
+            val beef = ingredient("Ground beef")
+            stock(beef, 500.0)
+            val chili = recipe("Chili", servings = 2) { line(beef, 300.0, "g") }
+            planned(chili, on = today.plusDays(1), portions = 2)
+        }
+        val sim = PlanSimulator.simulate(k)
+        Matcher.match(k, sim, 1, 2, forMealId = 99) shouldBe Matcher.match(k, sim, 1, 2)
+    }
+
     // ---- Thawing ----
 
     @Test

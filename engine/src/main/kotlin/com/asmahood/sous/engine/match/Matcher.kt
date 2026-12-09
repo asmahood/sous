@@ -2,8 +2,10 @@ package com.asmahood.sous.engine.match
 
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.plan.Availability
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.scaling.RecipeScaler
 import com.asmahood.sous.engine.scaling.ScaledLine
@@ -33,6 +35,11 @@ import java.time.Duration
  *
  * The bucket counts the distinct ingredients of required lines that are
  * Missing, Short or a staple that's OUT. Slightly short isn't missing.
+ *
+ * Matched for a planned meal (`forMealId`, the recipe opened from its slot),
+ * what that meal has reserved counts as available too, and lines don't list
+ * the meal's own reservations (#40 note). A meal with nothing reserved (not
+ * planned, already cooked, unknown) matches as without it.
  */
 object Matcher {
 
@@ -47,20 +54,38 @@ object Matcher {
 
     private const val MINUTES_PER_HOUR = 60.0
 
-    /** The snapshot's recipe [recipeId] at [portions]; null if there is no such recipe. */
-    fun match(kitchen: KitchenSnapshot, simulation: PlanSimulation, recipeId: Long, portions: Int): RecipeMatch? =
-        RecipeScaler.scale(kitchen, recipeId, portions)?.let { match(kitchen, simulation, it) }
+    /**
+     * The snapshot's recipe [recipeId] at [portions], for planned meal [forMealId] if set; null if
+     * there is no such recipe.
+     */
+    fun match(
+        kitchen: KitchenSnapshot,
+        simulation: PlanSimulation,
+        recipeId: Long,
+        portions: Int,
+        forMealId: Long? = null,
+    ): RecipeMatch? =
+        RecipeScaler.scale(kitchen, recipeId, portions)?.let { match(kitchen, simulation, it, forMealId) }
 
-    /** [recipe], already scaled, against the unreserved stock in [simulation]. */
-    fun match(kitchen: KitchenSnapshot, simulation: PlanSimulation, recipe: ScaledRecipe): RecipeMatch {
+    /**
+     * [recipe], already scaled, against the unreserved stock in [simulation], plus what planned
+     * meal [forMealId] has reserved if set.
+     */
+    fun match(
+        kitchen: KitchenSnapshot,
+        simulation: PlanSimulation,
+        recipe: ScaledRecipe,
+        forMealId: Long? = null,
+    ): RecipeMatch {
         val pools = mutableMapOf<Long, Pool>()
-        val reservations = reservationsByIngredient(simulation)
+        val reservations = reservationsByIngredient(simulation, exceptMealId = forMealId)
+        val own = forMealId?.let { ownReservations(kitchen, simulation, it) }.orEmpty()
         val order = recipe.lines.indices.sortedBy { recipe.lines[it].source.optional }
         val matched = arrayOfNulls<LineMatch>(recipe.lines.size)
         for (index in order) {
             val line = recipe.lines[index]
             val ingredient = line.source.ingredient
-            val pool = pools.getOrPut(ingredient.id) { Pool.of(simulation, ingredient.id) }
+            val pool = pools.getOrPut(ingredient.id) { Pool.of(simulation, ingredient.id, own[ingredient.id]) }
             matched[index] = matchLine(kitchen, line, pool, reservations[ingredient.id].orEmpty())
         }
         val lines = matched.map { it!! }
@@ -136,13 +161,23 @@ object Matcher {
             .filter { batch -> batch.level != null && batch.useBy?.isBefore(kitchen.today) != true }
             .minOfOrNull { it.level!! } ?: Level.OUT
 
-    /** Each ingredient's reservations, merged per planned meal, in cooking order. */
-    private fun reservationsByIngredient(simulation: PlanSimulation): Map<Long, List<LineReservation>> =
-        simulation.reservations.groupBy { it.ingredientId }.mapValues { (_, list) ->
+    /** Each ingredient's reservations but [exceptMealId]'s, merged per planned meal, in cooking order. */
+    private fun reservationsByIngredient(simulation: PlanSimulation, exceptMealId: Long?): Map<Long, List<LineReservation>> =
+        simulation.reservations.filter { it.mealId != exceptMealId }.groupBy { it.ingredientId }.mapValues { (_, list) ->
             list.groupBy { it.mealId }.map { (mealId, perMeal) ->
                 val first = perMeal.first()
                 LineReservation(mealId, first.date, first.mealType, perMeal.sumOf { it.amount })
             }
+        }
+
+    /** What planned meal [mealId] has reserved, by ingredient, split by whether the batch is frozen. */
+    private fun ownReservations(kitchen: KitchenSnapshot, simulation: PlanSimulation, mealId: Long): Map<Long, Availability> =
+        simulation.reservationsFor(mealId).groupBy { it.ingredientId }.mapValues { (ingredientId, list) ->
+            val frozenBatches = kitchen.batchesOf(ingredientId).filter { it.location == Location.FREEZER }.map { it.id }.toSet()
+            Availability(
+                amount = list.sumOf { it.amount },
+                frozenAmount = list.filter { it.batchId in frozenBatches }.sumOf { it.amount },
+            )
         }
 
     private fun caveats(kitchen: KitchenSnapshot, recipe: ScaledRecipe, lines: List<LineMatch>): List<TonightCaveat> {
@@ -179,9 +214,14 @@ object Matcher {
         }
 
         companion object {
-            fun of(simulation: PlanSimulation, ingredientId: Long): Pool {
+            /** The unreserved stock of the ingredient, plus [own] (what the meal matched for reserved). */
+            fun of(simulation: PlanSimulation, ingredientId: Long, own: Availability?): Pool {
                 val available = simulation.availableNow(ingredientId)
-                return Pool(unfrozen = available.unfrozenAmount, frozen = available.frozenAmount)
+                val extra = own ?: Availability.NONE
+                return Pool(
+                    unfrozen = available.unfrozenAmount + extra.unfrozenAmount,
+                    frozen = available.frozenAmount + extra.frozenAmount,
+                )
             }
         }
     }

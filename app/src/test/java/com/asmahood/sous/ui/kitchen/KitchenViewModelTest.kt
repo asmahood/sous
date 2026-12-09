@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -42,9 +43,10 @@ class KitchenViewModelTest {
     private val days = MutableStateFlow(today)
     private val inventory = FakeInventoryRepository()
     private val settings = FakeSettingsRepository()
+    private val kitchen = FakeKitchenStateRepository()
     private val savedState = SavedStateHandle()
     private val viewModel by lazy {
-        KitchenViewModel(savedState, inventory, settings, DayTicker { days })
+        KitchenViewModel(savedState, inventory, settings, DayTicker { days }, kitchen)
     }
 
     private val meat = CategoryRef(1, "Meat", 1)
@@ -126,6 +128,50 @@ class KitchenViewModelTest {
 
     private fun row(index: Int = 0) = state.rows[index] as KitchenRow.Ingredient
 
+    // ---- Reservations (#40 AC1) ----
+
+    @Test
+    fun `a row held for one planned meal says how much and for which day`() = runWithState {
+        emitAll(ingredient(1, "Chicken", listOf(batch(10, amount = 800.0))))
+        assertNull(row().reserved)
+
+        kitchen.state.value = reservationState(now, listOf(reservation(10, mealId = 3, date = today.plusDays(3), amount = 300.0)))
+
+        assertEquals(ReservedSummary.OneMeal("300 g", today.plusDays(3), today), row().reserved)
+    }
+
+    @Test
+    fun `a row held for several meals sums them, and each batch says what it holds`() = runWithState {
+        kitchen.state.value = reservationState(
+            now,
+            listOf(
+                reservation(10, mealId = 3, date = today.plusDays(1), amount = 300.0),
+                reservation(11, mealId = 3, date = today.plusDays(1), amount = 50.0),
+                reservation(11, mealId = 4, date = today.plusDays(2), amount = 100.0),
+            ),
+        )
+        emitAll(ingredient(1, "Chicken", listOf(batch(10, amount = 300.0), batch(11, amount = 400.0)), lowOnStock = false))
+        viewModel.onToggleExpanded(row().key)
+
+        assertEquals(ReservedSummary.SeveralMeals("450 g", 2), row().reserved)
+        assertEquals(
+            listOf(ReservedSummary.OneMeal("300 g", today.plusDays(1), today), ReservedSummary.SeveralMeals("150 g", 2)),
+            row().batches.map { it.reserved },
+        )
+    }
+
+    @Test
+    fun `rows without reservations, staples and leftovers say nothing is reserved`() = runWithState {
+        kitchen.state.value = reservationState(now, listOf(reservation(10, mealId = 3, date = today, amount = 300.0)))
+        emitAll(
+            ingredient(1, "Chicken", listOf(batch(12, amount = 800.0))),
+            ingredient(2, "Salt", listOf(batch(13, level = Level.FULL)), category = pantry),
+            leftover(14, "Chili", 2.0, today.plusDays(2)),
+        )
+
+        assertTrue(state.rows.filterIsInstance<KitchenRow.Ingredient>().all { it.reserved == null })
+    }
+
     @Test
     fun `opens on All and is not loaded until the inventory emits`() = runWithState {
         assertEquals(KitchenTab.ALL, state.selected)
@@ -198,7 +244,7 @@ class KitchenViewModelTest {
     fun `the selected tab is saved and restored`() {
         runWithState { viewModel.onSelectTab(KitchenTab.FREEZER) }
 
-        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days })
+        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days }, kitchen)
         assertEquals(KitchenTab.FREEZER, restored.uiState.value.selected)
     }
 
@@ -483,7 +529,7 @@ class KitchenViewModelTest {
             assertEquals(KitchenSort.USE_BY, state.sort)
         }
 
-        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days })
+        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days }, kitchen)
         assertEquals(KitchenSort.USE_BY, restored.uiState.value.sort)
     }
 
@@ -552,7 +598,7 @@ class KitchenViewModelTest {
             viewModel.onQueryChange("chi")
         }
 
-        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days })
+        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days }, kitchen)
         assertTrue(restored.uiState.value.searching)
         assertEquals("chi", restored.query)
     }
@@ -566,7 +612,7 @@ class KitchenViewModelTest {
         viewModel.onUndoable(usedAll)
         assertEquals(usedAll, viewModel.undoAction)
 
-        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days })
+        val restored = KitchenViewModel(savedState, inventory, settings, DayTicker { days }, kitchen)
         assertEquals(usedAll, restored.undoAction)
     }
 
@@ -602,7 +648,7 @@ class KitchenViewModelTest {
         viewModel.onUndoDismissed()
 
         assertNull(viewModel.undoAction)
-        assertNull(KitchenViewModel(savedState, inventory, settings, DayTicker { days }).undoAction)
+        assertNull(KitchenViewModel(savedState, inventory, settings, DayTicker { days }, kitchen).undoAction)
     }
 
     // Use-soon banner

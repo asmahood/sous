@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
+import java.time.LocalDate
 
 /** What the Kitchen tab shows. */
 data class KitchenUiState(
@@ -85,6 +86,8 @@ sealed interface KitchenRow {
         val opened: Boolean = false,
         /** The ingredient is kept stocked and its total across the kitchen is below the minimum. */
         val lowOnStock: Boolean = false,
+        /** What planned meals hold of these batches; null when none do. */
+        val reserved: ReservedSummary? = null,
     ) : KitchenRow {
         val expandable: Boolean get() = batches.size > 1
     }
@@ -120,7 +123,20 @@ data class BatchRow(
     val quantity: Quantity,
     val useBy: UseByDisplay?,
     val opened: Boolean,
+    /** What planned meals hold of this batch; null when none do. */
+    val reserved: ReservedSummary? = null,
 )
+
+/** Stock held for planned meals (#40): [amount] in all ("300 g"). */
+sealed interface ReservedSummary {
+    val amount: String
+
+    /** Held for one meal, cooked on [date]: "300 g reserved for Thu" ([today] for the day's wording). */
+    data class OneMeal(override val amount: String, val date: LocalDate, val today: LocalDate) : ReservedSummary
+
+    /** Held for [meals] meals: "450 g reserved for 2 meals". */
+    data class SeveralMeals(override val amount: String, val meals: Int) : ReservedSummary
+}
 
 /** How much there is: a formatted amount ("1.5 kg", "6 egg") or a level. */
 sealed interface Quantity {

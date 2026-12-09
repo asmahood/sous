@@ -83,6 +83,7 @@ import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.ui.components.Badge
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
+import com.asmahood.sous.ui.cook.shortDayText
 import com.asmahood.sous.ui.ingredient.locationLabel
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
@@ -419,10 +420,13 @@ private fun IngredientRow(row: KitchenRow.Ingredient, onToggle: () -> Unit, onOp
         },
         headlineContent = { Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
-            if (row.lowOnStock) {
-                LowOnStockDetails(quantity, rest.joinToString(" · "), row.useBy)
-            } else {
-                Details((listOf(quantity) + rest).joinToString(" · "), row.useBy)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (row.lowOnStock) {
+                    LowOnStockDetails(quantity, rest.joinToString(" · "), row.useBy)
+                } else {
+                    Details((listOf(quantity) + rest).joinToString(" · "), row.useBy)
+                }
+                row.reserved?.let { ReservedLine(it) }
             }
         },
         trailingContent = if (row.expandable) {
@@ -497,8 +501,37 @@ private fun BatchItem(batch: BatchRow, onOpen: () -> Unit) {
         modifier = Modifier.clickable(onClick = onOpen).padding(start = 24.dp),
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         headlineContent = { Text(text, style = MaterialTheme.typography.bodyMedium) },
-        supportingContent = batch.useBy?.let { useBy -> @Composable { UseByLine(useBy) } },
+        supportingContent = if (batch.useBy == null && batch.reserved == null) {
+            null
+        } else {
+            @Composable {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    batch.useBy?.let { UseByLine(it) }
+                    batch.reserved?.let { ReservedLine(it) }
+                }
+            }
+        },
     )
+}
+
+/** What planned meals hold (#40): "300 g reserved for Thu", or "450 g reserved for 2 meals". Plain, not a warning. */
+@Composable
+internal fun ReservedLine(reserved: ReservedSummary, style: TextStyle = MaterialTheme.typography.bodyMedium) {
+    val text = when (reserved) {
+        is ReservedSummary.OneMeal ->
+            stringResource(R.string.recipe_status_reserved, reserved.amount, shortDayText(reserved.date, reserved.today))
+        is ReservedSummary.SeveralMeals ->
+            pluralStringResource(R.plurals.kitchen_reserved_meals, reserved.meals, reserved.amount, reserved.meals)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(
+            painterResource(R.drawable.ic_calendar_month),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(text, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** The amount or level line, and the use-by under it. */

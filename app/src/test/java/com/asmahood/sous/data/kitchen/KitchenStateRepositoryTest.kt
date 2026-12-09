@@ -253,6 +253,21 @@ class KitchenStateRepositoryTest {
         Unit
     }
 
+    @Test
+    fun `observeMatch for a planned meal counts its own reservations as available`() = runBlocking {
+        // 4 portions of garlic chicken reserve all 600 g of chicken.
+        val mealId = f.meal(f.garlicChicken, MealStatus.PLANNED, f.today.plusDays(1))
+
+        val plain = withTimeout(5_000) {
+            f.repository.observeMatch(f.garlicChicken, 2).first { it!!.lines.first().reserved.isNotEmpty() }
+        }!!
+        val forMeal = withTimeout(5_000) { f.repository.observeMatch(f.garlicChicken, 2, forMealId = mealId).first() }!!
+
+        assertEquals(LineStatus.Missing, plain.lines.first().status)
+        assertTrue(forMeal.lines.first().status is LineStatus.InStock)
+        assertTrue(forMeal.lines.first().reserved.isEmpty())
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `observeMatch needs at least one portion`() {
         f.repository.observeMatch(f.garlicChicken, 0)

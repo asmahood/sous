@@ -16,6 +16,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.ui.cook.ReservedUseView
+import com.asmahood.sous.ui.cook.ReservedMealView
+import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
@@ -114,6 +117,24 @@ class ItemDetailScreenTest {
         composeRule.onNodeWithText("3 can").assertIsDisplayed()
         composeRule.onNodeWithText("Dec 4, 2026").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.item_detail_set_by_you)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an item held for planned meals lists each meal and amount`() {
+        val tomorrow = ReservedMealView(mealId = 2, date = today.plusDays(1), daysAway = 1, mealType = MealType.DINNER, name = null)
+        val thursday = ReservedMealView(mealId = 5, date = today.plusDays(3), daysAway = 3, mealType = MealType.DINNER, name = "Tray bake")
+        show(ItemDetailUiState.Loaded(item().copy(reserved = listOf(ReservedUseView(tomorrow, "1 can"), ReservedUseView(thursday, "2 can")))))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_reserved_title)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 can · tomorrow’s dinner").assertIsDisplayed()
+        composeRule.onNodeWithText("2 can · Thursday’s Tray bake").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an item nothing is reserved from has no reserved section`() {
+        show(ItemDetailUiState.Loaded(item()))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_reserved_title)).assertDoesNotExist()
     }
 
     @Test

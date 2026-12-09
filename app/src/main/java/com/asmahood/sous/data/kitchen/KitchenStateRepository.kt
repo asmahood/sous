@@ -17,9 +17,10 @@ interface KitchenStateRepository {
     /**
      * Recipe [recipeId] matched at [portions] against the current state (recipe
      * detail scaling); emits again whenever the state changes, null if there is
-     * no such recipe.
+     * no such recipe. For planned meal [forMealId] (the recipe opened from its
+     * slot), what that meal has reserved counts as available.
      *
      * @throws IllegalArgumentException if [portions] is less than 1.
      */
-    fun observeMatch(recipeId: Long, portions: Int): Flow<RecipeMatch?>
+    fun observeMatch(recipeId: Long, portions: Int, forMealId: Long? = null): Flow<RecipeMatch?>
 }

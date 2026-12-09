@@ -79,6 +79,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.cook.shortDayText
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
 import java.io.File
@@ -663,7 +664,7 @@ private fun IngredientLine(line: DetailLine, today: LocalDate) {
         }
         line.reserved.forEach { reserved ->
             Text(
-                stringResource(R.string.recipe_status_reserved, reserved.amount, dayText(reserved.date, today)),
+                stringResource(R.string.recipe_status_reserved, reserved.amount, shortDayText(reserved.date, today)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -703,18 +704,6 @@ private fun statusOf(status: LineStatusView): Pair<String, Tone> = when (status)
     }
     is LineStatusView.Present ->
         stringResource(if (status.toTaste) R.string.recipe_status_in_stock else R.string.recipe_status_have_some) to Tone.Good
-}
-
-/** "today", "tomorrow", a weekday within the week ("Thu"), else a date ("Thu 18 Dec"). */
-@Composable
-private fun dayText(date: LocalDate, today: LocalDate): String {
-    val locale = LocalConfiguration.current.locales[0]
-    return when {
-        date == today -> stringResource(R.string.recipe_day_today)
-        date == today.plusDays(1) -> stringResource(R.string.recipe_day_tomorrow)
-        date.isAfter(today) && date.isBefore(today.plusDays(7)) -> date.format(DateTimeFormatter.ofPattern("EEE", locale))
-        else -> date.format(DateTimeFormatter.ofPattern("EEE d MMM", locale))
-    }
 }
 
 @Composable

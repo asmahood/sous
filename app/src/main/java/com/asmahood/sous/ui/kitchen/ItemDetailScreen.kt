@@ -71,6 +71,8 @@ import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.components.Badge
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.components.UndoableAction
+import com.asmahood.sous.ui.cook.ReservedUseView
+import com.asmahood.sous.ui.cook.reservedMealText
 import com.asmahood.sous.ui.ingredient.locationLabel
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
@@ -355,6 +357,7 @@ private fun ItemDetailContent(
             DetailRow(stringResource(R.string.item_detail_added), item.addedOn.format(mediumDate))
             item.openedOn?.let { DetailRow(stringResource(R.string.item_detail_opened), it.format(mediumDate)) }
             item.frozenOn?.let { DetailRow(stringResource(R.string.item_detail_frozen), it.format(mediumDate)) }
+            if (item.reserved.isNotEmpty()) ReservedRow(item.reserved)
         }
 
         // Item actions, one block: Used some / Used all (or Eat a portion / Eat several), then Thrown out / Move, then Mark opened,
@@ -850,6 +853,24 @@ private fun DetailRow(
         headlineContent = { Text(value) },
         supportingContent = supporting,
         trailingContent = trailing,
+    )
+}
+
+/** What planned meals hold of the item (#40 AC1), one line per meal in cooking order: "300 g · Thursday’s Tray bake". */
+@Composable
+private fun ReservedRow(reserved: List<ReservedUseView>) {
+    ListItem(
+        overlineContent = { Text(stringResource(R.string.item_reserved_title)) },
+        headlineContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                reserved.forEach { use ->
+                    Text(stringResource(R.string.item_reserved_meal, use.amount, reservedMealText(use.meal)))
+                }
+            }
+        },
+        leadingContent = {
+            Icon(painterResource(R.drawable.ic_calendar_month), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
     )
 }
 
