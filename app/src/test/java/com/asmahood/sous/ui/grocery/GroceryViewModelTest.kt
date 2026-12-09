@@ -12,6 +12,7 @@ import com.asmahood.sous.ui.recipes.FakeRecipeRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -143,5 +144,23 @@ class GroceryViewModelTest {
         viewModel.onUndoDismissed()
         viewModel.onUndo(id)
         assertEquals(listOf("dismiss(1)"), grocery.calls)
+    }
+
+    @Test
+    fun `edits save each changed item`() = runWithState {
+        viewModel.onEdit(
+            listOf(
+                ManualItemEdit(6, "Kitchen roll", 3.0, "roll", null),
+                ManualItemEdit(5, null, null, null, "skin off"),
+            ),
+        )
+        assertEquals(listOf("update(6,3.0,roll,null,Kitchen roll)", "update(5,null,null,skin off,null)"), grocery.calls)
+    }
+
+    @Test
+    fun `a failed edit says so`() = runTest {
+        grocery.updateFailure = android.database.sqlite.SQLiteException("nope")
+        viewModel.onEdit(listOf(ManualItemEdit(6, "Foil", null, null, null)))
+        assertEquals(GroceryMessage.EDIT_FAILED, viewModel.messages.first())
     }
 }

@@ -1267,4 +1267,18 @@
     <string name="grocery_amount_dialog_title">Amount bought</string>
     <string name="grocery_unit_free">Unit</string>
     <string name="grocery_tick_with_amount">Tick with amount</string>
+    <string name="grocery_add_search_prompt">Search the catalog, or add anything as a text item.</string>
+    <string name="grocery_add_as_text">Add “%1$s” as a text item</string>
+    <string name="grocery_text_item">Text item</string>
+    <string name="grocery_text_item_hint">Not tracked in your kitchen</string>
+    <string name="grocery_already_own">Already on your list. Saving updates it.</string>
+    <string name="grocery_field_name">Name</string>
+    <string name="grocery_field_amount_optional">Amount (optional)</string>
+    <string name="grocery_field_note">Note (optional)</string>
+    <string name="grocery_updated_item">Updated %s on the list</string>
+    <string name="grocery_action_edit">Edit</string>
+    <string name="grocery_edit_title">Edit item</string>
+    <string name="grocery_edit_yours">Added by you</string>
+    <string name="grocery_edit_for_recipe">For %s</string>
+    <string name="grocery_edit_failed">Couldn’t save the changes. Try again.</string>
 </resources>
