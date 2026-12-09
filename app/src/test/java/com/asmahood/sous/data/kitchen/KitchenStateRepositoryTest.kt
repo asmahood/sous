@@ -124,23 +124,42 @@ class KitchenStateRepositoryTest {
     }
 
     @Test
-    fun `stale past plans and past leftover slots aren't read`() = runBlocking {
+    fun `missed planned meals are read with their cook slots, past leftover slots aren't`() = runBlocking {
         val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today.minusDays(2))
-        val stale = f.meal(f.chickenStew, MealStatus.PLANNED, f.today.minusDays(1))
+        val missed = f.meal(f.chickenStew, MealStatus.PLANNED, f.today.minusDays(1))
         val upcoming = f.meal(f.chickenStew, MealStatus.PLANNED, f.today)
         f.db.runInTransaction {
             f.meals.slot(cooked, f.today.minusDays(1), kind = SlotKind.LEFTOVERS, type = com.asmahood.sous.engine.model.MealType.LUNCH)
         }
 
-        val state = f.awaitState { it.snapshot.meals.size == 2 }
+        val state = f.awaitState { it.snapshot.meals.size == 3 }
 
-        assertEquals(setOf(cooked, upcoming), state.snapshot.meals.map { it.id }.toSet())
-        assertEquals(setOf(cooked, upcoming), state.snapshot.mealDishes.map { it.mealId }.toSet())
+        assertEquals(setOf(cooked, missed, upcoming), state.snapshot.meals.map { it.id }.toSet())
+        assertEquals(setOf(cooked, missed, upcoming), state.snapshot.mealDishes.map { it.mealId }.toSet())
         assertEquals(
-            listOf(f.today.minusDays(2) to SlotKind.COOK, f.today to SlotKind.COOK),
+            listOf(f.today.minusDays(2) to SlotKind.COOK, f.today.minusDays(1) to SlotKind.COOK, f.today to SlotKind.COOK),
             state.snapshot.planSlots.map { it.date to it.kind },
         )
-        assertTrue(stale !in state.snapshot.meals.map { it.id })
+        // Mark as cooked finds the missed meal's slot.
+        assertEquals(f.today.minusDays(1), state.snapshot.cookSlotOf(missed)?.date)
+    }
+
+    @Test
+    fun `a missed planned meal reserves nothing and doesn't change What can I make`() = runBlocking {
+        val before = f.awaitState { it.bucketOf(f.garlicChicken) == Bucket.READY }
+
+        // Planned yesterday for 4 portions: had it been upcoming it would reserve all the chicken.
+        val missed = f.meal(f.chickenStew, MealStatus.PLANNED, f.today.minusDays(1))
+
+        val state = f.awaitState { state -> missed in state.snapshot.meals.map { it.id } }
+        assertEquals(Bucket.READY, state.bucketOf(f.garlicChicken))
+        assertEquals(
+            before.simulation.availableNow(f.inventory.chicken).amount,
+            state.simulation.availableNow(f.inventory.chicken).amount,
+            1e-9,
+        )
+        assertTrue(state.matches.getValue(f.garlicChicken).lines.all { it.reserved.isEmpty() })
+        assertEquals(before.names(), state.names())
     }
 
     @Test

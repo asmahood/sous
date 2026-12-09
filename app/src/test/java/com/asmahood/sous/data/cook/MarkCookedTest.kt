@@ -140,6 +140,20 @@ class MarkCookedTest {
     }
 
     @Test
+    fun `a missed planned meal, its day passed, is planned from the snapshot and cooked late in its slot`() = runBlocking {
+        val mealId = f.meals.plannedMeal(f.garlicChicken, "Garlic chicken", f.today.minusDays(1))
+        val snapshot = KitchenEngine.snapshot(f.db.kitchenStateDao().load(f.today), f.settings.settings.value, f.clock.now, ZoneOffset.UTC)
+        val plan = CookDeductionPlanner.planMeal(snapshot, mealId)
+
+        val result = cook(MarkCooked(plan, portions = 2))
+
+        assertEquals(mealId, result.mealId)
+        assertEquals(MealStatus.COOKED, checkNotNull(cookDao.getMeal(mealId)).status)
+        assertEquals(mealId, cookDao.getSlot(f.today.minusDays(1), MealType.DINNER)?.mealId)
+        assertEquals(1, rowCount("meal"))
+    }
+
+    @Test
     fun `a missing or already cooked planned meal saves nothing`() = runBlocking {
         val mealId = f.meals.plannedMeal(f.garlicChicken, "Garlic chicken", f.today)
         val plan = plan(CookDish(f.garlicChicken, 2), mealId = mealId)
