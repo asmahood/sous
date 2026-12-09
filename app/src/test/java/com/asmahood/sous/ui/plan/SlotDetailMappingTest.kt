@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.plan
 
 import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.plan.LeftoverOption
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.InventoryItem
@@ -135,8 +136,29 @@ class SlotDetailMappingTest {
         plan.skip(2, DINNER)
 
         assertEquals(SlotDetailUi.Skip(ref(2, DINNER)), detail(ref(2, DINNER)))
-        assertEquals(SlotDetailUi.Empty(ref(2, LUNCH)), detail(ref(2, LUNCH)))
+        assertEquals(SlotDetailUi.Empty(ref(2, LUNCH), portions = 1), detail(ref(2, LUNCH)))
+        assertEquals(2, (detail(ref(3, DINNER)) as SlotDetailUi.Empty).portions)
         assertNull(detail(ref(9, LUNCH)))
+    }
+
+    @Test
+    fun `an empty slot lists the leftover options it was given`() {
+        val kitchen = plan.kitchen()
+        val weeks = buildWeeks(TODAY, 1, plan.entries(), kitchen)
+        val options = listOf(
+            LeftoverOption(1, "Chili & Rice", MealStatus.COOKED, portions = 2, lastDate = TODAY.plusDays(3), frozen = true),
+            LeftoverOption(2, "Lasagne", MealStatus.PLANNED, portions = 1, lastDate = null, frozen = false),
+        )
+
+        val empty = buildSlotDetail(ref(2, LUNCH), weeks, plan.entries(), kitchen, options) as SlotDetailUi.Empty
+
+        assertEquals(
+            listOf(
+                LeftoverOptionUi(1, "Chili & Rice", 2, TODAY.plusDays(3), frozen = true, toCook = false),
+                LeftoverOptionUi(2, "Lasagne", 1, null, frozen = false, toCook = true),
+            ),
+            empty.leftovers,
+        )
     }
 
     @Test

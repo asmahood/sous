@@ -160,9 +160,9 @@ fun SousNavHost(
                     entry.MealAddedResultEffect(planViewModel::onMealAdded)
                     PlanScreen(
                         viewModel = planViewModel,
-                        onAddMeal = { slot ->
+                        onAddMeal = { slot, recipeId ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                navController.navigate(AddMeal(slot))
+                                navController.navigate(AddMeal(slot, recipeId))
                             }
                         },
                         onCookNow = { mealId ->

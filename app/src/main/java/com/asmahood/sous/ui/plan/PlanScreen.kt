@@ -76,8 +76,8 @@ fun PlanScreen(
     onCookNow: (mealId: Long) -> Unit = {},
     /** Opens a dish's recipe; [mealId] is its planned meal, null once cooked. */
     onOpenRecipe: (recipeId: Long, mealId: Long?) -> Unit = { _, _ -> },
-    /** Add meal on an empty slot. */
-    onAddMeal: (SlotRef) -> Unit = {},
+    /** Add meal on an empty slot, with main [recipeId] when a suggestion was picked. */
+    onAddMeal: (slot: SlotRef, recipeId: Long?) -> Unit = { _, _ -> },
     viewModel: PlanViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -109,7 +109,12 @@ fun PlanScreen(
             onUnassign = viewModel::onUnassign,
             onAddMeal = { slot ->
                 viewModel.onDismissDetail()
-                onAddMeal(slot)
+                onAddMeal(slot, null)
+            },
+            onAssignLeftovers = viewModel::onAssignLeftovers,
+            onSuggest = { slot, recipeId ->
+                viewModel.onDismissDetail()
+                onAddMeal(slot, recipeId)
             },
         ),
         message = message,

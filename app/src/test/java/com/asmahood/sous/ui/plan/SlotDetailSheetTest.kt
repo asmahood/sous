@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.plan
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -45,6 +46,8 @@ class SlotDetailSheetTest {
         onClearSkip = { calls += "clearSkip" },
         onUnassign = { calls += "unassign" },
         onAddMeal = { calls += "addMeal" to it },
+        onAssignLeftovers = { calls += "assign" to it },
+        onSuggest = { slot, recipe -> calls += "suggest" to (slot to recipe) },
     )
 
     private val week = WeekUi(
@@ -212,7 +215,7 @@ class SlotDetailSheetTest {
 
     @Test
     fun `an empty slot can be skipped`() {
-        show(SlotDetailUi.Empty(ref(2, LUNCH)))
+        show(SlotDetailUi.Empty(ref(2, LUNCH), portions = 1))
 
         composeRule.onNodeWithText("Nothing planned").assertIsDisplayed()
         composeRule.onNodeWithText("Skip this slot").performClick()
@@ -222,7 +225,7 @@ class SlotDetailSheetTest {
 
     @Test
     fun `an empty slot opens Add meal`() {
-        show(SlotDetailUi.Empty(ref(2, LUNCH)))
+        show(SlotDetailUi.Empty(ref(2, LUNCH), portions = 1))
 
         composeRule.onNodeWithText("Add meal").performClick()
 
@@ -230,8 +233,75 @@ class SlotDetailSheetTest {
     }
 
     @Test
+    fun `an empty slot lists leftovers to assign`() {
+        show(
+            SlotDetailUi.Empty(
+                ref(2, LUNCH),
+                portions = 1,
+                leftovers = listOf(
+                    LeftoverOptionUi(1, "Chili & Rice", 2, TODAY.plusDays(3), frozen = true, toCook = false),
+                    LeftoverOptionUi(2, "Lasagne", 1, null, frozen = false, toCook = true),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("Leftovers").assertIsDisplayed()
+        composeRule.onNodeWithText("2 portions").assertIsDisplayed()
+        composeRule.onNodeWithText("Good until ${shortDay(3)} · Frozen").assertIsDisplayed()
+        composeRule.onNodeWithText("Not cooked yet").assertIsDisplayed()
+        composeRule.onNodeWithText("Lasagne").performClick()
+
+        assertEquals(listOf<Any>("assign" to 2L), calls)
+    }
+
+    @Test
+    fun `an empty slot suggests mains with their bucket and reason, opening Add meal`() {
+        show(
+            SlotDetailUi.Empty(
+                ref(2, DINNER),
+                portions = 2,
+                suggestions = listOf(
+                    SuggestionUi(100, "Chicken curry", Bucket.READY, SuggestionReason.UsesSoon(listOf("Chicken", "Spinach"))),
+                    SuggestionUi(101, "Beef stew", Bucket.ALMOST, SuggestionReason.NeverCooked),
+                    SuggestionUi(102, "Pasta", Bucket.NEEDS_SHOPPING, null),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("Suggestions for 2 portions").assertIsDisplayed()
+        composeRule.onNodeWithText("Uses Chicken and Spinach soon").assertIsDisplayed()
+        composeRule.onNodeWithText("Never cooked").assertIsDisplayed()
+        composeRule.onNodeWithText("Ready").assertIsDisplayed()
+        composeRule.onNodeWithText("Beef stew").performClick()
+
+        assertEquals(listOf<Any>("suggest" to (ref(2, DINNER) to 101L)), calls)
+    }
+
+    @Test
+    fun `an empty slot with nothing to offer has no sections`() {
+        show(SlotDetailUi.Empty(ref(2, LUNCH), portions = 1))
+
+        composeRule.onAllNodesWithText("Leftovers").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Suggestions", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `assigned leftovers show a snackbar`() {
+        show(SlotDetailUi.Skip(ref(2, DINNER)), message = PlanMessage.LeftoversAssigned("Chili", ref(1, LUNCH)))
+
+        composeRule.onNodeWithText("Chili leftovers planned for tomorrow’s lunch").assertIsDisplayed()
+    }
+
+    @Test
+    fun `leftovers that can't fill the slot say so`() {
+        show(SlotDetailUi.Skip(ref(2, DINNER)), message = PlanMessage.LeftoversUnavailable)
+
+        composeRule.onNodeWithText("Those leftovers can’t fill this slot any more").assertIsDisplayed()
+    }
+
+    @Test
     fun `a meal added shows a snackbar with its leftover slots`() {
-        show(SlotDetailUi.Empty(ref(2, LUNCH)), message = PlanMessage.MealAdded(listOf("Chili", "Rice"), ref(0, DINNER), listOf(ref(1, LUNCH), ref(2, LUNCH))))
+        show(SlotDetailUi.Empty(ref(2, LUNCH), portions = 1), message = PlanMessage.MealAdded(listOf("Chili", "Rice"), ref(0, DINNER), listOf(ref(1, LUNCH), ref(2, LUNCH))))
 
         composeRule.onNodeWithText(
             "Chili with Rice planned for tonight · leftovers on tomorrow’s lunch and ${day(2)} lunch",
@@ -246,6 +316,9 @@ class SlotDetailSheetTest {
             "Moved to tomorrow’s dinner · cleared leftovers on ${day(2)} lunch and ${day(3)} lunch",
         ).assertIsDisplayed()
     }
+
+    private fun shortDay(days: Long) =
+        TODAY.plusDays(days).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.getDefault()))
 
     private fun day(days: Long) = TODAY.plusDays(days).format(java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.getDefault()))
 

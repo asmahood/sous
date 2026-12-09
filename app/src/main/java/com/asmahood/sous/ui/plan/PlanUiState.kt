@@ -57,6 +57,12 @@ sealed interface PlanMessage {
     /** The slot was filled meanwhile, so nothing changed. */
     data object SlotTaken : PlanMessage
 
+    /** Leftovers of [name] were planned for [slot]. */
+    data class LeftoversAssigned(val name: String, val slot: SlotRef) : PlanMessage
+
+    /** The leftovers picked no longer fill the slot (eaten, gone off, or moved), so nothing changed. */
+    data object LeftoversUnavailable : PlanMessage
+
     /** Add meal planned [dishes] at [slot], with leftovers on [leftoverSlots]. */
     data class MealAdded(val dishes: List<String>, val slot: SlotRef, val leftoverSlots: List<SlotRef>) : PlanMessage
 }

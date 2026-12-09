@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.plan
 
 import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.plan.LeftoverOption
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
@@ -12,7 +13,12 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.score.Score
+import com.asmahood.sous.engine.score.ScoreFactor
+import com.asmahood.sous.engine.score.Scorer
+import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.units.UnitFormatter
+import java.time.LocalDate
 
 /** The sheet a tapped slot opens (#35 AC7). */
 sealed interface SlotDetailUi {
@@ -49,8 +55,46 @@ sealed interface SlotDetailUi {
 
     data class Skip(override val ref: SlotRef) : SlotDetailUi
 
-    /** Nothing planned; the sheet offers Add meal and Skip. */
-    data class Empty(override val ref: SlotRef) : SlotDetailUi
+    /**
+     * Nothing planned; the sheet offers Add meal and Skip, then [leftovers] that can fill it
+     * (#36 AC4) and [suggestions] for it (#35 AC6). The slot eats [portions].
+     */
+    data class Empty(
+        override val ref: SlotRef,
+        val portions: Int,
+        val leftovers: List<LeftoverOptionUi> = emptyList(),
+        val suggestions: List<SuggestionUi> = emptyList(),
+    ) : SlotDetailUi
+}
+
+/**
+ * Meal [mealId]'s unassigned leftovers ([name]) that can fill an empty slot: [portions] whole
+ * portions good that day, until [lastDate] (null: they keep). [frozen] if some are frozen;
+ * [toCook] while the meal is still planned.
+ */
+data class LeftoverOptionUi(
+    val mealId: Long,
+    val name: String,
+    val portions: Int,
+    val lastDate: LocalDate?,
+    val frozen: Boolean,
+    val toCook: Boolean,
+)
+
+/** A main suggested for an empty slot, with its [bucket] there and why it ranks ([reason], if any). */
+data class SuggestionUi(val recipeId: Long, val name: String, val bucket: Bucket, val reason: SuggestionReason?)
+
+/** The reason line under a suggestion, from its score. */
+sealed interface SuggestionReason {
+    /** It uses [ingredients] that are due soon. */
+    data class UsesSoon(val ingredients: List<String>) : SuggestionReason
+
+    data object NeverCooked : SuggestionReason
+
+    data object NotCookedLately : SuggestionReason
+
+    /** Its latest rating lifts it. */
+    data object Liked : SuggestionReason
 }
 
 /** A dish of the meal: [recipeId] is null once its recipe is deleted. */
@@ -80,19 +124,28 @@ data class RecipeOptionUi(val id: Long, val name: String, val bucket: Bucket?)
 
 /**
  * The detail of [ref] as it is in [weeks]: null if [ref] isn't in them. [entries] give the meal's
- * dishes; [kitchen] the planned meal's bucket and missing ingredients.
+ * dishes; [kitchen] the planned meal's bucket and missing ingredients, or an empty slot's
+ * suggestions. [leftovers] are the options an empty [ref] offers.
  */
 internal fun buildSlotDetail(
     ref: SlotRef,
     weeks: List<WeekUi>,
     entries: List<PlanEntry>,
     kitchen: KitchenState,
+    leftovers: List<LeftoverOption> = emptyList(),
 ): SlotDetailUi? {
     val days = weeks.flatMap { it.days }
     val day = days.firstOrNull { it.date == ref.date } ?: return null
     val slot = if (ref.mealType == MealType.LUNCH) day.lunch else day.dinner
     return when (slot) {
-        is SlotUi.Empty -> SlotDetailUi.Empty(ref)
+        is SlotUi.Empty -> SlotDetailUi.Empty(
+            ref = ref,
+            portions = kitchen.snapshot.portionsFor(ref.date, ref.mealType),
+            leftovers = leftovers.map {
+                LeftoverOptionUi(it.mealId, it.name, it.portions, it.lastDate, it.frozen, toCook = it.status == MealStatus.PLANNED)
+            },
+            suggestions = buildSlotSuggestions(ref, kitchen),
+        )
         is SlotUi.Skip -> SlotDetailUi.Skip(ref)
         is SlotUi.Leftovers -> {
             val entry = entries.firstOrNull { it.slot.date == ref.date && it.slot.mealType == ref.mealType }
@@ -166,6 +219,46 @@ private fun missingOf(mealId: Long, entry: PlanEntry?, kitchen: KitchenState): L
         }
         .map { MissingUi.Out(it.name) }
     return short + out
+}
+
+/** How many suggestions an empty slot offers. */
+internal const val SLOT_SUGGESTIONS = 5
+
+/** How many due-soon ingredients a reason names. */
+private const val REASON_INGREDIENTS = 2
+
+/**
+ * The top [limit] mains for the empty slot [ref] (#35 AC6): every main matched at the slot's
+ * portions and scored for its date and meal type by the [Scorer], in its ranking.
+ */
+internal fun buildSlotSuggestions(ref: SlotRef, kitchen: KitchenState, limit: Int = SLOT_SUGGESTIONS): List<SuggestionUi> {
+    val snapshot = kitchen.snapshot
+    val portions = snapshot.portionsFor(ref.date, ref.mealType)
+    val matches = snapshot.recipes
+        .filter { it.type == RecipeType.MAIN }
+        .mapNotNull { Matcher.match(snapshot, kitchen.simulation, it.id, portions) }
+    return Scorer.scoreAll(matches, snapshot, kitchen.simulation, ref.date, ref.mealType)
+        .take(limit)
+        .map { scored ->
+            val recipe = scored.match.recipe.recipe
+            SuggestionUi(recipe.id, recipe.name, scored.match.bucket, reasonOf(scored.score, snapshot))
+        }
+}
+
+/** The first that applies: due-soon ingredients it uses, never cooked, not cooked lately, rated well. */
+private fun reasonOf(score: Score, snapshot: KitchenSnapshot): SuggestionReason? {
+    val useSoon = score.useSoon
+        .sortedByDescending { it.points }
+        .mapNotNull { snapshot.ingredient(it.ingredientId)?.name }
+        .distinct()
+        .take(REASON_INGREDIENTS)
+    return when {
+        useSoon.isNotEmpty() && score.pointsFor(ScoreFactor.USE_SOON) > 0 -> SuggestionReason.UsesSoon(useSoon)
+        score.pointsFor(ScoreFactor.NEVER_COOKED) > 0 -> SuggestionReason.NeverCooked
+        score.pointsFor(ScoreFactor.NOT_COOKED_LATELY) > 0 -> SuggestionReason.NotCookedLately
+        score.pointsFor(ScoreFactor.RATING) > 0 -> SuggestionReason.Liked
+        else -> null
+    }
 }
 
 /**
