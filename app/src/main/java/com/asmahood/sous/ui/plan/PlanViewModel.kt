@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.plan.AssignLeftoversResult
+import com.asmahood.sous.data.plan.LeftoverAssignment
+import com.asmahood.sous.data.plan.LeftoverOption
 import com.asmahood.sous.data.plan.MoveMealResult
 import com.asmahood.sous.data.plan.PlanChangeResult
 import com.asmahood.sous.data.plan.PlanEntry
@@ -26,6 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -64,13 +69,29 @@ class PlanViewModel @Inject constructor(
             plan.observeSlots(today, today.plusDays(weeks * DAYS_PER_WEEK - 1L)).map { Slots(today, weeks, it) }
         }
 
+    /**
+     * The leftovers that can fill the open slot while it is empty (#36 AC4), asked again whenever
+     * the kitchen state changes, which it does on every plan and inventory change; null when no
+     * empty slot is open.
+     */
+    private val leftoverOptions: Flow<LeftoverOptions?> =
+        combine(selected, kitchenState.state) { selected, kitchen ->
+            selected?.takeIf { ref ->
+                kitchen != null && kitchen.snapshot.planSlots.none { it.date == ref.date && it.mealType == ref.mealType }
+            }
+        }.mapLatest { ref -> ref?.let { LeftoverOptions(it, plan.leftoverOptions(it)) } }
+            .onStart { emit(null) }
+
     val uiState: StateFlow<PlanUiState> =
-        combine(slots, kitchenState.state, selected, picking) { slots, kitchen, selected, picking ->
+        combine(slots, kitchenState.state, selected, picking, leftoverOptions) { slots, kitchen, selected, picking, leftovers ->
             if (kitchen == null) {
                 PlanUiState.Loading
             } else {
                 val weeks = buildWeeks(slots.today, slots.weeks, slots.entries, kitchen)
-                val detail = selected?.let { buildSlotDetail(it, weeks, slots.entries, kitchen) }
+                val detail = selected?.let { ref ->
+                    val options = leftovers?.takeIf { it.slot == ref }?.options.orEmpty()
+                    buildSlotDetail(ref, weeks, slots.entries, kitchen, options)
+                }
                 val picker = (detail as? SlotDetailUi.Cook)?.takeIf { !it.cooked }?.let { cook ->
                     val dish = cook.dishes.firstOrNull { it.id == picking?.dishId } ?: return@let null
                     buildRecipePicker(dish, cook.dishes, picking!!.query, kitchen)
@@ -192,6 +213,28 @@ class PlanViewModel @Inject constructor(
         act { if (plan.unassignLeftovers(slot)) PlanMessage.Unassigned else PlanMessage.MealGone }
     }
 
+    /**
+     * Fills the open empty slot with meal [mealId]'s leftovers (#36 AC4): the slot's portions, or
+     * all the meal has left there when that is fewer.
+     */
+    fun onAssignLeftovers(mealId: Long) {
+        val empty = detail() as? SlotDetailUi.Empty ?: return
+        val option = empty.leftovers.firstOrNull { it.mealId == mealId } ?: return
+        val portions = option.portions.takeIf { it < empty.portions }
+        close()
+        act {
+            when (plan.assignLeftovers(mealId, listOf(LeftoverAssignment(empty.ref, portions)))) {
+                is AssignLeftoversResult.Assigned -> PlanMessage.LeftoversAssigned(option.name, empty.ref)
+                AssignLeftoversResult.MealNotFound -> PlanMessage.MealGone
+                is AssignLeftoversResult.SlotTaken -> PlanMessage.SlotTaken
+                is AssignLeftoversResult.NotAfterCook,
+                is AssignLeftoversResult.PastUseBy,
+                is AssignLeftoversResult.NotEnoughPortions,
+                -> PlanMessage.LeftoversUnavailable
+            }
+        }
+    }
+
     /** Reports what Add meal planned. */
     fun onMealAdded(added: MealAdded) {
         act { PlanMessage.MealAdded(added.dishes, added.slot, added.leftoverSlots) }
@@ -219,6 +262,9 @@ class PlanViewModel @Inject constructor(
 
     /** Swapping dish [dishId], with the picker's [query]. */
     private data class Picking(val dishId: Long, val query: String)
+
+    /** The leftover [options] for empty [slot]. */
+    private data class LeftoverOptions(val slot: SlotRef, val options: List<LeftoverOption>)
 
     private data class Slots(val today: LocalDate, val weeks: Int, val entries: List<PlanEntry>)
 

@@ -1,10 +1,15 @@
 package com.asmahood.sous.ui.plan
 
 import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.data.plan.AssignLeftoversResult
+import com.asmahood.sous.data.plan.LeftoverAssignment
+import com.asmahood.sous.data.plan.LeftoverOption
 import com.asmahood.sous.data.plan.MoveMealResult
 import com.asmahood.sous.data.plan.PlanChangeResult
 import com.asmahood.sous.data.plan.RemoveMealResult
+import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.plan.SwapDishResult
+import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.PlanSlot
@@ -285,5 +290,102 @@ class PlanViewModelTest {
 
         assertTrue(plan.calls.isEmpty())
         assertTrue(week.detail is SlotDetailUi.Empty)
+    }
+
+    // ---- Empty slot: leftovers and suggestions (#35 AC6, #36 AC4) ----
+
+    private val asked = mutableListOf<SlotRef>()
+
+    private fun option(mealId: Long, name: String, portions: Int) =
+        LeftoverOption(mealId, name, MealStatus.COOKED, portions, lastDate = TODAY.plusDays(3), frozen = false)
+
+    /** Chili planned, and [options] for any empty slot asked. */
+    private fun planWithLeftovers(vararg options: LeftoverOption) {
+        planChili()
+        plan.leftoverOptions = { slot ->
+            asked += slot
+            options.toList()
+        }
+    }
+
+    @Test
+    fun `an empty slot offers leftovers and suggestions for its date and portions`() = runWithState {
+        planWithLeftovers(option(7, "Lasagne", 2))
+
+        viewModel.onSlotClick(ref(3, DINNER))
+
+        val empty = week.detail as SlotDetailUi.Empty
+        assertEquals(listOf(ref(3, DINNER)), asked)
+        assertEquals(2, empty.portions)
+        assertEquals(listOf(LeftoverOptionUi(7, "Lasagne", 2, TODAY.plusDays(3), frozen = false, toCook = false)), empty.leftovers)
+        assertEquals(setOf(100L, 101L), empty.suggestions.map { it.recipeId }.toSet())
+    }
+
+    @Test
+    fun `leftover options are asked again when the kitchen changes, and not for other slots`() = runWithState {
+        planWithLeftovers(option(7, "Lasagne", 2))
+        viewModel.onSlotClick(ref(0, DINNER))
+        assertTrue(asked.isEmpty())
+
+        viewModel.onSlotClick(ref(3, DINNER))
+        fixture.skip(5, LUNCH)
+        plan.entries.value = fixture.entries()
+        kitchen.state.value = fixture.kitchen()
+
+        assertEquals(listOf(ref(3, DINNER), ref(3, DINNER)), asked)
+    }
+
+    @Test
+    fun `assigning leftovers closes the detail and reports them`() = runWithState {
+        planWithLeftovers(option(7, "Lasagne", 2))
+        viewModel.onSlotClick(ref(3, LUNCH))
+
+        viewModel.onAssignLeftovers(7)
+
+        // Lunch eats 1 portion: Lasagne has enough, so the slot keeps its default portions.
+        assertEquals(listOf("assignLeftovers", 7L, listOf(LeftoverAssignment(ref(3, LUNCH), null))), plan.calls.single())
+        assertNull(week.detail)
+        assertEquals(PlanMessage.LeftoversAssigned("Lasagne", ref(3, LUNCH)), nextMessage())
+    }
+
+    @Test
+    fun `leftovers fewer than the slot eats fill it with what is left`() = runWithState {
+        planWithLeftovers(option(7, "Lasagne", 1))
+        viewModel.onSlotClick(ref(3, DINNER))
+
+        viewModel.onAssignLeftovers(7)
+
+        assertEquals(listOf("assignLeftovers", 7L, listOf(LeftoverAssignment(ref(3, DINNER), 1))), plan.calls.single())
+    }
+
+    @Test
+    fun `leftovers gone meanwhile say so`() = runWithState {
+        planWithLeftovers(option(7, "Lasagne", 2))
+        val refusals = listOf(
+            AssignLeftoversResult.MealNotFound to PlanMessage.MealGone,
+            AssignLeftoversResult.SlotTaken(ref(3, DINNER), PlanSlot(TODAY.plusDays(3), DINNER, SlotKind.SKIP)) to PlanMessage.SlotTaken,
+            AssignLeftoversResult.NotAfterCook(ref(3, DINNER)) to PlanMessage.LeftoversUnavailable,
+            AssignLeftoversResult.PastUseBy(ref(3, DINNER), TODAY.plusDays(2)) to PlanMessage.LeftoversUnavailable,
+            AssignLeftoversResult.NotEnoughPortions(ref(3, DINNER), 1) to PlanMessage.LeftoversUnavailable,
+        )
+        for ((result, message) in refusals) {
+            plan.assignResult = { result }
+            viewModel.onSlotClick(ref(3, DINNER))
+
+            viewModel.onAssignLeftovers(7)
+
+            assertEquals(message, nextMessage())
+        }
+    }
+
+    @Test
+    fun `assigning a meal the slot doesn't offer, or on another slot, does nothing`() = runWithState {
+        planWithLeftovers(option(7, "Lasagne", 2))
+        viewModel.onSlotClick(ref(3, DINNER))
+        viewModel.onAssignLeftovers(8)
+        viewModel.onSlotClick(ref(0, DINNER))
+        viewModel.onAssignLeftovers(7)
+
+        assertTrue(plan.calls.isEmpty())
     }
 }

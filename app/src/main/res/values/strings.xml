@@ -992,6 +992,20 @@
     <string name="plan_msg_meal_added">%1$s planned for %2$s</string>
     <string name="plan_msg_meal_added_leftovers">%1$s planned for %2$s · leftovers on %3$s</string>
     <string name="plan_detail_add_meal">Add meal</string>
+    <!-- Plan: empty slot leftovers and suggestions (#35 AC6, #36 AC4) -->
+    <string name="plan_detail_good_until">Good until %s</string>
+    <string name="plan_detail_frozen">Frozen</string>
+    <string name="plan_detail_to_cook">Not cooked yet</string>
+    <plurals name="plan_detail_suggestions">
+        <item quantity="one">Suggestions for %d portion</item>
+        <item quantity="other">Suggestions for %d portions</item>
+    </plurals>
+    <string name="plan_reason_uses_soon">Uses %s soon</string>
+    <string name="plan_reason_never_cooked">Never cooked</string>
+    <string name="plan_reason_not_lately">Not cooked in a while</string>
+    <string name="plan_reason_liked">Rated well last time</string>
+    <string name="plan_msg_leftovers_assigned">%1$s leftovers planned for %2$s</string>
+    <string name="plan_msg_leftovers_unavailable">Those leftovers can’t fill this slot any more</string>
     <!-- Add meal (#36 AC1-AC3) -->
     <string name="add_meal_title">Add meal</string>
     <string name="add_meal_main">Main</string>

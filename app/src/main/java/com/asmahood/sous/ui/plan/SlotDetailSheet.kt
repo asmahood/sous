@@ -70,6 +70,10 @@ internal data class SlotDetailActions(
     val onClearSkip: () -> Unit = {},
     val onUnassign: () -> Unit = {},
     val onAddMeal: (SlotRef) -> Unit = {},
+    /** Fills the open empty slot with meal [mealId]'s leftovers. */
+    val onAssignLeftovers: (mealId: Long) -> Unit = {},
+    /** Opens Add meal for [slot] with suggested main [recipeId]. */
+    val onSuggest: (slot: SlotRef, recipeId: Long) -> Unit = { _, _ -> },
 )
 
 /** The most portions the stepper offers. */
@@ -118,11 +122,7 @@ private fun SheetContent(detail: SlotDetailUi, picker: RecipePickerUi?, today: L
                     Headline(stringResource(R.string.plan_skipped))
                     Action(R.drawable.ic_close, stringResource(R.string.plan_detail_clear_skip), actions.onClearSkip)
                 }
-                is SlotDetailUi.Empty -> {
-                    Headline(stringResource(R.string.plan_detail_nothing_planned))
-                    Action(R.drawable.ic_add, stringResource(R.string.plan_detail_add_meal)) { actions.onAddMeal(detail.ref) }
-                    Action(R.drawable.ic_remove, stringResource(R.string.plan_detail_skip_slot), actions.onSkipSlot)
-                }
+                is SlotDetailUi.Empty -> EmptyDetail(detail, actions)
             }
         }
     }
@@ -155,6 +155,68 @@ private fun Action(icon: Int, label: String, onClick: () -> Unit) {
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp),
     )
+}
+
+@Composable
+private fun ColumnScope.EmptyDetail(detail: SlotDetailUi.Empty, actions: SlotDetailActions) {
+    Headline(stringResource(R.string.plan_detail_nothing_planned))
+    Action(R.drawable.ic_add, stringResource(R.string.plan_detail_add_meal)) { actions.onAddMeal(detail.ref) }
+    Action(R.drawable.ic_remove, stringResource(R.string.plan_detail_skip_slot), actions.onSkipSlot)
+
+    if (detail.leftovers.isNotEmpty()) {
+        SectionTitle(stringResource(R.string.plan_leftovers))
+        detail.leftovers.forEach { option ->
+            val facts = buildList {
+                option.lastDate?.let { add(stringResource(R.string.plan_detail_good_until, shortDate(it))) }
+                if (option.frozen) add(stringResource(R.string.plan_detail_frozen))
+                if (option.toCook) add(stringResource(R.string.plan_detail_to_cook))
+            }
+            ListItem(
+                headlineContent = { Text(option.name) },
+                supportingContent = if (facts.isEmpty()) null else { { Text(facts.joinToString(" · ")) } },
+                trailingContent = {
+                    Text(
+                        pluralStringResource(R.plurals.plan_portions, option.portions, option.portions),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.clickable { actions.onAssignLeftovers(option.mealId) }.padding(horizontal = 8.dp),
+            )
+        }
+    }
+
+    if (detail.suggestions.isNotEmpty()) {
+        SectionTitle(pluralStringResource(R.plurals.plan_detail_suggestions, detail.portions, detail.portions))
+        detail.suggestions.forEach { suggestion ->
+            ListItem(
+                headlineContent = { Text(suggestion.name) },
+                supportingContent = suggestion.reason?.let { reason -> { Text(reasonText(reason)) } },
+                trailingContent = { RecipeBucketBadge(suggestion.bucket) },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.clickable { actions.onSuggest(detail.ref, suggestion.recipeId) }.padding(horizontal = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    HorizontalDivider(Modifier.padding(top = 8.dp))
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
+    )
+}
+
+@Composable
+private fun reasonText(reason: SuggestionReason): String = when (reason) {
+    is SuggestionReason.UsesSoon -> stringResource(R.string.plan_reason_uses_soon, listText(reason.ingredients))
+    SuggestionReason.NeverCooked -> stringResource(R.string.plan_reason_never_cooked)
+    SuggestionReason.NotCookedLately -> stringResource(R.string.plan_reason_not_lately)
+    SuggestionReason.Liked -> stringResource(R.string.plan_reason_liked)
 }
 
 @Composable
@@ -479,6 +541,11 @@ internal fun messageText(message: PlanMessage, today: LocalDate): String {
         PlanMessage.SlotSkipped -> withCleared(stringResource(R.string.plan_msg_slot_skipped), emptyList())
         PlanMessage.SkipCleared -> withCleared(stringResource(R.string.plan_msg_skip_cleared), emptyList())
         PlanMessage.Unassigned -> withCleared(stringResource(R.string.plan_msg_unassigned), emptyList())
+        is PlanMessage.LeftoversAssigned -> withCleared(
+            stringResource(R.string.plan_msg_leftovers_assigned, message.name, slotRefLabel(message.slot, today)),
+            emptyList(),
+        )
+        PlanMessage.LeftoversUnavailable -> withCleared(stringResource(R.string.plan_msg_leftovers_unavailable), emptyList())
         PlanMessage.MealGone -> withCleared(stringResource(R.string.plan_msg_meal_gone), emptyList())
         PlanMessage.RecipeGone -> withCleared(stringResource(R.string.plan_msg_recipe_gone), emptyList())
         PlanMessage.SlotTaken -> withCleared(stringResource(R.string.plan_msg_slot_taken), emptyList())
