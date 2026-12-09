@@ -54,7 +54,8 @@ import java.time.LocalDate
 internal data class SlotDetailActions(
     val onDismiss: () -> Unit = {},
     val onCookNow: (mealId: Long) -> Unit = {},
-    val onOpenRecipe: (recipeId: Long) -> Unit = {},
+    /** [mealId] is the planned meal the recipe is cooked for; null for a cooked meal. */
+    val onOpenRecipe: (recipeId: Long, mealId: Long?) -> Unit = { _, _ -> },
     val onOpenSlot: (SlotRef) -> Unit = {},
     val onPickSwap: (dishId: Long) -> Unit = {},
     val onPickerQueryChange: (String) -> Unit = {},
@@ -192,7 +193,9 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
     }
 
     Spacer(Modifier.padding(top = 8.dp))
-    detail.dishes.forEach { dish -> DishRow(dish, canSwap = !detail.cooked, actions) }
+    detail.dishes.forEach { dish ->
+        DishRow(dish, plannedMealId = detail.mealId.takeUnless { detail.cooked }, actions)
+    }
 
     if (detail.cooked) {
         Detail(stringResource(R.string.plan_detail_cooked), Modifier.padding(top = 8.dp))
@@ -251,7 +254,8 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
 private enum class CookDialog { PORTIONS, MOVE, SKIP, REMOVE }
 
 @Composable
-private fun DishRow(dish: DishUi, canSwap: Boolean, actions: SlotDetailActions) {
+private fun DishRow(dish: DishUi, plannedMealId: Long?, actions: SlotDetailActions) {
+    val canSwap = plannedMealId != null
     val recipeId = dish.recipeId
     ListItem(
         headlineContent = { Text(dish.name) },
@@ -278,7 +282,7 @@ private fun DishRow(dish: DishUi, canSwap: Boolean, actions: SlotDetailActions) 
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier
-            .then(if (recipeId != null) Modifier.clickable { actions.onOpenRecipe(recipeId) } else Modifier)
+            .then(if (recipeId != null) Modifier.clickable { actions.onOpenRecipe(recipeId, plannedMealId) } else Modifier)
             .padding(horizontal = 8.dp),
     )
 }
