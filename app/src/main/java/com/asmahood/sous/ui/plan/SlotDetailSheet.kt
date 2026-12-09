@@ -1,0 +1,456 @@
+package com.asmahood.sous.ui.plan
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.asmahood.sous.R
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.ui.recipes.RecipeBucketBadge
+import java.time.LocalDate
+
+/** What the slot detail can do; the screen wires these to the view model and navigation. */
+internal data class SlotDetailActions(
+    val onDismiss: () -> Unit = {},
+    val onCookNow: (mealId: Long) -> Unit = {},
+    val onOpenRecipe: (recipeId: Long) -> Unit = {},
+    val onOpenSlot: (SlotRef) -> Unit = {},
+    val onPickSwap: (dishId: Long) -> Unit = {},
+    val onPickerQueryChange: (String) -> Unit = {},
+    val onDismissPicker: () -> Unit = {},
+    val onSwap: (recipeId: Long) -> Unit = {},
+    val onMove: (SlotRef) -> Unit = {},
+    val onSetPortions: (Int) -> Unit = {},
+    val onSkipMeal: () -> Unit = {},
+    val onRemove: () -> Unit = {},
+    val onSkipSlot: () -> Unit = {},
+    val onClearSkip: () -> Unit = {},
+    val onUnassign: () -> Unit = {},
+)
+
+/** The most portions the stepper offers. */
+private const val MAX_PORTIONS = 99
+
+/** The tapped slot's sheet (#35 AC7), or the recipe picker in it while a swap is picked. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SlotDetailSheet(
+    detail: SlotDetailUi,
+    picker: RecipePickerUi?,
+    today: LocalDate,
+    actions: SlotDetailActions,
+) {
+    val sheetState = rememberModalBottomSheetState()
+    ModalBottomSheet(onDismissRequest = actions.onDismiss, sheetState = sheetState) {
+        SheetContent(detail, picker, today, actions)
+    }
+}
+
+@Composable
+private fun SheetContent(detail: SlotDetailUi, picker: RecipePickerUi?, today: LocalDate, actions: SlotDetailActions) {
+    if (picker != null) {
+        RecipePicker(picker, actions)
+    } else {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp),
+        ) {
+            Text(
+                stringResource(
+                    R.string.plan_detail_title,
+                    dayLabel(detail.ref.date, today),
+                    stringResource(if (detail.ref.mealType == MealType.LUNCH) R.string.meal_type_lunch else R.string.meal_type_dinner),
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            when (detail) {
+                is SlotDetailUi.Cook -> CookDetail(detail, today, actions)
+                is SlotDetailUi.Leftovers -> LeftoversDetail(detail, today, actions)
+                is SlotDetailUi.Skip -> {
+                    Headline(stringResource(R.string.plan_skipped))
+                    Action(R.drawable.ic_close, stringResource(R.string.plan_detail_clear_skip), actions.onClearSkip)
+                }
+                is SlotDetailUi.Empty -> {
+                    Headline(stringResource(R.string.plan_detail_nothing_planned))
+                    Action(R.drawable.ic_remove, stringResource(R.string.plan_detail_skip_slot), actions.onSkipSlot)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Headline(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp).semantics { heading() },
+    )
+}
+
+@Composable
+private fun Detail(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 24.dp),
+    )
+}
+
+@Composable
+private fun Action(icon: Int, label: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) },
+        leadingContent = { Icon(painterResource(icon), contentDescription = null) },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp),
+    )
+}
+
+@Composable
+private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, actions: SlotDetailActions) {
+    var dialog by rememberSaveable { mutableStateOf<CookDialog?>(null) }
+    val name = dishesText(detail.dishes.map { it.name })
+
+    Headline(name)
+    val portions = buildList {
+        val cooks = if (detail.cooked) R.plurals.plan_cooked_portions else R.plurals.plan_cooks_portions
+        add(pluralStringResource(cooks, detail.portions, detail.portions))
+        detail.eatsHere?.let { add(pluralStringResource(R.plurals.plan_eats_here, it, it)) }
+    }
+    Detail(portions.joinToString(" · "))
+    if (detail.leftoverSlots.isNotEmpty()) {
+        Detail(stringResource(R.string.plan_leftovers_to, slotsText(detail.leftoverSlots, today)))
+    }
+    if (detail.unassigned > 0) {
+        Detail(pluralStringResource(R.plurals.plan_unassigned, detail.unassigned, detail.unassigned))
+    }
+
+    detail.bucket?.let { bucket ->
+        RecipeBucketBadge(bucket, Modifier.padding(start = 24.dp, top = 12.dp))
+    }
+    if (detail.missing.isNotEmpty()) {
+        Text(
+            stringResource(R.string.plan_detail_missing),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp),
+        )
+        detail.missing.forEach { missing ->
+            Detail(
+                when (missing) {
+                    is MissingUi.Short -> stringResource(R.string.plan_detail_missing_short, missing.name, missing.amount)
+                    is MissingUi.Out -> stringResource(R.string.plan_detail_missing_out, missing.name)
+                },
+            )
+        }
+    }
+
+    Spacer(Modifier.padding(top = 8.dp))
+    detail.dishes.forEach { dish -> DishRow(dish, canSwap = !detail.cooked, actions) }
+
+    if (detail.cooked) {
+        Detail(stringResource(R.string.plan_detail_cooked), Modifier.padding(top = 8.dp))
+        return
+    }
+    if (detail.canCookNow) {
+        Button(
+            onClick = { actions.onCookNow(detail.mealId) },
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.plan_detail_cook_now))
+        }
+    }
+    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    Action(R.drawable.ic_edit, stringResource(R.string.plan_detail_change_portions)) { dialog = CookDialog.PORTIONS }
+    Action(R.drawable.ic_calendar_month, stringResource(R.string.plan_detail_move)) { dialog = CookDialog.MOVE }
+    Action(R.drawable.ic_remove, stringResource(R.string.plan_detail_skip)) { dialog = CookDialog.SKIP }
+    Action(R.drawable.ic_delete, stringResource(R.string.plan_detail_remove)) { dialog = CookDialog.REMOVE }
+
+    val dismiss = { dialog = null }
+    when (dialog) {
+        CookDialog.PORTIONS -> PortionsDialog(detail.portions, onDismiss = dismiss) {
+            dialog = null
+            actions.onSetPortions(it)
+        }
+        CookDialog.MOVE -> MoveDialog(detail.moveTargets, today, onDismiss = dismiss) {
+            dialog = null
+            actions.onMove(it)
+        }
+        CookDialog.SKIP -> ConfirmDialog(
+            title = stringResource(R.string.plan_skip_title, slotRefLabel(detail.ref, today)),
+            message = stringResource(R.string.plan_skip_message, name),
+            leftovers = detail.leftoverSlots,
+            today = today,
+            confirm = stringResource(R.string.plan_detail_skip),
+            onDismiss = dismiss,
+        ) {
+            dialog = null
+            actions.onSkipMeal()
+        }
+        CookDialog.REMOVE -> ConfirmDialog(
+            title = stringResource(R.string.plan_remove_title, name),
+            message = stringResource(R.string.plan_remove_message),
+            leftovers = detail.leftoverSlots,
+            today = today,
+            confirm = stringResource(R.string.plan_detail_remove),
+            onDismiss = dismiss,
+        ) {
+            dialog = null
+            actions.onRemove()
+        }
+        null -> Unit
+    }
+}
+
+private enum class CookDialog { PORTIONS, MOVE, SKIP, REMOVE }
+
+@Composable
+private fun DishRow(dish: DishUi, canSwap: Boolean, actions: SlotDetailActions) {
+    val recipeId = dish.recipeId
+    ListItem(
+        headlineContent = { Text(dish.name) },
+        overlineContent = {
+            Text(stringResource(if (dish.role == DishRole.MAIN) R.string.recipe_type_main else R.string.recipe_type_side))
+        },
+        supportingContent = if (recipeId == null) {
+            { Text(stringResource(R.string.plan_detail_recipe_deleted)) }
+        } else {
+            null
+        },
+        trailingContent = if (canSwap) {
+            {
+                val description = stringResource(R.string.plan_detail_swap_description, dish.name)
+                TextButton(
+                    onClick = { actions.onPickSwap(dish.id) },
+                    modifier = Modifier.semantics { contentDescription = description },
+                ) {
+                    Text(stringResource(R.string.plan_detail_swap))
+                }
+            }
+        } else {
+            null
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier
+            .then(if (recipeId != null) Modifier.clickable { actions.onOpenRecipe(recipeId) } else Modifier)
+            .padding(horizontal = 8.dp),
+    )
+}
+
+@Composable
+private fun ColumnScope.LeftoversDetail(detail: SlotDetailUi.Leftovers, today: LocalDate, actions: SlotDetailActions) {
+    Text(
+        stringResource(R.string.plan_leftovers),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
+    )
+    Headline(dishesText(detail.dishes))
+    val session = detail.from
+    val from = when (session) {
+        is SessionRef.Slot -> stringResource(R.string.plan_leftovers_from, slotRefLabel(session.slot, today))
+        is SessionRef.CookedOn -> stringResource(R.string.plan_leftovers_cooked_on, shortDate(session.date))
+        SessionRef.Unknown -> stringResource(R.string.plan_leftovers_from_unknown)
+    }
+    if (session is SessionRef.Slot) {
+        ListItem(
+            headlineContent = { Text(from) },
+            trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            modifier = Modifier.clickable { actions.onOpenSlot(session.slot) }.padding(horizontal = 8.dp),
+        )
+    } else {
+        Detail(from)
+    }
+    Detail(pluralStringResource(R.plurals.plan_portions, detail.portions, detail.portions))
+    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    Action(R.drawable.ic_close, stringResource(R.string.plan_detail_unassign), actions.onUnassign)
+}
+
+@Composable
+private fun RecipePicker(picker: RecipePickerUi, actions: SlotDetailActions) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
+            IconButton(onClick = actions.onDismissPicker) {
+                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+            }
+            Text(
+                stringResource(if (picker.role == DishRole.MAIN) R.string.plan_picker_title_main else R.string.plan_picker_title_side),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+        OutlinedTextField(
+            value = picker.query,
+            onValueChange = actions.onPickerQueryChange,
+            label = { Text(stringResource(R.string.plan_picker_search)) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        )
+        if (picker.candidates.isEmpty()) {
+            Detail(stringResource(R.string.plan_picker_none), Modifier.padding(vertical = 16.dp))
+        }
+        LazyColumn(Modifier.heightIn(max = 480.dp)) {
+            items(picker.candidates, key = { it.id }) { recipe ->
+                ListItem(
+                    headlineContent = { Text(recipe.name) },
+                    trailingContent = recipe.bucket?.let { bucket -> { RecipeBucketBadge(bucket) } },
+                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.clickable { actions.onSwap(recipe.id) }.padding(horizontal = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PortionsDialog(current: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var portions by rememberSaveable { mutableIntStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.plan_portions_title)) },
+        text = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+                IconButton(onClick = { portions-- }, enabled = portions > 1) {
+                    Icon(painterResource(R.drawable.ic_remove), contentDescription = stringResource(R.string.plan_portions_decrease))
+                }
+                Text("$portions", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 16.dp))
+                IconButton(onClick = { portions++ }, enabled = portions < MAX_PORTIONS) {
+                    Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.plan_portions_increase))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(portions) }, enabled = portions != current) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+@Composable
+private fun MoveDialog(targets: List<SlotRef>, today: LocalDate, onDismiss: () -> Unit, onMove: (SlotRef) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.plan_move_title)) },
+        text = {
+            if (targets.isEmpty()) {
+                Text(stringResource(R.string.plan_move_none))
+            } else {
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    items(targets, key = { "${it.date}-${it.mealType}" }) { target ->
+                        Text(
+                            stringResource(
+                                R.string.plan_detail_title,
+                                dayLabel(target.date, today),
+                                stringResource(if (target.mealType == MealType.LUNCH) R.string.meal_type_lunch else R.string.meal_type_dinner),
+                            ),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onMove(target) }
+                                .padding(vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    message: String,
+    leftovers: List<SlotRef>,
+    today: LocalDate,
+    confirm: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(message)
+                if (leftovers.isNotEmpty()) Text(stringResource(R.string.plan_confirm_leftovers, slotsText(leftovers, today)))
+            }
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/** "Thu lunch, Fri dinner and Sat lunch". */
+@Composable
+internal fun slotsText(slots: List<SlotRef>, today: LocalDate): String = listText(slots.map { slotRefLabel(it, today) })
+
+/** The snackbar text for [message]. */
+@Composable
+internal fun messageText(message: PlanMessage, today: LocalDate): String {
+    fun withCleared(text: String, cleared: List<SlotRef>) = text to cleared
+    val (text, cleared) = when (message) {
+        is PlanMessage.Moved -> withCleared(stringResource(R.string.plan_msg_moved, slotRefLabel(message.to, today)), message.cleared)
+        is PlanMessage.PortionsChanged ->
+            withCleared(pluralStringResource(R.plurals.plan_msg_portions, message.portions, message.portions), message.cleared)
+        is PlanMessage.Swapped -> withCleared(stringResource(R.string.plan_msg_swapped, message.recipe), message.cleared)
+        is PlanMessage.Removed -> withCleared(stringResource(R.string.plan_msg_removed), message.cleared)
+        is PlanMessage.MealSkipped -> withCleared(stringResource(R.string.plan_msg_meal_skipped), message.cleared)
+        PlanMessage.SlotSkipped -> withCleared(stringResource(R.string.plan_msg_slot_skipped), emptyList())
+        PlanMessage.SkipCleared -> withCleared(stringResource(R.string.plan_msg_skip_cleared), emptyList())
+        PlanMessage.Unassigned -> withCleared(stringResource(R.string.plan_msg_unassigned), emptyList())
+        PlanMessage.MealGone -> withCleared(stringResource(R.string.plan_msg_meal_gone), emptyList())
+        PlanMessage.RecipeGone -> withCleared(stringResource(R.string.plan_msg_recipe_gone), emptyList())
+        PlanMessage.SlotTaken -> withCleared(stringResource(R.string.plan_msg_slot_taken), emptyList())
+    }
+    return if (cleared.isEmpty()) text else stringResource(R.string.plan_msg_cleared, text, slotsText(cleared, today))
+}

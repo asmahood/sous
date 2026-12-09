@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.engine.plan.LeftoverSlot
@@ -360,6 +361,19 @@ class PlanLeftoversTest {
         assertEquals(PlanChangeResult.Changed(listOf(dinner(2))), repository.setPortions(meal, 4))
         assertNull(slotAt(dinner(2)))
         assertEquals(meal, slotAt(lunch(3))!!.mealId)
+    }
+
+    @Test
+    fun `swapping to a recipe that keeps leftovers fewer days clears the slots it no longer covers`() = runBlocking {
+        val meal = plan()
+        assigned(meal, lunch(2), dinner(2), lunch(3))
+        val quick = f.recipe("Quick salad", RecipeType.SIDE)
+        sql.execSQL("UPDATE recipe SET leftovers_keep_days = 1 WHERE id = $quick")
+        val bread = dao.getDishes(meal).first { it.recipeId == f.garlicBread }
+
+        assertEquals(SwapDishResult.Swapped(listOf(lunch(3))), repository.swapDish(meal, bread.id, quick))
+        assertNull(slotAt(lunch(3)))
+        assertEquals(meal, slotAt(dinner(2))!!.mealId)
     }
 
     // ---- Uncovered slots ----

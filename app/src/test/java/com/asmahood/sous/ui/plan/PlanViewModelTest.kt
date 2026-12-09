@@ -1,15 +1,26 @@
 package com.asmahood.sous.ui.plan
 
 import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.data.plan.MoveMealResult
+import com.asmahood.sous.data.plan.PlanChangeResult
+import com.asmahood.sous.data.plan.RemoveMealResult
+import com.asmahood.sous.data.plan.SwapDishResult
 import com.asmahood.sous.engine.model.MealType.DINNER
+import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
+import com.asmahood.sous.ui.today.recipe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -89,5 +100,190 @@ class PlanViewModelTest {
         kitchen.state.value = PlanFixture().kitchen()
 
         assertEquals(PlanViewModel.INITIAL_WEEKS, week.weeks.size)
+    }
+
+    // ---- Slot detail (#35 AC7) ----
+
+    private val fixture = PlanFixture()
+
+    /** Chili (& Rice) cooking 6 tonight with leftovers tomorrow lunch, and recipes to swap in. */
+    private fun planChili() {
+        fixture.meal(1, "Chili", "Rice", portions = 6, mainRecipeId = 100, sideRecipeIds = listOf(200))
+        fixture.cook(1, 0, DINNER)
+        fixture.leftovers(1, 1, LUNCH)
+        fixture.skip(2, DINNER)
+        plan.entries.value = fixture.entries()
+        kitchen.state.value = fixture.kitchen(
+            recipes = listOf(recipe(100, "Chili"), recipe(101, "Beef stew"), recipe(200, "Rice", RecipeType.SIDE), recipe(201, "Cornbread", RecipeType.SIDE)),
+        )
+    }
+
+    private suspend fun nextMessage() = viewModel.messages.first()
+
+    @Test
+    fun `tapping a slot opens its detail and dismissing closes it`() = runWithState {
+        planChili()
+
+        viewModel.onSlotClick(ref(0, DINNER))
+        assertEquals(1L, (week.detail as SlotDetailUi.Cook).mealId)
+
+        viewModel.onSlotClick(ref(1, LUNCH))
+        assertTrue(week.detail is SlotDetailUi.Leftovers)
+
+        viewModel.onDismissDetail()
+        assertNull(week.detail)
+    }
+
+    @Test
+    fun `the detail follows plan changes`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(0, DINNER))
+
+        fixture.meals[0] = fixture.meals[0].copy(portions = 8)
+        plan.entries.value = fixture.entries()
+        kitchen.state.value = fixture.kitchen()
+
+        assertEquals(8, (week.detail as SlotDetailUi.Cook).portions)
+    }
+
+    @Test
+    fun `moving the meal closes the detail and reports the cleared leftover slots`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(0, DINNER))
+        plan.moveResult = MoveMealResult.Moved(listOf(ref(1, LUNCH)))
+
+        viewModel.onMove(ref(3, DINNER))
+
+        assertEquals(listOf("moveMeal", 1L, ref(3, DINNER)), plan.calls.single())
+        assertNull(week.detail)
+        assertEquals(PlanMessage.Moved(ref(3, DINNER), listOf(ref(1, LUNCH))), nextMessage())
+    }
+
+    @Test
+    fun `a move to a slot filled meanwhile says so`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(0, DINNER))
+        plan.moveResult = MoveMealResult.SlotTaken(PlanSlot(TODAY.plusDays(3), DINNER, SlotKind.SKIP))
+
+        viewModel.onMove(ref(3, DINNER))
+
+        assertEquals(PlanMessage.SlotTaken, nextMessage())
+    }
+
+    @Test
+    fun `changing portions closes the detail and reports cleared slots, the same count does nothing`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(0, DINNER))
+        plan.portionsResult = PlanChangeResult.Changed(listOf(ref(1, LUNCH)))
+
+        viewModel.onSetPortions(6)
+        assertTrue(plan.calls.isEmpty())
+
+        viewModel.onSetPortions(3)
+
+        assertEquals(listOf("setPortions", 1L, 3), plan.calls.single())
+        assertNull(week.detail)
+        assertEquals(PlanMessage.PortionsChanged(3, listOf(ref(1, LUNCH))), nextMessage())
+    }
+
+    @Test
+    fun `a change to a meal gone meanwhile closes the detail`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(0, DINNER))
+        plan.portionsResult = PlanChangeResult.NotPlanned
+
+        viewModel.onSetPortions(3)
+
+        assertNull(week.detail)
+        assertEquals(PlanMessage.MealGone, nextMessage())
+    }
+
+    @Test
+    fun `skipping the meal and removing it report the emptied leftover slots`() = runWithState {
+        planChili()
+        plan.removeResult = RemoveMealResult.Removed(listOf(ref(1, LUNCH)))
+
+        viewModel.onSlotClick(ref(0, DINNER))
+        viewModel.onSkipMeal()
+        assertNull(week.detail)
+        assertEquals(PlanMessage.MealSkipped(listOf(ref(1, LUNCH))), nextMessage())
+
+        viewModel.onSlotClick(ref(0, DINNER))
+        viewModel.onRemove()
+        assertEquals(PlanMessage.Removed(listOf(ref(1, LUNCH))), nextMessage())
+
+        assertEquals(listOf(listOf<Any>("skipMeal", 1L), listOf<Any>("removeMeal", 1L)), plan.calls)
+    }
+
+    @Test
+    fun `swapping picks among recipes of the dish's type, then closes the detail`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(0, DINNER))
+
+        viewModel.onPickSwap(11)
+        assertEquals(listOf(201L), week.picker!!.candidates.map { it.id })
+        viewModel.onPickSwap(10)
+        assertEquals(listOf(101L), week.picker!!.candidates.map { it.id })
+        viewModel.onPickerQueryChange("zzz")
+        assertTrue(week.picker!!.candidates.isEmpty())
+
+        viewModel.onSwap(101)
+
+        assertEquals(listOf("swapDish", 1L, 10L, 101L), plan.calls.single())
+        assertNull(week.picker)
+        assertNull(week.detail)
+        assertEquals(PlanMessage.Swapped("Beef stew", emptyList()), nextMessage())
+    }
+
+    @Test
+    fun `a swap to a recipe deleted meanwhile says so, and the picker can be dismissed`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(0, DINNER))
+        viewModel.onPickSwap(10)
+        viewModel.onDismissPicker()
+        assertNull(week.picker)
+
+        plan.swapResult = SwapDishResult.RecipeNotFound
+        viewModel.onPickSwap(10)
+        viewModel.onSwap(101)
+
+        assertEquals(PlanMessage.RecipeGone, nextMessage())
+    }
+
+    @Test
+    fun `leftovers, skip and empty slots have their own actions`() = runWithState {
+        planChili()
+
+        viewModel.onSlotClick(ref(1, LUNCH))
+        viewModel.onUnassign()
+        assertEquals(PlanMessage.Unassigned, nextMessage())
+
+        viewModel.onSlotClick(ref(2, DINNER))
+        viewModel.onClearSkip()
+        assertEquals(PlanMessage.SkipCleared, nextMessage())
+
+        viewModel.onSlotClick(ref(2, LUNCH))
+        viewModel.onSkipSlot()
+        assertEquals(PlanMessage.SlotSkipped, nextMessage())
+        assertNull(week.detail)
+
+        assertEquals(
+            listOf(listOf<Any>("unassignLeftovers", ref(1, LUNCH)), listOf<Any>("clearSkip", ref(2, DINNER)), listOf<Any>("skip", ref(2, LUNCH))),
+            plan.calls,
+        )
+    }
+
+    @Test
+    fun `actions for another kind of slot do nothing`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(2, LUNCH))
+
+        viewModel.onMove(ref(3, DINNER))
+        viewModel.onRemove()
+        viewModel.onUnassign()
+        viewModel.onClearSkip()
+
+        assertTrue(plan.calls.isEmpty())
+        assertTrue(week.detail is SlotDetailUi.Empty)
     }
 }

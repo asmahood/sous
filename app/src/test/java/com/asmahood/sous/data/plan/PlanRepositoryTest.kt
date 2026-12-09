@@ -244,6 +244,87 @@ class PlanRepositoryTest {
         assertEquals(before, rows())
     }
 
+    // ---- Skip a meal ----
+
+    @Test
+    fun `skipping a planned meal removes it and marks its cook slot skip`() = runBlocking {
+        val meal = add(sides = listOf(f.garlicBread), portions = 6)
+        val laterLunch = SlotRef(f.today.plusDays(3), MealType.LUNCH)
+        val dayAfter = SlotRef(f.today.plusDays(2), MealType.DINNER)
+        leftovers(meal.mealId, laterLunch)
+        leftovers(meal.mealId, dayAfter)
+
+        val result = repository.skipMeal(meal.mealId)
+
+        assertEquals(RemoveMealResult.Removed(listOf(dayAfter, laterLunch)), result)
+        assertNull(dao.getMeal(meal.mealId))
+        assertTrue(f.db.cookDao().getDishes(meal.mealId).isEmpty())
+        val slot = dao.getSlot(dinner.date, dinner.mealType)!!
+        assertEquals(SlotKind.SKIP, slot.kind)
+        assertNull(slot.mealId)
+        assertEquals(mapOf("meal" to 0, "meal_dish" to 0, "plan_slot" to 1), rows())
+    }
+
+    @Test
+    fun `a missing or cooked meal isn't skipped`() = runBlocking {
+        val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today)
+        val before = rows()
+
+        assertEquals(RemoveMealResult.NotFound, repository.skipMeal(9_999))
+        assertEquals(RemoveMealResult.NotPlanned, repository.skipMeal(cooked))
+        assertEquals(before, rows())
+    }
+
+    // ---- Swap a dish ----
+
+    @Test
+    fun `swapping a dish keeps its role and portions and copies the new recipe's name`() = runBlocking {
+        val side = f.recipe("Rice", RecipeType.SIDE)
+        val meal = add(sides = listOf(f.garlicBread), portions = 5)
+        val dishes = f.db.cookDao().getDishes(meal.mealId)
+        val main = dishes.first { it.role == DishRole.MAIN }
+        val bread = dishes.first { it.role == DishRole.SIDE }
+
+        assertEquals(SwapDishResult.Swapped(), repository.swapDish(meal.mealId, main.id, f.chickenStew))
+        assertEquals(SwapDishResult.Swapped(), repository.swapDish(meal.mealId, bread.id, side))
+
+        val after = f.db.cookDao().getDishes(meal.mealId).sortedBy { it.id }
+        assertEquals(
+            listOf(Triple(f.chickenStew, "Chicken stew", DishRole.MAIN), Triple(side, "Rice", DishRole.SIDE)),
+            after.map { Triple(it.recipeId, it.recipeName, it.role) },
+        )
+        assertEquals(listOf(main.id, bread.id), after.map { it.id })
+        assertEquals(5, dao.getMeal(meal.mealId)!!.portions)
+        assertEquals(SlotKind.COOK, dao.getSlot(dinner.date, dinner.mealType)!!.kind)
+    }
+
+    @Test
+    fun `a swap of a missing meal, dish or recipe, or of a cooked meal, changes nothing`() = runBlocking {
+        val meal = add()
+        val main = f.db.cookDao().getDishes(meal.mealId).single()
+        val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today)
+        val cookedDish = f.db.cookDao().getDishes(cooked).first()
+
+        assertEquals(SwapDishResult.NotFound, repository.swapDish(9_999, main.id, f.chickenStew))
+        assertEquals(SwapDishResult.NotFound, repository.swapDish(meal.mealId, 9_999, f.chickenStew))
+        assertEquals(SwapDishResult.RecipeNotFound, repository.swapDish(meal.mealId, main.id, 9_999))
+        assertEquals(SwapDishResult.NotPlanned, repository.swapDish(cooked, cookedDish.id, f.chickenStew))
+        assertEquals(SwapDishResult.Swapped(), repository.swapDish(meal.mealId, main.id, f.garlicChicken))
+        assertEquals(f.garlicChicken, f.db.cookDao().getDishes(meal.mealId).single().recipeId)
+    }
+
+    @Test
+    fun `a swap to a recipe of the wrong type or already in the meal is rejected`() = runBlocking {
+        val meal = add(sides = listOf(f.garlicBread))
+        val dishes = f.db.cookDao().getDishes(meal.mealId)
+        val main = dishes.first { it.role == DishRole.MAIN }
+        val side = dishes.first { it.role == DishRole.SIDE }
+
+        assertThrows { repository.swapDish(meal.mealId, main.id, f.garlicBread) }
+        assertThrows { repository.swapDish(meal.mealId, side.id, f.chickenStew) }
+        assertThrows { repository.swapDish(meal.mealId, main.id, f.cajunRub) }
+    }
+
     // ---- Observe ----
 
     @Test

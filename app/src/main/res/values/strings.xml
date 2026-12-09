@@ -930,4 +930,52 @@
     <string name="plan_ref_lunch">%s lunch</string>
     <string name="plan_ref_dinner">%s dinner</string>
     <string name="plan_list_separator">", "</string>
+
+    <!-- Plan: slot detail (#35 AC7) -->
+    <string name="plan_detail_title">%1$s · %2$s</string>
+    <string name="plan_detail_swap">Swap</string>
+    <string name="plan_detail_swap_description">Swap %s</string>
+    <string name="plan_detail_recipe_deleted">Recipe deleted</string>
+    <string name="plan_detail_missing">Missing</string>
+    <string name="plan_detail_missing_short">%1$s: %2$s short</string>
+    <string name="plan_detail_missing_out">%s: out</string>
+    <string name="plan_detail_cook_now">Cook now</string>
+    <string name="plan_detail_change_portions">Change portions</string>
+    <string name="plan_detail_move">Move</string>
+    <string name="plan_detail_skip">Skip</string>
+    <string name="plan_detail_remove">Remove</string>
+    <string name="plan_detail_cooked">Cooked</string>
+    <string name="plan_detail_unassign">Unassign leftovers</string>
+    <string name="plan_detail_clear_skip">Clear skip</string>
+    <string name="plan_detail_nothing_planned">Nothing planned</string>
+    <string name="plan_detail_skip_slot">Skip this slot</string>
+    <string name="plan_portions_title">Portions</string>
+    <string name="plan_portions_decrease">Fewer portions</string>
+    <string name="plan_portions_increase">More portions</string>
+    <string name="plan_move_title">Move to</string>
+    <string name="plan_move_none">No empty slots in the weeks shown</string>
+    <string name="plan_skip_title">Skip %s?</string>
+    <string name="plan_skip_message">%s comes off the plan and the slot is marked Skip.</string>
+    <string name="plan_remove_title">Remove %s?</string>
+    <string name="plan_remove_message">It comes off the plan and the slot is left empty.</string>
+    <string name="plan_confirm_leftovers">Its leftovers on %s will be emptied too.</string>
+    <string name="plan_picker_title_main">Swap the main</string>
+    <string name="plan_picker_title_side">Swap a side</string>
+    <string name="plan_picker_search">Search recipes</string>
+    <string name="plan_picker_none">No other recipes match</string>
+    <string name="plan_msg_moved">Moved to %s</string>
+    <plurals name="plan_msg_portions">
+        <item quantity="one">Now cooks %d portion</item>
+        <item quantity="other">Now cooks %d portions</item>
+    </plurals>
+    <string name="plan_msg_swapped">Swapped in %s</string>
+    <string name="plan_msg_removed">Meal removed</string>
+    <string name="plan_msg_meal_skipped">Meal removed, slot skipped</string>
+    <string name="plan_msg_slot_skipped">Slot skipped</string>
+    <string name="plan_msg_skip_cleared">Skip cleared</string>
+    <string name="plan_msg_unassigned">Leftovers unassigned</string>
+    <string name="plan_msg_meal_gone">That meal is no longer on the plan</string>
+    <string name="plan_msg_recipe_gone">That recipe was deleted</string>
+    <string name="plan_msg_slot_taken">That slot has changed</string>
+    <string name="plan_msg_cleared">%1$s · cleared leftovers on %2$s</string>
 </resources>

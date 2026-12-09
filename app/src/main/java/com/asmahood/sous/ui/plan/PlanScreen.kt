@@ -25,6 +25,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -32,7 +34,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,17 +66,48 @@ import kotlinx.coroutines.flow.filter
 /**
  * Plan tab home (#35): the days from today in weeks, each with its prep for later meals and its
  * lunch and dinner slots. A cook session and the slots eating its leftovers share an accent. Every
- * slot, empty ones too, opens through [onSlotClick].
+ * slot, empty ones too, opens its detail sheet (#35 AC7), whose plan changes are reported in a
+ * snackbar.
  */
 @Composable
 fun PlanScreen(
     modifier: Modifier = Modifier,
-    /** A slot was tapped: its detail, or adding a meal to it when empty. */
-    onSlotClick: (SlotRef) -> Unit = {},
+    /** Cook now on today's planned meal: Mark as cooked for it. */
+    onCookNow: (mealId: Long) -> Unit = {},
+    onOpenRecipe: (recipeId: Long) -> Unit = {},
     viewModel: PlanViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    PlanScreen(state = state, onSlotClick = onSlotClick, onLoadMore = viewModel::onLoadMore, modifier = modifier)
+    var message by remember { mutableStateOf<PlanMessage?>(null) }
+    LaunchedEffect(viewModel) { viewModel.messages.collect { message = it } }
+    PlanScreen(
+        state = state,
+        onSlotClick = viewModel::onSlotClick,
+        onLoadMore = viewModel::onLoadMore,
+        modifier = modifier,
+        actions = SlotDetailActions(
+            onDismiss = viewModel::onDismissDetail,
+            onCookNow = { mealId ->
+                viewModel.onDismissDetail()
+                onCookNow(mealId)
+            },
+            onOpenRecipe = onOpenRecipe,
+            onOpenSlot = viewModel::onSlotClick,
+            onPickSwap = viewModel::onPickSwap,
+            onPickerQueryChange = viewModel::onPickerQueryChange,
+            onDismissPicker = viewModel::onDismissPicker,
+            onSwap = viewModel::onSwap,
+            onMove = viewModel::onMove,
+            onSetPortions = viewModel::onSetPortions,
+            onSkipMeal = viewModel::onSkipMeal,
+            onRemove = viewModel::onRemove,
+            onSkipSlot = viewModel::onSkipSlot,
+            onClearSkip = viewModel::onClearSkip,
+            onUnassign = viewModel::onUnassign,
+        ),
+        message = message,
+        onMessageShown = { message = null },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,8 +117,20 @@ internal fun PlanScreen(
     onSlotClick: (SlotRef) -> Unit,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
+    actions: SlotDetailActions = SlotDetailActions(),
+    message: PlanMessage? = null,
+    onMessageShown: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val week = state as? PlanUiState.Week
+    if (message != null && week != null) {
+        val text = messageText(message, week.today)
+        LaunchedEffect(message) {
+            snackbarHostState.showSnackbar(text, withDismissAction = true)
+            onMessageShown()
+        }
+    }
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -92,6 +139,7 @@ internal fun PlanScreen(
                 scrollBehavior = scrollBehavior,
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         val contentModifier = Modifier.fillMaxSize().padding(innerPadding)
         when (state) {
@@ -101,6 +149,7 @@ internal fun PlanScreen(
             is PlanUiState.Week -> WeekList(state, onSlotClick, onLoadMore, contentModifier)
         }
     }
+    week?.detail?.let { SlotDetailSheet(it, week.picker, week.today, actions) }
 }
 
 /** Loads more weeks when the last of the list comes within this many items of the screen. */
@@ -303,7 +352,7 @@ private fun accentColor(index: Int): Color {
 }
 
 @Composable
-private fun dishesText(dishes: List<String>): String = when (dishes.size) {
+internal fun dishesText(dishes: List<String>): String = when (dishes.size) {
     0 -> ""
     1 -> dishes.single()
     else -> stringResource(R.string.plan_dishes_with, dishes.first(), listText(dishes.drop(1)))
@@ -311,7 +360,7 @@ private fun dishesText(dishes: List<String>): String = when (dishes.size) {
 
 /** "a", "a and b", "a, b and c". */
 @Composable
-private fun listText(items: List<String>): String = when (items.size) {
+internal fun listText(items: List<String>): String = when (items.size) {
     0 -> ""
     1 -> items.single()
     else -> stringResource(
@@ -329,7 +378,7 @@ private fun weekLabel(week: WeekUi): String = when (week.index) {
 }
 
 @Composable
-private fun dayLabel(date: LocalDate, today: LocalDate): String = when (ChronoUnit.DAYS.between(today, date)) {
+internal fun dayLabel(date: LocalDate, today: LocalDate): String = when (ChronoUnit.DAYS.between(today, date)) {
     0L -> stringResource(R.string.plan_day_today)
     1L -> stringResource(R.string.plan_day_tomorrow)
     else -> shortDate(date)
@@ -351,7 +400,7 @@ internal fun slotRefLabel(ref: SlotRef, today: LocalDate): String {
 }
 
 @Composable
-private fun shortDate(date: LocalDate): String = pattern(date, "EEE d MMM")
+internal fun shortDate(date: LocalDate): String = pattern(date, "EEE d MMM")
 
 @Composable
 private fun dayMonth(date: LocalDate): String = pattern(date, "d MMM")
