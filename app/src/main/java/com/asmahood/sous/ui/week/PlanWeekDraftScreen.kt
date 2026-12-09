@@ -2,6 +2,8 @@ package com.asmahood.sous.ui.week
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,14 +18,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -49,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -63,14 +72,17 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.week.DraftLeftoversResult
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.plan.ClashKind
 import com.asmahood.sous.engine.plan.VarietyClash
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.ui.kitchen.useByText
+import com.asmahood.sous.ui.plan.DisabledReason
 import com.asmahood.sous.ui.plan.WeekAccepted
 import com.asmahood.sous.ui.plan.dayLabel
+import com.asmahood.sous.ui.plan.dishesText
 import com.asmahood.sous.ui.plan.listText
 import com.asmahood.sous.ui.plan.shortDate
 import com.asmahood.sous.ui.plan.slotRefLabel
@@ -88,10 +100,28 @@ internal data class PlanWeekDraftActions(
     val onRemove: (date: LocalDate) -> Unit = {},
     val onRegenerate: () -> Unit = {},
     val onAccept: () -> Unit = {},
+    val onRemoveSide: (date: LocalDate, recipeId: Long) -> Unit = { _, _ -> },
+    val onOpenSides: (date: LocalDate) -> Unit = {},
+    val onToggleSide: (recipeId: Long) -> Unit = {},
+    val onDismissSides: () -> Unit = {},
+    val onAddSides: () -> Unit = {},
+    val onOpenLeftovers: (date: LocalDate) -> Unit = {},
+    val onToggleLeftover: (SlotRef) -> Unit = {},
+    val onDismissLeftovers: () -> Unit = {},
+    val onSaveLeftovers: () -> Unit = {},
 )
 
 /** A snackbar the draft screen shows. */
-internal enum class DraftMessage { SESSION_CHANGED, FAILED, ACCEPT_FAILED }
+internal sealed interface DraftMessage {
+    data object SessionChanged : DraftMessage
+
+    data object Failed : DraftMessage
+
+    data object AcceptFailed : DraftMessage
+
+    /** Saving where the leftovers go was refused for [refusal]. */
+    data class LeftoversRefused(val refusal: DraftLeftoversResult) : DraftMessage
+}
 
 /**
  * The Plan my week draft (#37 AC2, AC6, AC7, AC9), full screen. Leaving without accepting drops the
@@ -111,9 +141,10 @@ fun PlanWeekDraftScreen(
         viewModel.events.collect { event ->
             when (event) {
                 is PlanWeekDraftEvent.Accepted -> currentOnAccepted(event.accepted)
-                PlanWeekDraftEvent.SessionChanged -> message = DraftMessage.SESSION_CHANGED
-                PlanWeekDraftEvent.Failed -> message = DraftMessage.FAILED
-                PlanWeekDraftEvent.AcceptFailed -> message = DraftMessage.ACCEPT_FAILED
+                PlanWeekDraftEvent.SessionChanged -> message = DraftMessage.SessionChanged
+                PlanWeekDraftEvent.Failed -> message = DraftMessage.Failed
+                PlanWeekDraftEvent.AcceptFailed -> message = DraftMessage.AcceptFailed
+                is PlanWeekDraftEvent.LeftoversRefused -> message = DraftMessage.LeftoversRefused(event.refusal)
             }
         }
     }
@@ -129,6 +160,15 @@ fun PlanWeekDraftScreen(
             onRemove = viewModel::remove,
             onRegenerate = viewModel::regenerate,
             onAccept = viewModel::accept,
+            onRemoveSide = viewModel::removeSide,
+            onOpenSides = viewModel::openSides,
+            onToggleSide = viewModel::toggleSide,
+            onDismissSides = viewModel::dismissSides,
+            onAddSides = viewModel::addSides,
+            onOpenLeftovers = viewModel::openLeftovers,
+            onToggleLeftover = viewModel::toggleLeftover,
+            onDismissLeftovers = viewModel::dismissLeftovers,
+            onSaveLeftovers = viewModel::saveLeftovers,
         ),
         modifier = modifier,
         message = message,
@@ -148,13 +188,7 @@ internal fun PlanWeekDraftScreen(
     val ready = state as? PlanWeekDraftUiState.Ready
     val snackbarHostState = remember { SnackbarHostState() }
     if (message != null) {
-        val text = stringResource(
-            when (message) {
-                DraftMessage.SESSION_CHANGED -> R.string.plan_draft_session_changed
-                DraftMessage.FAILED -> R.string.plan_draft_failed
-                DraftMessage.ACCEPT_FAILED -> R.string.plan_draft_accept_failed
-            },
-        )
+        val text = messageText(message, ready?.today ?: LocalDate.now())
         LaunchedEffect(message) {
             snackbarHostState.showSnackbar(text, withDismissAction = true)
             onMessageShown()
@@ -215,6 +249,32 @@ internal fun PlanWeekDraftScreen(
     }
 }
 
+/** The snackbar text for [message]; a leftover refusal reads like Add meal's. */
+@Composable
+private fun messageText(message: DraftMessage, today: LocalDate): String = when (message) {
+    DraftMessage.SessionChanged -> stringResource(R.string.plan_draft_session_changed)
+    DraftMessage.Failed -> stringResource(R.string.plan_draft_failed)
+    DraftMessage.AcceptFailed -> stringResource(R.string.plan_draft_accept_failed)
+    is DraftMessage.LeftoversRefused -> when (val refusal = message.refusal) {
+        is DraftLeftoversResult.SlotTaken -> stringResource(R.string.add_meal_msg_leftover_taken, slotTitle(refusal.slot, today))
+        is DraftLeftoversResult.NotAfterCook -> stringResource(R.string.add_meal_msg_before_cook, slotTitle(refusal.slot, today))
+        is DraftLeftoversResult.PastUseBy ->
+            stringResource(R.string.add_meal_msg_past_use_by, shortDate(refusal.lastDate), slotTitle(refusal.slot, today))
+        is DraftLeftoversResult.NotEnoughPortions ->
+            pluralStringResource(R.plurals.add_meal_msg_not_enough, refusal.available, refusal.available, slotTitle(refusal.slot, today))
+        is DraftLeftoversResult.Assigned, DraftLeftoversResult.NoDraft, is DraftLeftoversResult.NoSession ->
+            stringResource(R.string.plan_draft_session_changed)
+    }
+}
+
+/** "Tomorrow · Dinner", "Fri 11 Dec · Lunch". */
+@Composable
+private fun slotTitle(slot: SlotRef, today: LocalDate): String = stringResource(
+    R.string.plan_detail_title,
+    dayLabel(slot.date, today),
+    stringResource(if (slot.mealType == MealType.LUNCH) R.string.meal_type_lunch else R.string.meal_type_dinner),
+)
+
 @Composable
 private fun rangeText(days: List<DraftDayUi>): String {
     val first = days.first().date
@@ -248,9 +308,14 @@ private fun DraftList(state: PlanWeekDraftUiState.Ready, actions: PlanWeekDraftA
                 onSwap = { swapping = it.toEpochDay() },
                 onSetLocked = actions.onSetLocked,
                 onRemove = { removing = it.toEpochDay() },
+                onRemoveSide = actions.onRemoveSide,
+                onAddSide = actions.onOpenSides,
+                onLeftovers = actions.onOpenLeftovers,
             )
         }
     }
+    state.sidePicker?.let { SidesSheet(it, actions) }
+    state.leftoverPick?.let { LeftoverPickSheet(it, state.today, state.busy, actions) }
     swapping?.let { epochDay ->
         val session = state.session(LocalDate.ofEpochDay(epochDay))
         if (session == null) {
@@ -383,6 +448,9 @@ private fun DayBlock(
     onSwap: (LocalDate) -> Unit,
     onSetLocked: (LocalDate, Boolean) -> Unit,
     onRemove: (LocalDate) -> Unit,
+    onRemoveSide: (LocalDate, Long) -> Unit,
+    onAddSide: (LocalDate) -> Unit,
+    onLeftovers: (LocalDate) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         HorizontalDivider()
@@ -402,6 +470,9 @@ private fun DayBlock(
                 onSwap = { onSwap(day.date) },
                 onSetLocked = { onSetLocked(day.date, it) },
                 onRemove = { onRemove(day.date) },
+                onRemoveSide = { onRemoveSide(day.date, it) },
+                onAddSide = { onAddSide(day.date) },
+                onLeftovers = { onLeftovers(day.date) },
                 modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
             )
         } else {
@@ -444,8 +515,8 @@ private fun slotText(slot: DraftSlotUi, today: LocalDate): String = when (slot) 
 }
 
 /**
- * A draft cook session: its main and how it stands, portions, leftovers and variety clashes, then
- * its actions. Sides and leftover changes (#37 AC6) go between the details and the actions.
+ * A draft cook session: its main and how it stands, portions, leftovers and variety clashes, its
+ * sides and where its leftovers go (#37 AC6), then its actions.
  */
 @Composable
 private fun SessionCard(
@@ -455,6 +526,9 @@ private fun SessionCard(
     onSwap: () -> Unit,
     onSetLocked: (Boolean) -> Unit,
     onRemove: () -> Unit,
+    onRemoveSide: (Long) -> Unit,
+    onAddSide: () -> Unit,
+    onLeftovers: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     OutlinedCard(modifier.fillMaxWidth()) {
@@ -504,6 +578,17 @@ private fun SessionCard(
             }
             Clashes(session.clashes, today, Modifier.padding(top = 6.dp))
         }
+        Sides(session.sides, enabled, onRemoveSide, onAddSide, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp))
+        if (session.leftoverPortions > 0) {
+            TextButton(onClick = onLeftovers, enabled = enabled, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Icon(painterResource(R.drawable.ic_edit), contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    stringResource(if (session.leftovers.isEmpty()) R.string.plan_draft_assign_leftovers else R.string.plan_draft_change_leftovers),
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onSwap, enabled = enabled && session.alternatives.isNotEmpty()) {
                 Icon(painterResource(R.drawable.ic_swap_horiz), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -524,6 +609,47 @@ private fun SessionCard(
                 Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(18.dp))
                 Text(stringResource(R.string.plan_draft_remove), modifier = Modifier.padding(start = 6.dp))
             }
+        }
+    }
+}
+
+/** The session's sides as chips to take off, then a chip to add one. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Sides(
+    sides: List<SideUi>,
+    enabled: Boolean,
+    onRemoveSide: (Long) -> Unit,
+    onAddSide: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        Text(
+            stringResource(R.string.plan_draft_sides),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sides.forEach { side ->
+                val remove = stringResource(R.string.plan_draft_remove_side, side.name)
+                InputChip(
+                    selected = false,
+                    onClick = { onRemoveSide(side.recipeId) },
+                    enabled = enabled,
+                    label = { Text(side.name) },
+                    trailingIcon = {
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = remove, modifier = Modifier.size(InputChipDefaults.IconSize))
+                    },
+                )
+            }
+            AssistChip(
+                onClick = onAddSide,
+                enabled = enabled,
+                label = { Text(stringResource(R.string.plan_draft_add_side)) },
+                leadingIcon = {
+                    Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
+                },
+            )
         }
     }
 }
@@ -622,6 +748,135 @@ private fun alternativeDetail(alternative: AlternativeUi): String {
     )
 }
 
+/** Add a side (#37 AC6, #34): the suggestions to tick, then Add. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SidesSheet(picker: SidePickerUi, actions: PlanWeekDraftActions) {
+    ModalBottomSheet(onDismissRequest = actions.onDismissSides, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Text(
+            stringResource(R.string.plan_draft_sides_title, picker.mainName),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp).semantics { heading() },
+        )
+        when {
+            picker.loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            picker.options.isEmpty() -> Text(
+                stringResource(R.string.plan_draft_no_sides),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+            )
+            else -> LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(picker.options, key = { it.recipeId }) { option ->
+                    val checked = option.recipeId in picker.picked
+                    ListItem(
+                        headlineContent = { Text(option.name) },
+                        supportingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RecipeBucketBadge(option.bucket)
+                                if (option.bucket != Bucket.READY && option.missingCount > 0) {
+                                    Text(pluralStringResource(R.plurals.plan_draft_missing, option.missingCount, option.missingCount))
+                                }
+                                if (option.sharesCuisine) Text(stringResource(R.string.plan_draft_same_cuisine))
+                            }
+                        },
+                        leadingContent = { Checkbox(checked = checked, onCheckedChange = null) },
+                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        modifier = Modifier.toggleable(value = checked, role = Role.Checkbox) { actions.onToggleSide(option.recipeId) },
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Button(onClick = actions.onAddSides, enabled = picker.canAdd) {
+                Text(
+                    if (picker.picked.isEmpty()) {
+                        stringResource(R.string.plan_draft_add_side)
+                    } else {
+                        pluralStringResource(R.plurals.plan_draft_add_sides, picker.picked.size, picker.picked.size)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Where a session's leftovers go (#37 AC6), like Add meal's Pick slots: the week's slots it could
+ * fill, ticked or disabled with the reason, and how many portions no ticked slot takes.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LeftoverPickSheet(pick: DraftLeftoverPickUi, today: LocalDate, busy: Boolean, actions: PlanWeekDraftActions) {
+    ModalBottomSheet(onDismissRequest = actions.onDismissLeftovers, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Text(
+            stringResource(R.string.plan_draft_leftovers_title, pick.mainName),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() },
+        )
+        Text(
+            pluralStringResource(R.plurals.add_meal_leftovers_headline, pick.total, pick.total),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
+        )
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+            items(pick.rows, key = { "${it.ref.date}-${it.ref.mealType}" }) { row ->
+                LeftoverPickRow(row, today, enabled = row.enabled && !busy, onToggle = { actions.onToggleLeftover(row.ref) })
+            }
+        }
+        HorizontalDivider()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+        ) {
+            Text(
+                when {
+                    pick.unassigned <= 0 -> stringResource(R.string.add_meal_all_assigned)
+                    else -> pluralStringResource(R.plurals.add_meal_unassigned_of, pick.unassigned, pick.unassigned, pick.total)
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Button(onClick = actions.onSaveLeftovers, enabled = pick.canSave && !busy) {
+                Text(stringResource(R.string.plan_draft_leftovers_save))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeftoverPickRow(row: DraftLeftoverRowUi, today: LocalDate, enabled: Boolean, onToggle: () -> Unit) {
+    val supporting = row.disabled?.let { reasonText(it, row.portions) }
+        ?: pluralStringResource(R.plurals.plan_portions, row.portions, row.portions)
+    ListItem(
+        headlineContent = { Text(slotTitle(row.ref, today)) },
+        supportingContent = { Text(supporting) },
+        leadingContent = { Checkbox(checked = row.checked, onCheckedChange = null, enabled = enabled) },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier
+            .toggleable(value = row.checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
+            .then(if (row.enabled) Modifier else Modifier.alpha(DISABLED_ALPHA)),
+    )
+}
+
+private const val DISABLED_ALPHA = 0.6f
+
+/** Why a slot can't take the leftovers, in Add meal's words. */
+@Composable
+private fun reasonText(reason: DisabledReason, portions: Int): String = when (reason) {
+    DisabledReason.BeforeCook -> stringResource(R.string.add_meal_reason_before_cook)
+    DisabledReason.Skipped -> stringResource(R.string.add_meal_reason_skipped)
+    is DisabledReason.Taken ->
+        if (reason.dishes.isEmpty()) stringResource(R.string.add_meal_reason_taken) else stringResource(R.string.add_meal_reason_taken_by, dishesText(reason.dishes))
+    is DisabledReason.PastUseBy -> reason.lastDate?.let { stringResource(R.string.add_meal_reason_past_use_by_date, shortDate(it)) }
+        ?: stringResource(R.string.add_meal_reason_past_use_by)
+    DisabledReason.NotEnough -> pluralStringResource(R.plurals.add_meal_reason_not_enough, portions, portions)
+}
+
 @Composable
 private fun DraftBar(state: PlanWeekDraftUiState.Ready, actions: PlanWeekDraftActions) {
     Surface(tonalElevation = 3.dp) {
@@ -657,6 +912,8 @@ private fun PlanWeekDraftScreenPreview() {
         clashes = emptyList(),
         locked = true,
         alternatives = emptyList(),
+        sides = listOf(SideUi(5, "Cornbread"), SideUi(6, "Green salad")),
+        leftoverPortions = 4,
     )
     val curry = chili.copy(
         date = day(2),
@@ -669,6 +926,8 @@ private fun PlanWeekDraftScreenPreview() {
         sparePortions = 1,
         clashes = listOf(VarietyClash(ClashKind.CUISINE, today)),
         locked = false,
+        sides = emptyList(),
+        leftoverPortions = 3,
     )
     val days = listOf(
         DraftDayUi(today, DraftSlotUi.OnPlan(KeptSlot.Cook(listOf("Toasted sandwich"))), DraftSlotUi.Cook(chili)),

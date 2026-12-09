@@ -97,7 +97,7 @@ internal object WeekDrafts {
         requested.firstOrNull { it.slot.date.isBefore(kitchen.today) || SLOT_REF_ORDER.compare(it.slot, cook) <= 0 }
             ?.let { return DraftLeftoversResult.NotAfterCook(it.slot) }
         val source = leftoverSource(kitchen, session)
-        val lastDate = source.lastDate!!
+        val lastDate = leftoverLastDate(kitchen, session)
         requested.firstOrNull { it.slot.date.isAfter(lastDate) }
             ?.let { return DraftLeftoversResult.PastUseBy(it.slot, lastDate) }
 
@@ -214,18 +214,28 @@ internal object WeekDrafts {
         }
 
     /**
-     * The session's leftovers as one source: its portions less the dinner's, good until the lowest
-     * "leftovers keep" days of its main and sides (the default when none sets it) or max leftover
-     * days after cooking, as [com.asmahood.sous.data.plan.PlanRepository] counts a planned meal's.
+     * The session's leftovers as one source: [leftoverPortions] of them, good until
+     * [leftoverLastDate], as [com.asmahood.sous.data.plan.PlanRepository] counts a planned meal's.
      */
-    private fun leftoverSource(kitchen: KitchenSnapshot, session: DraftSession): LeftoverSource {
+    private fun leftoverSource(kitchen: KitchenSnapshot, session: DraftSession): LeftoverSource = LeftoverSource(
+        portions = leftoverPortions(kitchen, session).toDouble(),
+        lastDate = leftoverLastDate(kitchen, session),
+    )
+
+    /** The session's leftover portions: its portions less what its dinner eats. */
+    fun leftoverPortions(kitchen: KitchenSnapshot, session: DraftSession): Int =
+        session.portions - kitchen.portionsFor(session.date, MealType.DINNER)
+
+    /**
+     * The last date the session's leftovers are good: the lowest "leftovers keep" days of its main
+     * and sides (the default when none sets it) or max leftover days after cooking, whichever is
+     * sooner.
+     */
+    fun leftoverLastDate(kitchen: KitchenSnapshot, session: DraftSession): LocalDate {
         val keepDays = (listOf(session.main.recipe) + session.sides).mapNotNull { it.leftoversKeepDays }.minOrNull()
             ?: RecipeDefaults.LEFTOVERS_KEEP_DAYS
         val limit = session.date.plusDays(kitchen.settings.maxLeftoverDays.toLong())
-        return LeftoverSource(
-            portions = (session.portions - kitchen.portionsFor(session.date, MealType.DINNER)).toDouble(),
-            lastDate = minOf(session.date.plusDays(keepDays.toLong()), limit),
-        )
+        return minOf(session.date.plusDays(keepDays.toLong()), limit)
     }
 
     private fun WeekDraft.replace(session: DraftSession): WeekDraft =

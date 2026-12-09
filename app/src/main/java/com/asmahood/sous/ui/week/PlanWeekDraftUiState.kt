@@ -4,11 +4,14 @@ import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.week.DraftSession
 import com.asmahood.sous.data.week.WeekDraft
+import com.asmahood.sous.data.week.WeekDrafts
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.plan.SessionCandidate
 import com.asmahood.sous.engine.plan.VarietyClash
 import com.asmahood.sous.engine.shelflife.UseByLabel
+import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.ui.plan.DisabledReason
 import java.time.LocalDate
 
 /** The Plan my week draft (#37 AC2, AC6, AC7). */
@@ -30,6 +33,8 @@ sealed interface PlanWeekDraftUiState {
         val summary: DraftSummaryUi,
         val busy: Boolean = false,
         val edited: Boolean = false,
+        val sidePicker: SidePickerUi? = null,
+        val leftoverPick: DraftLeftoverPickUi? = null,
     ) : PlanWeekDraftUiState {
         val sessions: List<SessionUi> get() = days.mapNotNull { (it.dinner as? DraftSlotUi.Cook)?.session }
 
@@ -66,7 +71,8 @@ sealed interface DraftSlotUi {
 /**
  * A draft cook session: [name] cooked for dinner on [date], [portions] in all, its leftovers eaten
  * in [leftovers]; [sparePortions] no slot takes. [clashes] are how it repeats its neighbouring cook
- * days (#37 AC5). [alternatives] are the options to swap in (#37 AC6).
+ * days (#37 AC5). [alternatives] are the options to swap in (#37 AC6). [sides] are served with it;
+ * [leftoverPortions] is how many portions are left over once the dinner has eaten.
  */
 data class SessionUi(
     val date: LocalDate,
@@ -80,6 +86,64 @@ data class SessionUi(
     val clashes: List<VarietyClash>,
     val locked: Boolean,
     val alternatives: List<AlternativeUi>,
+    val sides: List<SideUi> = emptyList(),
+    val leftoverPortions: Int = 0,
+)
+
+/** A side served with a session's main. */
+data class SideUi(val recipeId: Long, val name: String)
+
+/**
+ * Adding sides to the session on [date] (#37 AC6, #34): [options] are the suggestions, best first,
+ * [picked] the ones ticked. [loading] until the suggestions are known.
+ */
+data class SidePickerUi(
+    val date: LocalDate,
+    val mainName: String,
+    val loading: Boolean,
+    val options: List<SideOptionUi>,
+    val picked: Set<Long>,
+) {
+    val canAdd: Boolean get() = !loading && picked.isNotEmpty()
+}
+
+/** A suggested side: how it stands against stock, and whether it shares the main's cuisine. */
+data class SideOptionUi(
+    val recipeId: Long,
+    val name: String,
+    val bucket: Bucket,
+    val missingCount: Int,
+    val sharesCuisine: Boolean,
+)
+
+/**
+ * Changing where the leftovers of the session on [date] go (#37 AC6): [rows] are the slots of the
+ * week they could fill, [total] portions in all, [unassigned] of them not given to a ticked row.
+ * [current] are the slots the session eats now; saving is offered once the ticked ones differ.
+ */
+data class DraftLeftoverPickUi(
+    val date: LocalDate,
+    val mainName: String,
+    val total: Int,
+    val rows: List<DraftLeftoverRowUi>,
+    val unassigned: Int,
+    val current: Set<SlotRef>,
+) {
+    val ticked: Set<SlotRef> get() = rows.filter { it.checked }.mapTo(HashSet()) { it.ref }
+    val canSave: Boolean get() = ticked != current
+}
+
+/**
+ * A slot that could take [portions] of the leftovers: [checked], or [disabled] with the reason.
+ * [enabled] says whether it can be toggled: a slot the session eats now always can, whatever its
+ * reason (its leftovers may no longer last until then once a side was added).
+ */
+data class DraftLeftoverRowUi(
+    val ref: SlotRef,
+    val portions: Int,
+    val checked: Boolean,
+    val disabled: DisabledReason?,
+    val enabled: Boolean = disabled == null,
 )
 
 data class LeftoverUi(val slot: SlotRef, val portions: Int)
@@ -123,7 +187,7 @@ internal fun buildDraftReady(draft: WeekDraft, entries: List<PlanEntry>, today: 
             }
         }
     }
-    val sessions = draft.sessions.associate { it.date to it.toUi() }
+    val sessions = draft.sessions.associate { it.date to it.toUi(draft.kitchen) }
     fun slot(date: LocalDate, mealType: MealType): DraftSlotUi {
         val ref = SlotRef(date, mealType)
         if (mealType == MealType.DINNER) sessions[date]?.let { return DraftSlotUi.Cook(it) }
@@ -138,7 +202,7 @@ internal fun buildDraftReady(draft: WeekDraft, entries: List<PlanEntry>, today: 
     return PlanWeekDraftUiState.Ready(today = today, days = days, summary = draft.summaryUi(today))
 }
 
-private fun DraftSession.toUi() = SessionUi(
+private fun DraftSession.toUi(kitchen: KitchenSnapshot) = SessionUi(
     date = date,
     recipeId = main.recipe.id,
     name = main.recipe.name,
@@ -150,6 +214,8 @@ private fun DraftSession.toUi() = SessionUi(
     clashes = main.clashes,
     locked = locked,
     alternatives = alternatives.map { it.toAlternative() },
+    sides = sides.map { SideUi(it.id, it.name) },
+    leftoverPortions = WeekDrafts.leftoverPortions(kitchen, this).coerceAtLeast(0),
 )
 
 private fun SessionCandidate.toAlternative() = AlternativeUi(
