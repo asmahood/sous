@@ -44,6 +44,8 @@ import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.cook.CookUndoEffect
 import com.asmahood.sous.ui.cook.MarkCookedScreen
+import com.asmahood.sous.ui.grocery.GroceryAddItemScreen
+import com.asmahood.sous.ui.grocery.GroceryAddItemViewModel
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.history.HistoryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
@@ -229,7 +231,9 @@ fun SousNavHost(
                 }
             }
             navigation<GroceryGraph>(startDestination = GroceryHome) {
-                composable<GroceryHome> { GroceryScreen() }
+                composable<GroceryHome> {
+                    GroceryScreen(onAddItem = dropUnlessResumed { navController.navigate(GroceryAddItem) })
+                }
             }
 
             composable<Setup> {
@@ -340,6 +344,19 @@ fun SousNavHost(
                     onClose = dropUnlessResumed { navController.popBackStack() },
                     // Back to the Kitchen tab, which lists the new item.
                     onSaved = { navController.popBackStack() },
+                    onAddNewIngredient = { name ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(NewIngredient(name))
+                        }
+                    },
+                    viewModel = viewModel,
+                )
+            }
+            composable<GroceryAddItem> { entry ->
+                val viewModel: GroceryAddItemViewModel = hiltViewModel()
+                entry.NewIngredientResultEffect(viewModel::onNewIngredient)
+                GroceryAddItemScreen(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
                     onAddNewIngredient = { name ->
                         if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                             navController.navigate(NewIngredient(name))

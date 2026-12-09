@@ -100,20 +100,26 @@ class FakeGroceryRepository : GroceryRepository {
     override val list = MutableStateFlow<GroceryList?>(null)
 
     val calls = mutableListOf<String>()
+
+    /** Thrown by [updateManualItem], [addIngredientItem] and [addTextItem] when set. */
+    var updateFailure: Exception? = null
     private var nextId = 100L
 
     override suspend fun addIngredientItem(ingredientId: Long, amount: Double?, unit: String?, note: String?, recipeId: Long?): Long {
+        updateFailure?.let { throw it }
         calls += "addIngredient($ingredientId,$amount,$unit,$note,$recipeId)"
         return nextId++
     }
 
     override suspend fun addTextItem(text: String, amount: Double?, unit: String?, note: String?): Long {
+        updateFailure?.let { throw it }
         calls += "addText($text,$amount,$unit,$note)"
         return nextId++
     }
 
     override suspend fun updateManualItem(id: Long, amount: Double?, unit: String?, note: String?, text: String?) {
-        calls += "update($id)"
+        updateFailure?.let { throw it }
+        calls += "update($id,$amount,$unit,$note,$text)"
     }
 
     override suspend fun removeManualItem(id: Long) {

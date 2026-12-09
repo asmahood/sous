@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -78,7 +79,8 @@ import kotlinx.coroutines.launch
  * Grocery tab home: what to buy by category in store order, ticked into In cart at the bottom.
  *
  * [onAddItem], [onReorderCategories] and [onPutAway] open those flows; null shows "Coming soon"
- * until they exist. A removed row is offered for undo in [snackbarHostState].
+ * until they exist. Rows with items the user added have Edit in their menu. A removed row is
+ * offered for undo in [snackbarHostState].
  */
 @Composable
 fun GroceryScreen(
@@ -90,6 +92,15 @@ fun GroceryScreen(
     viewModel: GroceryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val resources = LocalResources.current
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collect { message ->
+            val text = when (message) {
+                GroceryMessage.EDIT_FAILED -> resources.getString(R.string.grocery_edit_failed)
+            }
+            launch { snackbarHostState.showSnackbar(text) }
+        }
+    }
     val undo = viewModel.undoAction?.let { it.copy(message = stringResource(R.string.grocery_removed, it.message)) }
     UndoSnackbarEffect(
         action = undo,
@@ -108,6 +119,7 @@ fun GroceryScreen(
         onAddItem = onAddItem,
         onReorderCategories = onReorderCategories,
         onPutAway = onPutAway,
+        onEdit = viewModel::onEdit,
         snackbarHostState = snackbarHostState,
     )
 }
@@ -125,6 +137,7 @@ internal fun GroceryContent(
     onAddItem: (() -> Unit)? = null,
     onReorderCategories: (() -> Unit)? = null,
     onPutAway: (() -> Unit)? = null,
+    onEdit: (List<ManualItemEdit>) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scope = rememberCoroutineScope()
@@ -133,6 +146,8 @@ internal fun GroceryContent(
         scope.launch { snackbarHostState.showSnackbar(comingSoon) }
     }
     var amountFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var editFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val openEdit: (GroceryRow) -> Unit = { editFor = it.key }
 
     Scaffold(
         modifier = modifier,
@@ -164,19 +179,35 @@ internal fun GroceryContent(
                     item(key = section.key, contentType = "header") {
                         SectionHeader(section.title ?: stringResource(R.string.grocery_section_other))
                     }
-                    rows(section.rows, state.today, onTick, onUntick, onRemove, onToggleMeals) { amountFor = it.key }
+                    rows(section.rows, state.today, onTick, onUntick, onRemove, onToggleMeals, openEdit) { amountFor = it.key }
                 }
                 if (state.inCart.isNotEmpty()) {
                     item(key = "cart", contentType = "cart-header") {
                         InCartHeader(count = state.inCart.size, onPutAway = orComingSoon(onPutAway))
                     }
-                    rows(state.inCart, state.today, onTick, onUntick, onRemove, onToggleMeals) { amountFor = it.key }
+                    rows(state.inCart, state.today, onTick, onUntick, onRemove, onToggleMeals, openEdit) { amountFor = it.key }
                 }
             }
         }
     }
 
-    val dialogRow = amountFor?.let { key -> (state.sections.flatMap { it.rows } + state.inCart).firstOrNull { it.key == key } }
+    val allRows = state.sections.flatMap { it.rows } + state.inCart
+    val editRow = editFor?.let { key -> allRows.firstOrNull { it.key == key && it.editable.isNotEmpty() } }
+    if (editRow != null) {
+        EditGroceryItemDialog(
+            row = editRow,
+            onSave = { edits ->
+                if (edits.isNotEmpty()) onEdit(edits)
+                editFor = null
+            },
+            onDismiss = { editFor = null },
+        )
+    } else if (editFor != null && state.isLoaded) {
+        // The row (or what the user added to it) went away: drop the dialog.
+        LaunchedEffect(Unit) { editFor = null }
+    }
+
+    val dialogRow = amountFor?.let { key -> allRows.firstOrNull { it.key == key } }
     if (dialogRow != null) {
         AmountBoughtDialog(
             row = dialogRow,
@@ -199,6 +230,7 @@ private fun LazyListScope.rows(
     onUntick: (GroceryRow) -> Unit,
     onRemove: (GroceryRow) -> Unit,
     onToggleMeals: (String) -> Unit,
+    onEdit: (GroceryRow) -> Unit,
     onAmount: (GroceryRow) -> Unit,
 ) {
     items(rows, key = { (if (it.inCart) "cart:" else "") + it.key }, contentType = { "row" }) { row ->
@@ -211,6 +243,7 @@ private fun LazyListScope.rows(
                 today = today,
                 onToggleTick = { if (row.inCart) onUntick(row) else onTick(row) },
                 onAmount = { onAmount(row) },
+                onEdit = { onEdit(row) },
                 onRemove = { onRemove(row) },
                 onToggleMeals = { onToggleMeals(row.key) },
             )
@@ -257,6 +290,7 @@ private fun GroceryRowItem(
     today: LocalDate?,
     onToggleTick: () -> Unit,
     onAmount: () -> Unit,
+    onEdit: () -> Unit,
     onRemove: () -> Unit,
     onToggleMeals: () -> Unit,
 ) {
@@ -310,7 +344,7 @@ private fun GroceryRowItem(
                 }
             }
         }
-        RowOverflow(row, onAmount = onAmount, onRemove = onRemove)
+        RowOverflow(row, onAmount = onAmount, onEdit = onEdit, onRemove = onRemove)
     }
 }
 
@@ -395,7 +429,7 @@ private fun dayText(date: LocalDate, today: LocalDate): String {
 }
 
 @Composable
-private fun RowOverflow(row: GroceryRow, onAmount: () -> Unit, onRemove: () -> Unit) {
+private fun RowOverflow(row: GroceryRow, onAmount: () -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -412,6 +446,15 @@ private fun RowOverflow(row: GroceryRow, onAmount: () -> Unit, onRemove: () -> U
                     onAmount()
                 },
             )
+            if (row.editable.isNotEmpty()) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.grocery_action_edit)) },
+                    onClick = {
+                        open = false
+                        onEdit()
+                    },
+                )
+            }
             if (row.removal != GroceryRemoval.NONE) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.grocery_action_remove)) },

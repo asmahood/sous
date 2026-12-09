@@ -74,6 +74,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object PutAway
 
+/** The grocery list's Add item: search the catalog or add a plain text item (#26 AC1-AC2). */
+@Serializable data object GroceryAddItem
+
 @Serializable data class ItemDetail(val itemId: Long)
 
 /** The ingredient catalog. */
