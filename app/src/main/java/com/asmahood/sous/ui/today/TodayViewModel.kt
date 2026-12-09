@@ -1,12 +1,13 @@
 package com.asmahood.sous.ui.today
 
+import android.database.sqlite.SQLiteException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.asmahood.sous.data.grocery.GroceryAdds
 import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.kitchen.DayTicker
@@ -17,19 +18,23 @@ import com.asmahood.sous.data.plan.NotEatenResult
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.data.plan.SlotRef
-import com.asmahood.sous.engine.model.MealType
-import com.asmahood.sous.engine.model.PlanSlot
-import com.asmahood.sous.ui.plan.MealAdded
-import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.data.rating.RatingRepository
 import com.asmahood.sous.data.settings.SettingsRepository
+import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.ui.components.UndoableAction
 import com.asmahood.sous.ui.kitchen.ateDone
 import com.asmahood.sous.ui.kitchen.onePortion
 import com.asmahood.sous.ui.kitchen.undoOrProblem
+import com.asmahood.sous.ui.plan.MealAdded
+import com.asmahood.sous.ui.plan.PlanMessage
+import com.asmahood.sous.ui.recipes.GroceryAddMessage
+import com.asmahood.sous.ui.recipes.GroceryAddUndo
+import com.asmahood.sous.ui.recipes.GroceryShortfall
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import com.asmahood.sous.ui.usesoon.toSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -39,29 +44,28 @@ import java.time.LocalTime
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
-import com.asmahood.sous.di.DefaultDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.plus
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 
 /**
  * The Today tab: "What can I make" from the shared kitchen state (#29). The type switch is kept in
@@ -94,11 +98,14 @@ import kotlinx.coroutines.launch
  *
  * A portion eaten from the Leftovers card that leaves a planned leftovers slot short says which
  * (#43 AC3).
+ *
+ * An Almost suggestion's Add missing to list puts what it still needs on the grocery list (#33),
+ * offered for undo ([groceryAdd]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class TodayViewModel @Inject constructor(
-    kitchenState: KitchenStateRepository,
+    private val kitchenState: KitchenStateRepository,
     private val savedStateHandle: SavedStateHandle,
     private val inventory: InventoryRepository,
     dayTicker: DayTicker,
@@ -108,6 +115,7 @@ class TodayViewModel @Inject constructor(
     private val plan: PlanRepository,
     private val clock: Clock,
     private val dayRollover: DayRollover,
+    private val groceryAdds: GroceryAdds,
 ) : ViewModel() {
 
     private val sharingScope = viewModelScope + dispatcher
@@ -232,6 +240,9 @@ class TodayViewModel @Inject constructor(
     /** The Move dialog for a missed meal while it is open. */
     var moveRequest by mutableStateOf<MoveRequest?>(null)
         private set
+
+    /** The latest add to the grocery list from an Almost card, and its Undo. */
+    val groceryAdd = GroceryAddUndo(groceryAdds, viewModelScope) { _messages.send(TodayMessage.GroceryFailed) }
 
     /** The change offered for undo, until its snackbar goes; saved so it survives a restart. */
     var undoAction by mutableStateOf(restoredUndoAction())
@@ -395,6 +406,18 @@ class TodayViewModel @Inject constructor(
                 ratingBusy = false
             }
         }
+    }
+
+    /**
+     * An Almost card's Add missing to list (#33 AC2): what each missing or short line of recipe
+     * [recipeId] still needs, at the portions the cards are matched at, goes on the grocery list.
+     */
+    fun onAddMissingToList(recipeId: Long) {
+        val match = kitchenState.state.value?.suggestion(recipeId)?.match ?: return
+        val needs = GroceryShortfall.of(match)
+        if (needs.isEmpty()) return
+        val name = match.recipe.recipe.name
+        groceryAdd.add({ GroceryAddMessage.Missing(name, it.count) }) { groceryAdds.addForRecipe(recipeId, name, needs) }
     }
 
     /** Offers [action] for undo: a portion eaten here once worded, or a change the item screen returned. */

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.asmahood.sous.data.catalog.CatalogRepository
+import com.asmahood.sous.data.grocery.GroceryAdds
 import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryItemDetail
 import com.asmahood.sous.data.inventory.InventoryRepository
@@ -31,6 +32,8 @@ import com.asmahood.sous.engine.units.UnitNames
 import com.asmahood.sous.ui.cook.ReservedUseView
 import com.asmahood.sous.ui.cook.reservedMealView
 import com.asmahood.sous.ui.navigation.ItemDetail
+import com.asmahood.sous.ui.recipes.GroceryAddMessage
+import com.asmahood.sous.ui.recipes.GroceryAddUndo
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.LocalDate
@@ -75,6 +78,9 @@ import kotlinx.coroutines.launch
  *
  * Its history (#22) lists what happened to it, newest first, from its inventory events; a batch
  * split off another also lists that batch's events from before the split.
+ *
+ * An item of a catalog ingredient can put that ingredient on the grocery list (#26 AC4), offered for
+ * undo ([groceryAdd]); if it's on the list already, the screen just says so.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -85,6 +91,7 @@ class ItemDetailViewModel @Inject constructor(
     settings: SettingsRepository,
     private val clock: Clock,
     kitchen: KitchenStateRepository,
+    private val groceryAdds: GroceryAdds,
 ) : ViewModel() {
 
     /** The item shown: the route's, until opening moves the screen to the opened item. */
@@ -96,6 +103,9 @@ class ItemDetailViewModel @Inject constructor(
 
     /** One-off messages for a snackbar. */
     val messages: Flow<ItemDetailMessage> = _messages.receiveAsFlow()
+
+    /** The latest add to the grocery list and its Undo. */
+    val groceryAdd = GroceryAddUndo(groceryAdds, viewModelScope) { _messages.send(ItemDetailMessage.SaveFailed) }
 
     /** The open amount dialog; its kind, amount and unit are saved so it survives a restart. */
     private val dialogKind = savedStateHandle.getStateFlow<String?>(KEY_DIALOG_KIND, null)
@@ -230,6 +240,16 @@ class ItemDetailViewModel @Inject constructor(
     }
 
     /** Marks the item opened: one of a counted batch of more than one, otherwise all of it. */
+    /** Add to grocery list: the item's ingredient, with no amount, unless it's on the list already. */
+    fun onAddToList() {
+        val item = (uiState.value as? ItemDetailUiState.Loaded)?.item ?: return
+        val ingredientId = item.ingredientId ?: return
+        val name = item.name
+        groceryAdd.add(
+            { if (it.changedAnything) GroceryAddMessage.Added(name) else GroceryAddMessage.AlreadyOnList(name) },
+        ) { groceryAdds.addIngredient(ingredientId) }
+    }
+
     fun onMarkOpened() {
         val item = (uiState.value as? ItemDetailUiState.Loaded)?.item ?: return
         val action = item.openAction ?: return

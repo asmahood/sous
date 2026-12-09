@@ -160,6 +160,9 @@ sealed interface TodayMessage {
 
     /** The rating card was dismissed; the meal can still be rated from History. */
     data object RatingDismissed : TodayMessage
+
+    /** Adding to the grocery list, or undoing it, couldn't be saved. */
+    data object GroceryFailed : TodayMessage
 }
 
 /** A dish on the rating card. */

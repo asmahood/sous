@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.today
 
+import com.asmahood.sous.data.grocery.FakeGroceryAdds
 import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.inventory.InventoryEntry
@@ -62,7 +63,7 @@ class TodayPastMealsTest {
     private val viewModel by lazy {
         TodayViewModel(
             kitchenState, SavedStateHandle(), inventory, DayTicker { days }, settings, ratings,
-            mainDispatcherRule.dispatcher, plan, clock, rollover,
+            mainDispatcherRule.dispatcher, plan, clock, rollover, FakeGroceryAdds(),
         )
     }
 
@@ -254,7 +255,7 @@ class TodayPastMealsTest {
         }
         val vm = TodayViewModel(
             kitchenState, SavedStateHandle(), inventory, DayTicker { days }, settings, ratings,
-            mainDispatcherRule.dispatcher, plan, clock, failing,
+            mainDispatcherRule.dispatcher, plan, clock, failing, FakeGroceryAdds(),
         )
 
         vm.onNotEaten(RolledLeftovers(ref(-1, MealType.DINNER), 1, listOf("Chili")))

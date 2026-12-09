@@ -432,6 +432,19 @@
     <string name="recipe_msg_duplicate_failed">Couldn’t duplicate the recipe. Try again.</string>
     <string name="recipe_msg_delete_failed">Couldn’t delete the recipe. Try again.</string>
 
+    <!-- Adding to the grocery list from recipes, suggestions and kitchen items (#33, #26 AC4) -->
+    <string name="recipe_action_add_missing">Add missing to list</string>
+    <string name="recipe_line_add_to_list">Add %s to the grocery list</string>
+    <string name="today_add_missing_card">Add missing for %s to the grocery list</string>
+    <string name="item_detail_add_to_list">Add to grocery list</string>
+    <plurals name="grocery_added_missing">
+        <item quantity="one">Added %1$d item for %2$s to the list</item>
+        <item quantity="other">Added %1$d items for %2$s to the list</item>
+    </plurals>
+    <string name="grocery_added_ingredient">Added %s to the list</string>
+    <string name="grocery_already_on_list">%s is already on the list</string>
+    <string name="grocery_add_failed">Couldn’t change the grocery list. Try again.</string>
+
     <string name="discard_changes_title">Discard changes?</string>
     <string name="action_discard">Discard</string>
     <string name="action_keep_editing">Keep editing</string>

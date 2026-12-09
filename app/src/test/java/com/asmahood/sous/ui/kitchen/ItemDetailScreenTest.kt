@@ -59,6 +59,7 @@ class ItemDetailScreenTest {
                     onSetUseBy = { useBys += it },
                     onMarkOpened = { opens++ },
                     onOpenRecipesUsing = { calls += "recipes $it" },
+                    onAddToList = { calls += "add to list" },
                     adjust = AdjustCallbacks(
                         onEditAmount = { calls += "edit" },
                         onUseSome = { calls += "some" },
@@ -560,5 +561,22 @@ class ItemDetailScreenTest {
         show(ItemDetailUiState.Loaded(item()))
 
         composeRule.onNodeWithText("History").assertDoesNotExist()
+    }
+
+    @Test
+    fun `Add to grocery list adds the item's ingredient`() {
+        show(ItemDetailUiState.Loaded(item()))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_add_to_list)).performScrollTo().performClick()
+
+        assertEquals(listOf("add to list"), calls)
+    }
+
+    @Test
+    fun `a leftover can't be added to the grocery list`() {
+        val chili = item().copy(name = "Chili", isLeftover = true, quantity = null, portions = "2", openAction = null, ingredientId = null)
+        show(ItemDetailUiState.Loaded(chili, adjust = AdjustOptions.Leftover(2.0)))
+
+        composeRule.onNodeWithText(context.getString(R.string.item_detail_add_to_list)).assertDoesNotExist()
     }
 }

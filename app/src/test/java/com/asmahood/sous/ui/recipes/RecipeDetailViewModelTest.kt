@@ -5,6 +5,9 @@ import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
 import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
+import com.asmahood.sous.data.grocery.FakeGroceryAdds
+import com.asmahood.sous.data.grocery.GroceryAdds
+import com.asmahood.sous.data.grocery.OfflineGroceryAdds
 import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.recipe.DeleteRecipeResult
@@ -26,6 +29,7 @@ import com.asmahood.sous.testing.MainDispatcherRule
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -57,6 +61,7 @@ class RecipeDetailViewModelTest {
 
     private val f = KitchenFixture()
     private val tags = OfflineTagRepository(f.db)
+    private val groceryAdds = OfflineGroceryAdds(f.db, f.clock)
     private val recipes: RecipeRepository = recipeRepository(f.db, f.clock)
 
     /** "Chicken dinner", serves 2: chicken 800 g (600 g in stock), 2 cloves garlic, salt to taste, salsa 100 ml, a can of tomatoes (optional). */
@@ -93,8 +98,12 @@ class RecipeDetailViewModelTest {
             optional = optional,
         )
 
-    private fun viewModel(id: Long = recipeId, repository: RecipeRepository = recipes, saved: Map<String, Any?> = emptyMap()) =
-        RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to id) + saved), repository, f.repository, tags)
+    private fun viewModel(
+        id: Long = recipeId,
+        repository: RecipeRepository = recipes,
+        saved: Map<String, Any?> = emptyMap(),
+        adds: GroceryAdds = groceryAdds,
+    ) = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to id) + saved), repository, f.repository, tags, adds)
 
     /** Runs [block] while the state is collected, as the screen would. */
     private fun withState(vm: RecipeDetailViewModel, block: suspend CoroutineScope.() -> Unit) = runBlocking {
@@ -366,7 +375,7 @@ class RecipeDetailViewModelTest {
             override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?): Flow<RecipeMatch?> =
                 if (portions == 2) f.repository.observeMatch(recipeId, portions, forMealId) else emptyFlow()
         }
-        val vm = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, stalled, tags)
+        val vm = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, stalled, tags, groceryAdds)
         withState(vm) {
             vm.awaitLoaded()
 
@@ -519,6 +528,126 @@ class RecipeDetailViewModelTest {
             val loaded = vm.await { it is RecipeDetailUiState.Loaded && !it.busy } as RecipeDetailUiState.Loaded
             assertFalse(loaded.busy)
             assertEquals("Chicken dinner", loaded.recipe.name)
+        }
+    }
+
+    // ---- Adding to the grocery list (#33, #26 AC4) -------------------------------------------------
+
+    private fun groceryRows() = runBlocking { f.db.groceryDao().loadOverlays().manualItems }
+
+    /** Waits for the grocery list's manual items to match [predicate]. */
+    private suspend fun awaitRows(predicate: (List<com.asmahood.sous.data.db.entity.GroceryManualItemEntity>) -> Boolean) =
+        withTimeout(5.seconds) {
+            while (!predicate(groceryRows())) delay(10)
+            groceryRows()
+        }
+
+    private suspend fun RecipeDetailViewModel.awaitOffer(after: GroceryAddOffer? = null): GroceryAddOffer =
+        withTimeout(5.seconds) {
+            while (groceryAdd.offer == null || groceryAdd.offer == after) delay(10)
+            groceryAdd.offer!!
+        }
+
+    @Test
+    fun `Add missing to list puts what each missing or short line still needs on the list for the recipe`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+
+            vm.onAddMissingToList()
+
+            val offer = vm.awaitOffer()
+            assertEquals(GroceryAddMessage.Missing("Chicken dinner", 2), offer.message)
+            val rows = groceryRows()
+            // 600 g of the 800 g of chicken is there; no salsa at all. The optional tomatoes don't count.
+            assertEquals(listOf(f.inventory.chicken, f.inventory.salsa), rows.map { it.ingredientId })
+            assertEquals(listOf(200.0, 100.0), rows.map { it.amount })
+            assertEquals(listOf("g", "ml"), rows.map { it.unit })
+            assertTrue(rows.all { it.recipeId == recipeId && it.note == "Chicken dinner" })
+        }
+    }
+
+    @Test
+    fun `Add missing to list again, at other portions, updates the recipe's items instead of adding more`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+            vm.onAddMissingToList()
+            val first = vm.awaitOffer()
+
+            vm.onPortionsChange(4)
+            vm.awaitLoaded { it.portions == 4 }
+            vm.onAddMissingToList()
+            vm.awaitOffer(after = first)
+
+            val rows = groceryRows()
+            assertEquals(2, rows.size)
+            // 1.6 kg of chicken needed with 600 g there; 200 ml of salsa.
+            assertEquals(listOf(1000.0, 200.0), rows.map { it.amount })
+        }
+    }
+
+    @Test
+    fun `Undo takes Add missing to list back`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+            vm.onAddMissingToList()
+            val first = vm.awaitOffer()
+            val before = groceryRows()
+            vm.groceryAdd.onDismissed()
+
+            vm.onPortionsChange(4)
+            vm.awaitLoaded { it.portions == 4 }
+            vm.onAddMissingToList()
+            val second = vm.awaitOffer(after = first)
+            vm.groceryAdd.onUndo(second.id)
+
+            assertNull(vm.groceryAdd.offer)
+            assertEquals(before, awaitRows { rows -> rows.map { it.amount } == listOf(200.0, 100.0) })
+
+            // An offer that's gone can't be undone.
+            vm.groceryAdd.onUndo(first.id)
+            assertEquals(before, groceryRows())
+        }
+    }
+
+    @Test
+    fun `a line's add to list puts all of that line on the list, replacing the recipe's item for it`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+            vm.onAddMissingToList()
+            val missing = vm.awaitOffer()
+
+            vm.onAddLineToList(0)
+
+            assertEquals(GroceryAddMessage.Added("Chicken thigh"), vm.awaitOffer(after = missing).message)
+            val rows = groceryRows()
+            assertEquals(2, rows.size)
+            assertEquals(800.0, rows.single { it.ingredientId == f.inventory.chicken }.amount)
+
+            // A line in stock goes on the list too; "to taste" goes on with no amount.
+            vm.onAddLineToList(2)
+            awaitRows { list -> list.any { it.ingredientId == f.inventory.salt } }
+            val salt = groceryRows().single { it.ingredientId == f.inventory.salt }
+            assertNull(salt.amount)
+            assertEquals(recipeId, salt.recipeId)
+        }
+    }
+
+    @Test
+    fun `a failed add to list says so`() {
+        val failing = FakeGroceryAdds().apply { this.failing = true }
+        val vm = viewModel(adds = failing)
+        withState(vm) {
+            vm.awaitLoaded()
+
+            vm.onAddMissingToList()
+
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.ADD_TO_LIST), withTimeout(5.seconds) { vm.events.first() })
+            assertNull(vm.groceryAdd.offer)
+            assertFalse(vm.groceryAdd.busy)
         }
     }
 }

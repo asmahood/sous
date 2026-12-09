@@ -70,6 +70,7 @@ import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.components.Badge
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
+import com.asmahood.sous.ui.recipes.GroceryAddSnackbarEffect
 import com.asmahood.sous.ui.components.UndoableAction
 import com.asmahood.sous.ui.cook.ReservedUseView
 import com.asmahood.sous.ui.cook.reservedMealText
@@ -128,6 +129,12 @@ fun ItemDetailScreen(
         onUndo = viewModel::onUndo,
         onDismissed = viewModel::onUndoDismissed,
     )
+    GroceryAddSnackbarEffect(
+        offer = viewModel.groceryAdd.offer,
+        snackbarHostState = snackbarHostState,
+        onUndo = viewModel.groceryAdd::onUndo,
+        onDismissed = viewModel.groceryAdd::onDismissed,
+    )
     ItemDetailScreen(
         state = state,
         today = viewModel.today(),
@@ -135,6 +142,7 @@ fun ItemDetailScreen(
         onSetUseBy = viewModel::onSetUseBy,
         onMarkOpened = viewModel::onMarkOpened,
         onOpenRecipesUsing = onOpenRecipesUsing,
+        onAddToList = viewModel::onAddToList,
         modifier = modifier,
         snackbarHostState = snackbarHostState,
         adjust = AdjustCallbacks(
@@ -217,6 +225,8 @@ internal fun ItemDetailScreen(
     onSetUseBy: (LocalDate) -> Unit,
     onMarkOpened: () -> Unit,
     onOpenRecipesUsing: (Long) -> Unit = {},
+    /** Add to grocery list: the item's ingredient. */
+    onAddToList: () -> Unit = {},
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     adjust: AdjustCallbacks = AdjustCallbacks(),
@@ -260,6 +270,7 @@ internal fun ItemDetailScreen(
                     onSetUseBy = onSetUseBy,
                     onMarkOpened = onMarkOpened,
                     onOpenRecipesUsing = onOpenRecipesUsing,
+                    onAddToList = onAddToList,
                     adjust = adjust,
                     modifier = contentModifier,
                 )
@@ -300,6 +311,7 @@ private fun ItemDetailContent(
     onSetUseBy: (LocalDate) -> Unit,
     onMarkOpened: () -> Unit,
     onOpenRecipesUsing: (Long) -> Unit,
+    onAddToList: () -> Unit,
     adjust: AdjustCallbacks,
     modifier: Modifier = Modifier,
 ) {
@@ -402,6 +414,9 @@ private fun ItemDetailContent(
             }
             item.openAction?.let { action -> OpenButton(action, busy, onMarkOpened) }
             item.ingredientId?.let { ingredientId ->
+                OutlinedButton(onClick = onAddToList, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.item_detail_add_to_list))
+                }
                 OutlinedButton(onClick = { onOpenRecipesUsing(ingredientId) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.item_detail_recipes_using))
                 }

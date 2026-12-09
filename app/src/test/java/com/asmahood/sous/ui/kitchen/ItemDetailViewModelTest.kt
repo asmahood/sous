@@ -1,5 +1,7 @@
 package com.asmahood.sous.ui.kitchen
 
+import com.asmahood.sous.ui.recipes.GroceryAddMessage
+import com.asmahood.sous.data.grocery.FakeGroceryAdds
 import android.database.sqlite.SQLiteException
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -63,9 +65,10 @@ class ItemDetailViewModelTest {
     private val catalog = FakeCatalogRepository()
     private val settings = FakeSettingsRepository()
     private val kitchen = FakeKitchenStateRepository()
+    private val groceryAdds = FakeGroceryAdds()
     private val savedState = SavedStateHandle(mapOf("itemId" to ITEM_ID))
     private val viewModel by lazy {
-        ItemDetailViewModel(savedState, inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen)
+        ItemDetailViewModel(savedState, inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen, groceryAdds)
     }
     private val messages = mutableListOf<ItemDetailMessage>()
 
@@ -884,7 +887,7 @@ class ItemDetailViewModelTest {
         viewModel.onEatSeveral()
         viewModel.onEatIncrease()
 
-        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen)
+        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen, groceryAdds)
         val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
         show(leftoverWith(3.0))
         assertEquals(EatDialog(1.5, 3.0), (restored.uiState.value as ItemDetailUiState.Loaded).eat)
@@ -943,7 +946,7 @@ class ItemDetailViewModelTest {
         viewModel.onThrowOutAmountChange("40")
         viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
 
-        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen)
+        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen, groceryAdds)
         val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
         show(item(ingredient = salsa, amount = 100.0))
         assertEquals(
@@ -1256,7 +1259,7 @@ class ItemDetailViewModelTest {
         viewModel.onMoveAmountChange("200")
         viewModel.onMoveUseByChange(today.plusDays(3))
 
-        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen)
+        val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen, groceryAdds)
         val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
         show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.minusDays(1)))
         assertEquals(
@@ -1614,5 +1617,55 @@ class ItemDetailViewModelTest {
         assertFalse(prepared(type = RecipeType.MARINADE).moveNeedsUseBy(Location.FRIDGE, today))
         assertTrue(prepared(type = null).moveNeedsUseBy(Location.FRIDGE, today))
         assertFalse(prepared(type = null).moveNeedsUseBy(Location.FREEZER, today))
+    }
+
+    // ---- Add to grocery list (#26 AC4) -------------------------------------------------------------
+
+    @Test
+    fun `Add to grocery list puts the item's ingredient on the list, offered for undo`() = runWithState {
+        show(item())
+
+        viewModel.onAddToList()
+
+        assertEquals(listOf(cans.id), groceryAdds.ingredientAdds)
+        val offer = viewModel.groceryAdd.offer!!
+        assertEquals(GroceryAddMessage.Added("Canned tomatoes"), offer.message)
+        assertTrue(offer.add.changedAnything)
+
+        viewModel.groceryAdd.onUndo(offer.id)
+        assertEquals(listOf(offer.add), groceryAdds.undone)
+    }
+
+    @Test
+    fun `Add to grocery list for an ingredient already on the list just says so`() = runWithState {
+        groceryAdds.onList += cans.id
+        show(item())
+
+        viewModel.onAddToList()
+
+        val offer = viewModel.groceryAdd.offer!!
+        assertEquals(GroceryAddMessage.AlreadyOnList("Canned tomatoes"), offer.message)
+        assertFalse(offer.add.changedAnything)
+    }
+
+    @Test
+    fun `a leftover has no ingredient to add`() = runWithState {
+        show(leftover())
+
+        viewModel.onAddToList()
+
+        assertTrue(groceryAdds.ingredientAdds.isEmpty())
+        assertNull(viewModel.groceryAdd.offer)
+    }
+
+    @Test
+    fun `a failed Add to grocery list says so`() = runWithState {
+        groceryAdds.failing = true
+        show(item())
+
+        viewModel.onAddToList()
+
+        assertEquals(listOf<ItemDetailMessage>(ItemDetailMessage.SaveFailed), messages)
+        assertNull(viewModel.groceryAdd.offer)
     }
 }
