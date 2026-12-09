@@ -353,6 +353,35 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
+    fun `the chosen portions follow each tap at once, before the lines are matched at them`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+            fun chosen() = (vm.uiState.value as RecipeDetailUiState.Loaded).portions
+
+            // Two quick taps on + and Cooked it, as the screen sends them: each reads the state the
+            // last tap left, with no wait for the match (which runs off the main thread).
+            vm.onPortionsChange(chosen() + 1)
+            assertEquals(3, chosen())
+            vm.onPortionsChange(chosen() + 1)
+            assertEquals(4, chosen())
+
+            // The lines catch up.
+            assertEquals(4, vm.awaitLoaded { it.portions == 4 }.portions)
+        }
+    }
+
+    @Test
+    fun `opened from its planned meal, the chosen portions start at the meal's`() {
+        val mealId = f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
+        f.db.openHelper.writableDatabase.execSQL("UPDATE meal SET portions = 3 WHERE id = ?", arrayOf<Any>(mealId))
+        val vm = viewModel(saved = mapOf("mealId" to mealId))
+        withState(vm) {
+            assertEquals(3, vm.awaitLoaded { it.portions == 3 }.portions)
+        }
+    }
+
+    @Test
     fun `scaling never changes the saved recipe`() {
         val vm = viewModel()
         withState(vm) {

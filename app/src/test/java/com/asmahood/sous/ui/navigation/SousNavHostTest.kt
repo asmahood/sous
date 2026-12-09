@@ -560,6 +560,7 @@ class SousNavHostTest {
         // Review: edit Garlic's amount, then go back to browse.
         waitForNode(title(R.string.title_bulk_add_review))
         assertEquals(true, navController.currentDestination?.hasRoute<BulkAddReview>())
+        waitForNode(hasText("Garlic"))
         composeRule.onNodeWithText("Garlic").performClick()
         val amount = hasText(string(R.string.add_item_amount)) and hasSetTextAction()
         waitForNode(amount)
@@ -574,7 +575,9 @@ class SousNavHostTest {
         composeRule.onNode(review).performClick()
 
         waitForNode(title(R.string.title_bulk_add_review))
-        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.bulk_add_save_all, 2, 2)).performClick()
+        val saveAll = hasText(context.resources.getQuantityString(R.plurals.bulk_add_save_all, 2, 2))
+        waitForNode(saveAll)
+        composeRule.onNode(saveAll).performClick()
 
         // The save runs on the database's thread before the screen closes.
         waitForNode(title(R.string.tab_kitchen))
@@ -596,7 +599,9 @@ class SousNavHostTest {
         composeRule.onNode(tab(TopLevelTab.KITCHEN)).performClick()
         addItemButton().performClick()
         composeRule.onNode(hasSetTextAction()).performTextInput("lychee")
-        composeRule.onNodeWithText(string(R.string.picker_add_as_new, "lychee")).performClick()
+        val addAsNew = hasText(string(R.string.picker_add_as_new, "lychee"))
+        waitForNode(addAsNew)
+        composeRule.onNode(addAsNew).performClick()
 
         composeRule.onNode(title(R.string.title_new_ingredient)).assertIsDisplayed()
         assertEquals(NewIngredient("lychee"), navController.currentBackStackEntry?.toRoute<NewIngredient>())
@@ -668,6 +673,8 @@ class SousNavHostTest {
     fun `cooked it on a recipe's detail opens the review at the chosen portions, and confirming returns to the detail with the undo`() {
         val id = openSavedRecipe()
         composeRule.onNodeWithContentDescription(string(R.string.recipe_portions_more)).performClick()
+        // Cooked it sends the portions the stepper shows.
+        waitForNode(hasContentDescription(context.resources.getQuantityString(R.plurals.recipe_portions_value, 5, 5)))
         val cookedIt = hasText(string(R.string.recipe_action_cooked_it)) and hasClickAction()
 
         // Closing the review cooks nothing and returns to the detail.

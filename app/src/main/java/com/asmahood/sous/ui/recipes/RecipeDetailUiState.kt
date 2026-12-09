@@ -22,6 +22,12 @@ sealed interface RecipeDetailUiState {
         val busy: Boolean = false,
         /** The Delete confirmation, while it's showing. */
         val confirmDelete: ConfirmDelete? = null,
+        /**
+         * The portions chosen with the portions control, which the control shows and Cooked it uses. It
+         * follows a tap at once; [RecipeDetailView.portions], what the lines are matched at, catches up
+         * when the match does.
+         */
+        val portions: Int = recipe.portions,
     ) : RecipeDetailUiState
 }
 
