@@ -34,6 +34,13 @@ sealed interface MarkCookedUiState {
         /** Saving: Confirm is disabled. */
         val saving: Boolean = false,
     ) : MarkCookedUiState {
+        /**
+         * The other planned meals whose reserved stock the used lines take (#40 AC3), in the order
+         * first drawn: they come up short once this is cooked.
+         */
+        val reservedMeals: List<ReservedMealView>
+            get() = (lines + optional.filter { it.used }.map { it.line }).flatMap { line -> line.reserved.map { it.meal } }.distinct()
+
         /** Any deducted line comes up short. */
         val hasShortfall: Boolean get() = lines.any { it.short != null } || optional.any { it.used && it.line.short != null }
     }
@@ -67,7 +74,18 @@ data class DeductLineView(
     val allocations: List<AllocationView>,
     /** What no stock covers ("200 g"); null when covered. */
     val short: String?,
+    /** What the line takes from other planned meals' reservations, one entry per meal in the order drawn. */
+    val reserved: List<ReservedUseView> = emptyList(),
 )
+
+/**
+ * Another planned meal, cooked on [date] ([daysAway] days from the kitchen's today) at [mealType];
+ * [name] is its dishes ("Chili & Rice"), null when it has none.
+ */
+data class ReservedMealView(val mealId: Long, val date: LocalDate, val daysAway: Long, val mealType: MealType, val name: String?)
+
+/** [amount] ("200 g") of a line taken from [meal]'s reserved stock. */
+data class ReservedUseView(val meal: ReservedMealView, val amount: String)
 
 /** [amount] from one batch. */
 data class AllocationView(
@@ -84,7 +102,7 @@ sealed interface AllocationSourceView {
     data object Free : AllocationSourceView
 
     /** Reserved for another planned meal, which may now come up short. */
-    data class OtherMeal(val date: LocalDate, val mealType: MealType) : AllocationSourceView
+    data class OtherMeal(val meal: ReservedMealView) : AllocationSourceView
 
     /** Past its use-by. */
     data object Expired : AllocationSourceView

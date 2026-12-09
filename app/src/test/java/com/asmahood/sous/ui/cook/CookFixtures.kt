@@ -170,11 +170,11 @@ object CookFixtures {
         batch(205, SOUR_CREAM, amount = 100.0, useBy = TODAY.plusDays(5)),
     )
 
-    /** A planned dinner of the stew today for [portions], as meal [id]. */
-    fun plannedStew(id: Long, portions: Int, status: MealStatus = MealStatus.PLANNED) = Triple(
+    /** A planned dinner of the stew on [date] (today by default) for [portions], as meal [id]. */
+    fun plannedStew(id: Long, portions: Int, status: MealStatus = MealStatus.PLANNED, date: LocalDate = TODAY) = Triple(
         Meal(id = id, status = status, portions = portions, createdAt = EVENING),
-        MealDish(id = 1, mealId = id, recipeId = STEW, recipeName = "Stew", role = DishRole.MAIN),
-        PlanSlot(date = TODAY, mealType = MealType.DINNER, kind = SlotKind.COOK, mealId = id, portions = portions),
+        MealDish(id = id, mealId = id, recipeId = STEW, recipeName = "Stew", role = DishRole.MAIN),
+        PlanSlot(date = date, mealType = MealType.DINNER, kind = SlotKind.COOK, mealId = id, portions = portions),
     )
 
     fun cooked(actionId: String = "action-1", mealId: Long = 50) = MarkCookedResult.Cooked(
