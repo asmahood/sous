@@ -220,6 +220,22 @@ class KitchenStateRepositoryTest {
     }
 
     @Test
+    fun `settings the engine doesn't read don't recompute`() = runBlocking {
+        val collector = launch(Dispatchers.Default) { f.repository.state.collect {} }
+        val first = f.awaitState()
+        f.clock.now = f.clock.now.plusSeconds(60)
+
+        f.setSettings { it.copy(groceryCategoryOrder = listOf(3L, 1L), setupCompleted = true) }
+        delay(700)
+
+        assertSame(first, f.repository.state.value)
+        // A setting it does read picks up the moved clock.
+        f.setSettings { it.copy(useSoonWindowDays = 5) }
+        f.awaitState { it.snapshot.now == f.clock.now && it.snapshot.settings.useSoonWindowDays == 5 }
+        collector.cancel()
+    }
+
+    @Test
     fun `a burst of writes is computed once`() = runBlocking {
         val seen = Collections.synchronizedList(mutableListOf<KitchenState>())
         val collector = launch(Dispatchers.Default) { f.repository.state.filterNotNull().collect { seen += it } }

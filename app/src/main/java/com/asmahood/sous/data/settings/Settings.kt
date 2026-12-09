@@ -41,6 +41,11 @@ data class Settings(
     val rememberedCookNights: Set<DayOfWeek> = emptySet(),
     /** Version of the bundled seed last merged into the database; 0 before the first merge. */
     val appliedSeedVersion: Int = 0,
+    /**
+     * Category ids in the user's store order for the grocery list (#27 AC2); empty means the
+     * catalog's order. Categories it doesn't name follow in catalog order.
+     */
+    val groceryCategoryOrder: List<Long> = emptyList(),
 ) {
     companion object {
         /** Fallback until first-run setup asks for the household size. */

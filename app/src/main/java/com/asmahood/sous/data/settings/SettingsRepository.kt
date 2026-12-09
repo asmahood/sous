@@ -66,4 +66,7 @@ interface SettingsRepository {
 
     /** @throws IllegalArgumentException if [version] is negative. */
     suspend fun setAppliedSeedVersion(version: Int)
+
+    /** Saves the grocery category order; an empty list goes back to the catalog's order. */
+    suspend fun setGroceryCategoryOrder(categoryIds: List<Long>)
 }

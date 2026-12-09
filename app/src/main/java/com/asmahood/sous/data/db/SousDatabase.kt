@@ -10,6 +10,7 @@ import com.asmahood.sous.data.setup.UserDataDao
 import com.asmahood.sous.data.db.dao.CategoryDao
 import com.asmahood.sous.data.db.dao.CookDao
 import com.asmahood.sous.data.db.dao.CuisineDao
+import com.asmahood.sous.data.db.dao.GroceryDao
 import com.asmahood.sous.data.db.dao.IngredientAliasDao
 import com.asmahood.sous.data.db.dao.IngredientDao
 import com.asmahood.sous.data.db.dao.IngredientNutritionDao
@@ -26,6 +27,7 @@ import com.asmahood.sous.data.db.dao.TagDao
 import com.asmahood.sous.data.db.entity.CategoryEntity
 import com.asmahood.sous.data.db.entity.CookNoteEntity
 import com.asmahood.sous.data.db.entity.CuisineEntity
+import com.asmahood.sous.data.db.entity.GroceryBuyOriginalEntity
 import com.asmahood.sous.data.db.entity.GroceryCartEntryEntity
 import com.asmahood.sous.data.db.entity.GroceryDismissalEntity
 import com.asmahood.sous.data.db.entity.GroceryManualItemEntity
@@ -103,13 +105,14 @@ import com.asmahood.sous.data.seed.SeedMergeDao
         GroceryManualItemEntity::class,
         GroceryCartEntryEntity::class,
         GroceryDismissalEntity::class,
+        GroceryBuyOriginalEntity::class,
         // Planning & cooking
         MealEntity::class,
         MealDishEntity::class,
         PlanSlotEntity::class,
         MealSubstitutionEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -127,6 +130,7 @@ abstract class SousDatabase : RoomDatabase() {
     abstract fun inventoryItemDao(): InventoryItemDao
     abstract fun inventoryEventDao(): InventoryEventDao
     abstract fun kitchenStateDao(): KitchenStateDao
+    abstract fun groceryDao(): GroceryDao
     abstract fun cookDao(): CookDao
     abstract fun planDao(): PlanDao
     abstract fun ratingDao(): RatingDao
