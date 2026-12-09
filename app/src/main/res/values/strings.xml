@@ -990,8 +990,8 @@
     <string name="plan_draft_lunch">Lunch</string>
     <string name="plan_draft_dinner">Dinner</string>
     <plurals name="plan_draft_leftovers_line">
-        <item quantity="one">%1$s leftovers · %2$d portion, cooked %3$s</item>
-        <item quantity="other">%1$s leftovers · %2$d portions, cooked %3$s</item>
+        <item quantity="one">%1$s leftovers · from %3$s · %2$d portion</item>
+        <item quantity="other">%1$s leftovers · from %3$s · %2$d portions</item>
     </plurals>
     <string name="plan_draft_on_plan">%s · on your plan</string>
     <string name="plan_draft_no_candidate">No recipe to propose</string>
