@@ -6,11 +6,13 @@ import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
 import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
 import com.asmahood.sous.data.kitchen.KitchenFixture
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.recipe.DeleteRecipeResult
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.recipeRepository
 import com.asmahood.sous.data.tag.OfflineTagRepository
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.RecipeMatch
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealStatus
@@ -22,6 +24,8 @@ import com.asmahood.sous.testing.MainDispatcherRule
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -349,6 +353,41 @@ class RecipeDetailViewModelTest {
             assertEquals(LineStatusView.Short("600 g", "2.4 kg"), six.lines[0].status)
             assertTrue(six.missingCount >= 1)
             assertNotEquals(Bucket.READY, six.bucket)
+        }
+    }
+
+    @Test
+    fun `the chosen portions follow each tap without waiting for the lines to be matched at them`() {
+        // The match only ever answers at the recipe's own 2 servings, as if it never caught up.
+        val stalled = object : KitchenStateRepository by f.repository {
+            override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?): Flow<RecipeMatch?> =
+                if (portions == 2) f.repository.observeMatch(recipeId, portions, forMealId) else emptyFlow()
+        }
+        val vm = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, stalled, tags)
+        withState(vm) {
+            vm.awaitLoaded()
+
+            // Two taps on +, each from the portions the last one left, as the screen sends them.
+            vm.onPortionsChange(vm.awaitChosen(2) + 1)
+            vm.onPortionsChange(vm.awaitChosen(3) + 1)
+            val loaded = vm.await { it is RecipeDetailUiState.Loaded && it.portions == 4 } as RecipeDetailUiState.Loaded
+
+            // The lines are still at 2: the chosen portions didn't wait for them.
+            assertEquals(2, loaded.recipe.portions)
+        }
+    }
+
+    /** The chosen portions once they're [expected]; fails after the timeout otherwise. */
+    private suspend fun RecipeDetailViewModel.awaitChosen(expected: Int): Int =
+        (await { it is RecipeDetailUiState.Loaded && it.portions == expected } as RecipeDetailUiState.Loaded).portions
+
+    @Test
+    fun `opened from its planned meal, the chosen portions start at the meal's`() {
+        val mealId = f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
+        f.db.openHelper.writableDatabase.execSQL("UPDATE meal SET portions = 3 WHERE id = ?", arrayOf<Any>(mealId))
+        val vm = viewModel(saved = mapOf("mealId" to mealId))
+        withState(vm) {
+            assertEquals(3, vm.awaitLoaded { it.portions == 3 }.portions)
         }
     }
 
