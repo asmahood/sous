@@ -110,6 +110,32 @@ abstract class GroceryDao {
     )
     abstract suspend fun deleteOrphanedCartEntries(ids: List<Long>)
 
+    // ---- Put away (#28) ----
+
+    @Query("SELECT * FROM grocery_manual_item WHERE id IN (:ids) ORDER BY id")
+    abstract suspend fun getManualItems(ids: Collection<Long>): List<GroceryManualItemEntity>
+
+    /** [ids]'s entries, and those of manual items [manualItemIds] (which go with their item). */
+    @Query("SELECT * FROM grocery_cart_entry WHERE id IN (:ids) OR manual_item_id IN (:manualItemIds) ORDER BY id")
+    abstract suspend fun getCartEntries(ids: Collection<Long>, manualItemIds: Collection<Long>): List<GroceryCartEntryEntity>
+
+    @Query("DELETE FROM grocery_manual_item WHERE id IN (:ids)")
+    abstract suspend fun deleteManualItems(ids: Collection<Long>)
+
+    /** Puts a removed item back under its id (ids are never reused). */
+    @Insert
+    abstract suspend fun restoreManualItem(item: GroceryManualItemEntity)
+
+    /** Puts a removed entry back under its id (ids are never reused). */
+    @Insert
+    abstract suspend fun restoreCartEntry(entry: GroceryCartEntryEntity)
+
+    @Query("SELECT EXISTS (SELECT 1 FROM ingredient WHERE id = :id)")
+    abstract suspend fun ingredientExists(id: Long): Boolean
+
+    @Query("SELECT EXISTS (SELECT 1 FROM recipe WHERE id = :id)")
+    abstract suspend fun recipeExists(id: Long): Boolean
+
     // ---- Dismissals ----
 
     /** Adds or replaces the dismissal for its ingredient. */
