@@ -156,7 +156,7 @@ object Matcher {
     }
 
     /** The best level among the staple's unexpired level batches; OUT if there are none. */
-    private fun stapleLevel(kitchen: KitchenSnapshot, ingredient: Ingredient): Level =
+    internal fun stapleLevel(kitchen: KitchenSnapshot, ingredient: Ingredient): Level =
         kitchen.batchesOf(ingredient.id)
             .filter { batch -> batch.level != null && batch.useBy?.isBefore(kitchen.today) != true }
             .minOfOrNull { it.level!! } ?: Level.OUT

@@ -291,8 +291,9 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
     }
 
     /**
-     * A meal of [main] (and [sides]) planned [on] a day. [portions] overrides
-     * the slot's default; without it the meal takes the default for [mealType].
+     * A meal of [main] (and [sides], and [seasonings]: rubs or marinades) planned
+     * [on] a day. [portions] overrides the slot's default; without it the meal
+     * takes the default for [mealType].
      */
     fun planned(
         main: Recipe,
@@ -300,6 +301,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         mealType: MealType = MealType.DINNER,
         portions: Int? = null,
         sides: List<Recipe> = emptyList(),
+        seasonings: List<Recipe> = emptyList(),
     ): Meal {
         val meal = Meal(
             id = meals.size + 1L,
@@ -308,6 +310,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
             createdAt = now,
         )
         addMeal(meal, main, sides, rating = null, on, mealType, portions)
+        seasonings.forEach { dish(meal, it, DishRole.SEASONING, rating = null) }
         return meal
     }
 
