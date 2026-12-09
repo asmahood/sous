@@ -334,6 +334,37 @@ class WeekPlannerTest {
             proposal.sessions[0].pick!!.leftovers.slots shouldContainExactly listOf(LeftoverSlot(tue, LUNCH, 1))
             proposal.sessions[1].pick!!.leftovers shouldBe LeftoverFill(emptyList(), 0)
         }
+
+        @Test
+        fun `a fixed session's sides reserve their stock`() {
+            val k = kitchen {
+                val beef = ingredient("Beef")
+                val rice = ingredient("Rice")
+                stock(beef, 1000.0)
+                stock(rice, 200.0)
+                recipe("Chili", servings = 2) { line(beef, 500.0, "g") }
+                recipe("Rice", type = RecipeType.SIDE) { line(rice, 200.0, "g") }
+                recipe("Rice bowl", servings = 2) { line(rice, 200.0, "g") }
+            }
+            val (chili, rice, bowl) = k.recipes
+            val without = FixedSession(mon, chili.id, portions = 2, leftovers = emptyList())
+            val withSide = without.copy(sides = listOf(rice.id))
+
+            fun bowlOnWed(fixed: FixedSession) = propose(k, days(mon, 3), setOf(mon, wed), fixed = listOf(fixed))
+                .sessions[1].candidates.single { it.recipe.id == bowl.id }.scored.match.bucket
+
+            bowlOnWed(without) shouldBe Bucket.READY
+            bowlOnWed(withSide) shouldBe Bucket.ALMOST
+        }
+
+        @Test
+        fun `a candidate kept with sides keeps them`() {
+            val k = oneMain()
+            val pick = propose(k, days(mon, 2), setOf(mon)).sessions.single().pick!!
+            pick.toFixed(mon, sides = listOf(9L)) shouldBe
+                FixedSession(mon, pick.recipe.id, pick.portions, pick.leftovers.slots, sides = listOf(9L))
+            pick.toFixed(mon).sides.shouldBeEmpty()
+        }
     }
 
     @Nested

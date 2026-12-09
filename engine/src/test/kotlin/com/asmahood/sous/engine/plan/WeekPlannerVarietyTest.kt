@@ -320,6 +320,37 @@ class WeekPlannerVarietyTest {
     }
 
     @Nested
+    inner class Clashes {
+
+        @Test
+        fun `a main is checked against the cook days either side on the plan, not its own day`() {
+            val k = kitchen {
+                val italian = cuisine("Italian")
+                val pasta = recipe("Pasta", cuisines = listOf(italian), protein = Protein.CHICKEN)
+                val roast = recipe("Roast chicken", protein = Protein.CHICKEN)
+                recipe("Pizza", cuisines = listOf(italian))
+                recipe("Fish", protein = Protein.FISH)
+                planned(pasta, on = mon)
+                planned(roast, on = tue)
+                planned(pasta, on = thu)
+            }
+            val (pasta, roast, pizza, fish) = k.recipes
+
+            WeekPlanner.clashes(k, wed, pasta) shouldContainExactly listOf(
+                VarietyClash(PROTEIN, tue),
+                VarietyClash(CUISINE, thu),
+                VarietyClash(PROTEIN, thu),
+                VarietyClash(RECIPE, thu),
+            )
+            WeekPlanner.clashes(k, tue, pizza) shouldContainExactly
+                listOf(VarietyClash(CUISINE, mon), VarietyClash(CUISINE, thu))
+            WeekPlanner.clashes(k, tue, roast) shouldContainExactly
+                listOf(VarietyClash(PROTEIN, mon), VarietyClash(PROTEIN, thu))
+            WeekPlanner.clashes(k, wed, fish).shouldBeEmpty()
+        }
+    }
+
+    @Nested
     inner class Regenerate {
 
         private val fourMains = kitchen { listOf("A", "B", "C", "D").forEach { recipe(it) } }
