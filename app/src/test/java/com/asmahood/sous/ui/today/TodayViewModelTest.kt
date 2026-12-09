@@ -65,10 +65,11 @@ class TodayViewModelTest {
     private val settings = FakeSettingsRepository()
     private val ratings = FakeRatingRepository()
     private val plan = FakePlanRepository()
+    private val rollover = FakeDayRollover()
 
     // After dinner time, so the Tonight card has no switch to wait for (its own tests cover that).
     private val clock = MutableClock(today.atTime(20, 0).toInstant(ZoneOffset.UTC))
-    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock) }
+    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover) }
 
     /**
      * Runs [block] with the state flows subscribed. Unless [cardsLoaded] is false, the rating, Use
@@ -178,7 +179,7 @@ class TodayViewModelTest {
 
     @Test
     fun `the switch survives a new view model`() = runTest {
-        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock).onFilter(RecipeTypeFilter.SIDES)
+        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover).onFilter(RecipeTypeFilter.SIDES)
 
         assertEquals(RecipeTypeFilter.SIDES, savedStateHandle.get<RecipeTypeFilter>(TodayViewModel.KEY_FILTER))
         repository.state.value = kitchenState(listOf(suggestion(chicken), suggestion(rice)))
@@ -555,7 +556,7 @@ class TodayViewModelTest {
         viewModel.onUndoable(usedAll)
 
         assertEquals(usedAll, viewModel.undoAction)
-        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock).undoAction)
+        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover).undoAction)
     }
 
     @Test
@@ -586,7 +587,7 @@ class TodayViewModelTest {
         viewModel.onUndoDismissed()
 
         assertNull(viewModel.undoAction)
-        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock).undoAction)
+        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover).undoAction)
     }
 
     // The rating card (#44 AC1, AC3, AC4)

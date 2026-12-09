@@ -762,6 +762,17 @@
     <string name="setup_skip_hint">You can bulk add any time from the Kitchen tab.</string>
 
     <!-- Today: What can I make -->
+    <string name="today_missed_label">Missed</string>
+    <string name="today_missed_planned">Planned for %s. Did you cook it?</string>
+    <string name="today_missed_move">Move</string>
+    <string name="today_missed_remove">Remove</string>
+    <string name="today_rolled_title">Leftovers marked eaten</string>
+    <string name="today_rolled_slot">Planned for %s</string>
+    <string name="today_rolled_not_eaten">Didn’t eat</string>
+    <string name="today_rolled_not_eaten_description">Didn’t eat %1$s, %2$s</string>
+    <string name="today_msg_not_eaten">%s is back in your leftovers</string>
+    <string name="today_msg_not_eaten_superseded">Can’t put these back: later leftovers of this meal were eaten since. Correct the latest one first.</string>
+    <string name="today_msg_ate_short">%1$s. Not enough left for %2$s.</string>
     <string name="today_tonight_dinner">Tonight</string>
     <string name="today_tonight_lunch">Lunch today</string>
     <string name="today_tonight_cooked_it">Cooked it</string>

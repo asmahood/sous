@@ -3,6 +3,11 @@ package com.asmahood.sous.ui.today
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.kitchen.toKitchenSettings
+import com.asmahood.sous.data.plan.DayRollover
+import com.asmahood.sous.data.plan.NotEatenResult
+import com.asmahood.sous.data.plan.PlanEntry
+import com.asmahood.sous.data.plan.RolledSlot
+import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.data.rating.RateableDish
 import com.asmahood.sous.data.rating.RatingRepository
@@ -32,6 +37,26 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+
+/** A [DayRollover] whose missed meals the test sets; it records rollovers and corrections. */
+class FakeDayRollover : DayRollover {
+    val missed = MutableStateFlow<List<PlanEntry>>(emptyList())
+    var rollOvers = 0
+    val corrections = mutableListOf<SlotRef>()
+    var notEatenResult: NotEatenResult = NotEatenResult.Corrected
+
+    override suspend fun rollOver(): List<RolledSlot> {
+        rollOvers++
+        return emptyList()
+    }
+
+    override fun observeMissedMeals(): Flow<List<PlanEntry>> = missed
+
+    override suspend fun correctNotEaten(slot: SlotRef): NotEatenResult {
+        corrections += slot
+        return notEatenResult
+    }
+}
 
 /** A [KitchenStateRepository] whose state the test sets. */
 class FakeKitchenStateRepository : KitchenStateRepository {

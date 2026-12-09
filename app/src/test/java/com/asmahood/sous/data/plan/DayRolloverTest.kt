@@ -332,6 +332,79 @@ class DayRolloverTest {
         assertEquals(2.0, amount(item)!!, 1e-9)
     }
 
+    // ---- Didn't eat ----
+
+    @Test
+    fun `didn't eat puts the slot's portions back and empties the slot, so it doesn't roll again`() = runBlocking {
+        val meal = cooked()
+        val item = leftover(meal, 4.0, useBy = day(2))
+        leftoverSlot(meal, day(-1), MealType.DINNER)
+        rollover.rollOver()
+        assertEquals(2.0, amount(item)!!, 1e-9)
+
+        assertEquals(NotEatenResult.Corrected, rollover.correctNotEaten(SlotRef(day(-1), MealType.DINNER)))
+
+        assertEquals(4.0, amount(item)!!, 1e-9)
+        assertNull(planDao.getSlot(day(-1), MealType.DINNER))
+        assertEquals(emptyList<RolledSlot>(), rollover.rollOver())
+        assertEquals(4.0, amount(item)!!, 1e-9)
+    }
+
+    @Test
+    fun `didn't eat brings back a used-up item`() = runBlocking {
+        val meal = cooked()
+        val item = leftover(meal, 1.0, useBy = day(2))
+        leftoverSlot(meal, day(-1), MealType.LUNCH)
+        rollover.rollOver()
+        assertNull(itemDao.getById(item))
+
+        assertEquals(NotEatenResult.Corrected, rollover.correctNotEaten(SlotRef(day(-1), MealType.LUNCH)))
+        assertEquals(1.0, amount(item)!!, 1e-9)
+    }
+
+    @Test
+    fun `a slot that ate nothing is just emptied`() = runBlocking {
+        val meal = cooked()
+        leftoverSlot(meal, day(-1), MealType.DINNER)
+        rollover.rollOver()
+        val events = eventCount()
+
+        assertEquals(NotEatenResult.Corrected, rollover.correctNotEaten(SlotRef(day(-1), MealType.DINNER)))
+        assertNull(planDao.getSlot(day(-1), MealType.DINNER))
+        assertEquals(events, eventCount())
+    }
+
+    @Test
+    fun `a slot superseded by a later slot eating the same item changes nothing until that one is corrected`() = runBlocking {
+        val meal = cooked()
+        val item = leftover(meal, 4.0, useBy = day(2))
+        leftoverSlot(meal, day(-2), MealType.LUNCH)
+        leftoverSlot(meal, day(-1), MealType.LUNCH)
+        rollover.rollOver()
+        assertEquals(2.0, amount(item)!!, 1e-9)
+
+        assertEquals(NotEatenResult.Superseded, rollover.correctNotEaten(SlotRef(day(-2), MealType.LUNCH)))
+        assertEquals(2.0, amount(item)!!, 1e-9)
+        assertNotNull(slot(day(-2), MealType.LUNCH).consumedAt)
+
+        assertEquals(NotEatenResult.Corrected, rollover.correctNotEaten(SlotRef(day(-1), MealType.LUNCH)))
+        assertEquals(NotEatenResult.Corrected, rollover.correctNotEaten(SlotRef(day(-2), MealType.LUNCH)))
+        assertEquals(4.0, amount(item)!!, 1e-9)
+    }
+
+    @Test
+    fun `only a rolled-over leftovers slot can be corrected`() = runBlocking {
+        val meal = cooked()
+        leftover(meal, 4.0, useBy = day(2))
+        leftoverSlot(meal, day(1), MealType.LUNCH)
+
+        assertEquals(NotEatenResult.NotRolled, rollover.correctNotEaten(SlotRef(day(1), MealType.LUNCH)))
+        assertEquals(NotEatenResult.NotRolled, rollover.correctNotEaten(SlotRef(day(-3), MealType.DINNER)))
+        assertEquals(NotEatenResult.NotRolled, rollover.correctNotEaten(SlotRef(day(-5), MealType.LUNCH)))
+        assertNotNull(planDao.getSlot(day(1), MealType.LUNCH))
+        assertNotNull(planDao.getSlot(day(-3), MealType.DINNER))
+    }
+
     // ---- Missed meals ----
 
     @Test

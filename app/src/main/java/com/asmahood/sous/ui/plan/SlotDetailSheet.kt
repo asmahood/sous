@@ -379,7 +379,7 @@ private fun PortionsDialog(current: Int, onDismiss: () -> Unit, onSave: (Int) ->
 }
 
 @Composable
-private fun MoveDialog(targets: List<SlotRef>, today: LocalDate, onDismiss: () -> Unit, onMove: (SlotRef) -> Unit) {
+internal fun MoveDialog(targets: List<SlotRef>, today: LocalDate, onDismiss: () -> Unit, onMove: (SlotRef) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.plan_move_title)) },

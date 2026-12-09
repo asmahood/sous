@@ -29,9 +29,11 @@ data class KitchenRows(
 
 /**
  * Reads for the kitchen state (#151). Meals are every cooked one (the engine
- * derives recipe history from them) plus planned meals cooked from today on;
- * plan slots are those from today on plus the cook slots that date the cooked
- * meals. Stale past plans and past leftover or skip slots aren't read.
+ * derives recipe history from them) plus every planned meal on the plan; plan
+ * slots are those from today on plus every cook slot, which dates the cooked
+ * meals. Past leftover or skip slots aren't read. A planned meal whose cook
+ * slot has passed (a missed meal, #40 AC4) is read so Mark as cooked can find
+ * it, but reserves nothing: the engine plans only meals cooked from today on.
  */
 @Dao
 abstract class KitchenStateDao {
@@ -45,8 +47,8 @@ abstract class KitchenStateDao {
         recipes = recipes(),
         recipeIngredients = recipeIngredients(),
         recipeCuisines = recipeCuisines(),
-        meals = meals(today),
-        mealDishes = mealDishes(today),
+        meals = meals(),
+        mealDishes = mealDishes(),
         planSlots = planSlots(today),
     )
 
@@ -69,16 +71,16 @@ abstract class KitchenStateDao {
     protected abstract suspend fun recipeCuisines(): List<RecipeCuisineEntity>
 
     @Query("SELECT * FROM meal WHERE $SNAPSHOT_MEAL ORDER BY id")
-    protected abstract suspend fun meals(today: LocalDate): List<MealEntity>
+    protected abstract suspend fun meals(): List<MealEntity>
 
     @Query("SELECT * FROM meal_dish WHERE meal_id IN (SELECT id FROM meal WHERE $SNAPSHOT_MEAL) ORDER BY id")
-    protected abstract suspend fun mealDishes(today: LocalDate): List<MealDishEntity>
+    protected abstract suspend fun mealDishes(): List<MealDishEntity>
 
     @Query(
         """
         SELECT * FROM plan_slot
         WHERE date >= :today
-           OR (kind = 'COOK' AND meal_id IN (SELECT id FROM meal WHERE status = 'COOKED'))
+           OR kind = 'COOK'
         ORDER BY date, meal_type
         """,
     )
@@ -98,9 +100,8 @@ abstract class KitchenStateDao {
             "plan_slot",
         )
 
-        /** A meal the snapshot needs: cooked, or planned with a cook slot from :today on. */
+        /** A meal the snapshot needs: cooked, or planned with a cook slot (missed ones too). */
         private const val SNAPSHOT_MEAL =
-            "status = 'COOKED' OR (status = 'PLANNED' AND id IN " +
-                "(SELECT meal_id FROM plan_slot WHERE kind = 'COOK' AND date >= :today))"
+            "status = 'COOKED' OR (status = 'PLANNED' AND id IN (SELECT meal_id FROM plan_slot WHERE kind = 'COOK'))"
     }
 }

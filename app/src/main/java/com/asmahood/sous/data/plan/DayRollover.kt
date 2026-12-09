@@ -7,11 +7,13 @@ import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.inventory.InventoryRepository
+import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.model.SlotKind
 import java.time.Clock
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -38,6 +40,21 @@ data class RolledSlot(
     /** The action of its eat events, which [InventoryRepository.undo] takes; null when nothing was deducted. */
     val actionId: String?,
 )
+
+/** The outcome of [DayRollover.correctNotEaten]. */
+sealed interface NotEatenResult {
+    /** The slot's eats are undone, its portions back in stock unassigned, and the slot is empty. */
+    data object Corrected : NotEatenResult
+
+    /**
+     * A later change touched leftovers the slot ate (another slot of the meal rolled over from the
+     * same item, or a hand eat). Nothing changed; correcting the later change first lets this one go.
+     */
+    data object Superseded : NotEatenResult
+
+    /** The slot isn't a LEFTOVERS slot the rollover ate (already corrected, or never rolled). Nothing changed. */
+    data object NotRolled : NotEatenResult
+}
 
 /**
  * Keeps the plan in step with time (#43 AC1, #40 AC4): what happens to the plan once a day has
@@ -69,6 +86,14 @@ interface DayRollover {
      * again on every plan change and when the day changes.
      */
     fun observeMissedMeals(): Flow<List<PlanEntry>>
+
+    /**
+     * Corrects rolled-over LEFTOVERS [slot] to "didn't eat" (#43 AC4), in one transaction: undoes
+     * its eats ([actionId]) so the portions return to stock, then empties the slot so they are
+     * unassigned and the slot doesn't roll over again. A slot that ate nothing (hand eats covered it,
+     * or its leftovers were gone) is just emptied.
+     */
+    suspend fun correctNotEaten(slot: SlotRef): NotEatenResult
 
     companion object {
         /** Every rollover action id starts with this. */
@@ -156,6 +181,21 @@ class OfflineDayRollover @Inject constructor(
                 rows.map { it.toEntry() }.sortedWith(compareBy({ it.slot.date }, { it.slot.mealType.ordinal }))
             }
         }
+
+    override suspend fun correctNotEaten(slot: SlotRef): NotEatenResult = db.withTransaction {
+        val entity = planDao.getSlot(slot.date, slot.mealType)
+        if (entity == null || entity.kind != SlotKind.LEFTOVERS || entity.consumedAt == null) {
+            return@withTransaction NotEatenResult.NotRolled
+        }
+        when (inventoryRepository.undo(DayRollover.actionId(entity.toModel()))) {
+            UndoResult.Superseded -> NotEatenResult.Superseded
+            // NotFound: the rollover ate nothing for this slot.
+            UndoResult.Undone, UndoResult.NotFound -> {
+                planDao.deleteSlot(slot.date, slot.mealType)
+                NotEatenResult.Corrected
+            }
+        }
+    }
 
     private companion object {
         const val EPSILON = 1e-9
