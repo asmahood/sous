@@ -81,6 +81,8 @@ fun TodayScreen(
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     /** The Tonight card's Cooked it: the Mark as cooked review of planned meal [Long]. */
     onCookedMeal: (Long) -> Unit = {},
+    /** The Tonight card's Open recipe for a cooking slot: recipe detail of [recipeId] for planned meal [mealId]. */
+    onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
     viewModel: TodayViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,6 +135,7 @@ fun TodayScreen(
         onCookedIt = onCookedIt,
         tonight = tonight,
         onCookedMeal = onCookedMeal,
+        onOpenMealRecipe = onOpenMealRecipe,
         modifier = modifier,
     )
 }
@@ -171,9 +174,12 @@ internal fun TodayScreen(
     tonight: TonightCard? = null,
     /** The Tonight card's Cooked it: the planned meal's id. */
     onCookedMeal: (Long) -> Unit = {},
+    /** The Tonight card's Open recipe for a cooking slot: the recipe's and the planned meal's ids. */
+    onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val onOpenTonightRecipe: (Long, Long?) -> Unit = { id, mealId -> if (mealId != null) onOpenMealRecipe(id, mealId) else onOpenRecipe(id) }
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -196,7 +202,7 @@ internal fun TodayScreen(
             }
             TodayUiState.NoRecipes -> Column(contentModifier) {
                 if (tonight != null) {
-                    TonightCardItem(tonight, onCookedMeal, onOpenRecipe, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+                    TonightCardItem(tonight, onCookedMeal, onOpenTonightRecipe, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 }
                 if (rating != null) {
                     RatingCard(
@@ -222,7 +228,7 @@ internal fun TodayScreen(
             ) {
                 // Cards above What can I make: tonight's meal, then the time-sensitive rating.
                 if (tonight != null) {
-                    item(key = "tonight") { TonightCardItem(tonight, onCookedMeal, onOpenRecipe) }
+                    item(key = "tonight") { TonightCardItem(tonight, onCookedMeal, onOpenTonightRecipe) }
                 }
                 if (rating != null) {
                     item(key = "rating-${rating.mealId}") {

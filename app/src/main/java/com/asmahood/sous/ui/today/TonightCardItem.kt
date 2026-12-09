@@ -41,13 +41,14 @@ import java.time.format.DateTimeFormatter
 /**
  * The Tonight card (#189): today's planned lunch or dinner. A cooking slot shows its portions,
  * bucket and what's missing, with Cooked it ([onCookedIt], the meal's id) and Open recipe
- * ([onOpenRecipe], the recipe's id); a leftovers slot shows where they're from and Open recipe.
+ * ([onOpenRecipe], the recipe's id and, for a cooking slot, the planned meal's id); a leftovers
+ * slot shows where they're from and Open recipe with no meal.
  */
 @Composable
 internal fun TonightCardItem(
     card: TonightCard,
     onCookedIt: (Long) -> Unit,
-    onOpenRecipe: (Long) -> Unit,
+    onOpenRecipe: (recipeId: Long, mealId: Long?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -100,7 +101,7 @@ internal fun TonightCardItem(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 card.recipeId?.let { recipeId ->
-                    TextButton(onClick = { onOpenRecipe(recipeId) }) { Text(stringResource(R.string.today_tonight_open_recipe)) }
+                    TextButton(onClick = { onOpenRecipe(recipeId, (card as? TonightCard.Cook)?.mealId) }) { Text(stringResource(R.string.today_tonight_open_recipe)) }
                 }
                 if (card is TonightCard.Cook) {
                     Button(onClick = { onCookedIt(card.mealId) }) {
@@ -198,7 +199,7 @@ private fun TonightCardPreview() {
                     thaw = listOf("Chicken thighs"),
                 ),
                 onCookedIt = {},
-                onOpenRecipe = {},
+                onOpenRecipe = { _, _ -> },
             )
             TonightCardItem(
                 TonightCard.Leftovers(
@@ -210,7 +211,7 @@ private fun TonightCardPreview() {
                     portions = 1,
                 ),
                 onCookedIt = {},
-                onOpenRecipe = {},
+                onOpenRecipe = { _, _ -> },
             )
         }
     }

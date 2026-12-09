@@ -59,6 +59,8 @@ class TodayScreenTest {
 
     private val cookedMeals = mutableListOf<Long>()
 
+    private val openedMealRecipes = mutableListOf<Pair<Long, Long>>()
+
     private fun show(
         state: TodayUiState,
         useSoon: UseSoonSummary? = null,
@@ -90,6 +92,7 @@ class TodayScreenTest {
                     onCookedIt = { id, portions -> cookedIt += id to portions },
                     tonight = tonight,
                     onCookedMeal = { cookedMeals += it },
+                    onOpenMealRecipe = { id, mealId -> openedMealRecipes += id to mealId },
                 )
             }
         }
@@ -488,14 +491,15 @@ class TodayScreenTest {
     }
 
     @Test
-    fun `cooked it opens mark as cooked for the meal, open recipe its main`() {
+    fun `cooked it opens mark as cooked for the meal, open recipe its main for the planned meal`() {
         show(loaded(*emptySections.toTypedArray()), tonight = tonightCook())
 
         text(R.string.today_tonight_cooked_it).performClick()
         assertEquals(listOf(7L), cookedMeals)
 
         text(R.string.today_tonight_open_recipe).performClick()
-        assertEquals(listOf(10L), opened)
+        assertEquals(listOf(10L to 7L), openedMealRecipes)
+        assertEquals(emptyList<Long>(), opened)
     }
 
     @Test
@@ -533,6 +537,7 @@ class TodayScreenTest {
         text(R.string.today_tonight_cooked_it).assertDoesNotExist()
         text(R.string.today_tonight_open_recipe).performClick()
         assertEquals(listOf(12L), opened)
+        assertEquals(emptyList<Pair<Long, Long>>(), openedMealRecipes)
     }
 
     @Test
