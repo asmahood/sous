@@ -146,6 +146,37 @@ class OfflinePlanRepository @Inject constructor(
         RemoveMealResult.Removed(emptied)
     }
 
+    override suspend fun skipMeal(mealId: Long): RemoveMealResult = db.withTransaction {
+        val meal = planDao.getMeal(mealId) ?: return@withTransaction RemoveMealResult.NotFound
+        if (meal.status != MealStatus.PLANNED) return@withTransaction RemoveMealResult.NotPlanned
+        val cook = planDao.getCookSlot(mealId)
+        val removed = removeMeal(mealId)
+        cook?.let { skip(SlotRef(it.date, it.mealType)) }
+        removed
+    }
+
+    override suspend fun swapDish(mealId: Long, dishId: Long, recipeId: Long): SwapDishResult {
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction {
+            val meal = planDao.getMeal(mealId) ?: return@withTransaction SwapDishResult.NotFound
+            if (meal.status != MealStatus.PLANNED) return@withTransaction SwapDishResult.NotPlanned
+            val dishes = planDao.getDishes(mealId)
+            val dish = dishes.firstOrNull { it.id == dishId } ?: return@withTransaction SwapDishResult.NotFound
+            if (dish.recipeId == recipeId) return@withTransaction SwapDishResult.Swapped()
+            val recipe = planDao.getRecipes(listOf(recipeId)).singleOrNull()
+                ?: return@withTransaction SwapDishResult.RecipeNotFound
+            val type = when (dish.role) {
+                DishRole.MAIN -> RecipeType.MAIN
+                DishRole.SIDE -> RecipeType.SIDE
+                DishRole.SEASONING -> throw IllegalArgumentException("dish $dishId is a seasoning, which can't be swapped")
+            }
+            require(recipe.type == type) { "recipe $recipeId is a ${recipe.type}, not a $type for a ${dish.role}" }
+            require(dishes.none { it.recipeId == recipeId }) { "recipe $recipeId is already a dish of meal $mealId" }
+            planDao.updateDish(dish.copy(recipeId = recipe.id, recipeName = recipe.name, rating = null, ratedAt = null))
+            SwapDishResult.Swapped(clearUncovered(meal, settings))
+        }
+    }
+
     override suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult {
         val settings = settingsRepository.settings.first()
         return db.withTransaction { moveMeal(mealId, to, settings) }

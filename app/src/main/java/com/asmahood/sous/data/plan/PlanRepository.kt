@@ -87,6 +87,23 @@ sealed interface MoveMealResult {
     data object NotPlanned : MoveMealResult
 }
 
+sealed interface SwapDishResult {
+    /**
+     * Saved. [clearedSlots] were LEFTOVERS slots of the meal its leftovers no longer cover (the new
+     * recipe keeps leftovers fewer days), now empty, in slot order.
+     */
+    data class Swapped(val clearedSlots: List<SlotRef> = emptyList()) : SwapDishResult
+
+    /** The meal or the dish no longer exists. Nothing changed. */
+    data object NotFound : SwapDishResult
+
+    /** The meal is cooked, so it is history, not plan. Nothing changed. */
+    data object NotPlanned : SwapDishResult
+
+    /** The new recipe no longer exists. Nothing changed. */
+    data object RecipeNotFound : SwapDishResult
+}
+
 /** One slot to fill with a meal's leftovers: [portions] of them, the slot's default portions when null. */
 data class LeftoverAssignment(val slot: SlotRef, val portions: Int? = null)
 
@@ -197,6 +214,27 @@ interface PlanRepository {
      * slot and the LEFTOVERS slots that eat it, which [RemoveMealResult.Removed] reports.
      */
     suspend fun removeMeal(mealId: Long): RemoveMealResult
+
+    /**
+     * Replaces planned meal [mealId] with a Skip (#35 AC7), in one transaction: the meal goes as
+     * with [removeMeal], with its dishes, its COOK slot and its LEFTOVERS slots (reported in
+     * [RemoveMealResult.Removed]), and its cook slot becomes a SKIP slot. A meal with no cook slot
+     * is just removed.
+     */
+    suspend fun skipMeal(mealId: Long): RemoveMealResult
+
+    /**
+     * Cooks recipe [recipeId] instead of dish [dishId] of planned meal [mealId] (#35 AC7), in one
+     * transaction. The dish keeps its role; the recipe's name is copied and any rating cleared. The
+     * meal's portions stay. LEFTOVERS slots its leftovers no longer cover (the new recipe may keep
+     * leftovers fewer days) are emptied and reported in [SwapDishResult.Swapped]. Swapping a dish
+     * for its own recipe changes nothing.
+     *
+     * @throws IllegalArgumentException for input the screen never sends: a recipe already another
+     *   dish of the meal, a seasoning dish, or a recipe of the wrong type for the role (a main for a
+     *   main, a side for a side)
+     */
+    suspend fun swapDish(mealId: Long, dishId: Long, recipeId: Long): SwapDishResult
 
     /**
      * Moves planned meal [mealId]'s COOK slot, with its portions override, to the empty slot [to]

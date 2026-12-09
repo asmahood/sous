@@ -114,6 +114,9 @@ interface PlanDao {
     @Insert
     suspend fun insertDishes(dishes: List<MealDishEntity>)
 
+    @Update
+    suspend fun updateDish(dish: MealDishEntity)
+
     @Query("SELECT * FROM recipe WHERE id IN (:ids)")
     suspend fun getRecipes(ids: Collection<Long>): List<RecipeEntity>
 }
