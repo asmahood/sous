@@ -252,9 +252,9 @@ class OfflineInventoryRepository @Inject constructor(
         }
     }
 
-    override suspend fun eatPortions(itemId: Long, portions: Double): AdjustResult {
+    override suspend fun eatPortions(itemId: Long, portions: Double, actionId: String?): AdjustResult {
         require(portions.isFinite() && portions > 0) { "portions must be positive, was $portions" }
-        return adjust(itemId, EventType.EAT, allowLeftover = true) { item, _ ->
+        return adjust(itemId, EventType.EAT, allowLeftover = true, actionId = actionId) { item, _ ->
             require(item.kind == InventoryKind.LEFTOVER) { "item ${item.id} is a ${item.kind}, not a leftover" }
             Change.To(item.copy(amount = (checkNotNull(item.amount) - portions).coerceAtLeast(0.0)))
         }
@@ -403,8 +403,8 @@ class OfflineInventoryRepository @Inject constructor(
 
     /**
      * Applies [change] to ingredient item [itemId] as one action: one transaction, a new action id
-     * and one [type] event with the item as it was, whether it was in the use-soon window and
-     * [discardReason]. An item left at (about) zero amount is removed. A change that leaves the
+     * (or [actionId], to join an action) and one [type] event with the item as it was, whether it
+     * was in the use-soon window and [discardReason]. An item left at (about) zero amount is removed. A change that leaves the
      * item as it is saves nothing. With [allowLeftover], [itemId] may also be a leftover, and with
      * [allowPrepared] a prepared item; neither has an ingredient or is ever low on stock. A
      * prepared item left at Out is used up: it is removed, and an [EventType.ADJUST] to Out is
@@ -416,6 +416,7 @@ class OfflineInventoryRepository @Inject constructor(
         discardReason: DiscardReason? = null,
         allowLeftover: Boolean = false,
         allowPrepared: Boolean = false,
+        actionId: String? = null,
         change: suspend (item: InventoryItemEntity, ingredient: Ingredient?) -> Change,
     ): AdjustResult {
         val useSoonWindowDays = settingsRepository.settings.first().useSoonWindowDays
@@ -448,13 +449,13 @@ class OfflineInventoryRepository @Inject constructor(
             val wasUseSoon = UseByStatus.of(item.useBy, LocalDate.now(clock), useSoonWindowDays) == UseByStatus.USE_SOON
             val amountDelta = item.amount?.let { checkNotNull(after.amount) - it }
             val usedUp = prepared && after.level == Level.OUT
-            val actionId = newActionId()
+            val action = actionId ?: newActionId()
             eventDao.insertAll(
                 listOf(
                     after.event(
                         if (usedUp && type == EventType.ADJUST) EventType.USE else type,
                         now,
-                        actionId,
+                        action,
                         before = item,
                         amountDelta = amountDelta,
                         wasUseSoon = wasUseSoon,
@@ -464,7 +465,7 @@ class OfflineInventoryRepository @Inject constructor(
             )
             val removed = after.amount == 0.0 || usedUp
             if (removed) itemDao.delete(item) else itemDao.update(after)
-            AdjustResult.Updated(item.id, removed, ingredient?.let { lowOnStock(it) } ?: false, actionId)
+            AdjustResult.Updated(item.id, removed, ingredient?.let { lowOnStock(it) } ?: false, action)
         }
     }
 
