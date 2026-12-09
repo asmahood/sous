@@ -113,6 +113,8 @@ private fun DraftFields(draft: EditDraft, onChange: (EditDraft) -> Unit) {
             onAmountChange = { text -> onChange(draft.copy(amount = text.filter { it.isDigit() || it == '.' || it == ',' }.take(9))) },
             onUnitChange = { onChange(draft.copy(unit = it)) },
             amountError = !draft.amountValid,
+            // "Amount (optional)" wraps in a dialog's half-width field.
+            amountLabel = stringResource(R.string.add_item_amount),
         )
         GroceryTextField(
             value = draft.note,

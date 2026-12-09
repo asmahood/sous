@@ -20,7 +20,8 @@ import com.asmahood.sous.ui.kitchen.AmountUnitFields
 
 /**
  * An optional amount and its unit: a dropdown of [unitChoices] for an ingredient, or a typed unit
- * for a text item (null [unitChoices]). [amountError] marks an amount that isn't a positive number.
+ * for a text item (null [unitChoices]). [amountError] marks an amount that isn't a positive number;
+ * [amountLabel] is shorter where space is tight.
  */
 @Composable
 internal fun GroceryAmountFields(
@@ -31,8 +32,8 @@ internal fun GroceryAmountFields(
     onUnitChange: (String?) -> Unit,
     amountError: Boolean,
     modifier: Modifier = Modifier,
+    amountLabel: String = stringResource(R.string.grocery_field_amount_optional),
 ) {
-    val amountLabel = stringResource(R.string.grocery_field_amount_optional)
     if (unitChoices != null) {
         AmountUnitFields(
             amount = amount,
