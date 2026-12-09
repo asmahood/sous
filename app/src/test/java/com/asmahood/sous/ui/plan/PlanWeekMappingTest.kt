@@ -1,0 +1,193 @@
+package com.asmahood.sous.ui.plan
+
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType.DINNER
+import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.plan.FrozenDraw
+import com.asmahood.sous.ui.today.ingredient
+import com.asmahood.sous.ui.today.recipe
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlanWeekMappingTest {
+
+    private val plan = PlanFixture()
+
+    private fun weeks(count: Int = 1, kitchen: com.asmahood.sous.data.kitchen.KitchenState = plan.kitchen()) =
+        buildWeeks(TODAY, count, plan.entries(), kitchen)
+
+    private fun List<WeekUi>.day(days: Long) = flatMap { it.days }.single { it.date == TODAY.plusDays(days) }
+
+    private fun List<WeekUi>.slot(days: Long, type: com.asmahood.sous.engine.model.MealType) =
+        day(days).let { if (type == LUNCH) it.lunch else it.dinner }
+
+    @Test
+    fun `weeks are seven days from today, each day with an empty lunch and dinner`() {
+        val weeks = weeks(count = 2)
+
+        assertEquals(listOf(0, 1), weeks.map { it.index })
+        assertEquals(listOf(TODAY, TODAY.plusDays(7)), weeks.map { it.start })
+        assertEquals((0L until 14L).map { TODAY.plusDays(it) }, weeks.flatMap { it.days }.map { it.date })
+        weeks.flatMap { it.days }.forEach { day ->
+            assertEquals(SlotUi.Empty(com.asmahood.sous.data.plan.SlotRef(day.date, LUNCH)), day.lunch)
+            assertEquals(SlotUi.Empty(com.asmahood.sous.data.plan.SlotRef(day.date, DINNER)), day.dinner)
+            assertTrue(day.prep.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a cook slot shows its dishes and portions, and an override as eaten here`() {
+        plan.meal(1, "Roast chicken", "Rice", "Peas", portions = 2)
+        plan.cook(1, 1, DINNER, portions = 2)
+        plan.meal(2, "Soup", portions = 3)
+        plan.cook(2, 2, LUNCH)
+
+        val weeks = weeks()
+
+        val roast = weeks.slot(1, DINNER) as SlotUi.Cook
+        assertEquals(listOf("Roast chicken", "Rice", "Peas"), roast.dishes)
+        assertEquals(2, roast.portions)
+        assertEquals(2, roast.eatsHere)
+        assertEquals(false, roast.cooked)
+        assertEquals(0, roast.unassigned)
+        assertNull(roast.accent)
+
+        val soup = weeks.slot(2, LUNCH) as SlotUi.Cook
+        assertNull(soup.eatsHere)
+        assertEquals(2, soup.unassigned) // 3 cooked, 1 eaten at lunch
+    }
+
+    @Test
+    fun `a skip is a skip`() {
+        plan.skip(2, DINNER)
+
+        assertEquals(SlotUi.Skip(ref(2, DINNER)), weeks().slot(2, DINNER))
+    }
+
+    @Test
+    fun `a session and its leftover slots share an accent, with unassigned portions on the cook`() {
+        plan.meal(1, "Chili", portions = 6)
+        plan.cook(1, 0, DINNER) // eats 2
+        plan.leftovers(1, 1, LUNCH) // 1
+        plan.leftovers(1, 2, LUNCH, portions = 2)
+        plan.meal(2, "Curry", portions = 4)
+        plan.cook(2, 3, DINNER)
+        plan.leftovers(2, 4, DINNER)
+
+        val weeks = weeks()
+
+        val chili = weeks.slot(0, DINNER) as SlotUi.Cook
+        assertEquals(listOf(ref(1, LUNCH), ref(2, LUNCH)), chili.leftoverSlots)
+        assertEquals(1, chili.unassigned)
+        val first = weeks.slot(1, LUNCH) as SlotUi.Leftovers
+        val second = weeks.slot(2, LUNCH) as SlotUi.Leftovers
+        assertEquals(listOf("Chili"), first.dishes)
+        assertEquals(SessionRef.Slot(ref(0, DINNER)), first.from)
+        assertNull(first.portions)
+        assertEquals(2, second.portions)
+        assertEquals(chili.accent, first.accent)
+        assertEquals(chili.accent, second.accent)
+
+        val curry = weeks.slot(3, DINNER) as SlotUi.Cook
+        assertEquals(curry.accent, (weeks.slot(4, DINNER) as SlotUi.Leftovers).accent)
+        assertNotEquals(chili.accent, curry.accent)
+        assertEquals(0, curry.unassigned)
+    }
+
+    @Test
+    fun `leftovers of a meal cooked off the plan before today say when it was cooked`() {
+        plan.meal(1, "Lasagne", portions = 4, status = MealStatus.COOKED, cookedAt = TODAY.minusDays(1).atTime(19, 0).toInstant(java.time.ZoneOffset.UTC))
+        plan.leftovers(1, 0, LUNCH)
+
+        val leftovers = weeks().slot(0, LUNCH) as SlotUi.Leftovers
+
+        assertEquals(SessionRef.CookedOn(TODAY.minusDays(1)), leftovers.from)
+        assertEquals(0, leftovers.accent)
+    }
+
+    @Test
+    fun `a cooked meal shows what it cooked, what was eaten and its unassigned leftovers from the cook record`() {
+        // Mark as cooked off the plan: 4 cooked, 2 kept, and the slot it adds carries the 4 cooked.
+        plan.meal(1, "Salmon with rice", portions = 4, status = MealStatus.COOKED, cookedAt = TODAY.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC), leftoverPortions = 2)
+        plan.cook(1, 0, DINNER, portions = 4)
+        plan.meal(2, "Chili", portions = 6, status = MealStatus.COOKED, cookedAt = TODAY.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC), leftoverPortions = 3)
+        plan.cook(2, 0, LUNCH)
+        plan.leftovers(2, 1, LUNCH) // 1 of the 3 kept
+
+        val weeks = weeks()
+
+        val salmon = weeks.slot(0, DINNER) as SlotUi.Cook
+        assertTrue(salmon.cooked)
+        assertEquals(4, salmon.portions)
+        assertEquals(2, salmon.eatsHere)
+        assertEquals(2, salmon.unassigned)
+        val chili = weeks.slot(0, LUNCH) as SlotUi.Cook
+        assertEquals(6, chili.portions)
+        assertEquals(3, chili.eatsHere)
+        assertEquals(2, chili.unassigned)
+    }
+
+    @Test
+    fun `a cooked meal on the plan is marked cooked`() {
+        plan.meal(1, "Tacos", portions = 2, status = MealStatus.COOKED, cookedAt = TODAY.atTime(8, 0).toInstant(java.time.ZoneOffset.UTC))
+        plan.cook(1, 0, LUNCH)
+
+        assertTrue((weeks().slot(0, LUNCH) as SlotUi.Cook).cooked)
+    }
+
+    @Test
+    fun `thawing shows the day before the cook, or today for a cook today`() {
+        plan.meal(1, "Roast chicken", portions = 2)
+        plan.cook(1, 3, DINNER)
+        plan.meal(2, "Fish pie", portions = 2)
+        plan.cook(2, 0, DINNER)
+        val kitchen = plan.kitchen(
+            ingredients = listOf(ingredient(7, "Chicken thighs"), ingredient(8, "Peas"), ingredient(9, "Cod")),
+            frozenDraws = listOf(FrozenDraw(1, 7, 500.0), FrozenDraw(1, 8, 100.0), FrozenDraw(2, 9, 300.0)),
+        )
+
+        val weeks = weeks(kitchen = kitchen)
+
+        assertEquals(listOf(PrepUi.Thaw(listOf("Chicken thighs", "Peas"), ref(3, DINNER))), weeks.day(2).prep)
+        assertEquals(listOf(PrepUi.Thaw(listOf("Cod"), ref(0, DINNER))), weeks.day(0).prep)
+        assertTrue(weeks.day(3).prep.isEmpty())
+    }
+
+    @Test
+    fun `a marinade shows on the day it must start, if that is before the cook day`() {
+        val long = recipe(20, "Bulgogi").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 30.0)
+        val short = recipe(21, "Lemon chicken").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 4.0)
+        val lunch = recipe(22, "Tandoori").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 13.0)
+        val notMarinated = recipe(23, "Stew").copy(marinateMinHours = 30.0)
+        plan.meal(1, "Bulgogi", "Rice", mainRecipeId = 20)
+        plan.cook(1, 3, DINNER) // 18:00 - 30 h: the day before at 12:00
+        plan.meal(2, "Lemon chicken", mainRecipeId = 21)
+        plan.cook(2, 4, DINNER)
+        plan.meal(3, "Tandoori", mainRecipeId = 22)
+        plan.cook(3, 5, LUNCH) // 12:00 - 13 h: the day before at 23:00
+        plan.meal(4, "Stew", mainRecipeId = 23)
+        plan.cook(4, 6, DINNER)
+
+        val weeks = weeks(kitchen = plan.kitchen(recipes = listOf(long, short, lunch, notMarinated)))
+
+        assertEquals(listOf(PrepUi.Marinate("Bulgogi", ref(3, DINNER))), weeks.day(2).prep)
+        assertEquals(listOf(PrepUi.Marinate("Tandoori", ref(5, LUNCH))), weeks.day(4).prep)
+        assertTrue(weeks.day(3).prep.isEmpty())
+        assertTrue(weeks.day(5).prep.isEmpty())
+    }
+
+    @Test
+    fun `prep due before today shows today`() {
+        val recipe = recipe(20, "Bulgogi").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 48.0)
+        plan.meal(1, "Bulgogi", mainRecipeId = 20)
+        plan.cook(1, 1, LUNCH) // starts two days before: yesterday
+
+        val weeks = weeks(kitchen = plan.kitchen(recipes = listOf(recipe)))
+
+        assertEquals(listOf(PrepUi.Marinate("Bulgogi", ref(1, LUNCH))), weeks.day(0).prep)
+    }
+}

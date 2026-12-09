@@ -1,0 +1,128 @@
+package com.asmahood.sous.ui.plan
+
+import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.kitchen.toKitchenSettings
+import com.asmahood.sous.data.plan.AddMealResult
+import com.asmahood.sous.data.plan.AssignLeftoversResult
+import com.asmahood.sous.data.plan.LeftoverAssignment
+import com.asmahood.sous.data.plan.LeftoverOption
+import com.asmahood.sous.data.plan.MoveMealResult
+import com.asmahood.sous.data.plan.PlanChangeResult
+import com.asmahood.sous.data.plan.PlanEntry
+import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.RemoveMealResult
+import com.asmahood.sous.data.plan.SkipResult
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.Meal
+import com.asmahood.sous.engine.model.MealDish
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.plan.FrozenDraw
+import com.asmahood.sous.engine.plan.LeftoverFill
+import com.asmahood.sous.engine.plan.PlanSimulation
+import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+
+val TODAY: LocalDate = LocalDate.of(2026, 12, 8)
+private val NOW: Instant = TODAY.atTime(9, 0).toInstant(ZoneOffset.UTC)
+
+/** Dinner: 2 portions at 18:00; lunch: 1 portion. */
+val PLAN_SETTINGS = Settings(dinnerPortions = 2, lunchPortions = 1)
+
+/** A plan: meals with their dishes and slots, read both as entries and as a kitchen snapshot. */
+class PlanFixture {
+    val meals = mutableListOf<Meal>()
+    val dishes = mutableListOf<MealDish>()
+    val slots = mutableListOf<PlanSlot>()
+
+    fun meal(id: Long, vararg names: String, portions: Int = 4, status: MealStatus = MealStatus.PLANNED, cookedAt: Instant? = null, mainRecipeId: Long? = null, leftoverPortions: Int? = null) {
+        meals += Meal(id = id, status = status, portions = portions, leftoverPortions = leftoverPortions, cookedAt = cookedAt, createdAt = NOW)
+        names.forEachIndexed { i, name ->
+            dishes += MealDish(
+                id = id * 10 + i,
+                mealId = id,
+                recipeId = if (i == 0) mainRecipeId else null,
+                recipeName = name,
+                role = if (i == 0) DishRole.MAIN else DishRole.SIDE,
+            )
+        }
+    }
+
+    fun cook(mealId: Long, days: Long, type: MealType, portions: Int? = null) {
+        slots += PlanSlot(TODAY.plusDays(days), type, SlotKind.COOK, mealId, portions)
+    }
+
+    fun leftovers(mealId: Long, days: Long, type: MealType, portions: Int? = null) {
+        slots += PlanSlot(TODAY.plusDays(days), type, SlotKind.LEFTOVERS, mealId, portions)
+    }
+
+    fun skip(days: Long, type: MealType) {
+        slots += PlanSlot(TODAY.plusDays(days), type, SlotKind.SKIP)
+    }
+
+    fun entries(): List<PlanEntry> = slots
+        .sortedWith(compareBy({ it.date }, { it.mealType.ordinal }))
+        .map { slot -> PlanEntry(slot, meals.firstOrNull { it.id == slot.mealId }, dishes.filter { it.mealId == slot.mealId }) }
+
+    fun kitchen(
+        recipes: List<Recipe> = emptyList(),
+        ingredients: List<Ingredient> = emptyList(),
+        frozenDraws: List<FrozenDraw> = emptyList(),
+    ) = KitchenState(
+        snapshot = KitchenSnapshot(
+            now = NOW,
+            zone = ZoneOffset.UTC,
+            settings = PLAN_SETTINGS.toKitchenSettings(),
+            ingredients = ingredients,
+            ingredientUnits = emptyList(),
+            inventory = emptyList(),
+            recipes = recipes,
+            recipeIngredients = emptyList(),
+            recipeCuisines = emptyList(),
+            meals = meals.toList(),
+            mealDishes = dishes.toList(),
+            planSlots = slots.toList(),
+        ),
+        simulation = PlanSimulation(emptyList(), emptyList(), frozenDraws, emptyMap()),
+        portions = PLAN_SETTINGS.dinnerPortions,
+        suggestions = emptyList(),
+        matches = emptyMap(),
+    )
+}
+
+fun ref(days: Long, type: MealType) = SlotRef(TODAY.plusDays(days), type)
+
+/** A [PlanRepository] whose plan the test sets; records each range observed. */
+class FakePlanRepository : PlanRepository {
+    val entries = MutableStateFlow<List<PlanEntry>>(emptyList())
+    val ranges = mutableListOf<Pair<LocalDate, LocalDate>>()
+
+    override fun observeSlots(from: LocalDate, to: LocalDate): Flow<List<PlanEntry>> {
+        ranges += from to to
+        return entries.map { list -> list.filter { !it.slot.date.isBefore(from) && !it.slot.date.isAfter(to) } }
+    }
+
+    override suspend fun defaultPortions(mealType: MealType, mainRecipeId: Long): Int? = error("not used")
+    override suspend fun addMeal(slot: SlotRef, mainRecipeId: Long, sideRecipeIds: List<Long>, portions: Int?): AddMealResult = error("not used")
+    override suspend fun skip(slot: SlotRef): SkipResult = error("not used")
+    override suspend fun clearSkip(slot: SlotRef): Boolean = error("not used")
+    override suspend fun setPortions(mealId: Long, portions: Int): PlanChangeResult = error("not used")
+    override suspend fun removeMeal(mealId: Long): RemoveMealResult = error("not used")
+    override suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult = error("not used")
+    override suspend fun suggestLeftoverFill(mealId: Long): LeftoverFill? = error("not used")
+    override suspend fun assignLeftovers(mealId: Long, slots: List<LeftoverAssignment>): AssignLeftoversResult = error("not used")
+    override suspend fun unassignLeftovers(slot: SlotRef): Boolean = error("not used")
+    override suspend fun leftoverOptions(slot: SlotRef): List<LeftoverOption> = error("not used")
+    override suspend fun uncoveredLeftoverSlots(from: LocalDate): List<PlanSlot> = error("not used")
+}

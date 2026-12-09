@@ -870,4 +870,52 @@
     <string name="cook_undo_msg_superseded">Can’t undo: the kitchen or the meal has changed since</string>
     <string name="meal_type_lunch_lower">lunch</string>
     <string name="meal_type_dinner_lower">dinner</string>
+
+    <!-- Plan tab (#35) -->
+    <string name="plan_week_this">This week</string>
+    <string name="plan_week_next">Next week</string>
+    <string name="plan_week_range">%1$s – %2$s</string>
+    <string name="plan_day_today">Today</string>
+    <string name="plan_day_tomorrow">Tomorrow</string>
+    <string name="plan_dishes_with">%1$s with %2$s</string>
+    <string name="plan_dishes_and">%1$s and %2$s</string>
+    <plurals name="plan_cooks_portions">
+        <item quantity="one">Cooks %d portion</item>
+        <item quantity="other">Cooks %d portions</item>
+    </plurals>
+    <plurals name="plan_eats_here">
+        <item quantity="one">%d eaten here</item>
+        <item quantity="other">%d eaten here</item>
+    </plurals>
+    <plurals name="plan_cooked_portions">
+        <item quantity="one">Cooked %d portion</item>
+        <item quantity="other">Cooked %d portions</item>
+    </plurals>
+    <string name="plan_leftovers_to">Leftovers: %s</string>
+    <plurals name="plan_unassigned">
+        <item quantity="one">%d portion unassigned</item>
+        <item quantity="other">%d portions unassigned</item>
+    </plurals>
+    <string name="plan_leftovers">Leftovers</string>
+    <string name="plan_leftovers_from">From %s</string>
+    <string name="plan_leftovers_from_unknown">From an earlier meal</string>
+    <string name="plan_leftovers_cooked_on">Cooked %s</string>
+    <plurals name="plan_portions">
+        <item quantity="one">%d portion</item>
+        <item quantity="other">%d portions</item>
+    </plurals>
+    <string name="plan_skipped">Skipped</string>
+    <string name="plan_empty">Empty</string>
+    <string name="plan_prep_thaw">Thaw %1$s for %2$s</string>
+    <string name="plan_prep_marinate">Start marinating %1$s for %2$s</string>
+    <string name="plan_prep_label">Prep</string>
+    <string name="plan_ref_today_lunch">today’s lunch</string>
+    <string name="plan_ref_today_dinner">tonight</string>
+    <string name="plan_ref_tomorrow_lunch">tomorrow’s lunch</string>
+    <string name="plan_ref_tomorrow_dinner">tomorrow’s dinner</string>
+    <string name="plan_ref_yesterday_lunch">yesterday’s lunch</string>
+    <string name="plan_ref_yesterday_dinner">last night</string>
+    <string name="plan_ref_lunch">%s lunch</string>
+    <string name="plan_ref_dinner">%s dinner</string>
+    <string name="plan_list_separator">", "</string>
 </resources>
