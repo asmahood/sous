@@ -19,6 +19,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.plan.Reservation
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
+import com.asmahood.sous.engine.units.Plurals
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.components.UndoableAction
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -343,11 +344,11 @@ internal fun reservedSummary(reservations: List<Reservation>, today: LocalDate, 
         ?: ReservedSummary.SeveralMeals(amount, meals.size)
 }
 
-/** An amount in the ingredient's base unit as it reads: "1.5 kg", "250 ml", "6 egg" (a plain "6" without a name). */
+/** An amount in the ingredient's base unit as it reads: "1.5 kg", "250 ml", "1 egg", "6 eggs" (a plain "6" without a name). */
 internal fun formatAmount(amount: Double, baseUnit: BaseUnit, eachUnitName: String?): String = when (baseUnit) {
     BaseUnit.GRAM -> UnitFormatter.format(amount, "g")
     BaseUnit.MILLILITRE -> UnitFormatter.format(amount, "ml")
-    BaseUnit.EACH -> UnitFormatter.format(amount, eachUnitName)
+    BaseUnit.EACH -> UnitFormatter.format(amount, eachUnitName?.let { Plurals.forCount(it, amount) })
 }
 
 internal fun useByDisplay(useBy: LocalDate?, today: LocalDate, useSoonWindowDays: Int): UseByDisplay? {

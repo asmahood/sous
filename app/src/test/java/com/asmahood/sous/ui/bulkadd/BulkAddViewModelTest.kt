@@ -174,7 +174,7 @@ class BulkAddViewModelTest {
         repeat(3) { vm.onIncrease(rice.id) }
         vm.onIncrease(garlic.id)
         assertEquals(BulkAddTick.Amount("400 g", canDecrease = true), vm.row(rice.id).tick)
-        assertEquals(BulkAddTick.Amount("2 bulb", canDecrease = true), vm.row(garlic.id).tick)
+        assertEquals(BulkAddTick.Amount("2 bulbs", canDecrease = true), vm.row(garlic.id).tick)
 
         repeat(5) { vm.onDecrease(rice.id) }
         assertEquals(BulkAddTick.Amount("100 g", canDecrease = false), vm.row(rice.id).tick)

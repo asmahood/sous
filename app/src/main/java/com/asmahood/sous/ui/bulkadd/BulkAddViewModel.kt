@@ -21,6 +21,9 @@ import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.units.GlobalUnit
+import com.asmahood.sous.engine.units.Plurals
+import com.asmahood.sous.engine.units.UnitNames
 import com.asmahood.sous.ui.catalog.toFilter
 import com.asmahood.sous.ui.kitchen.addItemUnits
 import com.asmahood.sous.ui.kitchen.baseUnitName
@@ -394,8 +397,10 @@ class BulkAddViewModel @Inject constructor(
     private fun editedAmountText(ingredient: Ingredient, baseAmount: Double, edit: ReviewEdit?): String? {
         if (edit == null || !edit.hasAmount) return null
         val amount = edit.amount?.let { parseAmount(it) ?: return null } ?: baseAmount
-        val unit = if (edit.unitChosen) edit.unit else baseUnitName(ingredient)
-        return listOfNotNull(plainNumber(amount), unit?.trim()?.ifEmpty { null }).joinToString(" ")
+        val unit = (if (edit.unitChosen) edit.unit else baseUnitName(ingredient))?.trim()?.ifEmpty { null }
+        // A named unit reads like a count ("3 bulbs"); g, cup and the other global units stay as written.
+        val shown = unit?.let { if (GlobalUnit.of(UnitNames.normalise(it)) == null) Plurals.forCount(it, amount) else it }
+        return listOfNotNull(plainNumber(amount), shown).joinToString(" ")
     }
 
     private fun untick(ingredientId: Long) {
