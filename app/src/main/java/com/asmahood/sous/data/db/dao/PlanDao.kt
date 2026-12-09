@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
@@ -28,8 +29,44 @@ interface PlanDao {
     @Query("SELECT * FROM plan_slot WHERE meal_id = :mealId AND kind = 'LEFTOVERS'")
     suspend fun getLeftoverSlots(mealId: Long): List<PlanSlotEntity>
 
+    @Query("SELECT * FROM plan_slot WHERE meal_id = :mealId AND kind = 'COOK'")
+    suspend fun getCookSlot(mealId: Long): PlanSlotEntity?
+
+    /** Slots from [from] on, in no particular order. */
+    @Query("SELECT * FROM plan_slot WHERE date >= :from")
+    suspend fun getSlotsFrom(from: LocalDate): List<PlanSlotEntity>
+
     @Insert
     suspend fun insertSlot(slot: PlanSlotEntity)
+
+    @Insert
+    suspend fun insertSlots(slots: List<PlanSlotEntity>)
+
+    /** Deletes the slot at [mealType] on [date], whatever it holds; returns the rows deleted (0 or 1). */
+    @Query("DELETE FROM plan_slot WHERE date = :date AND meal_type = :mealType")
+    suspend fun deleteSlot(date: LocalDate, mealType: MealType): Int
+
+    /** Meals with an uneaten LEFTOVERS slot from [from] on. */
+    @Query("SELECT DISTINCT meal_id FROM plan_slot WHERE kind = 'LEFTOVERS' AND consumed_at IS NULL AND date >= :from")
+    suspend fun getMealIdsWithLeftoverSlotsFrom(from: LocalDate): List<Long>
+
+    /** Planned meals whose COOK slot is from [from] to [to] inclusive. */
+    @Query(
+        "SELECT m.id FROM meal m JOIN plan_slot s ON s.meal_id = m.id AND s.kind = 'COOK' " +
+            "WHERE m.status = 'PLANNED' AND s.date BETWEEN :from AND :to",
+    )
+    suspend fun getPlannedMealIdsCookedBetween(from: LocalDate, to: LocalDate): List<Long>
+
+    /** Leftover items of meal [mealId] with portions left, in no particular order. */
+    @Query("SELECT * FROM inventory_item WHERE kind = 'LEFTOVER' AND meal_id = :mealId AND amount > 0")
+    suspend fun getLeftoverItems(mealId: Long): List<InventoryItemEntity>
+
+    /** Meals with a leftover item that has portions left. */
+    @Query("SELECT DISTINCT meal_id FROM inventory_item WHERE kind = 'LEFTOVER' AND meal_id IS NOT NULL AND amount > 0")
+    suspend fun getMealIdsWithLeftoversInStock(): List<Long>
+
+    @Query("SELECT * FROM meal_dish WHERE meal_id = :mealId")
+    suspend fun getDishes(mealId: Long): List<MealDishEntity>
 
     /** Deletes the SKIP slot at [mealType] on [date]; returns the rows deleted (0 or 1). */
     @Query("DELETE FROM plan_slot WHERE date = :date AND meal_type = :mealType AND kind = 'SKIP'")

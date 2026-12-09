@@ -2,8 +2,10 @@ package com.asmahood.sous.data.plan
 
 import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.MealDish
+import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.plan.LeftoverFill
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 
@@ -37,7 +39,11 @@ sealed interface SkipResult {
 }
 
 sealed interface PlanChangeResult {
-    data object Changed : PlanChangeResult
+    /**
+     * Saved. [clearedSlots] were LEFTOVERS slots of the meal its leftovers no longer cover (fewer
+     * portions), now empty, in slot order.
+     */
+    data class Changed(val clearedSlots: List<SlotRef> = emptyList()) : PlanChangeResult
 
     /** The meal no longer exists. Nothing changed. */
     data object NotFound : PlanChangeResult
@@ -62,6 +68,72 @@ sealed interface RemoveMealResult {
      */
     data object NotPlanned : RemoveMealResult
 }
+
+sealed interface MoveMealResult {
+    /**
+     * The meal now cooks at the new slot. [clearedSlots] were its LEFTOVERS slots that no longer
+     * come after the cook or that its leftovers no longer cover (date, max leftover days, use-by
+     * or portions), now empty, in slot order.
+     */
+    data class Moved(val clearedSlots: List<SlotRef>) : MoveMealResult
+
+    /** The new slot holds [occupant] (a COOK, LEFTOVERS or SKIP slot). Nothing changed. */
+    data class SlotTaken(val occupant: PlanSlot) : MoveMealResult
+
+    /** The meal no longer exists. Nothing changed. */
+    data object NotFound : MoveMealResult
+
+    /** The meal is cooked, so it is history, not plan. Nothing changed. */
+    data object NotPlanned : MoveMealResult
+}
+
+/** One slot to fill with a meal's leftovers: [portions] of them, the slot's default portions when null. */
+data class LeftoverAssignment(val slot: SlotRef, val portions: Int? = null)
+
+/**
+ * The outcome of [PlanRepository.assignLeftovers]. All or nothing: on a refusal no slot was saved,
+ * and [slot] is the first one refused.
+ */
+sealed interface AssignLeftoversResult {
+    /** Saved: these LEFTOVERS slots, in slot order, each with the meal id and its portions. */
+    data class Assigned(val slots: List<PlanSlot>) : AssignLeftoversResult
+
+    /** The meal no longer exists. */
+    data object MealNotFound : AssignLeftoversResult
+
+    /** [slot] holds [occupant]. */
+    data class SlotTaken(val slot: SlotRef, val occupant: PlanSlot) : AssignLeftoversResult
+
+    /** [slot] is in the past, or not after the slot the meal is (or was) cooked in. */
+    data class NotAfterCook(val slot: SlotRef) : AssignLeftoversResult
+
+    /**
+     * None of the meal's leftovers are still good on [slot]'s date (use-by, or for unfrozen
+     * leftovers max leftover days after cooking). [lastDate] is the latest date any of them are good.
+     */
+    data class PastUseBy(val slot: SlotRef, val lastDate: LocalDate) : AssignLeftoversResult
+
+    /**
+     * The meal's unassigned leftovers good on [slot]'s date are fewer than the slot's portions:
+     * [available] whole portions (after the slots refused before it in the same call are counted).
+     */
+    data class NotEnoughPortions(val slot: SlotRef, val available: Int) : AssignLeftoversResult
+}
+
+/** A meal whose leftovers can fill an empty slot (#36 AC4). */
+data class LeftoverOption(
+    val mealId: Long,
+    /** The meal's main and sides, "Garlic chicken & Garlic bread", as its leftover items are named. */
+    val name: String,
+    /** PLANNED (leftovers still to cook) or COOKED (leftovers in stock). */
+    val status: MealStatus,
+    /** Unassigned whole portions good on the slot's date. */
+    val portions: Int,
+    /** The soonest date the portions it would eat stop being good; null if they never expire. */
+    val lastDate: LocalDate?,
+    /** True if some of those portions are frozen leftovers. */
+    val frozen: Boolean,
+)
 
 /**
  * The meal plan (#36): planned meals in lunch and dinner slots, and skipped slots. An empty slot
@@ -111,7 +183,10 @@ interface PlanRepository {
     suspend fun clearSkip(slot: SlotRef): Boolean
 
     /**
-     * Sets how many portions planned meal [mealId] cooks (#36 AC2). Its slots stay as they are.
+     * Sets how many portions planned meal [mealId] cooks (#36 AC2). Its COOK slot stays; if it now
+     * cooks fewer portions, the LEFTOVERS slots its leftovers no longer cover are emptied and
+     * reported (slots are covered in slot order; one that no longer fits is emptied, later ones
+     * that still fit stay) in [PlanChangeResult.Changed]. More portions assign nothing.
      *
      * @throws IllegalArgumentException if [portions] is below 1
      */
@@ -122,4 +197,56 @@ interface PlanRepository {
      * slot and the LEFTOVERS slots that eat it, which [RemoveMealResult.Removed] reports.
      */
     suspend fun removeMeal(mealId: Long): RemoveMealResult
+
+    /**
+     * Moves planned meal [mealId]'s COOK slot, with its portions override, to the empty slot [to]
+     * (#36 AC6), in one transaction. Its LEFTOVERS slots that are no longer after the cook, or that
+     * its leftovers no longer cover from the new slot, are emptied and reported. Moving to its own
+     * slot changes nothing.
+     */
+    suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult
+
+    /**
+     * The suggested fill for meal [mealId]'s unassigned leftovers (#36 AC3): the next empty slots
+     * after the cook, within use-by and max leftover days, by
+     * [com.asmahood.sous.engine.plan.LeftoverAllocator.suggestFill]. A cooked meal's frozen
+     * leftovers aren't suggested (assign them to a slot with [assignLeftovers]). Empty when nothing
+     * is unassigned; null if the meal doesn't exist.
+     */
+    suspend fun suggestLeftoverFill(mealId: Long): LeftoverFill?
+
+    /**
+     * Assigns meal [mealId]'s leftovers (planned or cooked, frozen leftovers included) to [slots]
+     * (#36 AC3, AC4), in one transaction, all or nothing: each becomes a LEFTOVERS slot with the
+     * meal and its portions. Accepting a suggestion passes [suggestLeftoverFill]'s slots.
+     *
+     * A planned meal's leftovers are its portions less those eaten at its COOK slot, good until the
+     * lowest "leftovers keep" days of its recipes or max leftover days after cooking, whichever is
+     * sooner. A cooked meal's are its leftover items in stock, each good until its use-by and,
+     * unless frozen, max leftover days after cooking. Each slot must be empty, today or later and
+     * after the cook, and the meal's leftovers must cover it alongside its other LEFTOVERS slots.
+     *
+     * @throws IllegalArgumentException for input the screen never sends: no slots, a slot twice,
+     *   or portions below 1
+     */
+    suspend fun assignLeftovers(mealId: Long, slots: List<LeftoverAssignment>): AssignLeftoversResult
+
+    /** Empties [slot] if it is an uneaten LEFTOVERS slot; false (and nothing changed) otherwise. */
+    suspend fun unassignLeftovers(slot: SlotRef): Boolean
+
+    /**
+     * Meals, planned or cooked, whose unassigned leftovers can fill [slot] (#36 AC4), soonest
+     * [LeftoverOption.lastDate] first (never-expiring last), then by meal id. Empty if [slot] isn't
+     * empty or is in the past.
+     */
+    suspend fun leftoverOptions(slot: SlotRef): List<LeftoverOption>
+
+    /**
+     * Uneaten LEFTOVERS slots from [from] on that their meal's leftovers no longer cover, in slot
+     * order: leftovers eaten, thrown out or gone off since, a cooked meal's slot past its items'
+     * use-by, or a recipe or setting change. Read only; nothing is cleared. A meal's slots are
+     * covered in slot order, so when its leftovers can't cover them all, a slot that doesn't fit is
+     * reported and later ones that still fit are not.
+     */
+    suspend fun uncoveredLeftoverSlots(from: LocalDate): List<PlanSlot>
 }
