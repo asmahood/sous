@@ -73,6 +73,7 @@ class OfflineSettingsRepositoryTest {
         assertEquals(false, settings.setupCompleted)
         assertEquals(emptySet<DayOfWeek>(), settings.rememberedCookNights)
         assertEquals(0, settings.appliedSeedVersion)
+        assertEquals(emptyList<Long>(), settings.groceryCategoryOrder)
     }
 
     @Test
@@ -224,6 +225,7 @@ class OfflineSettingsRepositoryTest {
             it[stringPreferencesKey("weekly_nudge_day")] = "FUNDAY"
             it[stringSetPreferencesKey("weekend_days")] = setOf("FRIDAY", "FUNDAY")
             it[stringSetPreferencesKey("favour_nutrients")] = setOf("IRON", "SODIUM", "VITAMIN_Z")
+            it[stringPreferencesKey("grocery_category_order")] = "4, x,2,,4,9"
         }
 
         val settings = OfflineSettingsRepository(dataStore).settings.first()
@@ -232,6 +234,18 @@ class OfflineSettingsRepositoryTest {
         assertEquals(DayOfWeek.SUNDAY, settings.weeklyNudgeDay)
         assertEquals(setOf(DayOfWeek.FRIDAY), settings.weekendDays)
         assertEquals(setOf(Nutrient.IRON), settings.favourNutrients)
+        assertEquals(listOf(4L, 2L, 9L), settings.groceryCategoryOrder)
+    }
+
+    @Test
+    fun `the grocery category order keeps its order, drops repeats and resets when empty`() = runTest {
+        val repository = newRepository()
+
+        repository.setGroceryCategoryOrder(listOf(5, 2, 5, 7))
+        assertEquals(listOf(5L, 2L, 7L), repository.settings.first().groceryCategoryOrder)
+
+        repository.setGroceryCategoryOrder(emptyList())
+        assertEquals(emptyList<Long>(), repository.settings.first().groceryCategoryOrder)
     }
 
     @Test
@@ -278,6 +292,7 @@ class OfflineSettingsRepositoryTest {
         setSetupCompleted(CHANGED.setupCompleted)
         setRememberedCookNights(CHANGED.rememberedCookNights)
         setAppliedSeedVersion(CHANGED.appliedSeedVersion)
+        setGroceryCategoryOrder(CHANGED.groceryCategoryOrder)
     }
 
     /** One failing subscription to [FlakyDataStore.data]. */
@@ -346,6 +361,7 @@ class OfflineSettingsRepositoryTest {
             setupCompleted = true,
             rememberedCookNights = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY),
             appliedSeedVersion = 7,
+            groceryCategoryOrder = listOf(3, 1, 2),
         )
     }
 }

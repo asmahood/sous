@@ -1,8 +1,10 @@
 package com.asmahood.sous.data.db.mapper
 
+import com.asmahood.sous.data.db.entity.GroceryBuyOriginalEntity
 import com.asmahood.sous.data.db.entity.GroceryCartEntryEntity
 import com.asmahood.sous.data.db.entity.GroceryDismissalEntity
 import com.asmahood.sous.data.db.entity.GroceryManualItemEntity
+import com.asmahood.sous.engine.grocery.BuyOriginal
 import com.asmahood.sous.engine.model.GroceryCartEntry
 import com.asmahood.sous.engine.model.GroceryDismissal
 import com.asmahood.sous.engine.model.GroceryManualItem
@@ -60,3 +62,7 @@ fun GroceryDismissal.toEntity() = GroceryDismissalEntity(
     dismissedLevel = dismissedLevel,
     dismissedAt = dismissedAt,
 )
+
+fun GroceryBuyOriginalEntity.toModel() = BuyOriginal(mealId = mealId, ingredientId = ingredientId)
+
+fun BuyOriginal.toEntity() = GroceryBuyOriginalEntity(mealId = mealId, ingredientId = ingredientId)

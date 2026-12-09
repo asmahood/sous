@@ -42,7 +42,25 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 }
 
 /**
+ * Version 3 adds `grocery_buy_original` ("buy the original instead", #25 AC4). Additive only: it
+ * creates the table and its index and touches no existing row.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `grocery_buy_original` (`meal_id` INTEGER NOT NULL, `ingredient_id` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`meal_id`, `ingredient_id`), " +
+                "FOREIGN KEY(`meal_id`) REFERENCES `meal`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                "FOREIGN KEY(`ingredient_id`) REFERENCES `ingredient`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_grocery_buy_original_ingredient_id` ON `grocery_buy_original` (`ingredient_id`)",
+        )
+    }
+}
+
+/**
  * Every migration, oldest first, one per version step. A schema change adds its step here; see
  * "Changing the schema" on `SousDatabase`.
  */
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2)
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
