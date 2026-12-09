@@ -12,6 +12,7 @@ import com.asmahood.sous.data.db.entity.PlanSlotEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.relation.PlanSlotWithMeal
 import com.asmahood.sous.engine.model.MealType
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 
@@ -35,6 +36,31 @@ interface PlanDao {
     /** Slots from [from] on, in no particular order. */
     @Query("SELECT * FROM plan_slot WHERE date >= :from")
     suspend fun getSlotsFrom(from: LocalDate): List<PlanSlotEntity>
+
+    /**
+     * Uneaten LEFTOVERS slots dated before [before] whose meal is cooked, in no particular order:
+     * the ones the day rollover eats.
+     */
+    @Query(
+        "SELECT s.* FROM plan_slot s JOIN meal m ON m.id = s.meal_id WHERE s.kind = 'LEFTOVERS' " +
+            "AND s.consumed_at IS NULL AND s.date < :before AND m.status = 'COOKED'",
+    )
+    suspend fun getLeftoverSlotsToRollOver(before: LocalDate): List<PlanSlotEntity>
+
+    /** Marks the slot at [mealType] on [date] eaten at [at]. */
+    @Query("UPDATE plan_slot SET consumed_at = :at WHERE date = :date AND meal_type = :mealType")
+    suspend fun markConsumed(date: LocalDate, mealType: MealType, at: Instant)
+
+    /**
+     * COOK slots dated before [before] whose meal is still planned, with their meals and dishes, in
+     * no particular order: meals whose day passed without being cooked.
+     */
+    @Transaction
+    @Query(
+        "SELECT s.* FROM plan_slot s JOIN meal m ON m.id = s.meal_id WHERE s.kind = 'COOK' " +
+            "AND s.date < :before AND m.status = 'PLANNED'",
+    )
+    fun observeMissedCookSlots(before: LocalDate): Flow<List<PlanSlotWithMeal>>
 
     @Insert
     suspend fun insertSlot(slot: PlanSlotEntity)

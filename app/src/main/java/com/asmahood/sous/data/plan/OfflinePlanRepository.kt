@@ -384,11 +384,6 @@ class OfflinePlanRepository @Inject constructor(
 
         const val EPSILON = 1e-9
 
-        fun Settings.portionsFor(mealType: MealType): Int = when (mealType) {
-            MealType.LUNCH -> lunchPortions
-            MealType.DINNER -> dinnerPortions
-        }
-
         /** Whether this slot comes after [other]: a later date, or dinner after lunch the same day. */
         fun SlotRef.isAfter(other: SlotRef): Boolean = SLOT_REF_ORDER.compare(this, other) > 0
 
@@ -398,27 +393,34 @@ class OfflinePlanRepository @Inject constructor(
                 .takeIf { it.isNotEmpty() }
                 ?.joinToString(" & ") { it.second }
 
-        /** A leftover item as a source: good until its use-by and, unless frozen, [limit]. */
-        fun InventoryItemEntity.toSource(limit: LocalDate?): LeftoverSource {
-            val frozen = location == Location.FREEZER
-            val lastDate = when {
-                frozen -> useBy
-                useBy == null -> limit
-                limit == null -> useBy
-                else -> minOf(useBy, limit)
-            }
-            return LeftoverSource(amount ?: 0.0, lastDate, frozen)
-        }
-
         fun defaultPortions(recipe: RecipeEntity, mealType: MealType, settings: Settings): Int =
             maxOf(recipe.servings, settings.portionsFor(mealType))
-
-        fun PlanSlotWithMeal.toEntry() = PlanEntry(
-            slot = slot.toModel(),
-            meal = meal?.meal?.toModel(),
-            dishes = meal?.dishes.orEmpty()
-                .sortedWith(compareBy({ it.role.ordinal }, { it.id }))
-                .map { it.toModel() },
-        )
     }
+}
+
+/** A leftover item as a source: good until its use-by and, unless frozen, [limit]. */
+internal fun InventoryItemEntity.toSource(limit: LocalDate?): LeftoverSource {
+    val frozen = location == Location.FREEZER
+    val lastDate = when {
+        frozen -> useBy
+        useBy == null -> limit
+        limit == null -> useBy
+        else -> minOf(useBy, limit)
+    }
+    return LeftoverSource(amount ?: 0.0, lastDate, frozen)
+}
+
+/** A slot with its meal and dishes, mains first, then sides, then the rest, each in the order added. */
+internal fun PlanSlotWithMeal.toEntry() = PlanEntry(
+    slot = slot.toModel(),
+    meal = meal?.meal?.toModel(),
+    dishes = meal?.dishes.orEmpty()
+        .sortedWith(compareBy({ it.role.ordinal }, { it.id }))
+        .map { it.toModel() },
+)
+
+/** The portions a [mealType] slot eats unless it says otherwise. */
+internal fun Settings.portionsFor(mealType: MealType): Int = when (mealType) {
+    MealType.LUNCH -> lunchPortions
+    MealType.DINNER -> dinnerPortions
 }

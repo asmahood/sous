@@ -366,10 +366,13 @@ interface InventoryRepository {
      * leftover as it was and whether it was in the use-soon window.
      * [AdjustResult.Updated.lowOnStock] is always false.
      *
+     * [actionId] saves the event under that action instead of a new one, so several eats (the
+     * day rollover eating one slot from more than one leftover) are undone together.
+     *
      * @throws IllegalArgumentException if [portions] isn't positive and finite, or the item isn't a
      *   leftover
      */
-    suspend fun eatPortions(itemId: Long, portions: Double = 1.0): AdjustResult
+    suspend fun eatPortions(itemId: Long, portions: Double = 1.0, actionId: String? = null): AdjustResult
 
     /**
      * Moves all or part of item [itemId] (an ingredient batch, level item, leftover or prepared

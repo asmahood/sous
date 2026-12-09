@@ -5,6 +5,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.plan.DayRolloverRunner
 import com.asmahood.sous.data.seed.SeedMerger
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
@@ -26,11 +27,16 @@ class SousApplication : Application() {
     @Inject
     lateinit var kitchenState: Lazy<KitchenStateRepository>
 
+    @Inject
+    lateinit var dayRollover: DayRolloverRunner
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
         warmUpKitchenState()
+        // Eats the planned leftovers of days that ended while the app wasn't running, then at each midnight.
+        dayRollover.start()
         // The catalog fills in as soon as the merge commits; screens observe it through Flows.
         appScope.launch {
             try {

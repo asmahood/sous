@@ -45,6 +45,22 @@ interface InventoryEventDao {
     )
     suspend fun findCookAction(mealId: Long, cookedAt: Instant, types: Collection<EventType>): String?
 
+    /**
+     * Portions of meal [mealId]'s leftovers eaten from [from] (inclusive) to [until] (exclusive),
+     * leaving out actions whose id starts with [excludedActionPrefix]: minus the sum of the
+     * deltas of those EAT events, 0 when there are none. Undone eats leave no events.
+     */
+    @Query(
+        "SELECT COALESCE(-SUM(amount_delta), 0) FROM inventory_event WHERE type = 'EAT' AND meal_id = :mealId " +
+            "AND occurred_at >= :from AND occurred_at < :until AND action_id NOT LIKE :excludedActionPrefix || '%'",
+    )
+    suspend fun portionsEaten(
+        mealId: Long,
+        from: Instant,
+        until: Instant,
+        excludedActionPrefix: String,
+    ): Double
+
     /** Deletes the events with [ids], when what they record is reverted. */
     @Query("DELETE FROM inventory_event WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: Collection<Long>)

@@ -143,7 +143,8 @@ class FakeInventoryRepository : InventoryRepository {
     override suspend fun setLevel(itemId: Long, level: Level): AdjustResult = adjust(Adjust.SetLevel(itemId, level))
     override suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double?, unit: String?): AdjustResult =
         adjust(Adjust.ThrowOut(itemId, reason, amount, unit))
-    override suspend fun eatPortions(itemId: Long, portions: Double): AdjustResult = adjust(Adjust.EatPortions(itemId, portions))
+    override suspend fun eatPortions(itemId: Long, portions: Double, actionId: String?): AdjustResult =
+        adjust(Adjust.EatPortions(itemId, portions))
 
     /** One adjust call. */
     sealed interface Adjust {
