@@ -171,7 +171,7 @@ class PlanViewModelTest {
     }
 
     @Test
-    fun `changing portions keeps the detail open and reports cleared slots, the same count does nothing`() = runWithState {
+    fun `changing portions closes the detail and reports cleared slots, the same count does nothing`() = runWithState {
         planChili()
         viewModel.onSlotClick(ref(0, DINNER))
         plan.portionsResult = PlanChangeResult.Changed(listOf(ref(1, LUNCH)))
@@ -182,7 +182,7 @@ class PlanViewModelTest {
         viewModel.onSetPortions(3)
 
         assertEquals(listOf("setPortions", 1L, 3), plan.calls.single())
-        assertTrue(week.detail is SlotDetailUi.Cook)
+        assertNull(week.detail)
         assertEquals(PlanMessage.PortionsChanged(3, listOf(ref(1, LUNCH))), nextMessage())
     }
 
@@ -216,7 +216,7 @@ class PlanViewModelTest {
     }
 
     @Test
-    fun `swapping picks among recipes of the dish's type and keeps the detail open`() = runWithState {
+    fun `swapping picks among recipes of the dish's type, then closes the detail`() = runWithState {
         planChili()
         viewModel.onSlotClick(ref(0, DINNER))
 
@@ -231,7 +231,7 @@ class PlanViewModelTest {
 
         assertEquals(listOf("swapDish", 1L, 10L, 101L), plan.calls.single())
         assertNull(week.picker)
-        assertTrue(week.detail is SlotDetailUi.Cook)
+        assertNull(week.detail)
         assertEquals(PlanMessage.Swapped("Beef stew", emptyList()), nextMessage())
     }
 

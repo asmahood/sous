@@ -38,8 +38,9 @@ import kotlinx.coroutines.plus
  * the shared kitchen state links sessions to their leftovers and finds the prep. More weeks load
  * as the list reaches its end.
  *
- * A tapped slot opens its detail (#35 AC7), which follows the plan as it changes; its actions
- * change the plan and report what they did, cleared leftover slots included, in [messages].
+ * A tapped slot opens its detail (#35 AC7), which follows the plan as it changes. Its actions
+ * close it, change the plan and report what they did, cleared leftover slots included, in
+ * [messages], so the snackbar shows on the plan rather than behind the sheet.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -114,17 +115,17 @@ class PlanViewModel @Inject constructor(
         picking.value = null
     }
 
-    /** Swaps the picker's dish for recipe [recipeId]; the detail stays open with the new dish. */
+    /** Swaps the picker's dish for recipe [recipeId]. */
     fun onSwap(recipeId: Long) {
         val cook = openCook() ?: return
         val dishId = picking.value?.dishId ?: return
         val name = currentKitchen()?.snapshot?.recipe(recipeId)?.name.orEmpty()
-        picking.value = null
+        close()
         act {
             when (val result = plan.swapDish(cook.mealId, dishId, recipeId)) {
                 is SwapDishResult.Swapped -> PlanMessage.Swapped(name, result.clearedSlots)
                 SwapDishResult.RecipeNotFound -> PlanMessage.RecipeGone
-                SwapDishResult.NotFound, SwapDishResult.NotPlanned -> gone()
+                SwapDishResult.NotFound, SwapDishResult.NotPlanned -> PlanMessage.MealGone
             }
         }
     }
@@ -144,10 +145,11 @@ class PlanViewModel @Inject constructor(
     fun onSetPortions(portions: Int) {
         val cook = openCook() ?: return
         if (portions < 1 || portions == cook.portions) return
+        close()
         act {
             when (val result = plan.setPortions(cook.mealId, portions)) {
                 is PlanChangeResult.Changed -> PlanMessage.PortionsChanged(portions, result.clearedSlots)
-                PlanChangeResult.NotFound, PlanChangeResult.NotPlanned -> gone()
+                PlanChangeResult.NotFound, PlanChangeResult.NotPlanned -> PlanMessage.MealGone
             }
         }
     }
@@ -199,12 +201,6 @@ class PlanViewModel @Inject constructor(
     private fun close() {
         picking.value = null
         selected.value = null
-    }
-
-    /** The meal went while its detail was open: close it. */
-    private fun gone(): PlanMessage {
-        close()
-        return PlanMessage.MealGone
     }
 
     private fun removed(result: RemoveMealResult, message: (List<SlotRef>) -> PlanMessage): PlanMessage = when (result) {

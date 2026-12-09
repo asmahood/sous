@@ -75,39 +75,49 @@ private const val MAX_PORTIONS = 99
 /** The tapped slot's sheet (#35 AC7), or the recipe picker in it while a swap is picked. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SlotDetailSheet(detail: SlotDetailUi, picker: RecipePickerUi?, today: LocalDate, actions: SlotDetailActions) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = picker != null)
+internal fun SlotDetailSheet(
+    detail: SlotDetailUi,
+    picker: RecipePickerUi?,
+    today: LocalDate,
+    actions: SlotDetailActions,
+) {
+    val sheetState = rememberModalBottomSheetState()
     ModalBottomSheet(onDismissRequest = actions.onDismiss, sheetState = sheetState) {
-        if (picker != null) {
-            RecipePicker(picker, actions)
-        } else {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 16.dp),
-            ) {
-                Text(
-                    stringResource(
-                        R.string.plan_detail_title,
-                        dayLabel(detail.ref.date, today),
-                        stringResource(if (detail.ref.mealType == MealType.LUNCH) R.string.meal_type_lunch else R.string.meal_type_dinner),
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                )
-                when (detail) {
-                    is SlotDetailUi.Cook -> CookDetail(detail, today, actions)
-                    is SlotDetailUi.Leftovers -> LeftoversDetail(detail, today, actions)
-                    is SlotDetailUi.Skip -> {
-                        Headline(stringResource(R.string.plan_skipped))
-                        Action(R.drawable.ic_close, stringResource(R.string.plan_detail_clear_skip), actions.onClearSkip)
-                    }
-                    is SlotDetailUi.Empty -> {
-                        Headline(stringResource(R.string.plan_detail_nothing_planned))
-                        Action(R.drawable.ic_remove, stringResource(R.string.plan_detail_skip_slot), actions.onSkipSlot)
-                    }
+        SheetContent(detail, picker, today, actions)
+    }
+}
+
+@Composable
+private fun SheetContent(detail: SlotDetailUi, picker: RecipePickerUi?, today: LocalDate, actions: SlotDetailActions) {
+    if (picker != null) {
+        RecipePicker(picker, actions)
+    } else {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp),
+        ) {
+            Text(
+                stringResource(
+                    R.string.plan_detail_title,
+                    dayLabel(detail.ref.date, today),
+                    stringResource(if (detail.ref.mealType == MealType.LUNCH) R.string.meal_type_lunch else R.string.meal_type_dinner),
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            when (detail) {
+                is SlotDetailUi.Cook -> CookDetail(detail, today, actions)
+                is SlotDetailUi.Leftovers -> LeftoversDetail(detail, today, actions)
+                is SlotDetailUi.Skip -> {
+                    Headline(stringResource(R.string.plan_skipped))
+                    Action(R.drawable.ic_close, stringResource(R.string.plan_detail_clear_skip), actions.onClearSkip)
+                }
+                is SlotDetailUi.Empty -> {
+                    Headline(stringResource(R.string.plan_detail_nothing_planned))
+                    Action(R.drawable.ic_remove, stringResource(R.string.plan_detail_skip_slot), actions.onSkipSlot)
                 }
             }
         }
