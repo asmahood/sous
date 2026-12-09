@@ -24,6 +24,7 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.catalog.toFilter
 import com.asmahood.sous.ui.kitchen.addItemUnits
 import com.asmahood.sous.ui.kitchen.baseUnitName
+import com.asmahood.sous.ui.kitchen.countedUnit
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.kitchen.parseAmount
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -394,8 +395,8 @@ class BulkAddViewModel @Inject constructor(
     private fun editedAmountText(ingredient: Ingredient, baseAmount: Double, edit: ReviewEdit?): String? {
         if (edit == null || !edit.hasAmount) return null
         val amount = edit.amount?.let { parseAmount(it) ?: return null } ?: baseAmount
-        val unit = if (edit.unitChosen) edit.unit else baseUnitName(ingredient)
-        return listOfNotNull(plainNumber(amount), unit?.trim()?.ifEmpty { null }).joinToString(" ")
+        val unit = (if (edit.unitChosen) edit.unit else baseUnitName(ingredient))?.trim()?.ifEmpty { null }
+        return listOfNotNull(plainNumber(amount), unit?.let { countedUnit(it, amount) }).joinToString(" ")
     }
 
     private fun untick(ingredientId: Long) {

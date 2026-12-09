@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.RecipeLine
 import com.asmahood.sous.engine.snapshot.kitchen
+import com.asmahood.sous.engine.units.Plurals
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.nulls.shouldBeNull
@@ -175,15 +176,16 @@ class RecipeScalerTest {
 
     @Test
     fun `count units read singular up to one and plural above`() {
-        RecipeScaler.plural("clove", 1.0) shouldBe "clove"
-        RecipeScaler.plural("clove", 0.5) shouldBe "clove"
-        RecipeScaler.plural("clove", 2.0) shouldBe "cloves"
-        RecipeScaler.plural("berry", 2.0) shouldBe "berries"
-        RecipeScaler.plural("tray", 2.0) shouldBe "trays"
-        RecipeScaler.plural("bunch", 2.0) shouldBe "bunches"
-        RecipeScaler.plural("box", 2.0) shouldBe "boxes"
-        RecipeScaler.plural("leaf", 2.0) shouldBe "leaves"
-        RecipeScaler.plural("small can", 3.0) shouldBe "small cans"
+        Plurals.forCount("clove", 1.0) shouldBe "clove"
+        Plurals.forCount("clove", 0.5) shouldBe "clove"
+        Plurals.forCount("clove", 2.0) shouldBe "cloves"
+        Plurals.forCount("berry", 2.0) shouldBe "berries"
+        Plurals.forCount("tray", 2.0) shouldBe "trays"
+        Plurals.forCount("bunch", 2.0) shouldBe "bunches"
+        Plurals.forCount("box", 2.0) shouldBe "boxes"
+        Plurals.forCount("leaf", 2.0) shouldBe "leaves"
+        Plurals.forCount("small can", 3.0) shouldBe "small cans"
+        Plurals.forCount("potato", 2.0) shouldBe "potatoes"
     }
 
     @Test

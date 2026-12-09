@@ -34,9 +34,10 @@ class IngredientQueryTest {
 
     @Test
     fun `an -ies word also matches -ie and -i singulars`() {
-        expressions("cookies") shouldBe listOf("cooky* OR cooki*")
-        expressions("chilies") shouldBe listOf("chily* OR chili*")
-        expressions("brownies") shouldBe listOf("browny* OR browni*")
+        expressions("cookies") shouldBe listOf("cooki*")
+        expressions("chilies") shouldBe listOf("chili*")
+        expressions("brownies") shouldBe listOf("browni*")
+        expressions("anchovies") shouldBe listOf("anchovy* OR anchovi*")
         expressions("pies") shouldBe listOf("pie*")
     }
 
