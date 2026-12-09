@@ -2,19 +2,27 @@ package com.asmahood.sous.data.plan
 
 import androidx.room.withTransaction
 import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.db.relation.PlanSlotWithMeal
+import com.asmahood.sous.data.kitchen.toKitchenSettings
+import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.plan.LeftoverAllocator
+import com.asmahood.sous.engine.plan.LeftoverFill
+import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import java.time.Clock
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -33,6 +41,7 @@ class OfflinePlanRepository @Inject constructor(
 ) : PlanRepository {
 
     private val planDao = db.planDao()
+    private val itemDao = db.inventoryItemDao()
 
     override fun observeSlots(from: LocalDate, to: LocalDate): Flow<List<PlanEntry>> =
         planDao.observeSlots(from, to).map { rows -> rows.map { it.toEntry() }.sortedWith(SLOT_ORDER) }
@@ -116,11 +125,14 @@ class OfflinePlanRepository @Inject constructor(
 
     override suspend fun setPortions(mealId: Long, portions: Int): PlanChangeResult {
         require(portions > 0) { "portions must be positive, was $portions" }
+        val settings = settingsRepository.settings.first()
         return db.withTransaction {
             val meal = planDao.getMeal(mealId) ?: return@withTransaction PlanChangeResult.NotFound
             if (meal.status != MealStatus.PLANNED) return@withTransaction PlanChangeResult.NotPlanned
-            if (meal.portions != portions) planDao.updateMeal(meal.copy(portions = portions))
-            PlanChangeResult.Changed
+            if (meal.portions == portions) return@withTransaction PlanChangeResult.Changed()
+            val updated = meal.copy(portions = portions)
+            planDao.updateMeal(updated)
+            PlanChangeResult.Changed(clearUncovered(updated, settings))
         }
     }
 
@@ -134,6 +146,230 @@ class OfflinePlanRepository @Inject constructor(
         RemoveMealResult.Removed(emptied)
     }
 
+    override suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult {
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction { moveMeal(mealId, to, settings) }
+    }
+
+    private suspend fun moveMeal(mealId: Long, to: SlotRef, settings: Settings): MoveMealResult {
+        val meal = planDao.getMeal(mealId) ?: return MoveMealResult.NotFound
+        if (meal.status != MealStatus.PLANNED) return MoveMealResult.NotPlanned
+        val cook = planDao.getCookSlot(mealId)
+        if (cook != null && cook.date == to.date && cook.mealType == to.mealType) return MoveMealResult.Moved(emptyList())
+        planDao.getSlot(to.date, to.mealType)?.let { return MoveMealResult.SlotTaken(it.toModel()) }
+        cook?.let { planDao.deleteSlot(it.date, it.mealType) }
+        planDao.insertSlot(
+            (cook ?: PlanSlotEntity(to.date, to.mealType, SlotKind.COOK, mealId, portions = null, consumedAt = null))
+                .copy(date = to.date, mealType = to.mealType),
+        )
+        return MoveMealResult.Moved(clearUncovered(meal, settings))
+    }
+
+    override suspend fun suggestLeftoverFill(mealId: Long): LeftoverFill? {
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction { suggestLeftoverFill(mealId, settings) }
+    }
+
+    private suspend fun suggestLeftoverFill(mealId: Long, settings: Settings): LeftoverFill? {
+        val meal = planDao.getMeal(mealId) ?: return null
+        val today = today()
+        val leftovers = leftoversOf(meal, settings, today)
+        val cook = leftovers.cook ?: return LeftoverFill(emptyList(), 0)
+        val allocation = LeftoverCoverage.allocate(leftovers.sources, leftovers.claims)
+        val fresh = leftovers.sources.indices.filter { !leftovers.sources[it].frozen && allocation.remaining[it] > EPSILON }
+        val portions = (fresh.sumOf { allocation.remaining[it] } + EPSILON).toInt()
+        if (portions <= 0) return LeftoverFill(emptyList(), 0)
+        val useBy = fresh.mapNotNull { leftovers.sources[it].lastDate }.minOrNull()
+        val kitchen = KitchenSnapshot(
+            now = clock.instant(),
+            zone = clock.zone,
+            settings = settings.toKitchenSettings(),
+            ingredients = emptyList(),
+            ingredientUnits = emptyList(),
+            inventory = emptyList(),
+            recipes = emptyList(),
+            recipeIngredients = emptyList(),
+            recipeCuisines = emptyList(),
+            meals = emptyList(),
+            mealDishes = emptyList(),
+            planSlots = planDao.getSlotsFrom(today).map { it.toModel() },
+        )
+        return LeftoverAllocator.suggestFill(kitchen, cook.date, cook.mealType, portions, useBy)
+    }
+
+    override suspend fun assignLeftovers(mealId: Long, slots: List<LeftoverAssignment>): AssignLeftoversResult {
+        require(slots.isNotEmpty()) { "no slots to assign" }
+        require(slots.map { it.slot }.distinct().size == slots.size) { "a slot is assigned twice: $slots" }
+        require(slots.all { it.portions == null || it.portions > 0 }) { "portions must be positive: $slots" }
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction {
+            val meal = planDao.getMeal(mealId) ?: return@withTransaction AssignLeftoversResult.MealNotFound
+            val today = today()
+            val requested = slots.sortedWith(compareBy(SLOT_REF_ORDER) { it.slot })
+            for (request in requested) {
+                planDao.getSlot(request.slot.date, request.slot.mealType)
+                    ?.let { return@withTransaction AssignLeftoversResult.SlotTaken(request.slot, it.toModel()) }
+            }
+            val leftovers = leftoversOf(meal, settings, today)
+            requested.firstOrNull { !leftovers.allows(it.slot, today) }
+                ?.let { return@withTransaction AssignLeftoversResult.NotAfterCook(it.slot) }
+            val stocked = leftovers.sources.filter { it.portions > EPSILON }
+            if (stocked.isNotEmpty() && stocked.none { it.lastDate == null }) {
+                val lastDate = stocked.maxOf { it.lastDate!! }
+                requested.firstOrNull { it.slot.date.isAfter(lastDate) }
+                    ?.let { return@withTransaction AssignLeftoversResult.PastUseBy(it.slot, lastDate) }
+            }
+
+            var claims = LeftoverCoverage.covered(leftovers.sources, leftovers.claims)
+            val saved = requested.map { request ->
+                val claim = LeftoverClaim(request.slot, request.portions ?: settings.portionsFor(request.slot.mealType))
+                if (LeftoverCoverage.uncovered(leftovers.sources, claims + claim).isNotEmpty()) {
+                    val available = LeftoverCoverage.available(leftovers.sources, claims, request.slot)
+                    return@withTransaction AssignLeftoversResult.NotEnoughPortions(request.slot, available)
+                }
+                claims = claims + claim
+                PlanSlotEntity(
+                    date = request.slot.date,
+                    mealType = request.slot.mealType,
+                    kind = SlotKind.LEFTOVERS,
+                    mealId = mealId,
+                    portions = claim.portions,
+                    consumedAt = null,
+                )
+            }
+            planDao.insertSlots(saved)
+            AssignLeftoversResult.Assigned(saved.map { it.toModel() })
+        }
+    }
+
+    override suspend fun unassignLeftovers(slot: SlotRef): Boolean = db.withTransaction {
+        val current = planDao.getSlot(slot.date, slot.mealType)
+        if (current == null || current.kind != SlotKind.LEFTOVERS || current.consumedAt != null) return@withTransaction false
+        planDao.deleteSlot(slot.date, slot.mealType) > 0
+    }
+
+    override suspend fun leftoverOptions(slot: SlotRef): List<LeftoverOption> {
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction {
+            val today = today()
+            if (slot.date.isBefore(today) || planDao.getSlot(slot.date, slot.mealType) != null) {
+                return@withTransaction emptyList()
+            }
+            val candidates = (
+                planDao.getPlannedMealIdsCookedBetween(slot.date.minusDays(settings.maxLeftoverDays.toLong()), slot.date) +
+                    planDao.getMealIdsWithLeftoversInStock()
+                ).distinct()
+            candidates.mapNotNull { mealId ->
+                val meal = planDao.getMeal(mealId) ?: return@mapNotNull null
+                val leftovers = leftoversOf(meal, settings, today)
+                if (!leftovers.allows(slot, today)) return@mapNotNull null
+                val claims = LeftoverCoverage.covered(leftovers.sources, leftovers.claims)
+                val portions = LeftoverCoverage.available(leftovers.sources, claims, slot)
+                if (portions <= 0) return@mapNotNull null
+                val remaining = LeftoverCoverage.allocate(leftovers.sources, claims).remaining
+                val drawn = leftovers.sources.indices
+                    .filter { remaining[it] > EPSILON && LeftoverCoverage.goodOn(leftovers.sources[it], slot.date) }
+                    .map { leftovers.sources[it] }
+                LeftoverOption(
+                    mealId = mealId,
+                    name = leftovers.name,
+                    status = meal.status,
+                    portions = portions,
+                    lastDate = if (drawn.any { it.lastDate == null }) {
+                        drawn.mapNotNull { it.lastDate }.minOrNull()
+                    } else {
+                        drawn.minOf { it.lastDate!! }
+                    },
+                    frozen = drawn.any { it.frozen },
+                )
+            }.sortedWith(compareBy<LeftoverOption, LocalDate?>(nullsLast()) { it.lastDate }.thenBy { it.mealId })
+        }
+    }
+
+    override suspend fun uncoveredLeftoverSlots(from: LocalDate): List<PlanSlot> {
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction {
+            val today = today()
+            planDao.getMealIdsWithLeftoverSlotsFrom(from).flatMap { mealId ->
+                val meal = planDao.getMeal(mealId) ?: return@flatMap emptyList()
+                val leftovers = leftoversOf(meal, settings, today, claimsFrom = from)
+                val uncovered = LeftoverCoverage.uncovered(leftovers.sources, leftovers.claims).map { it.slot }.toSet()
+                leftovers.slots.filter { SlotRef(it.date, it.mealType) in uncovered }
+            }.map { it.toModel() }.sortedWith(compareBy({ it.date }, { it.mealType.ordinal }))
+        }
+    }
+
+    /**
+     * Deletes planned [meal]'s LEFTOVERS slots that aren't after its cook or that its leftovers no
+     * longer cover, and returns them in slot order. Call in a transaction.
+     */
+    private suspend fun clearUncovered(meal: MealEntity, settings: Settings): List<SlotRef> {
+        val today = today()
+        val leftovers = leftoversOf(meal, settings, today)
+        val (kept, misplaced) = leftovers.claims.partition { leftovers.cook == null || it.slot.isAfter(leftovers.cook) }
+        val cleared = (misplaced + LeftoverCoverage.uncovered(leftovers.sources, kept)).map { it.slot }
+        cleared.forEach { planDao.deleteSlot(it.date, it.mealType) }
+        return cleared.sortedWith(SLOT_REF_ORDER)
+    }
+
+    /**
+     * A meal's leftovers as [LeftoverCoverage] sees them. [cook] is the slot it is (or was) cooked
+     * in; [slots] its LEFTOVERS slots that claim them: all of a planned meal's, a cooked meal's
+     * uneaten ones from [claimsFrom] on.
+     */
+    private class MealLeftovers(
+        val name: String,
+        val cook: SlotRef?,
+        val sources: List<LeftoverSource>,
+        val slots: List<PlanSlotEntity>,
+        val claims: List<LeftoverClaim>,
+    ) {
+        /** Whether a LEFTOVERS slot at [slot] comes after the cook and isn't in the past. */
+        fun allows(slot: SlotRef, today: LocalDate) = !slot.date.isBefore(today) && (cook == null || slot.isAfter(cook))
+    }
+
+    private suspend fun leftoversOf(
+        meal: MealEntity,
+        settings: Settings,
+        today: LocalDate,
+        claimsFrom: LocalDate = today,
+    ): MealLeftovers {
+        val dishes = planDao.getDishes(meal.id)
+        val cookSlot = planDao.getCookSlot(meal.id)
+        val planned = meal.status == MealStatus.PLANNED
+        val cook = cookSlot?.let { SlotRef(it.date, it.mealType) } ?: meal.cookedAt?.let { cookedAt ->
+            val local = cookedAt.atZone(clock.zone)
+            SlotRef(local.toLocalDate(), if (local.toLocalTime().isBefore(settings.dinnerTime)) MealType.LUNCH else MealType.DINNER)
+        }
+        val limit = cook?.date?.plusDays(settings.maxLeftoverDays.toLong())
+        val items = if (planned) emptyList() else planDao.getLeftoverItems(meal.id)
+        val sources = if (planned) {
+            listOfNotNull(
+                cook?.let {
+                    val eaten = cookSlot?.portions ?: settings.portionsFor(it.mealType)
+                    val keepDays = itemDao.getLeftoverKeepDays(meal.id) ?: RecipeDefaults.LEFTOVERS_KEEP_DAYS
+                    LeftoverSource(
+                        portions = (meal.portions - eaten).toDouble(),
+                        lastDate = minOf(it.date.plusDays(keepDays.toLong()), limit!!),
+                    )
+                },
+            )
+        } else {
+            items.map { it.toSource(limit) }
+        }
+        val slots = planDao.getLeftoverSlots(meal.id)
+            .filter { planned || (it.consumedAt == null && !it.date.isBefore(claimsFrom)) }
+        return MealLeftovers(
+            name = leftoverName(dishes.map { it.role to it.recipeName }) ?: items.firstNotNullOfOrNull { it.name } ?: "",
+            cook = cook,
+            sources = sources,
+            slots = slots,
+            claims = slots.map { LeftoverClaim(SlotRef(it.date, it.mealType), it.portions ?: settings.portionsFor(it.mealType)) },
+        )
+    }
+
+    private fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), clock.zone)
+
     private fun dish(mealId: Long, recipe: RecipeEntity, role: DishRole) = MealDishEntity(
         mealId = mealId,
         recipeId = recipe.id,
@@ -146,13 +382,36 @@ class OfflinePlanRepository @Inject constructor(
     private companion object {
         val SLOT_ORDER: Comparator<PlanEntry> = compareBy({ it.slot.date }, { it.slot.mealType.ordinal })
 
-        fun defaultPortions(recipe: RecipeEntity, mealType: MealType, settings: Settings): Int {
-            val slotPortions = when (mealType) {
-                MealType.LUNCH -> settings.lunchPortions
-                MealType.DINNER -> settings.dinnerPortions
-            }
-            return maxOf(recipe.servings, slotPortions)
+        const val EPSILON = 1e-9
+
+        fun Settings.portionsFor(mealType: MealType): Int = when (mealType) {
+            MealType.LUNCH -> lunchPortions
+            MealType.DINNER -> dinnerPortions
         }
+
+        /** Whether this slot comes after [other]: a later date, or dinner after lunch the same day. */
+        fun SlotRef.isAfter(other: SlotRef): Boolean = SLOT_REF_ORDER.compare(this, other) > 0
+
+        /** Mains then sides joined with " & ", as Mark as cooked names a meal's leftover item; null without either. */
+        fun leftoverName(dishes: List<Pair<DishRole, String>>): String? =
+            (dishes.filter { it.first == DishRole.MAIN } + dishes.filter { it.first == DishRole.SIDE })
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(" & ") { it.second }
+
+        /** A leftover item as a source: good until its use-by and, unless frozen, [limit]. */
+        fun InventoryItemEntity.toSource(limit: LocalDate?): LeftoverSource {
+            val frozen = location == Location.FREEZER
+            val lastDate = when {
+                frozen -> useBy
+                useBy == null -> limit
+                limit == null -> useBy
+                else -> minOf(useBy, limit)
+            }
+            return LeftoverSource(amount ?: 0.0, lastDate, frozen)
+        }
+
+        fun defaultPortions(recipe: RecipeEntity, mealType: MealType, settings: Settings): Int =
+            maxOf(recipe.servings, settings.portionsFor(mealType))
 
         fun PlanSlotWithMeal.toEntry() = PlanEntry(
             slot = slot.toModel(),

@@ -5,6 +5,7 @@ import com.asmahood.sous.data.cook.CookUndoStore
 import com.asmahood.sous.data.cook.Leftovers
 import com.asmahood.sous.data.cook.MarkCookedResult
 import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.engine.cook.AllocationSource
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
@@ -348,6 +349,72 @@ class MarkCookedViewModelTest {
         viewModel.onConfirm()
         assertEquals(7L, cooks.requests.single().plan.mealId)
         assertNull(cooks.requests.single().mealType)
+    }
+
+    // ---- Reserved stock (#40 AC3, AC5) ----
+
+    /** The stew planned for 2 today (meal 7) and tomorrow (meal 8): 600 g of good chicken covers today's 400 g and 200 g of tomorrow's. */
+    private fun twoPlannedStews(): KitchenState {
+        val (todayMeal, todayDish, todaySlot) = CookFixtures.plannedStew(id = 7, portions = 2)
+        val (tomorrowMeal, tomorrowDish, tomorrowSlot) = CookFixtures.plannedStew(id = 8, portions = 2, date = TODAY.plusDays(1))
+        return CookFixtures.state(
+            meals = listOf(todayMeal, tomorrowMeal),
+            mealDishes = listOf(todayDish, tomorrowDish),
+            planSlots = listOf(todaySlot, tomorrowSlot),
+        )
+    }
+
+    private val today = ReservedMealView(mealId = 7, date = TODAY, daysAway = 0, mealType = MealType.DINNER, name = "Stew")
+    private val tomorrow = ReservedMealView(mealId = 8, date = TODAY.plusDays(1), daysAway = 1, mealType = MealType.DINNER, name = "Stew")
+
+    @Test
+    fun `an off-plan cook that takes planned meals' stock names them, latest first, and still saves`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(state = twoPlannedStews())
+        val loaded = viewModel.loaded
+        val chicken = loaded.line(CHICKEN_LINE)
+        assertEquals(listOf(ReservedUseView(tomorrow, "200 g"), ReservedUseView(today, "400 g")), chicken.reserved)
+        assertEquals(
+            listOf(AllocationSourceView.OtherMeal(tomorrow), AllocationSourceView.OtherMeal(today), AllocationSourceView.Expired),
+            chicken.allocations.map { it.source },
+        )
+        assertEquals(listOf(ReservedUseView(today, "1")), loaded.line(TOMATO_LINE).reserved)
+        assertEquals(listOf(tomorrow, today), loaded.reservedMeals)
+        viewModel.onConfirm()
+        assertEquals(listOf(MarkCookedEvent.Done), events)
+        assertNull(cooks.requests.single().plan.mealId)
+    }
+
+    @Test
+    fun `cooking a planned meal uses its own reservations first and warns of nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = MarkCooked(mealId = 7), state = twoPlannedStews())
+        val loaded = viewModel.loaded
+        val chicken = loaded.line(CHICKEN_LINE)
+        assertEquals(listOf("400 g"), chicken.allocations.map { it.amount })
+        assertEquals(AllocationSourceView.Free, chicken.allocations.single().source)
+        assertTrue(chicken.reserved.isEmpty())
+        assertTrue(loaded.reservedMeals.isEmpty())
+        viewModel.onConfirm()
+        val plan = cooks.requests.single().plan
+        assertEquals(7L, plan.mealId)
+        assertTrue(plan.lines.flatMap { it.allocations }.all { it.source == AllocationSource.ThisMeal })
+    }
+
+    @Test
+    fun `only used lines count towards the meals warned of`() {
+        val line = DeductLineView(1, "Sour cream", "50 ml sour cream", "50 ml", false, emptyList(), null, reserved = listOf(ReservedUseView(tomorrow, "50 ml")))
+        val loaded = MarkCookedUiState.Loaded(
+            title = "Stew",
+            mealType = MealType.DINNER,
+            planned = false,
+            portions = PortionsView(2, 2, 0, 0, showLeftovers = true),
+            lines = emptyList(),
+            optional = listOf(OptionalLineView(line, used = false)),
+            staples = emptyList(),
+            notDeducted = emptyList(),
+        )
+        assertTrue(loaded.reservedMeals.isEmpty())
+        val used = loaded.copy(optional = listOf(OptionalLineView(line, used = true)))
+        assertEquals(listOf(tomorrow), used.reservedMeals)
     }
 
     @Test

@@ -821,8 +821,20 @@
     <string name="cook_edited">Edited</string>
     <!-- %s is the amount to deduct ("400 g"). -->
     <string name="cook_line_amount">Uses %s</string>
-    <!-- %1$s is a day ("Fri"), %2$s a meal ("dinner"). -->
-    <string name="cook_allocation_other_meal">Reserved for %1$s %2$s</string>
+    <!-- A batch reserved for another planned meal: the line below it names the meal. -->
+    <string name="cook_allocation_reserved">Reserved</string>
+    <!-- %1$s is the ingredient ("chicken"), %2$s a planned meal ("Thursday’s Stew"), %3$s the amount taken ("200 g"). -->
+    <string name="cook_line_reserved">Uses %1$s reserved for %2$s (%3$s)</string>
+    <!-- A planned meal this week: %1$s is a day ("Thursday", "tomorrow"), %2$s the meal ("Stew" or "dinner"). -->
+    <string name="cook_reserved_meal_near">%1$s’s %2$s</string>
+    <!-- A planned meal further out: %1$s is the meal ("Stew" or "dinner"), %2$s a date ("Thu 17 Dec"). -->
+    <string name="cook_reserved_meal_far">%1$s on %2$s</string>
+    <string name="cook_reserved_day_today">today</string>
+    <string name="cook_reserved_day_tomorrow">tomorrow</string>
+    <!-- %s is a planned meal ("Thursday’s Stew"). -->
+    <string name="cook_reserved_summary_one">This takes stock planned for %s. You can still cook it; that meal will be short until you restock.</string>
+    <!-- %d is the number of planned meals (2 or more). -->
+    <string name="cook_reserved_summary_many">This takes stock planned for %d other meals. You can still cook it; those meals will be short until you restock.</string>
     <string name="cook_allocation_expired">Expired</string>
     <string name="cook_allocation_frozen">Frozen</string>
     <string name="cook_allocation_opens">Rest marked opened</string>

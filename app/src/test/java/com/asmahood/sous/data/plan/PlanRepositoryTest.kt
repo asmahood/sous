@@ -185,7 +185,7 @@ class PlanRepositoryTest {
     fun `portions of a planned meal can be changed`() = runBlocking {
         val meal = add()
 
-        assertEquals(PlanChangeResult.Changed, repository.setPortions(meal.mealId, 5))
+        assertEquals(PlanChangeResult.Changed(), repository.setPortions(meal.mealId, 5))
         assertEquals(5, dao.getMeal(meal.mealId)!!.portions)
         assertNull(dao.getSlot(tomorrow, MealType.DINNER)!!.portions)
     }
