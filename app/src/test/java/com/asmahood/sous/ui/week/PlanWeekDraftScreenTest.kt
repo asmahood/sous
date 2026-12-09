@@ -51,6 +51,15 @@ class PlanWeekDraftScreenTest {
                         onRemove = { date -> calls += listOf("remove", date) },
                         onRegenerate = { calls += listOf("regenerate") },
                         onAccept = { calls += listOf("accept") },
+                        onRemoveSide = { date, recipeId -> calls += listOf("removeSide", date, recipeId) },
+                        onOpenSides = { date -> calls += listOf("openSides", date) },
+                        onToggleSide = { recipeId -> calls += listOf("toggleSide", recipeId) },
+                        onDismissSides = { calls += listOf("dismissSides") },
+                        onAddSides = { calls += listOf("addSides") },
+                        onOpenLeftovers = { date -> calls += listOf("openLeftovers", date) },
+                        onToggleLeftover = { ref -> calls += listOf("toggleLeftover", ref) },
+                        onDismissLeftovers = { calls += listOf("dismissLeftovers") },
+                        onSaveLeftovers = { calls += listOf("saveLeftovers") },
                     ),
                     message = message,
                 )
@@ -222,9 +231,99 @@ class PlanWeekDraftScreenTest {
 
     @Test
     fun `messages show in a snackbar`() {
-        show(ready(), message = DraftMessage.SESSION_CHANGED)
+        show(ready(), message = DraftMessage.SessionChanged)
 
         composeRule.onNodeWithText(string(R.string.plan_draft_session_changed)).assertIsDisplayed()
+    }
+
+    // ---- Sides and leftovers ----
+
+    private fun readyWithRice(): PlanWeekDraftUiState.Ready {
+        val draft = sampleDraft()
+        val withRice = draft.sessions.first().copy(sides = listOf(side(20, "Rice")))
+        return buildDraftReady(sampleDraft(sessions = listOf(withRice) + draft.sessions.drop(1)), emptyList(), TODAY)
+    }
+
+    @Test
+    fun `a session shows its sides to take off and offers to add one`() {
+        show(readyWithRice())
+
+        composeRule.onNodeWithText("Rice").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.plan_draft_remove_side, "Rice"), useUnmergedTree = true).performClick()
+        button(string(R.string.plan_draft_add_side)).performClick()
+
+        assertEquals(listOf(listOf("removeSide", TODAY, 20L), listOf<Any>("openSides", TODAY)), calls)
+    }
+
+    @Test
+    fun `the side sheet lists suggestions with their bucket and cuisine, and adds the ticked ones`() {
+        val picker = SidePickerUi(
+            date = TODAY,
+            mainName = "Beef chili",
+            loading = false,
+            options = listOf(
+                SideOptionUi(20, "Cornbread", com.asmahood.sous.engine.match.Bucket.READY, 0, sharesCuisine = true),
+                SideOptionUi(21, "Slaw", com.asmahood.sous.engine.match.Bucket.ALMOST, 1, sharesCuisine = false),
+            ),
+            picked = setOf(21L),
+        )
+        show(ready().copy(sidePicker = picker))
+
+        composeRule.onNodeWithText(string(R.string.plan_draft_sides_title, "Beef chili")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.plan_draft_same_cuisine), useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText(plural(R.plurals.plan_draft_missing, 1, 1), useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Cornbread").performClick()
+        composeRule.onNodeWithText(plural(R.plurals.plan_draft_add_sides, 1, 1)).performClick()
+
+        assertEquals(listOf(listOf<Any>("toggleSide", 20L), listOf<Any>("addSides")), calls)
+    }
+
+    @Test
+    fun `the side sheet says when there's nothing to suggest`() {
+        show(ready().copy(sidePicker = SidePickerUi(TODAY, "Beef chili", loading = false, options = emptyList(), picked = emptySet())))
+
+        composeRule.onNodeWithText(string(R.string.plan_draft_no_sides)).assertIsDisplayed()
+        // The sheet's button is the last "Add side"; the card's chip is behind it.
+        val adds = composeRule.onAllNodesWithText(string(R.string.plan_draft_add_side)).fetchSemanticsNodes().size
+        button(string(R.string.plan_draft_add_side), index = adds - 1).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a session with leftovers offers to change them`() {
+        show(ready())
+
+        composeRule.onNodeWithText(string(R.string.plan_draft_change_leftovers)).performClick()
+
+        assertEquals(listOf(listOf<Any>("openLeftovers", TODAY)), calls)
+    }
+
+    @Test
+    fun `the leftover view shows each slot's portions or why it can't, the unassigned count, and saves`() {
+        val draft = sampleDraft()
+        val tomorrowDinner = com.asmahood.sous.data.plan.SlotRef(day(1), com.asmahood.sous.engine.model.MealType.DINNER)
+        val pick = buildDraftLeftoverPick(draft, draft.session(TODAY)!!, TODAY, setOf(com.asmahood.sous.data.plan.SlotRef(day(1), com.asmahood.sous.engine.model.MealType.LUNCH)))
+        show(ready().copy(leftoverPick = pick))
+
+        composeRule.onNodeWithText(string(R.string.plan_draft_leftovers_title, "Beef chili")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.add_meal_reason_before_cook)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.add_meal_reason_taken_by, "Beef stew")).assertIsDisplayed()
+        composeRule.onNodeWithText(plural(R.plurals.add_meal_unassigned_of, 2, 2, 3)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.add_meal_reason_taken_by, "Beef stew")).performClick()
+        composeRule.onNodeWithText(plural(R.plurals.plan_portions, 2, 2)).performClick()
+        composeRule.onNodeWithText(string(R.string.plan_draft_leftovers_save)).performClick()
+
+        assertEquals(listOf(listOf<Any>("toggleLeftover", tomorrowDinner), listOf<Any>("saveLeftovers")), calls)
+    }
+
+    @Test
+    fun `a refused leftover save says why`() {
+        val refusal = com.asmahood.sous.data.week.DraftLeftoversResult.NotEnoughPortions(
+            com.asmahood.sous.data.plan.SlotRef(day(2), com.asmahood.sous.engine.model.MealType.LUNCH),
+            available = 1,
+        )
+        show(ready(), message = DraftMessage.LeftoversRefused(refusal))
+
+        composeRule.onNodeWithText(plural(R.plurals.add_meal_msg_not_enough, 1, 1, "Thu 10 Dec · Lunch")).assertIsDisplayed()
     }
 
     private fun day(offset: Long): LocalDate = TODAY.plusDays(offset)

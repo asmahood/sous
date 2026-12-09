@@ -1,11 +1,14 @@
 package com.asmahood.sous.ui.week
 
 import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.data.plan.LeftoverAssignment
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.week.AcceptResult
 import com.asmahood.sous.data.week.DraftEditResult
+import com.asmahood.sous.data.week.DraftLeftoversResult
 import com.asmahood.sous.data.week.SkipReason
 import com.asmahood.sous.data.week.SkippedSession
+import com.asmahood.sous.engine.compose.SideSuggestion
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
@@ -262,5 +265,191 @@ class PlanWeekDraftViewModelTest {
 
         assertEquals(listOf(listOf<Any>("discard")), repo.calls)
         assertTrue(state is PlanWeekDraftUiState.Ready)
+    }
+
+    // ---- Sides ----
+
+    private fun suggestion(id: Long, name: String, bucket: Bucket = Bucket.READY, sharesCuisine: Boolean = false) =
+        SideSuggestion(candidate(id, name, 4, bucket = bucket, missing = if (bucket == Bucket.READY) emptyList() else listOf(coriander)).scored, sharesCuisine)
+
+    @Test
+    fun `a session shows its sides and its leftover portions`() = runWithDraft {
+        val withRice = sampleDraft().sessions.first().copy(sides = listOf(side(20, "Rice")))
+        repo.drafts.value = sampleDraft(sessions = listOf(withRice))
+
+        val chili = ready.session(day(0))!!
+        assertEquals(listOf(SideUi(20, "Rice")), chili.sides)
+        assertEquals(3, chili.leftoverPortions)
+    }
+
+    @Test
+    fun `opening Add side loads the session's suggestions`() = runWithDraft {
+        repo.suggestionsGate = CompletableDeferred()
+        repo.suggestions = { listOf(suggestion(20, "Rice", sharesCuisine = true), suggestion(21, "Slaw", Bucket.ALMOST)) }
+
+        viewModel.openSides(day(0))
+
+        assertEquals(SidePickerUi(day(0), "Beef chili", loading = true, options = emptyList(), picked = emptySet()), ready.sidePicker)
+        assertFalse(ready.sidePicker!!.canAdd)
+        repo.suggestionsGate.complete(Unit)
+        assertEquals(
+            listOf(SideOptionUi(20, "Rice", Bucket.READY, 0, sharesCuisine = true), SideOptionUi(21, "Slaw", Bucket.ALMOST, 1, sharesCuisine = false)),
+            ready.sidePicker!!.options,
+        )
+        assertEquals(listOf(listOf<Any>("sideSuggestions", day(0))), repo.calls)
+    }
+
+    @Test
+    fun `ticked sides are added best first and the sheet closes`() = runWithDraft {
+        repo.suggestions = { listOf(suggestion(20, "Rice"), suggestion(21, "Slaw"), suggestion(22, "Naan")) }
+        viewModel.openSides(day(0))
+
+        viewModel.toggleSide(22)
+        viewModel.toggleSide(20)
+        viewModel.toggleSide(21)
+        viewModel.toggleSide(21)
+        assertEquals(setOf(20L, 22L), ready.sidePicker!!.picked)
+        assertTrue(ready.sidePicker!!.canAdd)
+        viewModel.addSides()
+
+        assertEquals(null, ready.sidePicker)
+        assertEquals(
+            listOf(listOf<Any>("sideSuggestions", day(0)), listOf("addSide", day(0), 20L), listOf("addSide", day(0), 22L)),
+            repo.calls,
+        )
+        assertTrue(ready.edited)
+        assertFalse(ready.busy)
+    }
+
+    @Test
+    fun `adding sides stops at the first one refused`() = runWithDraft {
+        repo.suggestions = { listOf(suggestion(20, "Rice"), suggestion(21, "Slaw"), suggestion(22, "Naan")) }
+        repo.addSideResult = { id -> if (id == 21L) DraftEditResult.NotASide(21) else DraftEditResult.Updated(repo.drafts.value!!) }
+        viewModel.openSides(day(0))
+        listOf(20L, 21L, 22L).forEach(viewModel::toggleSide)
+
+        viewModel.addSides()
+
+        assertEquals(listOf(listOf("addSide", day(0), 20L), listOf("addSide", day(0), 21L)), repo.calls.drop(1))
+        assertEquals(listOf<PlanWeekDraftEvent>(PlanWeekDraftEvent.SessionChanged), events)
+    }
+
+    @Test
+    fun `the side sheet closes when its session goes`() = runWithDraft {
+        viewModel.openSides(day(0))
+        assertEquals(day(0), ready.sidePicker?.date)
+
+        repo.drafts.value = sampleDraft(sessions = sampleDraft().sessions.drop(1))
+
+        assertEquals(null, ready.sidePicker)
+    }
+
+    @Test
+    fun `a side is taken off`() = runWithDraft {
+        viewModel.removeSide(day(0), 20)
+
+        assertEquals(listOf(listOf<Any>("removeSide", day(0), 20L)), repo.calls)
+        assertTrue(ready.edited)
+    }
+
+    // ---- Leftovers ----
+
+    private val tomorrowLunch = SlotRef(day(1), LUNCH)
+    private val tomorrowDinner = SlotRef(day(1), DINNER)
+    private val day2Lunch = SlotRef(day(2), LUNCH)
+    private val day2Dinner = SlotRef(day(2), DINNER)
+
+    @Test
+    fun `opening leftovers ticks the slots the session eats`() = runWithDraft {
+        viewModel.openLeftovers(day(0))
+
+        val pick = ready.leftoverPick!!
+        assertEquals(setOf(tomorrowLunch, tomorrowDinner), pick.ticked)
+        assertEquals(0, pick.unassigned)
+        assertFalse(pick.canSave)
+
+        viewModel.dismissLeftovers()
+        assertEquals(null, ready.leftoverPick)
+    }
+
+    @Test
+    fun `a disabled slot can't be ticked`() = runWithDraft {
+        viewModel.openLeftovers(day(0))
+
+        viewModel.toggleLeftover(day2Dinner)
+        viewModel.toggleLeftover(day2Lunch)
+
+        assertEquals(setOf(tomorrowLunch, tomorrowDinner), ready.leftoverPick!!.ticked)
+    }
+
+    @Test
+    fun `saving takes the leftovers out of unticked slots, then assigns the new ones`() = runWithDraft {
+        viewModel.openLeftovers(day(0))
+        viewModel.toggleLeftover(tomorrowDinner)
+        viewModel.toggleLeftover(day2Lunch)
+        assertEquals(1, ready.leftoverPick!!.unassigned)
+
+        viewModel.saveLeftovers()
+
+        assertEquals(
+            listOf(
+                listOf<Any>("unassignLeftovers", tomorrowDinner),
+                listOf("assignLeftovers", day(0), listOf(LeftoverAssignment(day2Lunch))),
+            ),
+            repo.calls,
+        )
+        assertEquals(null, ready.leftoverPick)
+        assertTrue(ready.edited)
+        assertEquals(emptyList<PlanWeekDraftEvent>(), events)
+    }
+
+    @Test
+    fun `saving only unticked slots assigns nothing`() = runWithDraft {
+        viewModel.openLeftovers(day(0))
+        viewModel.toggleLeftover(tomorrowLunch)
+
+        viewModel.saveLeftovers()
+
+        assertEquals(listOf(listOf<Any>("unassignLeftovers", tomorrowLunch)), repo.calls)
+        assertEquals(null, ready.leftoverPick)
+    }
+
+    @Test
+    fun `a refused save puts the slots back and says why`() = runWithDraft {
+        val refusal = DraftLeftoversResult.PastUseBy(day2Lunch, day(1))
+        repo.leftoversResult = { slots -> if (slots.single().slot == day2Lunch) refusal else DraftLeftoversResult.Assigned(repo.drafts.value!!) }
+        viewModel.openLeftovers(day(0))
+        viewModel.toggleLeftover(tomorrowDinner)
+        viewModel.toggleLeftover(day2Lunch)
+
+        viewModel.saveLeftovers()
+
+        assertEquals(
+            listOf(
+                listOf<Any>("unassignLeftovers", tomorrowDinner),
+                listOf("assignLeftovers", day(0), listOf(LeftoverAssignment(day2Lunch))),
+                listOf("assignLeftovers", day(0), listOf(LeftoverAssignment(tomorrowDinner, 2))),
+            ),
+            repo.calls,
+        )
+        assertEquals(listOf<PlanWeekDraftEvent>(PlanWeekDraftEvent.LeftoversRefused(refusal)), events)
+        assertEquals(setOf(tomorrowLunch, day2Lunch), ready.leftoverPick!!.ticked)
+        assertFalse(ready.busy)
+    }
+
+    @Test
+    fun `saving leftovers is one action at a time`() = runWithDraft {
+        repo.editGate = CompletableDeferred()
+        viewModel.openLeftovers(day(0))
+        viewModel.toggleLeftover(tomorrowLunch)
+
+        viewModel.saveLeftovers()
+        assertTrue(ready.busy)
+        viewModel.remove(day(0))
+        viewModel.openSides(day(0))
+        repo.editGate.complete(Unit)
+
+        assertEquals(listOf(listOf<Any>("unassignLeftovers", tomorrowLunch)), repo.calls)
+        assertEquals(null, ready.sidePicker)
     }
 }
