@@ -65,7 +65,14 @@ object GroceryAutoItemBuilder {
         for (planned in meals) {
             val name = mealName(planned)
             for ((ingredient, amount) in mealNeeds(kitchen, simulation, planned)) {
-                val source = GroceryMealSource(planned.meal.id, planned.slot.date, planned.slot.mealType, name, amount)
+                val source = GroceryMealSource(
+                    mealId = planned.meal.id,
+                    date = planned.slot.date,
+                    mealType = planned.slot.mealType,
+                    name = name,
+                    amount = amount,
+                    mealCreatedAt = planned.meal.createdAt,
+                )
                 val substituteIds = coverOf[planned.meal.id to ingredient.id]
                 if (substituteIds != null) {
                     val bought = BuyOriginal(planned.meal.id, ingredient.id) in buyOriginal

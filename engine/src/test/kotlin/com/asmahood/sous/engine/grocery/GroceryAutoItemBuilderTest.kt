@@ -77,6 +77,16 @@ class GroceryAutoItemBuilderTest {
     }
 
     @Test
+    fun `sources carry when their meal was planned`() {
+        lateinit var planned: com.asmahood.sous.engine.model.Meal
+        val k = kitchen {
+            val beef = ingredient("Ground beef")
+            planned = planned(recipe("Chili") { line(beef, 500.0, "g") }, on = today.plusDays(1))
+        }
+        build(k).item("Ground beef").shouldNotBeNull().sources.single().mealCreatedAt shouldBe planned.createdAt
+    }
+
+    @Test
     fun `stock reserved for a meal after the window still goes to the earlier meals first`() {
         val k = kitchen {
             val rice = ingredient("Rice", usualLocation = Location.PANTRY)

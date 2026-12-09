@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
+import java.time.Instant
 import java.time.LocalDate
 
 /*
@@ -65,7 +66,8 @@ data class GroceryAutoItem(
 /**
  * Planned meal [mealId], cooked on [date] for [mealType] and named after its
  * main dish, needs the item: [amount] short, or null when the amount isn't
- * known ("to taste", unconverted, a staple).
+ * known ("to taste", unconverted, a staple). [mealCreatedAt] is when the meal
+ * was planned, so a dismissed item can tell a new meal needs it.
  */
 data class GroceryMealSource(
     val mealId: Long,
@@ -73,6 +75,7 @@ data class GroceryMealSource(
     val mealType: MealType,
     val name: String,
     val amount: Double?,
+    val mealCreatedAt: Instant,
 )
 
 /** A keep-stocked ingredient with [have] unreserved, below its [min]. */
