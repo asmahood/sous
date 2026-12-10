@@ -353,6 +353,49 @@ class KitchenSnapshotTest {
     }
 
     @Test
+    fun `suits of a rub or marinade`() {
+        val k = kitchen {
+            recipe("Cajun rub", type = RecipeType.SPICE_RUB, suits = setOf(Protein.CHICKEN, Protein.PORK))
+            recipe("House rub", type = RecipeType.SPICE_RUB)
+        }
+        k.suitsOf(1) shouldBe setOf(Protein.CHICKEN, Protein.PORK)
+        k.suitsOf(2) shouldBe emptySet()
+        k.suitsOf(99) shouldBe emptySet()
+    }
+
+    @Test
+    fun `pairings of a base are its cooks as a main, newest first, with the seasoning and its rating`() {
+        lateinit var chicken: Recipe
+        lateinit var cajun: Recipe
+        lateinit var jerk: Recipe
+        val k = kitchen {
+            chicken = recipe("Roast chicken")
+            val rice = recipe("Rice", type = RecipeType.SIDE)
+            cajun = recipe("Cajun rub", type = RecipeType.SPICE_RUB)
+            jerk = recipe("Jerk rub", type = RecipeType.SPICE_RUB)
+            cooked(chicken, on = today.minusDays(9), seasonings = listOf(cajun), seasoningRating = Rating.UP)
+            cooked(chicken, on = today.minusDays(5))
+            cooked(chicken, on = today.minusDays(2), seasonings = listOf(jerk, cajun), seasoningRating = Rating.DOWN)
+            cooked(recipe("Steak"), on = today.minusDays(1), sides = listOf(chicken), seasonings = listOf(cajun))
+            planned(chicken, on = today.plusDays(1), seasonings = listOf(cajun))
+        }
+        k.pairingsOf(chicken.id) shouldBe listOf(
+            BasePairing(mealId = 3, date = today.minusDays(2), seasoningId = jerk.id, rating = Rating.DOWN),
+            BasePairing(mealId = 2, date = today.minusDays(5), seasoningId = null, rating = null),
+            BasePairing(mealId = 1, date = today.minusDays(9), seasoningId = cajun.id, rating = Rating.UP),
+        )
+        k.pairingsOf(cajun.id).shouldBeEmpty()
+
+        val deleted = k.copy(
+            mealDishes = k.mealDishes.map { if (it.recipeId == jerk.id) it.copy(recipeId = null) else it },
+        )
+        deleted.pairingsOf(chicken.id).first().seasoningId shouldBe null
+        // A meal whose main was deleted pairs with nothing.
+        val noMain = k.copy(mealDishes = k.mealDishes.map { if (it.recipeId == chicken.id) it.copy(recipeId = null) else it })
+        noMain.pairingsOf(chicken.id).shouldBeEmpty()
+    }
+
+    @Test
     fun `a deleted recipe keeps its history by name only`() {
         val k = kitchen {
             cooked(recipe("Chili", protein = Protein.BEEF, cuisines = listOf(cuisine("Mexican"))), on = today.minusDays(1))
