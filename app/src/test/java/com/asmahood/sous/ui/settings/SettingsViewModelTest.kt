@@ -1,6 +1,9 @@
 package com.asmahood.sous.ui.settings
 
 import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.notifications.digest.DigestScheduler
+import com.asmahood.sous.notifications.digest.FakeDigestNotifications
+import com.asmahood.sous.notifications.digest.FakeDigestStateStore
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.DayOfWeek
@@ -10,7 +13,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -20,10 +25,24 @@ class SettingsViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val repository = FakeSettingsRepository(Settings(dinnerPortions = 4))
-    private val viewModel by lazy { SettingsViewModel(repository) }
+    private val notifications = FakeDigestNotifications(allowed = true)
+    private val scheduler = ExactScheduler()
+    private val digestState = FakeDigestStateStore()
+    private val viewModel by lazy { SettingsViewModel(repository, notifications, scheduler, digestState) }
 
     private val saved get() = repository.settings.value
-    private val shown get() = (viewModel.uiState.value as SettingsUiState.Loaded).settings
+    private val loaded get() = viewModel.uiState.value as SettingsUiState.Loaded
+    private val shown get() = loaded.settings
+
+    /** A [DigestScheduler] whose Alarms & reminders permission is [exactAllowed]; it must never be rescheduled from here. */
+    private class ExactScheduler(var exactAllowed: Boolean = false) : DigestScheduler {
+        var reschedules = 0
+        override fun start() = Unit
+        override suspend fun reschedule() {
+            reschedules++
+        }
+        override fun canScheduleExact(): Boolean = exactAllowed
+    }
 
     private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
         val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
@@ -107,5 +126,143 @@ class SettingsViewModelTest {
         assertEquals(emptySet<DayOfWeek>(), saved.weekendDays)
         viewModel.onToggleWeekendDay(DayOfWeek.FRIDAY)
         assertEquals(setOf(DayOfWeek.FRIDAY), saved.weekendDays)
+    }
+
+    // ---- Notifications ----
+
+    @Test
+    fun `turning the digest off saves it`() = runWithState {
+        viewModel.onDigestEnabledChange(false)
+        assertFalse(saved.digestEnabled)
+        assertFalse(loaded.askingNotifications)
+    }
+
+    @Test
+    fun `turning the digest on with notifications allowed saves it without asking`() = runWithState {
+        repository.settings.update { it.copy(digestEnabled = false) }
+        viewModel.onDigestEnabledChange(true)
+        assertTrue(saved.digestEnabled)
+        assertFalse(loaded.askingNotifications)
+        assertFalse(loaded.digestBlocked)
+    }
+
+    @Test
+    fun `turning the digest on without notifications saves it and asks`() = runWithState {
+        repository.settings.update { it.copy(digestEnabled = false) }
+        notifications.allowed = false
+        viewModel.onDigestEnabledChange(true)
+        assertTrue(saved.digestEnabled)
+        assertTrue(loaded.askingNotifications)
+    }
+
+    @Test
+    fun `allowing closes the explanation, and a grant unblocks the digest`() = runWithState {
+        notifications.allowed = false
+        viewModel.onDigestEnabledChange(true)
+        viewModel.onNotificationPromptAllow()
+        assertFalse(loaded.askingNotifications)
+
+        notifications.allowed = true
+        viewModel.onNotificationPermissionResult()
+        assertFalse(loaded.digestBlocked)
+        assertTrue(saved.digestEnabled)
+        assertTrue(digestState.state.value.promptAnswered)
+    }
+
+    @Test
+    fun `declining keeps the digest on and blocked, so it shows on Today`() = runWithState {
+        notifications.allowed = false
+        viewModel.onDigestEnabledChange(true)
+        viewModel.onNotificationPromptAllow()
+        viewModel.onNotificationPermissionResult()
+        assertTrue(saved.digestEnabled)
+        assertTrue(loaded.digestBlocked)
+        assertFalse(loaded.askingNotifications)
+        assertTrue(digestState.state.value.promptAnswered)
+    }
+
+    @Test
+    fun `Not now keeps the digest on and answers the prompt`() = runWithState {
+        notifications.allowed = false
+        viewModel.onDigestEnabledChange(true)
+        viewModel.onNotificationPromptDismiss()
+        assertTrue(saved.digestEnabled)
+        assertTrue(loaded.digestBlocked)
+        assertFalse(loaded.askingNotifications)
+        assertTrue(digestState.state.value.promptAnswered)
+    }
+
+    @Test
+    fun `a digest that's off isn't blocked`() = runWithState {
+        notifications.allowed = false
+        viewModel.onDigestEnabledChange(false)
+        assertFalse(loaded.digestBlocked)
+        assertFalse(loaded.askingNotifications)
+    }
+
+    @Test
+    fun `digest time saves`() = runWithState {
+        viewModel.onDigestTimeChange(LocalTime.of(16, 15))
+        assertEquals(LocalTime.of(16, 15), saved.digestTime)
+    }
+
+    @Test
+    fun `exact timing on with the permission saves it`() = runWithState {
+        scheduler.exactAllowed = true
+        assertFalse(viewModel.onExactTimingChange(true))
+        assertTrue(saved.digestExactTiming)
+        assertTrue(loaded.exactTiming)
+    }
+
+    @Test
+    fun `exact timing on without the permission asks for it and saves only once granted`() = runWithState {
+        assertTrue(viewModel.onExactTimingChange(true))
+        assertFalse(saved.digestExactTiming)
+
+        viewModel.onExactPermissionResult()
+        assertFalse(saved.digestExactTiming)
+
+        scheduler.exactAllowed = true
+        viewModel.onExactPermissionResult()
+        assertTrue(saved.digestExactTiming)
+        assertTrue(loaded.exactTiming)
+    }
+
+    @Test
+    fun `exact timing off saves it`() = runWithState {
+        repository.settings.update { it.copy(digestExactTiming = true) }
+        scheduler.exactAllowed = true
+        assertFalse(viewModel.onExactTimingChange(false))
+        assertFalse(saved.digestExactTiming)
+    }
+
+    @Test
+    fun `saved exact timing without the permission shows as off`() = runWithState {
+        repository.settings.update { it.copy(digestExactTiming = true) }
+        assertFalse(loaded.exactTiming)
+    }
+
+    @Test
+    fun `resuming re-reads what the system allows`() = runWithState {
+        assertTrue(loaded.notifications.canPost)
+        assertFalse(loaded.notifications.canScheduleExact)
+
+        notifications.allowed = false
+        scheduler.exactAllowed = true
+        viewModel.onResume()
+
+        assertEquals(NotificationAccess(canPost = false, canScheduleExact = true), loaded.notifications)
+    }
+
+    @Test
+    fun `the screen never reschedules the digest itself`() = runWithState {
+        scheduler.exactAllowed = true
+        viewModel.onDigestEnabledChange(false)
+        viewModel.onDigestEnabledChange(true)
+        viewModel.onDigestTimeChange(LocalTime.of(18, 0))
+        viewModel.onExactTimingChange(true)
+        viewModel.onExactPermissionResult()
+        viewModel.onResume()
+        assertEquals(0, scheduler.reschedules)
     }
 }

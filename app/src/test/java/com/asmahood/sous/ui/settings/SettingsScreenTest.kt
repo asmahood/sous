@@ -5,6 +5,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -37,11 +39,15 @@ class SettingsScreenTest {
 
     private val calls = mutableListOf<String>()
 
-    private fun show(settings: Settings = Settings(dinnerPortions = 4)) {
+    private fun show(
+        settings: Settings = Settings(dinnerPortions = 4),
+        access: NotificationAccess = NotificationAccess(),
+        askingNotifications: Boolean = false,
+    ) {
         composeRule.setContent {
             SousTheme {
                 SettingsContent(
-                    state = SettingsUiState.Loaded(settings),
+                    state = SettingsUiState.Loaded(settings, access, askingNotifications),
                     actions = SettingsActions(
                         onBack = { calls += "back" },
                         onStep = { setting, delta -> calls += "step($setting,$delta)" },
@@ -52,6 +58,12 @@ class SettingsScreenTest {
                         onOpenCatalog = { calls += "catalog" },
                         onOpenCuisinesAndTags = { calls += "cuisinesAndTags" },
                         onOpenStoreOrder = { calls += "storeOrder" },
+                        onDigestEnabledChange = { calls += "digest($it)" },
+                        onDigestTimeChange = { calls += "digestTime($it)" },
+                        onExactTimingChange = { calls += "exact($it)" },
+                        onAllowNotifications = { calls += "allow" },
+                        onNotificationPromptDismiss = { calls += "notNow" },
+                        onOpenNotificationSettings = { calls += "notificationSettings" },
                     ),
                 )
             }
@@ -182,5 +194,89 @@ class SettingsScreenTest {
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
 
         assertEquals(listOf("catalog", "cuisinesAndTags", "storeOrder", "back"), calls)
+    }
+
+    // ---- Notifications ----
+
+    @Test
+    fun `notifications section shows the digest, its time and exact timing`() {
+        show(Settings(digestEnabled = true, digestTime = LocalTime.of(17, 0), digestExactTiming = false))
+
+        text(R.string.settings_section_notifications).performScrollTo().assertIsDisplayed()
+        text(R.string.settings_digest).performScrollTo().assertIsOn()
+        text(R.string.settings_digest_hint).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("5:00 PM").performScrollTo().assertIsDisplayed()
+        text(R.string.settings_exact_timing).performScrollTo().assertIsOff().assertIsEnabled()
+        text(R.string.settings_exact_timing_off_hint).performScrollTo().assertIsDisplayed()
+        text(R.string.settings_notification_settings).assertDoesNotExist()
+    }
+
+    @Test
+    fun `exact timing on with the permission says it arrives on time`() {
+        show(Settings(digestExactTiming = true), NotificationAccess(canScheduleExact = true))
+
+        text(R.string.settings_exact_timing).performScrollTo().assertIsOn()
+        text(R.string.settings_exact_timing_on_hint).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `exact timing saved on without the permission shows off`() {
+        show(Settings(digestExactTiming = true), NotificationAccess(canScheduleExact = false))
+
+        text(R.string.settings_exact_timing).performScrollTo().assertIsOff()
+        text(R.string.settings_exact_timing_off_hint).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `with the digest off, its time and exact timing are disabled`() {
+        show(Settings(digestEnabled = false))
+
+        text(R.string.settings_digest).performScrollTo().assertIsOff()
+        text(R.string.settings_digest_time).performScrollTo().performClick()
+        text(R.string.settings_exact_timing).performScrollTo().assertIsNotEnabled().performClick()
+
+        text(R.string.action_ok).assertDoesNotExist()
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun `blocked notifications say the digest shows on Today and link to notification settings`() {
+        show(Settings(digestEnabled = true), NotificationAccess(canPost = false))
+
+        text(R.string.settings_digest_blocked).performScrollTo().assertIsDisplayed()
+        text(R.string.settings_notification_settings).performScrollTo().performClick()
+
+        assertEquals(listOf("notificationSettings"), calls)
+    }
+
+    @Test
+    fun `switches toggle the digest and exact timing`() {
+        show(Settings(digestEnabled = true, digestExactTiming = false))
+
+        text(R.string.settings_exact_timing).performScrollTo().performClick()
+        text(R.string.settings_digest).performScrollTo().performClick()
+
+        assertEquals(listOf("exact(true)", "digest(false)"), calls)
+    }
+
+    @Test
+    fun `digest time opens a time picker that saves on OK`() {
+        show(Settings(digestTime = LocalTime.of(17, 0)))
+
+        text(R.string.settings_digest_time).performScrollTo().performClick()
+        text(R.string.action_ok).performClick()
+
+        assertEquals(listOf("digestTime(17:00)"), calls)
+    }
+
+    @Test
+    fun `the explanation asks for notifications or not now`() {
+        show(Settings(digestTime = LocalTime.of(17, 0)), NotificationAccess(canPost = false), askingNotifications = true)
+
+        text(R.string.digest_prompt_body, "5:00 PM").assertIsDisplayed()
+        text(R.string.digest_prompt_allow).performClick()
+        text(R.string.digest_prompt_not_now).performClick()
+
+        assertEquals(listOf("allow", "notNow"), calls)
     }
 }

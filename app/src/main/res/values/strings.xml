@@ -1291,6 +1291,7 @@
     <string name="settings_section_meals">Meals</string>
     <string name="settings_section_kitchen">Kitchen &amp; shopping</string>
     <string name="settings_section_planning">Planning</string>
+    <string name="settings_section_notifications">Notifications</string>
     <string name="settings_dinner_portions">Dinner portions</string>
     <string name="settings_dinner_portions_hint">Your household, for dinners and suggestions</string>
     <string name="settings_lunch_portions">Lunch portions</string>
@@ -1310,6 +1311,15 @@
     <string name="settings_minutes">%d min</string>
     <string name="settings_weekend_days">Weekend days</string>
     <string name="settings_weekend_days_hint">These days use the weekend cook time</string>
+    <string name="settings_digest">Daily digest</string>
+    <string name="settings_digest_hint">Once a day: tonight’s dinner, what to use soon and what to thaw for tomorrow</string>
+    <string name="settings_digest_blocked">Notifications are off for Sous, so the digest shows on Today instead</string>
+    <string name="settings_notification_settings">Notification settings</string>
+    <string name="settings_notification_settings_hint">Turn on notifications for Sous</string>
+    <string name="settings_digest_time">Digest time</string>
+    <string name="settings_exact_timing">Exact timing</string>
+    <string name="settings_exact_timing_on_hint">Arrives right at the digest time</string>
+    <string name="settings_exact_timing_off_hint">May arrive up to ~15 min late</string>
     <string name="settings_step_fewer">Decrease %s</string>
     <string name="settings_step_more">Increase %s</string>
     <string name="settings_step_value">%1$s: %2$s</string>

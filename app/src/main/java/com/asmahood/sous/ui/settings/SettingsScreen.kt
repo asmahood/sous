@@ -1,6 +1,12 @@
 package com.asmahood.sous.ui.settings
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.text.format.DateFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
 import com.asmahood.sous.data.settings.Settings
@@ -71,6 +78,16 @@ internal data class SettingsActions(
     val onOpenCatalog: () -> Unit,
     val onOpenCuisinesAndTags: () -> Unit,
     val onOpenStoreOrder: () -> Unit,
+    val onDigestEnabledChange: (Boolean) -> Unit = {},
+    val onDigestTimeChange: (LocalTime) -> Unit = {},
+    /** Exact timing on or off; on without the Alarms & reminders permission opens its system page. */
+    val onExactTimingChange: (Boolean) -> Unit = {},
+    /** The explanation's Allow notifications: the system permission dialog. */
+    val onAllowNotifications: () -> Unit = {},
+    /** The explanation's Not now. */
+    val onNotificationPromptDismiss: () -> Unit = {},
+    /** The system notification settings for Sous. */
+    val onOpenNotificationSettings: () -> Unit = {},
 )
 
 /** Settings (#54 AC1), opened from Today's top bar. Changes save as they're made. */
@@ -84,6 +101,17 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onResume()
+        onPauseOrDispose {}
+    }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        viewModel.onNotificationPermissionResult()
+    }
+    val askExactAlarms = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        viewModel.onExactPermissionResult()
+    }
     SettingsContent(
         state = state,
         actions = SettingsActions(
@@ -96,6 +124,35 @@ fun SettingsScreen(
             onOpenCatalog = onOpenCatalog,
             onOpenCuisinesAndTags = onOpenCuisinesAndTags,
             onOpenStoreOrder = onOpenStoreOrder,
+            onDigestEnabledChange = viewModel::onDigestEnabledChange,
+            onDigestTimeChange = viewModel::onDigestTimeChange,
+            onExactTimingChange = { exact ->
+                if (viewModel.onExactTimingChange(exact)) {
+                    val intent = Intent(
+                        android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.fromParts("package", context.packageName, null),
+                    )
+                    try {
+                        askExactAlarms.launch(intent)
+                    } catch (e: ActivityNotFoundException) {
+                        viewModel.onExactPermissionResult()
+                    }
+                }
+            },
+            onAllowNotifications = {
+                viewModel.onNotificationPromptAllow()
+                askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            },
+            onNotificationPromptDismiss = viewModel::onNotificationPromptDismiss,
+            onOpenNotificationSettings = {
+                val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                try {
+                    context.startActivity(intent)
+                } catch (e: ActivityNotFoundException) {
+                    // No settings app to open: the hint still says where the digest shows.
+                }
+            },
         ),
         modifier = modifier,
     )
@@ -127,6 +184,8 @@ internal fun SettingsContent(state: SettingsUiState, actions: SettingsActions, m
                 KitchenSection(state.settings, actions)
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 PlanningSection(state.settings, actions)
+                HorizontalDivider(Modifier.padding(top = 8.dp))
+                NotificationsSection(state, actions)
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -255,7 +314,73 @@ private fun WeekendDays(selected: Set<DayOfWeek>, onToggle: (DayOfWeek) -> Unit)
     }
 }
 
+/**
+ * The daily digest (#52): on/off, its time and exact timing. While notifications are blocked the
+ * digest shows on Today, and a link leads to the system settings that unblock them.
+ */
+@Composable
+private fun NotificationsSection(state: SettingsUiState.Loaded, actions: SettingsActions) {
+    val settings = state.settings
+    var pickingTime by rememberSaveable { mutableStateOf(false) }
+    SettingsSection(stringResource(R.string.settings_section_notifications)) {
+        SwitchRow(
+            label = stringResource(R.string.settings_digest),
+            checked = settings.digestEnabled,
+            onCheckedChange = actions.onDigestEnabledChange,
+            supporting = stringResource(if (state.digestBlocked) R.string.settings_digest_blocked else R.string.settings_digest_hint),
+        )
+        if (state.digestBlocked) {
+            LinkRow(
+                label = stringResource(R.string.settings_notification_settings),
+                supporting = stringResource(R.string.settings_notification_settings_hint),
+                onClick = actions.onOpenNotificationSettings,
+            )
+        }
+        ValueRow(
+            label = stringResource(R.string.settings_digest_time),
+            value = formatTime(settings.digestTime),
+            onClick = { pickingTime = true },
+            enabled = settings.digestEnabled,
+        )
+        SwitchRow(
+            label = stringResource(R.string.settings_exact_timing),
+            checked = state.exactTiming,
+            onCheckedChange = actions.onExactTimingChange,
+            supporting = stringResource(
+                if (state.exactTiming) R.string.settings_exact_timing_on_hint else R.string.settings_exact_timing_off_hint,
+            ),
+            enabled = settings.digestEnabled,
+        )
+    }
+    if (pickingTime) {
+        TimeDialog(
+            title = stringResource(R.string.settings_digest_time),
+            initial = settings.digestTime,
+            onDismiss = { pickingTime = false },
+            onConfirm = {
+                pickingTime = false
+                actions.onDigestTimeChange(it)
+            },
+        )
+    }
+    if (state.askingNotifications) {
+        NotificationPromptDialog(settings.digestTime, actions.onAllowNotifications, actions.onNotificationPromptDismiss)
+    }
+}
+
 // ---- Dialogs ----
+
+/** Explains the digest before the system notification permission dialog, in Today's words (#52 AC7). */
+@Composable
+private fun NotificationPromptDialog(time: LocalTime, onAllow: () -> Unit, onNotNow: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onNotNow,
+        title = { Text(stringResource(R.string.digest_prompt_title)) },
+        text = { Text(stringResource(R.string.digest_prompt_body, formatTime(time))) },
+        confirmButton = { TextButton(onClick = onAllow) { Text(stringResource(R.string.digest_prompt_allow)) } },
+        dismissButton = { TextButton(onClick = onNotNow) { Text(stringResource(R.string.digest_prompt_not_now)) } },
+    )
+}
 
 /** Picks a cook-time limit: No limit or one of [SettingsViewModel.COOK_TIME_CHOICES]. Choosing saves. */
 @Composable

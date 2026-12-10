@@ -30,9 +30,9 @@ class FakeSettingsRepository(initial: Settings = Settings()) : SettingsRepositor
     override suspend fun setDinnerPortions(portions: Int) = write { it.copy(dinnerPortions = portions) }
     override suspend fun setLunchPortions(portions: Int) = write { it.copy(lunchPortions = portions) }
     override suspend fun setDinnerTime(time: LocalTime) = write { it.copy(dinnerTime = time) }
-    override suspend fun setDigestEnabled(enabled: Boolean) = unused()
-    override suspend fun setDigestTime(time: LocalTime) = unused()
-    override suspend fun setDigestExactTiming(exact: Boolean) = unused()
+    override suspend fun setDigestEnabled(enabled: Boolean) = write { it.copy(digestEnabled = enabled) }
+    override suspend fun setDigestTime(time: LocalTime) = write { it.copy(digestTime = time) }
+    override suspend fun setDigestExactTiming(exact: Boolean) = write { it.copy(digestExactTiming = exact) }
     override suspend fun setWeeklyNudgeEnabled(enabled: Boolean) = unused()
     override suspend fun setWeeklyNudgeDay(day: DayOfWeek) = unused()
     override suspend fun setWeeklyNudgeTime(time: LocalTime) = unused()
