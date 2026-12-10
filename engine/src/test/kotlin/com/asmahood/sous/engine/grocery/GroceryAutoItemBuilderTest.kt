@@ -428,6 +428,49 @@ class GroceryAutoItemBuilderTest {
         }
     }
 
+    @Test
+    fun `a to taste need the simulation covers is not added but is reported without an amount`() {
+        val k = kitchen {
+            val lemon = ingredient("Lemon")
+            val lime = ingredient("Lime")
+            stock(lime, 20.0)
+            substitution(lemon, 1.0, "g", KitchenBuilder.Part(lime, 1.0, "g"))
+            planned(recipe("Fish") { line(lemon) }, on = today.plusDays(1))
+        }
+        val result = GroceryAutoItemBuilder.build(k)
+        result.items.shouldBeEmpty()
+        val substitution = result.substitutions.single()
+        substitution.ingredient.name shouldBe "Lemon"
+        substitution.shortfall.shouldBeNull()
+        substitution.substitutes.map { it.name } shouldBe listOf("Lime")
+
+        val buy = setOf(BuyOriginal(mealId = 1, ingredientId = 1))
+        val bought = GroceryAutoItemBuilder.build(k, PlanSimulator.simulate(k, buyOriginal = buy), buyOriginal = buy)
+        bought.item("Lemon")!!.sources.single().amount.shouldBeNull()
+        bought.substitutions.single().boughtOriginal shouldBe true
+    }
+
+    @Test
+    fun `an out staple the simulation covers loses its meal, but a stocked one stays as a restock`() {
+        fun withPaprika(stocked: Boolean) = kitchen {
+            val paprika = staple("Paprika")
+            val chili = ingredient("Chili powder")
+            if (stocked) stock(paprika, level = Level.OUT)
+            stock(chili, 50.0)
+            substitution(paprika, 1.0, "g", KitchenBuilder.Part(chili, 1.0, "g"))
+            planned(recipe("Rub") { line(paprika, 1.0, "g") }, on = today.plusDays(1))
+        }
+        val neverStocked = GroceryAutoItemBuilder.build(withPaprika(stocked = false))
+        neverStocked.items.shouldBeEmpty()
+        neverStocked.substitutions.single().ingredient.name shouldBe "Paprika"
+
+        val stocked = GroceryAutoItemBuilder.build(withPaprika(stocked = true))
+        val item = stocked.item("Paprika").shouldNotBeNull()
+        item.stapleLevel shouldBe Level.OUT
+        item.sources.shouldBeEmpty()
+        stocked.substitutions.single().mealId shouldBe 1
+    }
+
     // ---- Display ----
 
     @Test
