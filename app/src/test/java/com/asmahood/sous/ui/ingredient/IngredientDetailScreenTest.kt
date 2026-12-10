@@ -17,6 +17,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.catalog.IngredientUsage
 import com.asmahood.sous.data.catalog.RecipeRef
+import com.asmahood.sous.data.substitution.NamedAmount
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Protein
@@ -247,5 +248,126 @@ class IngredientDetailScreenTest {
         composeRule.onNodeWithText("Recipes", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("In stock", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("substitution", substring = true).assertDoesNotExist()
+    }
+
+    // ---- Substitutions ------------------------------------------------------------------
+
+    private val buttermilk = NamedAmount(1, "Buttermilk", 1.0, "cup")
+    private val milkRow = SubstitutionRow(
+        id = 7,
+        original = buttermilk,
+        parts = listOf(NamedAmount(2, "Milk", 1.0, "cup"), NamedAmount(3, "Lemon juice", 1.0, "tbsp")),
+        note = "baking only",
+        twoWay = false,
+        badge = SubstitutionBadge.BUILT_IN,
+    )
+    private val kefirRow = SubstitutionRow(
+        id = 8,
+        original = buttermilk,
+        parts = listOf(NamedAmount(4, "Kefir", 1.0, "cup")),
+        note = null,
+        twoWay = true,
+        badge = SubstitutionBadge.MINE,
+    )
+    private val milkLine = "1 cup buttermilk = 1 cup milk + 1 tbsp lemon juice"
+
+    private fun withSubstitutions(vararg rows: SubstitutionRow, hiddenSeeded: Int = 0) =
+        state.copy(substitutions = SubstitutionsSection(rows.toList(), hiddenSeeded))
+
+    @Test
+    fun `lists substitutions with their ratio, note, badge and two-way marker`() {
+        show(withSubstitutions(milkRow, kefirRow))
+        composeRule.onNodeWithText(text(R.string.ingredient_substitutions).uppercase()).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(milkLine).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("baking only").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.ingredient_substitution_built_in)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 cup buttermilk = 1 cup kefir").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.ingredient_substitution_mine)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(text(R.string.ingredient_substitution_two_way)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.ingredient_no_substitutions)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an ingredient without substitutions says so`() {
+        show(withSubstitutions())
+        composeRule.onNodeWithText(text(R.string.ingredient_no_substitutions)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `restore hidden shows the count and restores`() {
+        var restored = false
+        show(withSubstitutions(milkRow, hiddenSeeded = 3), actions = DetailActions(onRestoreHiddenSubstitutions = { restored = true }))
+        composeRule.onNodeWithText("Restore 3 hidden substitutions").performScrollTo().performClick()
+        assertTrue(restored)
+    }
+
+    @Test
+    fun `no restore button when nothing is hidden`() {
+        show(withSubstitutions(milkRow))
+        composeRule.onNodeWithText("Restore", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `delete from a row's menu`() {
+        var deleted: Long? = null
+        show(withSubstitutions(milkRow), actions = DetailActions(onDeleteSubstitution = { deleted = it }))
+        composeRule.onNodeWithContentDescription(context.getString(R.string.ingredient_substitution_more, milkLine))
+            .performScrollTo().performClick()
+        composeRule.onNodeWithText(text(R.string.ingredient_substitution_edit)).assertDoesNotExist()
+        composeRule.onNodeWithText(text(R.string.ingredient_substitution_delete)).performClick()
+        assertEquals(7L, deleted)
+    }
+
+    @Test
+    fun `add and edit show only when there's somewhere to go`() {
+        var added = false
+        var edited: Long? = null
+        show(
+            withSubstitutions(milkRow),
+            actions = DetailActions(onAddSubstitution = { added = true }, onEditSubstitution = { edited = it }),
+        )
+        composeRule.onNodeWithText(text(R.string.ingredient_add_substitution)).performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.ingredient_substitution_more, milkLine))
+            .performScrollTo().performClick()
+        composeRule.onNodeWithText(text(R.string.ingredient_substitution_edit)).performClick()
+        assertTrue(added)
+        assertEquals(7L, edited)
+    }
+
+    @Test
+    fun `no add button without a form to open`() {
+        show(withSubstitutions(milkRow))
+        composeRule.onNodeWithText(text(R.string.ingredient_add_substitution)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a delete offers undo in a snackbar`() {
+        var undone: Long? = null
+        show(
+            state.copy(substitutions = SubstitutionsSection(emptyList(), 0, pendingUndo = PendingUndo(token = 4, hidden = true))),
+            actions = DetailActions(onUndoDeleteSubstitution = { undone = it }),
+        )
+        composeRule.onNodeWithText(text(R.string.ingredient_msg_substitution_hidden)).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.action_undo)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(4L, undone)
+    }
+
+    @Test
+    fun `a substitution line formats amounts and names`() {
+        assertEquals(
+            "0.75 cup plain yogurt = 0.33 cup BBQ sauce",
+            substitutionLine(
+                NamedAmount(1, "Plain yogurt", 0.75, "cup"),
+                listOf(NamedAmount(2, "BBQ sauce", 1.0 / 3, "cup")),
+            ),
+        )
+        assertEquals(
+            "2 tbsp butter = 1.5 tbsp oil + 0.5 tbsp water",
+            substitutionLine(
+                NamedAmount(1, "Butter", 2.0, "tbsp"),
+                listOf(NamedAmount(2, "Oil", 1.5, "tbsp"), NamedAmount(3, "Water", 0.5, "tbsp")),
+            ),
+        )
     }
 }

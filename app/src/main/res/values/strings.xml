@@ -127,6 +127,27 @@
         <item quantity="other">Used in %d substitutions</item>
     </plurals>
     <string name="ingredient_msg_delete_failed">Couldn’t delete. Nothing was changed.</string>
+    <string name="ingredient_substitutions">Substitutions</string>
+    <string name="ingredient_no_substitutions">No substitutions yet</string>
+    <string name="ingredient_add_substitution">Add substitution</string>
+    <string name="ingredient_substitution_built_in">Built-in</string>
+    <string name="ingredient_substitution_mine">Mine</string>
+    <string name="ingredient_substitution_two_way">Works both ways</string>
+    <string name="ingredient_substitution_more">More options for %1$s</string>
+    <string name="ingredient_substitution_edit">Edit</string>
+    <string name="ingredient_substitution_delete">Delete</string>
+    <plurals name="ingredient_restore_hidden_substitutions">
+        <item quantity="one">Restore %d hidden substitution</item>
+        <item quantity="other">Restore %d hidden substitutions</item>
+    </plurals>
+    <string name="ingredient_msg_substitution_deleted">Substitution deleted</string>
+    <string name="ingredient_msg_substitution_hidden">Built-in substitution hidden</string>
+    <plurals name="ingredient_msg_substitutions_restored">
+        <item quantity="one">Restored %d substitution</item>
+        <item quantity="other">Restored %d substitutions</item>
+    </plurals>
+    <string name="ingredient_msg_substitution_undo_failed">Couldn’t put it back. An ingredient it uses may have been deleted.</string>
+    <string name="ingredient_msg_substitution_change_failed">Couldn’t change substitutions. Nothing was changed.</string>
     <string name="action_ok">OK</string>
     <string name="ingredient_discard_title">Discard changes?</string>
     <string name="ingredient_discard_body">Your changes to %1$s won’t be saved.</string>
