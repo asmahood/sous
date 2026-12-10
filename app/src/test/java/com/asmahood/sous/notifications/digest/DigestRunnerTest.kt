@@ -7,6 +7,7 @@ import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,5 +101,15 @@ class DigestRunnerTest {
         assertTrue(notifications.posted.isEmpty())
         assertEquals(null, store.state.value.lastRunDate)
         assertEquals(1, scheduler.reschedules)
+    }
+
+    @Test
+    fun `a run that times out still schedules the next digest`() = runTest {
+        // The kitchen never finishes computing, so the run is cut off like a receiver timeout.
+        assertEquals(null, withTimeoutOrNull(1_000) { runner.run() })
+
+        assertEquals(1, scheduler.reschedules)
+        // Not counted as today's run, so a later alarm that day can still post it.
+        assertEquals(null, store.state.value.lastRunDate)
     }
 }
