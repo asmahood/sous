@@ -305,7 +305,7 @@ private fun LazyListScope.ingredients(state: MarkCookedUiState.Loaded, actions: 
     if (state.reservedMeals.isNotEmpty()) {
         item(key = "reserved") { ReservedSummary(state.reservedMeals) }
     }
-    items(state.lines, key = { "line-${it.lineId}" }) { line ->
+    items(state.lines, key = { "line-${it.key}" }) { line ->
         DeductLine(line, onClick = { actions.onEditAmount(line.lineId) })
     }
 }
@@ -475,7 +475,7 @@ private fun Flag(text: String, container: Color, content: Color) {
 
 private fun LazyListScope.optional(lines: List<OptionalLineView>, actions: MarkCookedActions) {
     item(key = "optional-title") { SectionTitle(stringResource(R.string.cook_section_optional)) }
-    items(lines, key = { "optional-${it.line.lineId}" }) { optional ->
+    items(lines, key = { "optional-${it.line.key}" }) { optional ->
         val usedLabel = stringResource(R.string.cook_optional_used)
         DeductLine(
             optional.line,

@@ -99,6 +99,30 @@ class MarkCookedScreenTest {
     }
 
     @Test
+    fun `a line covered by a two-part substitute shows a row per part`() {
+        fun part(ingredientId: Long, name: String, amount: String) =
+            DeductLineView(4, name, "1 cup buttermilk", amount, false, emptyList(), null, ingredientId = ingredientId)
+        show(
+            state.copy(
+                lines = listOf(part(20, "Milk", "225 ml"), part(21, "Lemon juice", "15 ml")),
+                optional = listOf(
+                    OptionalLineView(part(22, "Yoghurt", "100 ml").copy(lineId = 5), used = false),
+                    OptionalLineView(part(23, "Water", "20 ml").copy(lineId = 5), used = false),
+                ),
+            ),
+        )
+        scrollTo("225 ml")
+        composeRule.onNodeWithText(string(R.string.cook_line_amount, "225 ml")).assertIsDisplayed()
+        scrollTo("15 ml")
+        composeRule.onNodeWithText(string(R.string.cook_line_amount, "15 ml")).assertIsDisplayed()
+        for (amount in listOf("100 ml", "20 ml")) {
+            val wouldUse = string(R.string.cook_optional_would_use, amount)
+            scrollTo(wouldUse)
+            composeRule.onNodeWithText(wouldUse).assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun `shows portions, the slot and the fridge and freezer split`() {
         show(state)
         composeRule.onNodeWithText("Stew").assertIsDisplayed()
