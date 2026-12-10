@@ -7,6 +7,7 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.rating.UnratedMeal
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
@@ -18,6 +19,7 @@ import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.kitchen.useByDisplay
 import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.mealName
+import com.asmahood.sous.ui.recipes.inSentence
 import java.time.LocalDate
 
 /** Which suggestions "What can I make" shows (#29 AC4). */
@@ -76,7 +78,12 @@ data class RecipeCard(
     /** The missing ingredients' names, in recipe order. */
     val missing: List<String>,
     val caveats: List<CardCaveat>,
+    /** The substitutes it uses, in recipe order (#30 AC2). */
+    val substitutes: List<CardSubstitute> = emptyList(),
 )
+
+/** "Use [use] instead of [insteadOf]": a substitute a card's recipe uses (#30 AC2). */
+data class CardSubstitute(val use: String, val insteadOf: String)
 
 /** Something that stands in the way of cooking a recipe tonight (#29 AC5). */
 sealed interface CardCaveat {
@@ -129,6 +136,16 @@ private fun ScoredRecipe.toCard(): RecipeCard {
                 is TonightCaveat.MarinadeWontFit -> CardCaveat.Marinade(caveat.marinateMinHours, caveat.hoursUntilDinner)
             }
         },
+        substitutes = match.lines
+            .mapNotNull { line ->
+                (line.status as? LineStatus.Substitute)?.let { substitute ->
+                    CardSubstitute(
+                        use = substitute.parts.joinToString(" + ") { it.ingredient.name.inSentence() },
+                        insteadOf = line.ingredient.name.inSentence(),
+                    )
+                }
+            }
+            .distinct(),
     )
 }
 

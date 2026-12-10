@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
@@ -533,6 +534,7 @@ private fun RecipeCardItem(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                SubstituteLine(card.substitutes)
                 card.caveats.forEach { CaveatLine(it) }
             }
             // An Almost recipe's two ways to get cooking (#33 AC1): add missing to the list, or plan it.
@@ -573,6 +575,17 @@ private fun cardDetails(card: RecipeCard): String? {
         }
     }
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+/** "Use onion instead of shallot", one per substitute, joined; nothing when there are none. */
+@Composable
+internal fun SubstituteLine(substitutes: List<CardSubstitute>, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    if (substitutes.isEmpty()) return
+    Text(
+        text = substitutes.map { stringResource(R.string.today_substitute, it.use, it.insteadOf) }.joinToString(" · "),
+        style = MaterialTheme.typography.bodySmall,
+        color = color,
+    )
 }
 
 @Composable
@@ -669,8 +682,15 @@ private val Bucket.emptyText: Int
         Bucket.NEEDS_SHOPPING -> R.string.today_empty_needs_shopping
     }
 
-private fun previewCard(id: Long, name: String, bucket: Bucket, minutes: Int?, missing: List<String> = emptyList(), caveats: List<CardCaveat> = emptyList()) =
-    RecipeCard(id, name, photoPath = null, totalMinutes = minutes, bucket = bucket, missing = missing, caveats = caveats)
+private fun previewCard(
+    id: Long,
+    name: String,
+    bucket: Bucket,
+    minutes: Int?,
+    missing: List<String> = emptyList(),
+    caveats: List<CardCaveat> = emptyList(),
+    substitutes: List<CardSubstitute> = emptyList(),
+) = RecipeCard(id, name, photoPath = null, totalMinutes = minutes, bucket = bucket, missing = missing, caveats = caveats, substitutes = substitutes)
 
 private val previewState = TodayUiState.Loaded(
     portions = 4,
@@ -680,7 +700,11 @@ private val previewState = TodayUiState.Loaded(
             Bucket.READY,
             listOf(
                 previewCard(1, "Garlic chicken thighs", Bucket.READY, 45, caveats = listOf(CardCaveat.Thaw(listOf("chicken thighs")))),
-                previewCard(2, "Teriyaki salmon", Bucket.READY, 30, caveats = listOf(CardCaveat.Marinade(4.0, 2.25))),
+                previewCard(
+                    2, "Teriyaki salmon", Bucket.READY, 30,
+                    caveats = listOf(CardCaveat.Marinade(4.0, 2.25)),
+                    substitutes = listOf(CardSubstitute("honey", "mirin")),
+                ),
             ),
             total = 2,
             expanded = false,

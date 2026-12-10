@@ -22,6 +22,9 @@ import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.model.Substitution
+import com.asmahood.sous.engine.model.SubstitutionPart
+import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
@@ -56,6 +59,38 @@ class TonightCardTest {
     private val meals = mutableListOf<Meal>()
     private val dishes = mutableListOf<MealDish>()
     private val slots = mutableListOf<PlanSlot>()
+    private val substitutions = mutableListOf<Substitution>()
+    private val substitutionParts = mutableListOf<SubstitutionPart>()
+
+    @Test
+    fun `a missing ingredient a substitute covers isn't missing, and the card says what's used instead`() {
+        // Lemon by parsley, gram for gram; salt by pepper (a staple's line is checked by level).
+        recipe(10, "Lemon chicken", 2, line(chicken, 400.0), line(lemon, 20.0), line(salt, null))
+        stock(chicken, 500.0)
+        stock(parsley, 50.0)
+        stock(pepper, 50.0)
+        level(salt, Level.OUT)
+        substitute(1, lemon, 10.0, parsley to 10.0)
+        substitute(2, salt, 1.0, pepper to 1.0)
+        cookMeal(1, MealType.DINNER, portions = 2)
+
+        val card = card(beforeDinner = false) as TonightCard.Cook
+        assertEquals(emptyList<String>(), card.missing)
+        assertEquals(Bucket.READY, card.bucket)
+        assertEquals(listOf(CardSubstitute("parsley", "lemon"), CardSubstitute("pepper", "salt")), card.substitutes)
+    }
+
+    @Test
+    fun `with no substitute in stock the card names none`() {
+        recipe(10, "Lemon chicken", 2, line(chicken, 400.0), line(lemon, 20.0))
+        stock(chicken, 500.0)
+        substitute(1, lemon, 10.0, parsley to 10.0)
+        cookMeal(1, MealType.DINNER, portions = 2)
+
+        val card = card(beforeDinner = false) as TonightCard.Cook
+        assertEquals(listOf("Lemon"), card.missing)
+        assertEquals(emptyList<CardSubstitute>(), card.substitutes)
+    }
 
     @Test
     fun `nothing planned today is no card`() {
@@ -268,6 +303,8 @@ class TonightCardTest {
             meals = meals.toList(),
             mealDishes = dishes.toList(),
             planSlots = slots.toList(),
+            substitutions = substitutions.toList(),
+            substitutionParts = substitutionParts.toList(),
         )
         val kitchen = KitchenState(snapshot, PlanSimulator.simulate(snapshot), 2, emptyList(), emptyMap())
         val entries = slots.sortedWith(compareBy({ it.date }, { it.mealType.ordinal })).map { slot ->
@@ -297,6 +334,13 @@ class TonightCardTest {
                 id = id * 100 + i, recipeId = id, position = i, originalText = l.ingredient.name,
                 ingredientId = l.ingredient.id, amount = l.amount, unit = l.amount?.let { "g" }, optional = l.optional,
             )
+        }
+    }
+
+    private fun substitute(id: Long, of: Ingredient, grams: Double, vararg parts: Pair<Ingredient, Double>) {
+        substitutions += Substitution(id = id, ingredientId = of.id, originalAmount = grams, originalUnit = "g", source = SubstitutionSource.USER)
+        parts.forEach { (ingredient, amount) ->
+            substitutionParts += SubstitutionPart(substitutionParts.size + 1L, id, ingredient.id, amount, "g")
         }
     }
 

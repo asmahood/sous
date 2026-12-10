@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -35,6 +40,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -42,11 +49,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -61,6 +70,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -140,6 +150,7 @@ fun RecipeDetailScreen(
                         RecipeMenuAction.DUPLICATE -> R.string.recipe_msg_duplicate_failed
                         RecipeMenuAction.DELETE -> R.string.recipe_msg_delete_failed
                         RecipeMenuAction.ADD_TO_LIST -> R.string.grocery_add_failed
+                        RecipeMenuAction.SUBSTITUTE -> R.string.recipe_substitute_failed
                     }
                     launch { snackbarHostState.showSnackbar(resources.getString(message)) }
                 }
@@ -178,6 +189,8 @@ fun RecipeDetailScreen(
             onAddToPlan = onAddToPlan,
             onAddMissingToList = viewModel::onAddMissingToList,
             onAddLineToList = viewModel::onAddLineToList,
+            onSwitchSubstitute = viewModel::onSwitchSubstitute,
+            onUseSubstitute = viewModel::onUseSubstitute,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -204,6 +217,10 @@ internal data class RecipeDetailActions(
     val onAddMissingToList: () -> Unit = {},
     /** A line's add to list: the line's index. */
     val onAddLineToList: (Int) -> Unit = {},
+    /** The substitute sheet's choice: the line's id and the substitution's, null for the original. */
+    val onSwitchSubstitute: (Long, Long?) -> Unit = { _, _ -> },
+    /** A line using the original by choice goes back to a substitute: the line's id. */
+    val onUseSubstitute: (Long) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -350,6 +367,16 @@ private fun RecipeDetailContent(
     modifier: Modifier = Modifier,
 ) {
     var showAllCooks by rememberSaveable(recipe.id) { mutableStateOf(false) }
+    // The line whose substitute sheet is open.
+    var switching by rememberSaveable(recipe.id) { mutableStateOf<Long?>(null) }
+    val switchingLine = recipe.lines.firstOrNull { it.lineId == switching }
+    switchingLine?.substitute?.let { choices ->
+        SubstituteSheet(
+            choices = choices,
+            onChoose = { substitutionId -> actions.onSwitchSubstitute(switchingLine.lineId, substitutionId) },
+            onDismiss = { switching = null },
+        )
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         // Room under the last row for the Cooked it button.
@@ -378,7 +405,13 @@ private fun RecipeDetailContent(
         }
         item(key = "ingredients") { SectionTitle(stringResource(R.string.recipe_detail_ingredients)) }
         itemsIndexed(recipe.lines, key = { index, _ -> "line$index" }) { index, line ->
-            IngredientLine(line, recipe.today, onAddToList = { actions.onAddLineToList(index) })
+            IngredientLine(
+                line,
+                recipe.today,
+                onAddToList = { actions.onAddLineToList(index) },
+                onSwitch = { switching = line.lineId },
+                onUseSubstitute = { actions.onUseSubstitute(line.lineId) },
+            )
         }
         if (recipe.steps.isNotEmpty()) {
             item(key = "steps") { SectionTitle(stringResource(R.string.recipe_detail_steps)) }
@@ -725,9 +758,15 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun IngredientLine(line: DetailLine, today: LocalDate, onAddToList: () -> Unit) {
+private fun IngredientLine(
+    line: DetailLine,
+    today: LocalDate,
+    onAddToList: () -> Unit,
+    onSwitch: () -> Unit = {},
+    onUseSubstitute: () -> Unit = {},
+) {
     Row(verticalAlignment = Alignment.Top) {
-        IngredientLineText(line, today, Modifier.weight(1f))
+        IngredientLineText(line, today, Modifier.weight(1f), onSwitch, onUseSubstitute)
         IconButton(onClick = onAddToList) {
             Icon(
                 painterResource(R.drawable.ic_playlist_add),
@@ -739,7 +778,13 @@ private fun IngredientLine(line: DetailLine, today: LocalDate, onAddToList: () -
 }
 
 @Composable
-private fun IngredientLineText(line: DetailLine, today: LocalDate, modifier: Modifier) {
+private fun IngredientLineText(
+    line: DetailLine,
+    today: LocalDate,
+    modifier: Modifier,
+    onSwitch: () -> Unit = {},
+    onUseSubstitute: () -> Unit = {},
+) {
     val (statusText, tone) = statusOf(line.status)
     val color = if (line.optional) MaterialTheme.colorScheme.onSurfaceVariant else tone.color()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -753,7 +798,28 @@ private fun IngredientLineText(line: DetailLine, today: LocalDate, modifier: Mod
             )
             Spacer(Modifier.width(4.dp))
             val label = if (line.optional) stringResource(R.string.recipe_status_optional, statusText) else statusText
-            Text(label, style = MaterialTheme.typography.labelLarge, color = color)
+            Text(label, style = MaterialTheme.typography.labelLarge, color = color, modifier = Modifier.weight(1f, fill = false))
+            if (line.substitute != null && !line.substitute.originalChosen) {
+                TextButton(onClick = onSwitch, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(stringResource(R.string.recipe_substitute_switch))
+                }
+            }
+        }
+        (line.status as? LineStatusView.Substitute)?.option?.note?.let { note ->
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (line.substitute?.originalChosen == true) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.recipe_substitute_available, line.substitute.options.first().names),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                TextButton(onClick = onUseSubstitute, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(stringResource(R.string.recipe_substitute_use))
+                }
+            }
         }
         if (line.needsThaw) {
             Text(stringResource(R.string.recipe_status_thaw), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -800,6 +866,80 @@ private fun statusOf(status: LineStatusView): Pair<String, Tone> = when (status)
     }
     is LineStatusView.Present ->
         stringResource(if (status.toTaste) R.string.recipe_status_in_stock else R.string.recipe_status_have_some) to Tone.Good
+    is LineStatusView.Substitute -> substituteText(status.option) to Tone.Good
+}
+
+/** "Use onion instead · 1 onion", or without the amounts when the line has none. */
+@Composable
+private fun substituteText(option: SubstituteOptionView): String {
+    val use = stringResource(R.string.recipe_status_substitute, option.names)
+    return option.amounts?.let { "$use · $it" } ?: use
+}
+
+/**
+ * The substitute sheet (#30 AC3): the substitutes in stock and the original, the one in use
+ * selected. Choosing one applies it and closes the sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SubstituteSheet(choices: SubstituteChoices, onChoose: (Long?) -> Unit, onDismiss: () -> Unit) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val choose: (Long?) -> Unit = { id ->
+        onChoose(id)
+        scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 16.dp)
+                .selectableGroup(),
+        ) {
+            Text(
+                stringResource(R.string.recipe_substitute_sheet_title, choices.original),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
+            )
+            choices.options.forEach { option ->
+                SubstituteRow(
+                    selected = choices.selected == option.substitutionId,
+                    title = stringResource(R.string.recipe_status_substitute, option.names),
+                    details = listOfNotNull(option.amounts, option.note),
+                    onClick = { choose(option.substitutionId) },
+                )
+            }
+            SubstituteRow(
+                selected = choices.selected == null,
+                title = stringResource(R.string.recipe_substitute_original, choices.original),
+                details = listOf(statusOf(choices.originalStatus).first),
+                onClick = { choose(null) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubstituteRow(selected: Boolean, title: String, details: List<String>, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(16.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            details.forEach {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 @Composable
@@ -847,10 +987,10 @@ internal val previewRecipe = RecipeDetailView(
     ),
     notes = listOf(NoteView("Less salt next time.", previewDay.minusDays(9))),
     lines = listOf(
-        DetailLine("800 g chicken thighs, diced", "Chicken thigh", LineStatusView.Short("300 g", "800 g"), false, true, emptyList()),
-        DetailLine("4 cloves garlic, minced", "Garlic", LineStatusView.InStock, false, false, listOf(ReservedView("2 cloves", previewDay.plusDays(3), MealType.DINNER))),
-        DetailLine("salt to taste", "Salt", LineStatusView.Staple(Level.LOW), false, false, emptyList()),
-        DetailLine("1 bunch parsley (optional)", "Parsley", LineStatusView.Missing, true, false, emptyList()),
+        DetailLine(1, "800 g chicken thighs, diced", "Chicken thigh", LineStatusView.Short("300 g", "800 g"), false, true, emptyList()),
+        DetailLine(2, "4 cloves garlic, minced", "Garlic", LineStatusView.InStock, false, false, listOf(ReservedView("2 cloves", previewDay.plusDays(3), MealType.DINNER))),
+        DetailLine(3, "salt to taste", "Salt", LineStatusView.Staple(Level.LOW), false, false, emptyList()),
+        DetailLine(4, "1 bunch parsley (optional)", "Parsley", LineStatusView.Missing, true, false, emptyList()),
     ),
     steps = listOf("Brown the chicken.", "Add the garlic and cook through."),
     today = previewDay,

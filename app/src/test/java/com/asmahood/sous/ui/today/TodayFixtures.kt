@@ -61,7 +61,8 @@ class FakeDayRollover : DayRollover {
 /** A [KitchenStateRepository] whose state the test sets. */
 class FakeKitchenStateRepository : KitchenStateRepository {
     override val state = MutableStateFlow<KitchenState?>(null)
-    override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?): Flow<RecipeMatch?> = emptyFlow()
+    override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?, chosen: Map<Long, Long?>): Flow<RecipeMatch?> =
+        emptyFlow()
 }
 
 private val NOW: Instant = Instant.parse("2026-12-02T12:00:00Z")

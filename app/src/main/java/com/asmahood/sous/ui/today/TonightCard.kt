@@ -18,6 +18,7 @@ import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.ui.plan.SessionRef
 import com.asmahood.sous.ui.plan.mealName
 import com.asmahood.sous.ui.plan.thawNamesOf
+import com.asmahood.sous.ui.recipes.inSentence
 import java.time.LocalDate
 
 /**
@@ -47,6 +48,8 @@ sealed interface TonightCard {
         val bucket: Bucket,
         val missing: List<String>,
         val thaw: List<String>,
+        /** The substitutes the plan uses for it (#30 AC2), in line order. */
+        val substitutes: List<CardSubstitute> = emptyList(),
     ) : TonightCard
 
     /** [portions] of meal [mealId]'s leftovers are eaten here; it was cooked at [from]. */
@@ -93,6 +96,7 @@ private fun PlanEntry.toTonightCard(kitchen: KitchenState): TonightCard? {
                 bucket = Matcher.bucketOf(missing.size),
                 missing = missing.map { it.name },
                 thaw = kitchen.thawNamesOf(mealId),
+                substitutes = plannedSubstitutes(kitchen, mealId),
             )
         }
         SlotKind.LEFTOVERS -> {
@@ -122,8 +126,9 @@ private fun openRecipeId(dishes: List<MealDish>): Long? =
  * ([Matcher]) but against the stock the plan reserves for this meal: an exact ingredient whose
  * shortfall leaves less than [Matcher.SLIGHTLY_SHORT_FRACTION] of what it needs, a staple that's
  * OUT (the plan never reserves staples), and a "to taste" or unconverted line with no stock left
- * for it. Required lines only; distinct, in dish then recipe order. A rub or marinade with a
- * made-ahead batch good on the meal's day ([MadeAhead]) misses nothing.
+ * for it, unless a substitute covers it (#30: covered lines count as present; a covered exact line
+ * is no longer a shortfall). Required lines only; distinct, in dish then recipe order. A rub or
+ * marinade with a made-ahead batch good on the meal's day ([MadeAhead]) misses nothing.
  */
 internal fun plannedMissing(kitchen: KitchenState, mealId: Long, dishes: List<MealDish>): List<Ingredient> {
     val snapshot = kitchen.snapshot
@@ -137,6 +142,7 @@ internal fun plannedMissing(kitchen: KitchenState, mealId: Long, dishes: List<Me
         }
         .keys
     val reservedHere = simulation.reservationsFor(mealId).map { it.ingredientId }.toSet()
+    val covered = simulation.coversOf(mealId).map { it.ingredientId }.toSet()
     val date = snapshot.cookSlotOf(mealId)?.date ?: snapshot.today
     // Every dish, rubs and marinades too, as the plan reserves for them all; but not a rub or
     // marinade with a made-ahead batch, which stands in for its lines as in the plan.
@@ -148,14 +154,31 @@ internal fun plannedMissing(kitchen: KitchenState, mealId: Long, dishes: List<Me
         .filter { line ->
             val ingredient = line.ingredient
             when {
-                ingredient.trackingMode == TrackingMode.LEVEL -> stapleOut(kitchen, ingredient)
+                ingredient.trackingMode == TrackingMode.LEVEL -> ingredient.id !in covered && stapleOut(kitchen, ingredient)
                 line.amount is LineAmount.Base -> ingredient.id in short
-                else -> ingredient.id !in reservedHere && simulation.availableNow(ingredient.id).amount <= EPSILON
+                else -> ingredient.id !in covered && ingredient.id !in reservedHere && simulation.availableNow(ingredient.id).amount <= EPSILON
             }
         }
         .map { it.ingredient }
         .distinctBy { it.id }
         .toList()
+}
+
+/**
+ * The substitutes the plan uses for planned meal [mealId] (#30 AC2): "Use onion instead of shallot"
+ * per covered ingredient, in line order. A need the user chose to buy the original for is still
+ * short of it, so it isn't listed.
+ */
+internal fun plannedSubstitutes(kitchen: KitchenState, mealId: Long): List<CardSubstitute> {
+    val snapshot = kitchen.snapshot
+    val short = kitchen.simulation.shortfallsOf(mealId).filter { it.missing > EPSILON }.map { it.ingredientId }.toSet()
+    return kitchen.simulation.coversOf(mealId)
+        .filter { it.ingredientId !in short }
+        .mapNotNull { cover ->
+            val original = snapshot.ingredient(cover.ingredientId) ?: return@mapNotNull null
+            val parts = cover.substituteIds.mapNotNull { snapshot.ingredient(it)?.name?.inSentence() }
+            if (parts.isEmpty()) null else CardSubstitute(parts.joinToString(" + "), original.name.inSentence())
+        }
 }
 
 /** True when the staple has no unexpired level batch above OUT, as [Matcher] reads its level. */
