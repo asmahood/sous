@@ -92,6 +92,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.cook.shortDayText
+import com.asmahood.sous.ui.history.usedSubstituteText
 import com.asmahood.sous.ui.plan.MealAdded
 import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.messageText
@@ -118,8 +119,11 @@ fun RecipeDetailScreen(
     modifier: Modifier = Modifier,
     /** Opens History filtered to the recipe [Long]. */
     onOpenHistory: (Long) -> Unit = {},
-    /** Cooked it: the Mark as cooked review of recipe [Long] at the chosen portions [Int]. */
-    onCookedIt: (Long, Int) -> Unit = { _, _ -> },
+    /**
+     * Cooked it: the Mark as cooked review of recipe [Long] at the chosen portions [Int], starting
+     * with the substitutes chosen here off the plan (line id to substitution id, null the original).
+     */
+    onCookedIt: (Long, Int, Map<Long, Long?>) -> Unit = { _, _, _ -> },
     /** Add to plan: the day and slot picker for recipe [Long]. */
     onAddToPlan: (Long) -> Unit = {},
     viewModel: RecipeDetailViewModel = hiltViewModel(),
@@ -210,7 +214,7 @@ internal data class RecipeDetailActions(
     /** "See all in History": History filtered to this recipe. */
     val onOpenHistory: (Long) -> Unit = {},
     /** Cooked it: the review of this recipe at these portions. */
-    val onCookedIt: (Long, Int) -> Unit = { _, _ -> },
+    val onCookedIt: (Long, Int, Map<Long, Long?>) -> Unit = { _, _, _ -> },
     /** Add to plan: the day and slot picker for this recipe. */
     val onAddToPlan: (Long) -> Unit = {},
     /** An Almost recipe's Add missing to list. */
@@ -242,7 +246,7 @@ internal fun RecipeDetailScreen(
         floatingActionButton = {
             if (loaded != null && !loaded.busy) {
                 // The content overload: the icon-and-text one hides its label from accessibility.
-                ExtendedFloatingActionButton(onClick = { actions.onCookedIt(loaded.recipe.id, loaded.portions) }) {
+                ExtendedFloatingActionButton(onClick = { actions.onCookedIt(loaded.recipe.id, loaded.portions, loaded.substitutes) }) {
                     Icon(painterResource(R.drawable.ic_check), contentDescription = null)
                     Text(stringResource(R.string.recipe_action_cooked_it), modifier = Modifier.padding(start = 12.dp))
                 }
@@ -494,6 +498,9 @@ private fun CookEntry(entry: CookEntryView) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            entry.substitutions.forEach { used ->
+                Text(usedSubstituteText(used), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         entry.rating?.let { rating ->
@@ -882,7 +889,7 @@ private fun substituteText(option: SubstituteOptionView): String {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SubstituteSheet(choices: SubstituteChoices, onChoose: (Long?) -> Unit, onDismiss: () -> Unit) {
+internal fun SubstituteSheet(choices: SubstituteChoices, onChoose: (Long?) -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val choose: (Long?) -> Unit = { id ->

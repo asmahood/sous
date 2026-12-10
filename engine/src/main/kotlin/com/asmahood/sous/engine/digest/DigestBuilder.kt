@@ -27,7 +27,8 @@ import java.time.LocalDate
  * - **Thaw**: what tomorrow's planned meals can only get from the freezer. For a cooked meal, the
  *   freezer batches the plan reserves for it ([PlanSimulator] draws on the freezer only once the
  *   unfrozen stock runs out). For a leftovers slot, the frozen leftovers of its meal it needs once
- *   the unfrozen ones are used, with today's leftovers slots served first.
+ *   the unfrozen ones are used, with today's leftovers slots served first. And a rub or marinade's
+ *   made-ahead batch the meal uses from the freezer ([PlanSimulation.frozenMadeAhead], #253).
  *
  * Deterministic: everything comes from the snapshot, in a fixed order.
  */
@@ -100,7 +101,8 @@ object DigestBuilder {
 
     private fun thaw(kitchen: KitchenSnapshot, simulation: PlanSimulation): List<DigestThaw> {
         val tomorrow = kitchen.today.plusDays(1)
-        val thaws = ingredientThaws(kitchen, simulation, tomorrow) + leftoverThaws(kitchen, tomorrow)
+        val thaws = ingredientThaws(kitchen, simulation, tomorrow) + preparedThaws(kitchen, simulation, tomorrow) +
+            leftoverThaws(kitchen, tomorrow)
         // Stable: within a slot, keeps reservation or allocation order.
         return thaws.sortedWith(compareBy({ it.forMeal.mealType.ordinal }, { it.forMeal.mealId }))
     }
@@ -123,6 +125,19 @@ object DigestBuilder {
                         amount = reservation.amount,
                         baseUnit = ingredient.baseUnit,
                     )
+                }
+            }
+    }
+
+    private fun preparedThaws(kitchen: KitchenSnapshot, simulation: PlanSimulation, tomorrow: LocalDate): List<DigestThaw> {
+        val itemsById = kitchen.inventory.associateBy { it.id }
+        return kitchen.plannedCookMeals(from = tomorrow)
+            .filter { it.slot.date == tomorrow }
+            .flatMap { planned ->
+                val forMeal = digestMeal(kitchen, planned.slot, planned.meal.id)
+                simulation.frozenMadeAheadOf(planned.meal.id).mapNotNull { use ->
+                    val batch = itemsById[use.batchId] ?: return@mapNotNull null
+                    DigestThaw.Prepared(itemId = batch.id, name = batch.name!!, forMeal = forMeal, recipeId = use.recipeId)
                 }
             }
     }

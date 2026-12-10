@@ -363,9 +363,9 @@ fun SousNavHost(
                             navController.navigate(History(recipeId = id))
                         }
                     },
-                    onCookedIt = { id, portions ->
+                    onCookedIt = { id, portions, substitutes ->
                         if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                            navController.openMarkCooked(id, portions)
+                            navController.openMarkCooked(id, portions, substitutes)
                         }
                     },
                     onAddToPlan = { id -> if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openAddToPlan(id) },
@@ -623,10 +623,12 @@ internal fun NavHostController.openRecipe(recipeId: Long) {
 
 /**
  * Opens the Mark as cooked review of recipe [recipeId] at [portions] over the current screen
- * (recipe detail, Today). Confirming or closing it returns there; the shell offers the undo.
+ * (recipe detail, Today), starting with the [substitutes] chosen on the recipe view. Confirming or
+ * closing it returns there; the shell offers the undo.
  */
-internal fun NavHostController.openMarkCooked(recipeId: Long, portions: Int) {
-    navigate(MarkCooked(recipeId = recipeId, portions = portions))
+internal fun NavHostController.openMarkCooked(recipeId: Long, portions: Int, substitutes: Map<Long, Long?> = emptyMap()) {
+    val encoded = substitutes.takeIf { it.isNotEmpty() }?.let { RecipeDetailViewModel.encodeChosen(it) }
+    navigate(MarkCooked(recipeId = recipeId, portions = portions, substitutes = encoded))
 }
 
 /**

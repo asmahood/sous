@@ -60,7 +60,20 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
 }
 
 /**
+ * Version 4 adds `plan_slot_portions`, the portions override of an empty lunch or dinner slot
+ * (#39). Additive only: it creates the table and touches no existing row.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `plan_slot_portions` (`date` INTEGER NOT NULL, `meal_type` TEXT NOT NULL, " +
+                "`portions` INTEGER NOT NULL, PRIMARY KEY(`date`, `meal_type`))",
+        )
+    }
+}
+
+/**
  * Every migration, oldest first, one per version step. A schema change adds its step here; see
  * "Changing the schema" on `SousDatabase`.
  */
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)

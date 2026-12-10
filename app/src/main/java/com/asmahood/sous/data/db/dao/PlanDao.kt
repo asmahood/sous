@@ -5,10 +5,12 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
+import com.asmahood.sous.data.db.entity.PlanSlotPortionsEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.relation.PlanSlotWithMeal
 import com.asmahood.sous.engine.model.MealType
@@ -62,11 +64,45 @@ interface PlanDao {
     )
     fun observeMissedCookSlots(before: LocalDate): Flow<List<PlanSlotWithMeal>>
 
-    @Insert
-    suspend fun insertSlot(slot: PlanSlotEntity)
+    /**
+     * Fills an empty slot. A [slot] without portions takes the empty slot's portions override; the
+     * override row goes either way, so a filled slot's portions are only ever on its row.
+     */
+    @Transaction
+    suspend fun insertSlot(slot: PlanSlotEntity) {
+        insertSlotRow(withOverride(slot))
+        deleteSlotPortions(slot.date, slot.mealType)
+    }
+
+    /** [insertSlot] for each of [slots]. */
+    @Transaction
+    suspend fun insertSlots(slots: List<PlanSlotEntity>) {
+        insertSlotRows(slots.map { withOverride(it) })
+        slots.forEach { deleteSlotPortions(it.date, it.mealType) }
+    }
+
+    @Update
+    suspend fun updateSlot(slot: PlanSlotEntity)
 
     @Insert
-    suspend fun insertSlots(slots: List<PlanSlotEntity>)
+    suspend fun insertSlotRow(slot: PlanSlotEntity)
+
+    @Insert
+    suspend fun insertSlotRows(slots: List<PlanSlotEntity>)
+
+    /** The portions override of the slot at [mealType] on [date], if it is empty and has one. */
+    @Query("SELECT * FROM plan_slot_portions WHERE date = :date AND meal_type = :mealType")
+    suspend fun getSlotPortions(date: LocalDate, mealType: MealType): PlanSlotPortionsEntity?
+
+    @Upsert
+    suspend fun upsertSlotPortions(override: PlanSlotPortionsEntity)
+
+    @Query("DELETE FROM plan_slot_portions WHERE date = :date AND meal_type = :mealType")
+    suspend fun deleteSlotPortions(date: LocalDate, mealType: MealType): Int
+
+    /** Overrides of empty slots from [from] on, for the plan's leftover suggestions. */
+    @Query("SELECT * FROM plan_slot_portions WHERE date >= :from")
+    suspend fun getSlotPortionsFrom(from: LocalDate): List<PlanSlotPortionsEntity>
 
     /** Deletes the slot at [mealType] on [date], whatever it holds; returns the rows deleted (0 or 1). */
     @Query("DELETE FROM plan_slot WHERE date = :date AND meal_type = :mealType")
@@ -124,3 +160,7 @@ interface PlanDao {
     @Query("SELECT * FROM recipe WHERE id IN (:ids)")
     suspend fun getRecipes(ids: Collection<Long>): List<RecipeEntity>
 }
+
+/** [slot], taking the empty slot's portions override when it sets no portions itself. */
+private suspend fun PlanDao.withOverride(slot: PlanSlotEntity): PlanSlotEntity =
+    if (slot.portions != null) slot else slot.copy(portions = getSlotPortions(slot.date, slot.mealType)?.portions)

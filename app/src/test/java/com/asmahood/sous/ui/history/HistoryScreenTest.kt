@@ -124,6 +124,13 @@ class HistoryScreenTest {
     }
 
     @Test
+    fun `a cook says which substitutes it used`() {
+        show(loaded(entries = listOf(dinner.copy(substitutions = listOf(UsedSubstituteView("onion", "shallot"), UsedSubstituteView("milk + lemon juice", "buttermilk"))))))
+        composeRule.onNodeWithText("Used onion for shallot").assertIsDisplayed()
+        composeRule.onNodeWithText("Used milk + lemon juice for buttermilk").assertIsDisplayed()
+    }
+
+    @Test
     fun `rating an unrated dish, changing a rating and clearing it`() {
         show(loaded())
 

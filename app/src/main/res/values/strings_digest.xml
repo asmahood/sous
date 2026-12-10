@@ -25,7 +25,7 @@
     <string name="digest_meal_lunch">lunch</string>
 
     <string name="digest_prompt_title">Daily digest</string>
-    <string name="digest_prompt_body">Each day at %1$s, Sous can tell you what’s for dinner, what to use soon and what to thaw for tomorrow.</string>
+    <string name="digest_prompt_body">Each day at %1$s, Sous can tell you what’s for dinner, what to use soon, what to thaw for tomorrow and when to start a marinade.</string>
     <string name="digest_prompt_not_now">Not now</string>
     <string name="digest_prompt_allow">Allow notifications</string>
 

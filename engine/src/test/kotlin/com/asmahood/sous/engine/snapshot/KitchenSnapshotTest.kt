@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.SlotPortions
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.engine.substitution.SubstituteChoice
@@ -55,6 +56,29 @@ class KitchenSnapshotTest {
         k.portionsFor(today.plusDays(1), MealType.DINNER) shouldBe 4
         k.portionsFor(today.plusDays(2), MealType.LUNCH) shouldBe 1
         k.portionsFor(today.plusDays(9), MealType.LUNCH) shouldBe 1
+    }
+
+    @Test
+    fun `an empty slot's override sets its portions, a filled slot's own portions win`() {
+        lateinit var dish: Recipe
+        val base = kitchen {
+            settings { copy(dinnerPortions = 4, lunchPortions = 1) }
+            dish = recipe("Soup")
+            planned(dish, on = today, MealType.DINNER, portions = 6)
+            planned(dish, on = today.plusDays(1), MealType.DINNER)
+        }
+        val k = base.copy(
+            slotPortionOverrides = listOf(
+                SlotPortions(base.today, MealType.DINNER, 3),
+                SlotPortions(base.today.plusDays(1), MealType.DINNER, 5),
+                SlotPortions(base.today.plusDays(2), MealType.LUNCH, 2),
+            ),
+        )
+        k.portionsFor(k.today, MealType.DINNER) shouldBe 6
+        // A filled slot without portions eats the default, not a stray override.
+        k.portionsFor(k.today.plusDays(1), MealType.DINNER) shouldBe 4
+        k.portionsFor(k.today.plusDays(2), MealType.LUNCH) shouldBe 2
+        k.portionsFor(k.today.plusDays(2), MealType.DINNER) shouldBe 4
     }
 
     // ---- Catalog and recipe lines ----

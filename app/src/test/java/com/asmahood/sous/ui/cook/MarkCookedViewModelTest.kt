@@ -13,7 +13,16 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.engine.model.MealSubstitution
+import com.asmahood.sous.ui.cook.CookFixtures.BY_LEEK
+import com.asmahood.sous.ui.cook.CookFixtures.BY_ONION
 import com.asmahood.sous.ui.cook.CookFixtures.CHICKEN_LINE
+import com.asmahood.sous.ui.cook.CookFixtures.LEEK
+import com.asmahood.sous.ui.cook.CookFixtures.ONION
+import com.asmahood.sous.ui.cook.CookFixtures.PEPPER_LINE
+import com.asmahood.sous.ui.cook.CookFixtures.SHALLOT
+import com.asmahood.sous.ui.cook.CookFixtures.SHALLOT_LINE
+import com.asmahood.sous.ui.cook.CookFixtures.SOUP
 import com.asmahood.sous.ui.cook.CookFixtures.RUB
 import com.asmahood.sous.ui.cook.CookFixtures.SALT
 import com.asmahood.sous.ui.cook.CookFixtures.SALT_BATCH_A
@@ -23,6 +32,7 @@ import com.asmahood.sous.ui.cook.CookFixtures.STEW
 import com.asmahood.sous.ui.cook.CookFixtures.TODAY
 import com.asmahood.sous.ui.cook.CookFixtures.TOMATO_LINE
 import com.asmahood.sous.ui.navigation.MarkCooked
+import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -60,6 +70,7 @@ class MarkCookedViewModelTest {
                     route.recipeId?.let { "recipeId" to it },
                     route.portions?.let { "portions" to it },
                     route.mealId?.let { "mealId" to it },
+                    route.substitutes?.let { "substitutes" to it },
                 ).toMap(),
             ),
             kitchen,
@@ -127,7 +138,7 @@ class MarkCookedViewModelTest {
         assertEquals(Location.PANTRY, tomato.allocations.single().location)
         assertEquals("3", tomato.short)
         assertTrue(loaded.hasShortfall)
-        assertEquals(listOf(NotDeductedView("pepper, to taste", toTaste = true)), loaded.notDeducted.map { it.copy(text = it.text.lowercase()) })
+        assertEquals(listOf(NotDeductedView("pepper, to taste", toTaste = true, lineId = PEPPER_LINE)), loaded.notDeducted.map { it.copy(text = it.text.lowercase()) })
     }
 
     @Test
@@ -435,5 +446,123 @@ class MarkCookedViewModelTest {
         viewModel.onConfirm()
         kitchen.state.value = CookFixtures.state(recipes = emptyList())
         assertEquals(before.lines, (viewModel.uiState.value as MarkCookedUiState.Loaded).lines)
+    }
+
+    // ---- Substitutes (#30) ----
+
+    private val soup = MarkCooked(recipeId = SOUP, portions = 2)
+
+    @Test
+    fun `a line a substitute covers deducts it, says what it stands in for, and offers the others`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel(route = soup).loaded
+        val shallot = loaded.line(SHALLOT_LINE)
+        assertEquals(ONION, shallot.ingredientId)
+        assertEquals("Onion", shallot.name)
+        assertEquals("shallot", shallot.substituteFor)
+        assertEquals("Cook it a little longer", shallot.substituteNote)
+        assertEquals("150 g", shallot.amount)
+        assertEquals(listOf("150 g"), shallot.allocations.map { it.amount })
+        val choices = loaded.substitutes.getValue(SHALLOT_LINE)
+        assertFalse(choices.originalChosen)
+        assertEquals("shallot", choices.original)
+        assertEquals(listOf(BY_ONION, BY_LEEK), choices.options.map { it.substitutionId })
+        assertEquals(setOf(SHALLOT_LINE), loaded.substitutes.keys)
+    }
+
+    @Test
+    fun `switching to another substitute deducts it, and the cook records it`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = soup)
+        viewModel.onOpenSwitch(SHALLOT_LINE)
+        assertEquals(SHALLOT_LINE, viewModel.loaded.switching)
+        viewModel.onSwitchSubstitute(SHALLOT_LINE, BY_LEEK)
+        viewModel.onDismissSwitch()
+        assertNull(viewModel.loaded.switching)
+        val leek = viewModel.loaded.line(SHALLOT_LINE)
+        assertEquals(LEEK, leek.ingredientId)
+        assertNull(leek.substituteNote)
+        assertEquals(BY_LEEK, viewModel.loaded.substitutes.getValue(SHALLOT_LINE).selected)
+
+        viewModel.onConfirm()
+        val plan = cooks.requests.single().plan
+        assertEquals(mapOf(SHALLOT_LINE to BY_LEEK), plan.substitutions)
+        assertEquals(listOf(207L), plan.batches.map { it.batch.id })
+    }
+
+    @Test
+    fun `switching back to the original deducts it and offers the substitute again`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = soup)
+        viewModel.onSwitchSubstitute(SHALLOT_LINE, null)
+        val shallot = viewModel.loaded.line(SHALLOT_LINE)
+        assertEquals(SHALLOT, shallot.ingredientId)
+        assertNull(shallot.substituteFor)
+        assertEquals("150 g", shallot.short)
+        val offered = viewModel.loaded.substitutes.getValue(SHALLOT_LINE)
+        assertTrue(offered.originalChosen)
+        assertNull(offered.selected)
+        assertEquals(BY_ONION, offered.options.first().substitutionId)
+
+        viewModel.onSwitchSubstitute(SHALLOT_LINE, BY_ONION)
+        assertEquals(ONION, viewModel.loaded.line(SHALLOT_LINE).ingredientId)
+        viewModel.onSwitchSubstitute(SHALLOT_LINE, null)
+        viewModel.onConfirm()
+        assertEquals(emptyMap<Long, Long>(), cooks.requests.single().plan.substitutions)
+    }
+
+    @Test
+    fun `switching a line's substitute drops its amount edit`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = soup)
+        viewModel.onAmountChange(SHALLOT_LINE, 100.0)
+        assertEquals("100 g", viewModel.loaded.line(SHALLOT_LINE).amount)
+        assertTrue(viewModel.loaded.line(SHALLOT_LINE).edited)
+
+        viewModel.onSwitchSubstitute(SHALLOT_LINE, BY_LEEK)
+        val leek = viewModel.loaded.line(SHALLOT_LINE)
+        assertEquals("150 g", leek.amount)
+        assertFalse(leek.edited)
+    }
+
+    @Test
+    fun `an off-plan cook starts with the substitutes chosen on the recipe view`() = runTest(mainDispatcherRule.dispatcher) {
+        val leek = soup.copy(substitutes = RecipeDetailViewModel.encodeChosen(mapOf(SHALLOT_LINE to BY_LEEK)))
+        assertEquals(LEEK, viewModel(route = leek).loaded.line(SHALLOT_LINE).ingredientId)
+    }
+
+    @Test
+    fun `an off-plan cook can start on the original the recipe view chose`() = runTest(mainDispatcherRule.dispatcher) {
+        val original = soup.copy(substitutes = RecipeDetailViewModel.encodeChosen(mapOf(SHALLOT_LINE to null)))
+        val loaded = viewModel(route = original).loaded
+        assertEquals(SHALLOT, loaded.line(SHALLOT_LINE).ingredientId)
+        assertTrue(loaded.substitutes.getValue(SHALLOT_LINE).originalChosen)
+    }
+
+    @Test
+    fun `a planned meal starts with its saved substitute, and a switch on the review overrides it`() = runTest(mainDispatcherRule.dispatcher) {
+        val (meal, dish, slot) = CookFixtures.plannedStew(7, portions = 2, recipeId = SOUP, name = "Soup")
+        val state = CookFixtures.state(
+            meals = listOf(meal),
+            mealDishes = listOf(dish),
+            planSlots = listOf(slot),
+            mealSubstitutions = listOf(MealSubstitution(7, SHALLOT_LINE, BY_LEEK)),
+        )
+        val viewModel = viewModel(route = MarkCooked(mealId = 7), state = state)
+        assertEquals(LEEK, viewModel.loaded.line(SHALLOT_LINE).ingredientId)
+
+        viewModel.onSwitchSubstitute(SHALLOT_LINE, BY_ONION)
+        viewModel.onConfirm()
+        assertEquals(mapOf(SHALLOT_LINE to BY_ONION), cooks.requests.single().plan.substitutions)
+    }
+
+    @Test
+    fun `a planned meal on the original by its saved choice offers the substitute`() = runTest(mainDispatcherRule.dispatcher) {
+        val (meal, dish, slot) = CookFixtures.plannedStew(7, portions = 2, recipeId = SOUP, name = "Soup")
+        val state = CookFixtures.state(
+            meals = listOf(meal),
+            mealDishes = listOf(dish),
+            planSlots = listOf(slot),
+            mealSubstitutions = listOf(MealSubstitution(7, SHALLOT_LINE, null)),
+        )
+        val loaded = viewModel(route = MarkCooked(mealId = 7), state = state).loaded
+        assertEquals(SHALLOT, loaded.line(SHALLOT_LINE).ingredientId)
+        assertTrue(loaded.substitutes.getValue(SHALLOT_LINE).originalChosen)
     }
 }

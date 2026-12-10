@@ -32,6 +32,7 @@ import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.Plurals
 import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.ui.history.usedSubstitutes
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.navigation.RecipeDetail
 import com.asmahood.sous.ui.plan.MealAdded
@@ -199,6 +200,7 @@ class RecipeDetailViewModel @Inject constructor(
                     busy = isBusy,
                     confirmDelete = dialog,
                     portions = chosen ?: m.matched.match.recipe.portions,
+                    substitutes = m.matched.request.chosen,
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipeDetailUiState.Loading)
@@ -381,7 +383,7 @@ class RecipeDetailViewModel @Inject constructor(
             lastCooked = history.lastCookedOn?.let { LastCooked(it, history.latestRating) },
             cookHistory = CookHistoryView(
                 timesCooked = history.timesCooked,
-                entries = at.cooks.map { CookEntryView(it.mealId, it.date, it.mealType, it.portions, it.rating, it.pairedWith) },
+                entries = at.cooks.map { CookEntryView(it.mealId, it.date, it.mealType, it.portions, it.rating, it.pairedWith, usedSubstitutes(it.substitutions)) },
             ),
             notes = extras.notes.map { NoteView(it.text, it.createdAt.atZone(at.zone).toLocalDate()) },
             lines = match.lines.mapIndexed { index, line ->
@@ -420,7 +422,7 @@ class RecipeDetailViewModel @Inject constructor(
 }
 
 private fun TonightCaveat.toView(): CaveatView = when (this) {
-    is TonightCaveat.Thaw -> CaveatView.Thaw(ingredients.map { it.name })
+    is TonightCaveat.Thaw -> CaveatView.Thaw(ingredients.map { it.name } + listOfNotNull(madeAhead?.name))
     is TonightCaveat.MarinadeWontFit -> CaveatView.MarinadeWontFit(marinateMinHours, hoursUntilDinner)
 }
 

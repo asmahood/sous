@@ -264,6 +264,13 @@ private fun HistoryEntryCard(
                         )
                     }
                 }
+                entry.substitutions.forEach { used ->
+                    Text(
+                        usedSubstituteText(used),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

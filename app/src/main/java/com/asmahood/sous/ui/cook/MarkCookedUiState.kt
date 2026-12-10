@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.shelflife.UseByLabel
+import com.asmahood.sous.ui.recipes.SubstituteChoices
 import java.time.LocalDate
 
 sealed interface MarkCookedUiState {
@@ -28,6 +29,13 @@ sealed interface MarkCookedUiState {
         val staples: List<StapleView>,
         /** "To taste" and unconverted lines of exact ingredients: listed, never deducted. */
         val notDeducted: List<NotDeductedView>,
+        /**
+         * The substitutes a line can switch between (#30 AC3), by recipe line id: lines a substitute
+         * covers, and lines on the original by choice with a substitute in stock.
+         */
+        val substitutes: Map<Long, SubstituteChoices> = emptyMap(),
+        /** The line whose substitute sheet is open. */
+        val switching: Long? = null,
         /** The amount being edited, for the edit dialog. */
         val editing: EditAmountView? = null,
         val dialog: CookDialog? = null,
@@ -78,6 +86,15 @@ data class DeductLineView(
     val reserved: List<ReservedUseView> = emptyList(),
     /** The ingredient deducted: the line's own, or one part of its substitute. */
     val ingredientId: Long = 0,
+    /**
+     * Set when this row deducts a part of a substitute: the original ingredient it stands in for,
+     * mid-sentence ("shallot"), so the row reads "Onion for shallot · 150 g".
+     */
+    val substituteFor: String? = null,
+    /** The substitute's note, on its first part's row. */
+    val substituteNote: String? = null,
+    /** The line's first row: a substitute of several parts has one row per part. */
+    val firstOfLine: Boolean = true,
 ) {
     /** Unique per row: a line covered by a substitute of several parts has one row per part. */
     val key: String get() = "$lineId-$ingredientId"
@@ -124,7 +141,17 @@ data class StapleView(
     val chosen: Level?,
 )
 
-data class NotDeductedView(val text: String, val toTaste: Boolean)
+/**
+ * A line listed but not deducted. When a substitute covers it, [substitute] names its parts
+ * ("Milk + lemon juice") and [substituteFor] the original, mid-sentence ("buttermilk").
+ */
+data class NotDeductedView(
+    val text: String,
+    val toTaste: Boolean,
+    val lineId: Long = 0,
+    val substitute: String? = null,
+    val substituteFor: String? = null,
+)
 
 /** The edit dialog's line: amounts in the ingredient's base unit ([unit], "g", "ml", "eggs" or ""). */
 data class EditAmountView(

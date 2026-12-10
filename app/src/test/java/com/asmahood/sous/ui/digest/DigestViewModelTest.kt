@@ -8,9 +8,11 @@ import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
+import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.testing.MainDispatcherRule
@@ -239,6 +241,42 @@ class DigestViewModelTest {
         assertTrue(row.isLeftover)
         assertEquals(2.0, row.moveAmount!!, 1e-9)
         assertNull(row.moveUnit)
+    }
+
+    /** Tomorrow's salmon with its teriyaki marinade, whose only made-ahead batch (item 30) is frozen. */
+    private fun frozenMarinadeState() = marinadeDigestKitchen().let { base ->
+        val batch = InventoryItem(
+            id = 30, kind = InventoryKind.PREPARED, recipeId = 8, name = "Teriyaki marinade",
+            location = Location.FREEZER, level = Level.FULL, useBy = today.plusDays(60), addedAt = base.snapshot.now,
+        )
+        val snapshot = base.snapshot.copy(inventory = base.snapshot.inventory + batch)
+        base.copy(snapshot = snapshot, simulation = PlanSimulator.simulate(snapshot))
+    }
+
+    @Test
+    fun `a frozen made-ahead marinade is a whole-item thaw row with its badge`() = runWithState {
+        kitchenState.state.value = frozenMarinadeState()
+
+        val row = state.thaw.single()
+        assertEquals(30L, row.itemId)
+        assertEquals("Teriyaki marinade", row.name)
+        assertNull(row.amount)
+        assertNull(row.portions)
+        assertNull(row.moveAmount)
+        assertTrue(row.isPrepared)
+        assertFalse(row.isLeftover)
+        assertEquals(listOf(DigestThawMeal(MealType.DINNER, "Salmon")), row.forMeals)
+    }
+
+    @Test
+    fun `Thawed on a made-ahead batch moves all of it`() = runWithState {
+        kitchenState.state.value = frozenMarinadeState()
+        inventory.onMove = { moved(30) }
+
+        viewModel.onThawed(30)
+
+        assertEquals(Move(30, Location.FRIDGE, null, null, null), inventory.moves.single())
+        assertEquals(AdjustAction.Moved(null, Location.FRIDGE, today.plusDays(2)), done().action)
     }
 
     @Test

@@ -84,7 +84,7 @@ data class DayUi(val date: LocalDate, val prep: List<PrepUi>, val lunch: SlotUi,
 
 /** Prep a later meal needs today: thawing or starting a marinade. */
 sealed interface PrepUi {
-    /** The meal at [slot] draws [ingredients] from the freezer. */
+    /** The meal at [slot] draws [ingredients] from the freezer: ingredients and made-ahead batches. */
     data class Thaw(val ingredients: List<String>, val slot: SlotRef) : PrepUi
 
     /** [recipe], cooked at [slot], must start marinating today. */
@@ -236,9 +236,7 @@ private fun prepByDay(today: LocalDate, kitchen: KitchenState): Map<LocalDate, L
     }
     snapshot.plannedCookMeals(today).forEach { planned ->
         val slot = SlotRef(planned.slot.date, planned.slot.mealType)
-        val thaw = kitchen.simulation.frozenDrawsOf(planned.meal.id)
-            .mapNotNull { snapshot.ingredient(it.ingredientId)?.name }
-            .distinct()
+        val thaw = kitchen.thawNamesOf(planned.meal.id)
         if (thaw.isNotEmpty()) add(slot.date.minusDays(1), PrepUi.Thaw(thaw, slot))
 
         val main = planned.dishes.firstOrNull { it.role == DishRole.MAIN }

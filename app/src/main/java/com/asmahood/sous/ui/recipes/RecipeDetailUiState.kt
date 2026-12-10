@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.plan.MealAdded
+import com.asmahood.sous.ui.history.UsedSubstituteView
 import java.time.LocalDate
 
 /** What the recipe detail screen shows. */
@@ -29,6 +30,12 @@ sealed interface RecipeDetailUiState {
          * when the match does.
          */
         val portions: Int = recipe.portions,
+        /**
+         * The substitutes chosen on this view off the plan (recipe line id to substitution id, null
+         * for the original), which Cooked it starts the review with; empty for a planned meal, whose
+         * choices are saved to it.
+         */
+        val substitutes: Map<Long, Long?> = emptyMap(),
     ) : RecipeDetailUiState
 }
 
@@ -98,7 +105,8 @@ data class CookHistoryView(val timesCooked: Int, val entries: List<CookEntryView
 
 /**
  * One cook: the meal [mealId] cooked on [date] for [mealType] (null when not on the plan), for
- * [portions], with this recipe's [rating] and the other dishes it was [pairedWith].
+ * [portions], with this recipe's [rating], the other dishes it was [pairedWith] and the
+ * [substitutions] it used.
  */
 data class CookEntryView(
     val mealId: Long,
@@ -107,6 +115,8 @@ data class CookEntryView(
     val portions: Int,
     val rating: Rating?,
     val pairedWith: List<String>,
+    /** The substitutes the cook used ("Used onion for shallot"), in line order. */
+    val substitutions: List<UsedSubstituteView> = emptyList(),
 )
 
 data class NoteView(val text: String, val date: LocalDate)

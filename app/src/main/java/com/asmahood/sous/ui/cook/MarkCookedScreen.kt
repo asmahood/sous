@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -72,6 +73,8 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.ui.ingredient.locationLabel
 import com.asmahood.sous.ui.kitchen.useByText
+import com.asmahood.sous.ui.recipes.SubstituteChoices
+import com.asmahood.sous.ui.recipes.SubstituteSheet
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
 import java.math.BigDecimal
@@ -128,6 +131,9 @@ fun MarkCookedScreen(
             onDismissEdit = viewModel::onDismissEdit,
             onOptionalUsedChange = viewModel::onOptionalUsedChange,
             onStapleLevelChange = viewModel::onStapleLevelChange,
+            onOpenSwitch = viewModel::onOpenSwitch,
+            onDismissSwitch = viewModel::onDismissSwitch,
+            onSwitchSubstitute = viewModel::onSwitchSubstitute,
             onConfirm = viewModel::onConfirm,
             onUseOtherSlot = viewModel::onUseOtherSlot,
             onDismissDialog = viewModel::onDismissDialog,
@@ -150,6 +156,11 @@ internal data class MarkCookedActions(
     val onDismissEdit: () -> Unit = {},
     val onOptionalUsedChange: (Long, Boolean) -> Unit = { _, _ -> },
     val onStapleLevelChange: (Long, Level?) -> Unit = { _, _ -> },
+    /** Opens line [Long]'s substitute sheet. */
+    val onOpenSwitch: (Long) -> Unit = {},
+    val onDismissSwitch: () -> Unit = {},
+    /** Line [Long] uses substitution [Long], or the original when null. */
+    val onSwitchSubstitute: (Long, Long?) -> Unit = { _, _ -> },
     val onConfirm: () -> Unit = {},
     val onUseOtherSlot: () -> Unit = {},
     val onDismissDialog: () -> Unit = {},
@@ -166,6 +177,15 @@ internal fun MarkCookedScreen(
     val loaded = state as? MarkCookedUiState.Loaded
     loaded?.editing?.let { EditAmountDialog(it, actions) }
     loaded?.dialog?.let { CookDialogView(it, actions) }
+    loaded?.switching?.let { lineId ->
+        loaded.substitutes[lineId]?.let { choices ->
+            SubstituteSheet(
+                choices = choices,
+                onChoose = { substitutionId -> actions.onSwitchSubstitute(lineId, substitutionId) },
+                onDismiss = actions.onDismissSwitch,
+            )
+        }
+    }
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -219,9 +239,9 @@ internal fun MarkCookedScreen(
         ) {
             item(key = "portions") { Portions(loaded, actions) }
             ingredients(loaded, actions)
-            if (loaded.optional.isNotEmpty()) optional(loaded.optional, actions)
+            if (loaded.optional.isNotEmpty()) optional(loaded.optional, loaded.substitutes, actions)
             if (loaded.staples.isNotEmpty()) staples(loaded.staples, actions)
-            if (loaded.notDeducted.isNotEmpty()) notDeducted(loaded.notDeducted)
+            if (loaded.notDeducted.isNotEmpty()) notDeducted(loaded.notDeducted, loaded.substitutes, actions)
         }
     }
 }
@@ -306,7 +326,12 @@ private fun LazyListScope.ingredients(state: MarkCookedUiState.Loaded, actions: 
         item(key = "reserved") { ReservedSummary(state.reservedMeals) }
     }
     items(state.lines, key = { "line-${it.key}" }) { line ->
-        DeductLine(line, onClick = { actions.onEditAmount(line.lineId) })
+        DeductLine(
+            line,
+            onClick = { actions.onEditAmount(line.lineId) },
+            choices = state.substitutes[line.lineId],
+            onSwitch = { actions.onOpenSwitch(line.lineId) },
+        )
     }
 }
 
@@ -335,7 +360,16 @@ private fun ReservedSummary(meals: List<ReservedMealView>) {
 }
 
 @Composable
-private fun DeductLine(line: DeductLineView, onClick: () -> Unit, used: Boolean = true, trailing: @Composable (() -> Unit)? = null) {
+private fun DeductLine(
+    line: DeductLineView,
+    onClick: () -> Unit,
+    used: Boolean = true,
+    choices: SubstituteChoices? = null,
+    onSwitch: () -> Unit = {},
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    // The line's substitutes are offered on its first row only.
+    val lineChoices = choices?.takeIf { line.firstOfLine }
     Row(
         verticalAlignment = Alignment.Top,
         modifier = Modifier.fillMaxWidth().clickable(enabled = used, onClick = onClick),
@@ -343,10 +377,13 @@ private fun DeductLine(line: DeductLineView, onClick: () -> Unit, used: Boolean 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
             Text(line.text, style = MaterialTheme.typography.bodyLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val amount = if (used) {
-                    stringResource(R.string.cook_line_amount, line.amount)
-                } else {
-                    stringResource(R.string.cook_optional_would_use, line.amount)
+                val substitute = line.substituteFor?.let { original ->
+                    val name = if (used) line.name else sentenceName(line.name)
+                    stringResource(R.string.cook_substitute_amount, stringResource(R.string.cook_substitute_for, name, original), line.amount)
+                }
+                val amount = when {
+                    used -> substitute ?: stringResource(R.string.cook_line_amount, line.amount)
+                    else -> stringResource(R.string.cook_optional_would_use, substitute ?: line.amount)
                 }
                 Text(
                     amount,
@@ -368,6 +405,15 @@ private fun DeductLine(line: DeductLineView, onClick: () -> Unit, used: Boolean 
                         modifier = Modifier.padding(start = 6.dp).size(16.dp),
                     )
                 }
+                if (lineChoices != null && !lineChoices.originalChosen) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onSwitch, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(stringResource(R.string.recipe_substitute_switch))
+                    }
+                }
+            }
+            line.substituteNote?.let { note ->
+                Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (line.allocations.isEmpty() && line.short != null && used) {
                 Text(
@@ -411,6 +457,7 @@ private fun DeductLine(line: DeductLineView, onClick: () -> Unit, used: Boolean 
                     }
                 }
             }
+            if (lineChoices != null && lineChoices.originalChosen) SubstituteAvailable(lineChoices, onSwitch)
         }
         trailing?.invoke()
     }
@@ -473,7 +520,7 @@ private fun Flag(text: String, container: Color, content: Color) {
 
 // ---- Optional, staples, not deducted ----
 
-private fun LazyListScope.optional(lines: List<OptionalLineView>, actions: MarkCookedActions) {
+private fun LazyListScope.optional(lines: List<OptionalLineView>, substitutes: Map<Long, SubstituteChoices>, actions: MarkCookedActions) {
     item(key = "optional-title") { SectionTitle(stringResource(R.string.cook_section_optional)) }
     items(lines, key = { "optional-${it.line.key}" }) { optional ->
         val usedLabel = stringResource(R.string.cook_optional_used)
@@ -481,6 +528,8 @@ private fun LazyListScope.optional(lines: List<OptionalLineView>, actions: MarkC
             optional.line,
             onClick = { actions.onEditAmount(optional.line.lineId) },
             used = optional.used,
+            choices = substitutes[optional.line.lineId],
+            onSwitch = { actions.onOpenSwitch(optional.line.lineId) },
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(start = 8.dp)) {
                 Switch(
@@ -542,16 +591,46 @@ private fun Staple(staple: StapleView, actions: MarkCookedActions) {
     }
 }
 
-private fun LazyListScope.notDeducted(lines: List<NotDeductedView>) {
+private fun LazyListScope.notDeducted(lines: List<NotDeductedView>, substitutes: Map<Long, SubstituteChoices>, actions: MarkCookedActions) {
     item(key = "not-deducted-title") { SectionTitle(stringResource(R.string.cook_section_not_deducted)) }
     items(lines.withIndex().toList(), key = { "skipped-${it.index}" }) { (_, line) ->
+        val choices = substitutes[line.lineId]
+        val onSwitch = { actions.onOpenSwitch(line.lineId) }
         Column {
             Text(line.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                stringResource(if (line.toTaste) R.string.cook_to_taste else R.string.cook_unconverted),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val reason = stringResource(if (line.toTaste) R.string.cook_to_taste else R.string.cook_unconverted)
+                val substitute = line.substitute?.let { stringResource(R.string.cook_substitute_for, it, line.substituteFor.orEmpty()) }
+                Text(
+                    substitute?.let { stringResource(R.string.cook_substitute_amount, it, sentenceName(reason)) } ?: reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (choices != null && !choices.originalChosen) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onSwitch, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(stringResource(R.string.recipe_substitute_switch))
+                    }
+                }
+            }
+            if (choices != null && choices.originalChosen) SubstituteAvailable(choices, onSwitch)
+        }
+    }
+}
+
+/** A line on the original by choice, with a substitute in stock: say so, and offer the sheet. */
+@Composable
+private fun SubstituteAvailable(choices: SubstituteChoices, onSwitch: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.recipe_substitute_available, choices.options.first().names),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        TextButton(onClick = onSwitch, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text(stringResource(R.string.recipe_substitute_switch))
         }
     }
 }

@@ -81,6 +81,8 @@ data class DigestThawRow(
     val moveUnit: String?,
     /** Whether [amount] already names the item ("2 eggs" of Eggs), so the message doesn't name it twice. */
     val amountNamesItem: Boolean = false,
+    /** A made-ahead rub or marinade (#253), which shows its badge. */
+    val isPrepared: Boolean = false,
 ) {
     val isLeftover: Boolean get() = portions != null
 

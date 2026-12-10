@@ -33,6 +33,8 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.MainDispatcherRule
 import kotlin.time.Duration.Companion.seconds
+import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
+import com.asmahood.sous.ui.history.UsedSubstituteView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -744,6 +746,35 @@ class RecipeDetailViewModelTest {
         val restored = viewModel(handle = SavedStateHandle(mapOf("recipeId" to recipeId, RecipeDetailViewModel.CHOSEN_KEY to handle.get<LongArray>(RecipeDetailViewModel.CHOSEN_KEY))))
         withState(restored) {
             restored.awaitLoaded { (it.salsa().status as? LineStatusView.Substitute)?.option?.substitutionId == bySoy }
+        }
+    }
+
+    private suspend fun RecipeDetailViewModel.awaitSubstitutes(expected: Map<Long, Long?>) =
+        withTimeout(5.seconds) { uiState.first { (it as? RecipeDetailUiState.Loaded)?.substitutes == expected } }
+
+    @Test
+    fun `Cooked it starts the review with the substitutes chosen here off the plan`() {
+        substitutes()
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded { it.salsa().status is LineStatusView.Substitute }
+            vm.awaitSubstitutes(emptyMap())
+            vm.onSwitchSubstitute(salsaLine, bySoy)
+            vm.awaitSubstitutes(mapOf(salsaLine to bySoy))
+            vm.onSwitchSubstitute(salsaLine, null)
+            vm.awaitSubstitutes(mapOf(salsaLine to null))
+        }
+    }
+
+    @Test
+    fun `a cook in the history names the substitutes it used`() {
+        substitutes()
+        val cooked = f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(1))
+        runBlocking { f.db.mealSubstitutionDao().insertAll(listOf(MealSubstitutionEntity(cooked, salsaLine, bySoy))) }
+        val vm = viewModel()
+        withState(vm) {
+            val entry = vm.awaitLoaded { it.cookHistory.timesCooked == 1 }.recipe.cookHistory.entries.single()
+            assertEquals(listOf(UsedSubstituteView("soy sauce", "salsa")), entry.substitutions)
         }
     }
 

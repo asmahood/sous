@@ -341,6 +341,17 @@ private fun KitchenState.thawRows(digest: Digest): List<DigestThawRow> {
                     moveUnit = null,
                 )
             }
+            // Level-tracked: only moves whole.
+            is DigestThaw.Prepared -> DigestThawRow(
+                itemId = itemId,
+                name = first.name,
+                amount = null,
+                portions = null,
+                forMeals = meals,
+                moveAmount = null,
+                moveUnit = null,
+                isPrepared = true,
+            )
         }
     }
 }
