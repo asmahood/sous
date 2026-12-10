@@ -6,6 +6,7 @@ import com.asmahood.sous.data.db.entity.InventoryEventEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
+import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.mapper.toEntity
@@ -47,6 +48,7 @@ class OfflineCookRepository @Inject constructor(
     private val itemDao = db.inventoryItemDao()
     private val eventDao = db.inventoryEventDao()
     private val ingredientDao = db.ingredientDao()
+    private val mealSubstitutionDao = db.mealSubstitutionDao()
 
     override suspend fun markCooked(request: MarkCooked): MarkCookedResult {
         val plan = request.plan
@@ -83,6 +85,15 @@ class OfflineCookRepository @Inject constructor(
             val recipeIds = plan.dishes.map { it.recipeId }.distinct()
             val recipes = cookDao.getRecipes(recipeIds).associateBy { it.id }
             if (recipes.size != recipeIds.size) return@withTransaction MarkCookedResult.Stale
+            if (plan.substitutions.isNotEmpty()) {
+                val substitutionIds = plan.substitutions.values.toSet()
+                val lineIds = plan.substitutions.keys
+                if (mealSubstitutionDao.existingSubstitutionIds(substitutionIds).size != substitutionIds.size ||
+                    mealSubstitutionDao.existingLineIds(lineIds).size != lineIds.size
+                ) {
+                    return@withTransaction MarkCookedResult.Stale
+                }
+            }
             val madeAhead = plan.dishes.all { recipes.getValue(it.recipeId).type in MADE_AHEAD_TYPES }
 
             val mealId: Long
@@ -144,6 +155,13 @@ class OfflineCookRepository @Inject constructor(
                 }
             }
 
+            // The cooked meal records what it used, in place of the plan's saved choices.
+            val substitutionsBefore = plannedMeal?.let { mealSubstitutionDao.getForMeal(it.id) }.orEmpty()
+            if (substitutionsBefore.isNotEmpty()) mealSubstitutionDao.deleteForMeal(mealId)
+            mealSubstitutionDao.insertAll(
+                plan.substitutions.map { (lineId, substitutionId) -> MealSubstitutionEntity(mealId, lineId, substitutionId) },
+            )
+
             val actionId = UUID.randomUUID().toString()
             val events = Events(now, actionId, mealId, today, settings.useSoonWindowDays)
 
@@ -186,6 +204,7 @@ class OfflineCookRepository @Inject constructor(
                 cookedMeal = cookedMeal,
                 plannedBefore = plannedMeal?.let { CookUndo.PlannedMeal(it.portions, it.leftoverPortions) },
                 hasEvents = events.written.isNotEmpty(),
+                substitutionsBefore = substitutionsBefore,
             )
             MarkCookedResult.Cooked(mealId, actionId, leftoverIds, preparedIds, undo)
         }
@@ -209,9 +228,15 @@ class OfflineCookRepository @Inject constructor(
 
         val before = undo.plannedBefore
         if (before == null) {
-            // Its dishes and slot go with it (ON DELETE CASCADE).
+            // Its dishes, slot and substitutions go with it (ON DELETE CASCADE).
             cookDao.deleteMeal(meal)
         } else {
+            mealSubstitutionDao.deleteForMeal(meal.id)
+            // A choice whose substitution was deleted since is left out, as the delete leaves it.
+            val existing = mealSubstitutionDao.existingSubstitutionIds(undo.substitutionsBefore.mapNotNull { it.substitutionId }).toSet()
+            mealSubstitutionDao.insertAll(
+                undo.substitutionsBefore.filter { it.substitutionId == null || it.substitutionId in existing },
+            )
             cookDao.updateMeal(
                 meal.copy(
                     status = MealStatus.PLANNED,
@@ -236,7 +261,7 @@ class OfflineCookRepository @Inject constructor(
             }
             eventDao.findCookAction(mealId, cookedAt, COOK_EVENT_TYPES)?.let { deleted = restoreInventory(it, now) }
         }
-        // Its dishes (with their ratings) and slot go with it; events and leftovers lose the link.
+        // Its dishes (with their ratings), substitutions and slot go with it; events and leftovers lose the link.
         cookDao.deleteMeal(meal)
         deleted
     }

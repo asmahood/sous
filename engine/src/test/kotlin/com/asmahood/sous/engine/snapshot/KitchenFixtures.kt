@@ -380,9 +380,13 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         return substitution
     }
 
-    /** [meal] uses [substitution] (null: since deleted) for recipe [line]. */
+    /** [meal] uses [substitution] for recipe [line]; null: the original. */
     fun mealSubstitution(meal: Meal, line: RecipeIngredient, substitution: Substitution?): MealSubstitution =
-        MealSubstitution(meal.id, line.id, substitution?.id).also { mealSubstitutions += it }
+        mealSubstitutionId(meal, line, substitution?.id)
+
+    /** [meal] uses substitution [substitutionId] (which may not exist) for recipe [line]; null: the original. */
+    fun mealSubstitutionId(meal: Meal, line: RecipeIngredient, substitutionId: Long?): MealSubstitution =
+        MealSubstitution(meal.id, line.id, substitutionId).also { mealSubstitutions += it }
 
     /** A slot eating leftovers of [meal]. */
     fun leftoversSlot(meal: Meal, on: LocalDate, mealType: MealType = MealType.LUNCH, portions: Int? = null): PlanSlot =

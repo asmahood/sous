@@ -16,7 +16,6 @@ import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.PlannedMeal
-import com.asmahood.sous.engine.substitution.SubstituteChoice
 import com.asmahood.sous.engine.substitution.SubstituteResolver
 import java.time.LocalDate
 
@@ -278,7 +277,8 @@ object PlanSimulator {
 
         /**
          * The substitute for [line], which got [got] of its own ingredient: the meal's saved
-         * choice if it's in stock, else the earliest use-by. With [scratch], nothing is taken.
+         * choice if it's in stock, else the earliest use-by; none if the meal saved "use the
+         * original". With [scratch], nothing is taken.
          */
         fun substitute(line: NeededLine, got: Double, scratch: Boolean): LineStatus.Substitute? {
             val ingredient = line.scaled.source.ingredient
@@ -287,8 +287,7 @@ object PlanSimulator {
                 got > EPSILON -> LineStatus.Short(have = got, needed = line.amount!!, baseUnit = ingredient.baseUnit)
                 else -> LineStatus.Missing
             }
-            val choice = kitchen.substitutionsOf(planned.meal.id)[line.scaled.source.line.id]
-                ?.let { SubstituteChoice.Pick(it) } ?: SubstituteChoice.Auto
+            val choice = kitchen.substituteChoiceOf(planned.meal.id, line.scaled.source.line.id)
             val stock = if (scratch) {
                 val copies = mutableMapOf<Long, StockPool>()
                 ({ id: Long -> copies.getOrPut(id) { pool(id).let { StockPool(it.unfrozen, it.frozen) } } })

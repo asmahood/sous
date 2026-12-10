@@ -72,6 +72,8 @@ class OfflineSubstitutionRepository @Inject constructor(
             DeleteSubstitutionResult.Hidden(id)
         } else {
             val parts = dao.getParts(id)
+            // Planned meals that picked it go back to the in-stock default, not to the original.
+            db.mealSubstitutionDao().deletePlannedFor(id)
             dao.delete(id)
             DeleteSubstitutionResult.Deleted(existing, parts)
         }
