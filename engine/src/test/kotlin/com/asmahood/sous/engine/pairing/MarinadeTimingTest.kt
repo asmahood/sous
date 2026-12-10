@@ -98,6 +98,17 @@ class MarinadeTimingTest {
     }
 
     @Test
+    fun `unusable stored hours give no timing rather than failing`() {
+        MarinadeTiming.of(DEFAULT_KITCHEN_SETTINGS, FIXTURE_ZONE, tomorrow, MealType.DINNER, recipe(minHours = -1.0)).shouldBeNull()
+        MarinadeTiming.of(DEFAULT_KITCHEN_SETTINGS, FIXTURE_ZONE, tomorrow, MealType.DINNER, recipe(minHours = Double.NaN))
+            .shouldBeNull()
+        timing(recipe(minHours = 4.0, maxHours = 2.0)).run {
+            marinateMaxHours.shouldBeNull()
+            earliestStartAt.shouldBeNull()
+        }
+    }
+
+    @Test
     fun `negative hours are rejected`() {
         shouldThrow<IllegalArgumentException> { timing().copy(marinateMinHours = -1.0) }
     }

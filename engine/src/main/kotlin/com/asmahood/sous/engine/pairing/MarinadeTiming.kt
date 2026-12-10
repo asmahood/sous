@@ -60,7 +60,8 @@ data class MarinadeTiming(
 
         /**
          * The timing of [marinade] for the [mealType] on [date] in [zone]; null unless it's a
-         * [RecipeType.MARINADE] with a minimum marinating time.
+         * [RecipeType.MARINADE] with a usable minimum marinating time (finite, not negative). A
+         * maximum below the minimum is ignored.
          */
         fun of(
             settings: KitchenSettings,
@@ -70,12 +71,12 @@ data class MarinadeTiming(
             marinade: Recipe,
         ): MarinadeTiming? {
             if (marinade.type != RecipeType.MARINADE) return null
-            val minHours = marinade.marinateMinHours ?: return null
+            val minHours = marinade.marinateMinHours?.takeIf { it.isFinite() && it >= 0 } ?: return null
             return MarinadeTiming(
                 marinadeId = marinade.id,
                 mealAt = date.atTime(mealTime(settings, mealType)).atZone(zone),
                 marinateMinHours = minHours,
-                marinateMaxHours = marinade.marinateMaxHours,
+                marinateMaxHours = marinade.marinateMaxHours?.takeIf { it.isFinite() && it >= minHours },
             )
         }
 
