@@ -51,8 +51,10 @@ import java.time.Duration
  *
  * Matched for a planned meal (`forMealId`, the recipe opened from its slot),
  * what that meal has reserved counts as available too, and lines don't list
- * the meal's own reservations (#40 note). A meal with nothing reserved (not
- * planned, already cooked, unknown) matches as without it.
+ * the meal's own reservations (#40 note). That includes the substitute stock
+ * the plan simulation reserved to cover its lines, so the meal finds its
+ * substitutes again. A meal with nothing reserved (not planned, already
+ * cooked, unknown) matches as without it.
  */
 object Matcher {
 
@@ -69,7 +71,7 @@ object Matcher {
 
     /**
      * The snapshot's recipe [recipeId] at [portions], for planned meal [forMealId] if set, with the
-     * substitutes [chosen] per recipe line; null if there is no such recipe.
+     * substitutes [chosen] per recipe line id; null if there is no such recipe.
      */
     fun match(
         kitchen: KitchenSnapshot,
@@ -83,8 +85,9 @@ object Matcher {
 
     /**
      * [recipe], already scaled, against the unreserved stock in [simulation], plus what planned
-     * meal [forMealId] has reserved if set. [chosen] maps a recipe ingredient id to the
-     * substitution to use for it, or to null to use the original; a line not in it uses
+     * meal [forMealId] has reserved if set. [chosen] maps a recipe line's id
+     * ([com.asmahood.sous.engine.model.RecipeIngredient.id], not its ingredient's id) to the
+     * substitution to use for that line, or to null to use the original; a line not in it uses
      * [forMealId]'s saved choice, else the best substitute in stock.
      */
     fun match(

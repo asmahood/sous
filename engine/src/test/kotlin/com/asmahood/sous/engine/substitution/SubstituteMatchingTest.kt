@@ -291,6 +291,24 @@ class SubstituteMatchingTest {
         match(k, forMealId = 1).substitute().option.substitution.id shouldBe 1
     }
 
+    @Test
+    fun `a planned meal finds the substitute stock the plan reserved for it`() {
+        val k = kitchen {
+            val a = alliums()
+            stock(a.onion, 150.0)
+            substitution(a.shallot, 1.0, "each", KitchenBuilder.Part(a.onion, 0.5, "each"))
+            val recipe = recipe("Vinaigrette", servings = 2) { line(a.shallot, 2.0, "each") }
+            planned(recipe, on = today.plusDays(1))
+        }
+        val simulation = PlanSimulator.simulate(k)
+        simulation.reservationsFor(1).single().ingredientId shouldBe 2
+        val forMeal = Matcher.match(k, simulation, recipeId = 1, portions = 2, forMealId = 1)!!
+        forMeal.substitute().parts.single().amount!! shouldBe (150.0 plusOrMinus 1e-9)
+        forMeal.bucket shouldBe Bucket.READY
+        // Cooking it now instead: the onion is the planned meal's.
+        Matcher.match(k, simulation, recipeId = 1, portions = 2)!!.lines.single().status shouldBe LineStatus.Missing
+    }
+
     // ---- Two-way and hidden ----
 
     @Test

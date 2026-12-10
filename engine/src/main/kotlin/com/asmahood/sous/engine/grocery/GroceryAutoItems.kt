@@ -14,13 +14,17 @@ import java.time.LocalDate
 
 /**
  * Planned meal [mealId]'s missing [ingredientId] is covered by the in-stock
- * substitutes [substituteIds] (#25 AC4). Worked out outside the builder:
- * substitute coverage ships with #30.
+ * substitutes [substituteIds] (#25 AC4, #30), using substitution
+ * [substitutionId]. [shortfall] is what the meal was missing of the
+ * ingredient before the substitute, null when not known. Reported by
+ * [com.asmahood.sous.engine.plan.PlanSimulator].
  */
 data class SubstituteCover(
     val mealId: Long,
     val ingredientId: Long,
     val substituteIds: List<Long>,
+    val substitutionId: Long? = null,
+    val shortfall: Double? = null,
 )
 
 /** "Buy the original instead": buy [ingredientId] for planned meal [mealId] even though a substitute covers it. */
