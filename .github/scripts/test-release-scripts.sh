@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Tests for release-check.sh and changelog-notes.sh. Run from anywhere:
+#   .github/scripts/test-release-scripts.sh
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$here/../.." && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+failures=0
+
+pass() { echo "ok   - $1"; }
+fail() { echo "FAIL - $1"; failures=$((failures + 1)); }
+
+# expect_ok <name> <expected stdout> <command...>
+expect_ok() {
+  local name="$1" expected="$2" actual
+  shift 2
+  if actual="$("$@" 2> "$tmp/stderr")" && [[ "$actual" == "$expected" ]]; then
+    pass "$name"
+  else
+    fail "$name"
+    printf '  expected: %q\n  actual:   %q\n  stderr:   %s\n' "$expected" "$actual" "$(cat "$tmp/stderr")"
+  fi
+}
+
+# expect_fail <name> <expected stderr substring> <command...>
+expect_fail() {
+  local name="$1" expected="$2"
+  shift 2
+  if "$@" > /dev/null 2> "$tmp/stderr"; then
+    fail "$name (succeeded)"
+  elif grep -qF -- "$expected" "$tmp/stderr"; then
+    pass "$name"
+  else
+    fail "$name"
+    printf '  expected stderr to contain: %s\n  stderr: %s\n' "$expected" "$(cat "$tmp/stderr")"
+  fi
+}
+
+check="$here/release-check.sh"
+notes="$here/changelog-notes.sh"
+
+cat > "$tmp/changelog.md" <<'MD'
+# Changelog
+
+## [Unreleased]
+
+- Not released yet.
+
+## [1.2.0] - 2027-01-05
+
+### Added
+
+- Something new.
+- [A link](https://example.com) inside a line.
+
+## [1.1.0] - 2026-12-20
+
+## [1.0.01] - 2026-12-15
+
+- Wrong version, looks similar.
+
+## [1.0.0] - 2026-12-10
+
+The first release.
+
+### Added
+
+- Everything.
+
+[Unreleased]: https://github.com/asmahood/sous/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/asmahood/sous/releases/tag/v1.2.0
+MD
+
+gradle() { printf '%s\n' "$@" > "$tmp/build.gradle.kts"; }
+
+# changelog-notes.sh
+expect_ok "notes end at the next heading" "$(printf '### Added\n\n- Something new.\n- [A link](https://example.com) inside a line.')" \
+  "$notes" 1.2.0 "$tmp/changelog.md"
+expect_ok "notes of the last section end at the link references" "$(printf 'The first release.\n\n### Added\n\n- Everything.')" \
+  "$notes" 1.0.0 "$tmp/changelog.md"
+expect_ok "a similar version doesn't match" "- Wrong version, looks similar." "$notes" 1.0.01 "$tmp/changelog.md"
+expect_fail "missing section" "has no '## [9.9.9]' section" "$notes" 9.9.9 "$tmp/changelog.md"
+expect_fail "empty section" "section of $tmp/changelog.md is empty" "$notes" 1.1.0 "$tmp/changelog.md"
+expect_fail "missing changelog" "not found" "$notes" 1.0.0 "$tmp/nope.md"
+expect_fail "version is only a prefix" "has no '## [1.0]' section" "$notes" 1.0 "$tmp/changelog.md"
+
+# release-check.sh
+gradle 'val sousCheck = false' 'val sousVersion = "1.2.0"' 'versionName = sousVersion'
+expect_ok "tag matches version and changelog" "1.2.0" "$check" v1.2.0 "$tmp/build.gradle.kts" "$tmp/changelog.md"
+expect_fail "tag doesn't match version" "Tag v1.0.0 doesn't match the app version 1.2.0" \
+  "$check" v1.0.0 "$tmp/build.gradle.kts" "$tmp/changelog.md"
+for tag in 1.2.0 v1.2 v1.2.0-rc1 v1.2.0.1 vx.y.z "v1.2.0 " refs/tags/v1.2.0; do
+  expect_fail "malformed tag '$tag'" "isn't a release tag" "$check" "$tag" "$tmp/build.gradle.kts" "$tmp/changelog.md"
+done
+gradle 'val sousVersion = "9.9.9"'
+expect_fail "version without a changelog section" "has no '## [9.9.9]' section" \
+  "$check" v9.9.9 "$tmp/build.gradle.kts" "$tmp/changelog.md"
+gradle 'val sousVersion = "1.1.0"'
+expect_fail "version with an empty changelog section" "is empty" \
+  "$check" v1.1.0 "$tmp/build.gradle.kts" "$tmp/changelog.md"
+gradle 'versionName = "1.2.0"'
+expect_fail "no sousVersion line" "found 0" "$check" v1.2.0 "$tmp/build.gradle.kts" "$tmp/changelog.md"
+gradle 'val sousVersion = "1.2.0"' '// val sousVersion = "1.0.0"' 'val sousVersion = "1.0.0"'
+expect_fail "two sousVersion lines" "found 2" "$check" v1.2.0 "$tmp/build.gradle.kts" "$tmp/changelog.md"
+expect_fail "missing gradle file" "not found" "$check" v1.2.0 "$tmp/nope.kts" "$tmp/changelog.md"
+
+# The real files: the current version has a changelog section.
+version="$(sed -nE 's/^val sousVersion = "([^"]*)"$/\1/p' "$root/app/build.gradle.kts")"
+expect_ok "repo version v$version passes the guard" "$version" \
+  "$check" "v$version" "$root/app/build.gradle.kts" "$root/CHANGELOG.md"
+if "$notes" "$version" "$root/CHANGELOG.md" > "$tmp/notes.md" && [[ -s "$tmp/notes.md" ]] && ! grep -q '^## \|^\[' "$tmp/notes.md"; then
+  pass "repo notes for $version have no headings or link references"
+else
+  fail "repo notes for $version have no headings or link references"
+fi
+
+if [[ $failures -gt 0 ]]; then
+  echo "$failures failed"
+  exit 1
+fi
+echo "all passed"

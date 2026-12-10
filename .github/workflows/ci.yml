@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  # Branches only: a version tag points at a commit that already passed CI on main, and the
+  # Release workflow (release.yml) builds and tests it.
   push:
+    branches: ["**"]
   pull_request:
 
 concurrency:
@@ -74,6 +77,9 @@ jobs:
 
       # Fails if the committed sous-seed.db doesn't match a fresh build. It compares bytes,
       # then schema and every row, because the layout on disk depends on the SQLite version.
+      - name: Release script tests
+        run: .github/scripts/test-release-scripts.sh
+
       - name: Seed database is up to date
         run: python3 -I tools/build_seed.py --check
 
