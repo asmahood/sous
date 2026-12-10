@@ -24,6 +24,14 @@ class SubstitutePartAmountTest {
     }
 
     @Test
+    fun `a unit word the name ends with isn't said twice`() {
+        // Seeded "3 shallots = 1 onion" is written in the unit "onion".
+        assertEquals("⅓ onion", partAmount(1.0 / 3, "onion", ingredient("Onion", each = "onion")))
+        assertEquals("2 limes", partAmount(2.0, "lime", ingredient("Lime", each = "lime")))
+        assertEquals("1 cube beef bouillon", partAmount(1.0, "cube", ingredient("Beef bouillon", each = "cube")))
+    }
+
+    @Test
     fun `a counted part with another each unit names both`() {
         assertEquals("2 cans canned tomatoes", partAmount(2.0, "each", ingredient("Canned tomatoes", each = "can")))
         assertEquals("1 egg", partAmount(1.0, "each", ingredient("Egg")))

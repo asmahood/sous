@@ -501,16 +501,18 @@ private fun SubstituteOption.ratio(line: ScaledLine, snapshot: KitchenSnapshot):
 
 /**
  * "1 cup milk", "2 cans canned tomatoes", "⅓ onion", "2 red onions": [amount] [unit] of
- * [ingredient]. A plain count names its each unit, unless the name already ends with it.
+ * [ingredient]. A plain count is in the ingredient's each unit. A unit the name already ends with
+ * ("1 onion" of onion, "1 lime" of lime) isn't said twice.
  */
 internal fun partAmount(amount: Double, unit: String, ingredient: Ingredient): String {
     val name = ingredient.name.inSentence()
-    if (unit != UnitConverter.PLAIN_COUNT_UNIT) return "${UnitFormatter.format(amount, unit)} $name"
-    val each = ingredient.eachUnitName?.takeIf { !name.endsWith(it, ignoreCase = true) }
-    return if (each == null) {
-        "${UnitFormatter.format(amount, null)} ${Plurals.forCount(name, amount)}"
-    } else {
-        "${UnitFormatter.format(amount, Plurals.forCount(each, amount))} $name"
+    val plainCount = unit == UnitConverter.PLAIN_COUNT_UNIT
+    val word = if (plainCount) ingredient.eachUnitName else unit
+    return when {
+        word == null || word.isBlank() -> "${UnitFormatter.format(amount, null)} $name"
+        name.endsWith(word.trim(), ignoreCase = true) -> "${UnitFormatter.format(amount, null)} ${Plurals.forCount(name, amount)}"
+        plainCount -> "${UnitFormatter.format(amount, Plurals.forCount(word, amount))} $name"
+        else -> "${UnitFormatter.format(amount, unit)} $name"
     }
 }
 
