@@ -67,6 +67,7 @@ import com.asmahood.sous.ui.recipes.RecipeFormScreen
 import com.asmahood.sous.ui.recipes.RecipeFormViewModel
 import com.asmahood.sous.ui.recipes.RecipesScreen
 import com.asmahood.sous.ui.setup.SetupScreen
+import com.asmahood.sous.ui.settings.SettingsScreen
 import com.asmahood.sous.ui.tags.CuisinesAndTagsScreen
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.TodayScreen
@@ -148,6 +149,7 @@ fun SousNavHost(
                             }
                         },
                         onOpenHistory = dropUnlessResumed { navController.navigate(History()) },
+                        onOpenSettings = dropUnlessResumed { navController.navigate(Settings) },
                         onCookedIt = { id, portions ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 navController.openMarkCooked(id, portions)
@@ -454,7 +456,14 @@ fun SousNavHost(
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
-            // Settings will link here; until it exists, debug builds open it by deep link.
+            composable<Settings>(deepLinks = debugDeepLinks<Settings>(SETTINGS_DEEP_LINK)) {
+                SettingsScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onOpenCatalog = dropUnlessResumed { navController.navigate(Catalog) },
+                    onOpenStoreOrder = dropUnlessResumed { navController.navigate(GroceryCategoryOrder) },
+                )
+            }
+            // Settings will link here (#118); until then, debug builds open it by deep link.
             composable<CuisinesAndTags>(deepLinks = debugDeepLinks<CuisinesAndTags>(CUISINES_AND_TAGS_DEEP_LINK)) {
                 CuisinesAndTagsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
@@ -476,6 +485,9 @@ private fun SousBottomBar(currentDestination: NavDestination?, onSelect: (TopLev
         }
     }
 }
+
+/** Opens Settings in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://settings`. */
+internal const val SETTINGS_DEEP_LINK = "sous://settings"
 
 /** Opens Cuisines & tags in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags`. */
 internal const val CUISINES_AND_TAGS_DEEP_LINK = "sous://cuisines-tags"

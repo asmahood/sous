@@ -49,6 +49,7 @@ class TodayScreenTest {
     private val openedItems = mutableListOf<Long>()
 
     private var historyTaps = 0
+    private var settingsTaps = 0
 
     private val cookedIt = mutableListOf<Pair<Long, Int>>()
 
@@ -91,6 +92,7 @@ class TodayScreenTest {
                     onOpenRecipe = { opened += it },
                     onNewRecipe = { newRecipeTaps++ },
                     onOpenHistory = { historyTaps++ },
+                    onOpenSettings = { settingsTaps++ },
                     onCookedIt = { id, portions -> cookedIt += id to portions },
                     onAddToPlan = { addedToPlan += it },
                     onAddMissingToList = { addedMissing += it },
@@ -118,6 +120,14 @@ class TodayScreenTest {
 
         composeRule.onNodeWithContentDescription(context.getString(R.string.history_title)).performClick()
         assertEquals(1, historyTaps)
+    }
+
+    @Test
+    fun `the top bar's Settings action opens Settings`() {
+        show(TodayUiState.NoRecipes)
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.settings_title)).performClick()
+        assertEquals(1, settingsTaps)
     }
 
     @Test
