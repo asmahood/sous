@@ -127,6 +127,9 @@ tasks.withType<Test>().configureEach {
     javaLauncher = javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(21)
     }
+    // Robolectric tests are slow to start but independent, so spread the test classes across
+    // forks (each its own JVM and sandbox): 2 on a 4-core CI runner, 4 on an 8-core machine.
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 }
 
 room {

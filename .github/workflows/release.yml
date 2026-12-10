@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: write
+      # To check the tagged commit's CI runs.
+      actions: read
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
       GH_REPO: ${{ github.repository }}
@@ -49,7 +51,14 @@ jobs:
             exit 1
           fi
 
-      # Same setup as ci.yml: Java 17 for the build, Java 21 (the default) for Robolectric.
+      # The tests ran in CI (ci.yml) for this commit on main; don't run them again, but don't
+      # release a commit that didn't pass.
+      - name: CI passed for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/require-ci-success.sh "$(git rev-parse HEAD)"
+
+      # Same JDKs as ci.yml: Java 17 for the build toolchain, 21 as the default JDK.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -58,9 +67,6 @@ jobs:
             21
 
       - uses: gradle/actions/setup-gradle@v6
-
-      - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest :engine:test
 
       # The secrets are masked in logs by Actions; nothing derived from them is printed.
       - name: Write signing keystore
