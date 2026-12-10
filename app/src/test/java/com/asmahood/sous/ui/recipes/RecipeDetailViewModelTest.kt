@@ -69,7 +69,7 @@ class RecipeDetailViewModelTest {
     private val tags = OfflineTagRepository(f.db)
     private val groceryAdds = OfflineGroceryAdds(f.db, f.clock)
     private val recipes: RecipeRepository = recipeRepository(f.db, f.clock)
-    private val plans: PlanRepository by lazy { OfflinePlanRepository(f.db, f.clock, f.settings) }
+    private val plans: PlanRepository by lazy { OfflinePlanRepository(f.db, f.clock, f.settings, f.repository) }
 
     /** "Chicken dinner", serves 2: chicken 800 g (600 g in stock), 2 cloves garlic, salt to taste, salsa 100 ml, a can of tomatoes (optional). */
     private var recipeId = 0L
