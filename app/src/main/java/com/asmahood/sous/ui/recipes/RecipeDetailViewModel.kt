@@ -499,12 +499,19 @@ private fun SubstituteOption.ratio(line: ScaledLine, snapshot: KitchenSnapshot):
     return if (per > 0.0) needed / per else null
 }
 
-/** "1 cup milk", "2 cans tomatoes", "1 onion": [amount] [unit] of [ingredient]. */
-private fun partAmount(amount: Double, unit: String, ingredient: Ingredient): String {
+/**
+ * "1 cup milk", "2 cans canned tomatoes", "⅓ onion", "2 red onions": [amount] [unit] of
+ * [ingredient]. A plain count names its each unit, unless the name already ends with it.
+ */
+internal fun partAmount(amount: Double, unit: String, ingredient: Ingredient): String {
     val name = ingredient.name.inSentence()
     if (unit != UnitConverter.PLAIN_COUNT_UNIT) return "${UnitFormatter.format(amount, unit)} $name"
-    val each = ingredient.eachUnitName?.let { Plurals.forCount(it, amount) }
-    return "${UnitFormatter.format(amount, each)} $name"
+    val each = ingredient.eachUnitName?.takeIf { !name.endsWith(it, ignoreCase = true) }
+    return if (each == null) {
+        "${UnitFormatter.format(amount, null)} ${Plurals.forCount(name, amount)}"
+    } else {
+        "${UnitFormatter.format(amount, Plurals.forCount(each, amount))} $name"
+    }
 }
 
 /** A catalog name as it reads mid-sentence: "Onion" → "onion"; "BBQ sauce" stays. */
