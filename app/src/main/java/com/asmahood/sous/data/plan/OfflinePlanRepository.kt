@@ -7,6 +7,7 @@ import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
+import com.asmahood.sous.data.db.entity.PlanSlotPortionsEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.db.relation.PlanSlotWithMeal
@@ -75,7 +76,8 @@ class OfflinePlanRepository @Inject constructor(
         val sides = sideRecipeIds.distinct() - mainRecipeId
         val settings = settingsRepository.settings.first()
         val pick = planDao.getRecipes(listOf(mainRecipeId)).singleOrNull()?.let { main ->
-            defaultSeasoning(main, portions ?: defaultPortions(main, slot.mealType, settings))
+            val override = planDao.getSlotPortions(slot.date, slot.mealType)?.portions
+            defaultSeasoning(main, portions ?: defaultPortions(main, slot.mealType, settings, override))
         }
 
         return db.withTransaction {
@@ -89,7 +91,8 @@ class OfflinePlanRepository @Inject constructor(
                 }
             }
 
-            val cooked = portions ?: defaultPortions(main, slot.mealType, settings)
+            val override = planDao.getSlotPortions(slot.date, slot.mealType)?.portions
+            val cooked = portions ?: defaultPortions(main, slot.mealType, settings, override)
             val mealId = planDao.insertMeal(
                 MealEntity(
                     status = MealStatus.PLANNED,
@@ -142,7 +145,15 @@ class OfflinePlanRepository @Inject constructor(
         }
     }
 
-    override suspend fun clearSkip(slot: SlotRef): Boolean = planDao.deleteSkip(slot.date, slot.mealType) > 0
+    override suspend fun clearSkip(slot: SlotRef): Boolean {
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction {
+            val current = planDao.getSlot(slot.date, slot.mealType)
+            if (current == null || current.kind != SlotKind.SKIP) return@withTransaction false
+            keepPortions(current, settings)
+            planDao.deleteSkip(slot.date, slot.mealType) > 0
+        }
+    }
 
     override suspend fun setPortions(mealId: Long, portions: Int): PlanChangeResult {
         require(portions > 0) { "portions must be positive, was $portions" }
@@ -157,23 +168,82 @@ class OfflinePlanRepository @Inject constructor(
         }
     }
 
-    override suspend fun removeMeal(mealId: Long): RemoveMealResult = db.withTransaction {
-        val meal = planDao.getMeal(mealId) ?: return@withTransaction RemoveMealResult.NotFound
-        if (meal.status != MealStatus.PLANNED) return@withTransaction RemoveMealResult.NotPlanned
-        val emptied = planDao.getLeftoverSlots(mealId)
+    override suspend fun removeMeal(mealId: Long): RemoveMealResult {
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction { removeMeal(mealId, settings) }
+    }
+
+    /** [removeMeal], keeping each of its slots' portions as that slot's override. Call in a transaction. */
+    private suspend fun removeMeal(mealId: Long, settings: Settings): RemoveMealResult {
+        val meal = planDao.getMeal(mealId) ?: return RemoveMealResult.NotFound
+        if (meal.status != MealStatus.PLANNED) return RemoveMealResult.NotPlanned
+        val leftoverSlots = planDao.getLeftoverSlots(mealId)
+        (listOfNotNull(planDao.getCookSlot(mealId)) + leftoverSlots).forEach { keepPortions(it, settings) }
+        val emptied = leftoverSlots
             .map { SlotRef(it.date, it.mealType) }
             .sortedWith(compareBy({ it.date }, { it.mealType.ordinal }))
         planDao.deleteMeal(mealId)
-        RemoveMealResult.Removed(emptied)
+        return RemoveMealResult.Removed(emptied)
     }
 
-    override suspend fun skipMeal(mealId: Long): RemoveMealResult = db.withTransaction {
-        val meal = planDao.getMeal(mealId) ?: return@withTransaction RemoveMealResult.NotFound
-        if (meal.status != MealStatus.PLANNED) return@withTransaction RemoveMealResult.NotPlanned
-        val cook = planDao.getCookSlot(mealId)
-        val removed = removeMeal(mealId)
-        cook?.let { skip(SlotRef(it.date, it.mealType)) }
-        removed
+    override suspend fun skipMeal(mealId: Long): RemoveMealResult {
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction {
+            val meal = planDao.getMeal(mealId) ?: return@withTransaction RemoveMealResult.NotFound
+            if (meal.status != MealStatus.PLANNED) return@withTransaction RemoveMealResult.NotPlanned
+            val cook = planDao.getCookSlot(mealId)
+            val removed = removeMeal(mealId, settings)
+            cook?.let { skip(SlotRef(it.date, it.mealType)) }
+            removed
+        }
+    }
+
+    override suspend fun setSlotPortions(slot: SlotRef, portions: Int?): SetSlotPortionsResult {
+        require(portions == null || portions > 0) { "portions must be positive, was $portions" }
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction {
+            val today = today()
+            if (slot.date.isBefore(today)) return@withTransaction SetSlotPortionsResult.InPast
+            val current = planDao.getSlot(slot.date, slot.mealType)
+            when (current?.kind) {
+                null -> {
+                    if (portions == null) {
+                        planDao.deleteSlotPortions(slot.date, slot.mealType)
+                    } else {
+                        planDao.upsertSlotPortions(PlanSlotPortionsEntity(slot.date, slot.mealType, portions))
+                    }
+                    SetSlotPortionsResult.Set()
+                }
+                SlotKind.SKIP -> {
+                    planDao.updateSlot(current.copy(portions = portions))
+                    SetSlotPortionsResult.Set()
+                }
+                SlotKind.COOK -> {
+                    val meal = current.mealId?.let { planDao.getMeal(it) }
+                    if (meal == null || meal.status != MealStatus.PLANNED) {
+                        return@withTransaction SetSlotPortionsResult.NotEditable
+                    }
+                    planDao.updateSlot(current.copy(portions = portions))
+                    val leftovers = leftoversOf(meal, settings, today)
+                    val eaten = (portions ?: settings.portionsFor(slot.mealType)) + leftovers.claims.sumOf { it.portions }
+                    SetSlotPortionsResult.Set(
+                        cook = CookPortions(meal.id, meal.portions, eaten),
+                        uncoveredSlots = LeftoverCoverage.uncovered(leftovers.sources, leftovers.claims).map { it.slot },
+                    )
+                }
+                SlotKind.LEFTOVERS -> {
+                    val meal = current.mealId?.let { planDao.getMeal(it) }
+                    if (meal == null || current.consumedAt != null) return@withTransaction SetSlotPortionsResult.NotEditable
+                    planDao.updateSlot(current.copy(portions = portions))
+                    val leftovers = leftoversOf(meal, settings, today)
+                    val allocation = LeftoverCoverage.allocate(leftovers.sources, leftovers.claims)
+                    SetSlotPortionsResult.Set(
+                        leftovers = LeftoverPortions(meal.id, (allocation.remaining.sum() + EPSILON).toInt()),
+                        uncoveredSlots = allocation.uncovered.map { it.slot },
+                    )
+                }
+            }
+        }
     }
 
     override suspend fun setSubstitution(
@@ -318,6 +388,7 @@ class OfflinePlanRepository @Inject constructor(
             meals = emptyList(),
             mealDishes = emptyList(),
             planSlots = planDao.getSlotsFrom(today).map { it.toModel() },
+            slotPortionOverrides = planDao.getSlotPortionsFrom(today).map { it.toModel() },
         )
         return LeftoverAllocator.suggestFill(kitchen, cook.date, cook.mealType, portions, useBy)
     }
@@ -347,7 +418,10 @@ class OfflinePlanRepository @Inject constructor(
 
             var claims = LeftoverCoverage.covered(leftovers.sources, leftovers.claims)
             val saved = requested.map { request ->
-                val claim = LeftoverClaim(request.slot, request.portions ?: settings.portionsFor(request.slot.mealType))
+                val portions = request.portions
+                    ?: planDao.getSlotPortions(request.slot.date, request.slot.mealType)?.portions
+                    ?: settings.portionsFor(request.slot.mealType)
+                val claim = LeftoverClaim(request.slot, portions)
                 if (LeftoverCoverage.uncovered(leftovers.sources, claims + claim).isNotEmpty()) {
                     val available = LeftoverCoverage.available(leftovers.sources, claims, request.slot)
                     return@withTransaction AssignLeftoversResult.NotEnoughPortions(request.slot, available)
@@ -367,10 +441,14 @@ class OfflinePlanRepository @Inject constructor(
         }
     }
 
-    override suspend fun unassignLeftovers(slot: SlotRef): Boolean = db.withTransaction {
-        val current = planDao.getSlot(slot.date, slot.mealType)
-        if (current == null || current.kind != SlotKind.LEFTOVERS || current.consumedAt != null) return@withTransaction false
-        planDao.deleteSlot(slot.date, slot.mealType) > 0
+    override suspend fun unassignLeftovers(slot: SlotRef): Boolean {
+        val settings = settingsRepository.settings.first()
+        return db.withTransaction {
+            val current = planDao.getSlot(slot.date, slot.mealType)
+            if (current == null || current.kind != SlotKind.LEFTOVERS || current.consumedAt != null) return@withTransaction false
+            keepPortions(current, settings)
+            planDao.deleteSlot(slot.date, slot.mealType) > 0
+        }
     }
 
     override suspend fun leftoverOptions(slot: SlotRef): List<LeftoverOption> {
@@ -433,8 +511,24 @@ class OfflinePlanRepository @Inject constructor(
         val leftovers = leftoversOf(meal, settings, today)
         val (kept, misplaced) = leftovers.claims.partition { leftovers.cook == null || it.slot.isAfter(leftovers.cook) }
         val cleared = (misplaced + LeftoverCoverage.uncovered(leftovers.sources, kept)).map { it.slot }
-        cleared.forEach { planDao.deleteSlot(it.date, it.mealType) }
+        val rows = leftovers.slots.associateBy { SlotRef(it.date, it.mealType) }
+        cleared.forEach { ref ->
+            rows[ref]?.let { keepPortions(it, settings) }
+            planDao.deleteSlot(ref.date, ref.mealType)
+        }
         return cleared.sortedWith(SLOT_REF_ORDER)
+    }
+
+    /**
+     * Keeps [slot]'s portions as its override before the slot is emptied: any it sets, but a
+     * LEFTOVERS slot's only when they differ from the default (assigning leftovers always saves
+     * the portions). Past slots keep nothing. Call in a transaction.
+     */
+    private suspend fun keepPortions(slot: PlanSlotEntity, settings: Settings) {
+        val portions = slot.portions ?: return
+        if (slot.date.isBefore(today())) return
+        if (slot.kind == SlotKind.LEFTOVERS && portions == settings.portionsFor(slot.mealType)) return
+        planDao.upsertSlotPortions(PlanSlotPortionsEntity(slot.date, slot.mealType, portions))
     }
 
     /**
@@ -534,8 +628,8 @@ class OfflinePlanRepository @Inject constructor(
                 .takeIf { it.isNotEmpty() }
                 ?.joinToString(" & ") { it.second }
 
-        fun defaultPortions(recipe: RecipeEntity, mealType: MealType, settings: Settings): Int =
-            maxOf(recipe.servings, settings.portionsFor(mealType))
+        fun defaultPortions(recipe: RecipeEntity, mealType: MealType, settings: Settings, override: Int? = null): Int =
+            maxOf(recipe.servings, override ?: settings.portionsFor(mealType))
     }
 }
 

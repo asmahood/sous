@@ -44,6 +44,7 @@ import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
+import com.asmahood.sous.data.db.entity.PlanSlotPortionsEntity
 import com.asmahood.sous.data.db.entity.RecipeCuisineEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
@@ -113,9 +114,10 @@ import com.asmahood.sous.data.substitution.SubstitutionDao
         MealEntity::class,
         MealDishEntity::class,
         PlanSlotEntity::class,
+        PlanSlotPortionsEntity::class,
         MealSubstitutionEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

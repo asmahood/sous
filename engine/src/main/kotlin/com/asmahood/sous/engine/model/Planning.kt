@@ -56,3 +56,13 @@ data class MealSubstitution(
     /** Null if the substitution has since been deleted. */
     val substitutionId: Long?,
 )
+
+/**
+ * The portions an empty slot eats, overriding the default for its meal type (#39). A filled
+ * slot's portions are its [PlanSlot.portions].
+ */
+data class SlotPortions(
+    val date: LocalDate,
+    val mealType: MealType,
+    val portions: Int,
+)

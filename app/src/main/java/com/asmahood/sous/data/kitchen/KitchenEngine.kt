@@ -39,6 +39,7 @@ internal object KitchenEngine {
         substitutions = rows.substitutions.map { it.toModel() },
         substitutionParts = rows.substitutionParts.map { it.toModel() },
         mealSubstitutions = rows.mealSubstitutions.map { it.toModel() },
+        slotPortionOverrides = rows.slotPortions.map { it.toModel() },
     )
 
     /** The "buy the original instead" choices in [rows], for [run]. */

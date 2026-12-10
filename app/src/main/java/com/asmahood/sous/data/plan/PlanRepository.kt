@@ -160,6 +160,41 @@ sealed interface SetSeasoningResult {
     data object NotApplicable : SetSeasoningResult
 }
 
+/**
+ * The outcome of [PlanRepository.setSlotPortions]. [uncoveredSlots] in [Set] are the uneaten
+ * LEFTOVERS slots of the slot's meal that its leftovers no longer cover, in slot order: the same
+ * slots [PlanRepository.uncoveredLeftoverSlots] reports from today. They are reported, not emptied.
+ */
+sealed interface SetSlotPortionsResult {
+    /**
+     * Saved. [cook] is set for a COOK slot, [leftovers] for a LEFTOVERS slot; both are null for an
+     * empty or Skip slot.
+     */
+    data class Set(
+        val cook: CookPortions? = null,
+        val leftovers: LeftoverPortions? = null,
+        val uncoveredSlots: List<SlotRef> = emptyList(),
+    ) : SetSlotPortionsResult
+
+    /** The slot is before today. Nothing changed. */
+    data object InPast : SetSlotPortionsResult
+
+    /** The slot is history: a cooked meal's COOK slot or an eaten LEFTOVERS slot. Nothing changed. */
+    data object NotEditable : SetSlotPortionsResult
+}
+
+/**
+ * Planned meal [mealId] cooks [cooks] portions; [eaten] are eaten at its COOK slot and its
+ * LEFTOVERS slots together (#39 AC2).
+ */
+data class CookPortions(val mealId: Long, val cooks: Int, val eaten: Int) {
+    /** The session makes fewer portions than are eaten: offer to scale it to [eaten]. */
+    val fewerThanEaten: Boolean get() = cooks < eaten
+}
+
+/** Meal [mealId]'s leftovers have [unassigned] whole portions no LEFTOVERS slot eats (#39 AC3). */
+data class LeftoverPortions(val mealId: Long, val unassigned: Int)
+
 /** One slot to fill with a meal's leftovers: [portions] of them, the slot's default portions when null. */
 data class LeftoverAssignment(val slot: SlotRef, val portions: Int? = null)
 
@@ -212,6 +247,11 @@ data class LeftoverOption(
  * The meal plan (#36): planned meals in lunch and dinner slots, and skipped slots. An empty slot
  * has no row.
  *
+ * A slot's portions (#39) are its row's when it is filled and its portions override when it is
+ * empty. Filling an empty slot (a meal, leftovers or a Skip) moves its override onto the new row;
+ * emptying a slot keeps the row's portions as the override (a LEFTOVERS slot's only when they
+ * differ from the default), unless the meal moves and takes them with it.
+ *
  * Plan changes aren't inventory actions: there are no events and no undo. A mistake is corrected
  * with the inverse call (remove the meal, set the portions back, clear the Skip). The kitchen
  * state, and with it reservations and What can I make, follows every change by itself.
@@ -233,9 +273,10 @@ interface PlanRepository {
 
     /**
      * Plans a meal at [slot] (#36 AC1, AC2), in one transaction: a PLANNED meal cooking
-     * [portions] portions ([defaultPortions] when null), its dishes (main, then each side once;
-     * recipe names copied) and a COOK slot with no portions override, so the slot eats its
-     * default portions and the rest are the meal's leftovers.
+     * [portions] portions ([defaultPortions] when null, or the slot's portions override if that
+     * is larger), its dishes (main, then each side once; recipe names copied) and a COOK slot
+     * that takes the empty slot's portions override, if any, so the slot eats those (else its
+     * default portions) and the rest are the meal's leftovers.
      *
      * A rubbed or marinated main gets a rub or marinade pre-selected (#38 AC1) as a SEASONING
      * dish: [com.asmahood.sous.engine.pairing.SeasoningPicker.defaultPick] at the meal's portions
@@ -326,6 +367,20 @@ interface PlanRepository {
      * and reported, as [swapDish].
      */
     suspend fun setSeasoning(mealId: Long, recipeId: Long?): SetSeasoningResult
+
+    /**
+     * Sets the portions eaten at [slot] (#39 AC1), today or later, in one transaction; null goes
+     * back to the default (lunch or dinner portions in Settings). An empty slot keeps them as its
+     * override and a Skip on its row, for when it is filled or cleared.
+     *
+     * A COOK slot of a planned meal reports [CookPortions]: whether the meal now cooks fewer
+     * portions than are eaten (#39 AC2), which [setPortions] can fix. A LEFTOVERS slot reports its
+     * meal's [LeftoverPortions] (#39 AC3). Both report the meal's leftover slots that are no longer
+     * covered; nothing is emptied.
+     *
+     * @throws IllegalArgumentException if [portions] is below 1
+     */
+    suspend fun setSlotPortions(slot: SlotRef, portions: Int?): SetSlotPortionsResult
 
     /**
      * The suggested fill for meal [mealId]'s unassigned leftovers (#36 AC3): the next empty slots

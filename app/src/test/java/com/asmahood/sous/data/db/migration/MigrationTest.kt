@@ -9,12 +9,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.asmahood.sous.data.db.Converters
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.GroceryBuyOriginalEntity
+import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
+import com.asmahood.sous.data.db.entity.PlanSlotPortionsEntity
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.SlotKind
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
@@ -28,7 +32,8 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * Migrating older databases. From version 1: nothing is lost, and events no longer lose their item
- * when it is deleted. From version 2: every row survives and the buy-original table is added.
+ * when it is deleted. From version 2: every row survives and the buy-original table is added. From
+ * version 3: every row survives, slot portions included, and the slot portions table is added.
  */
 @RunWith(RobolectricTestRunner::class)
 class MigrationTest {
@@ -197,67 +202,72 @@ class MigrationTest {
     /** Creates a populated version 2 database and returns each table's rows, as [rows] reads them. */
     private fun createVersion2(): Map<String, List<Map<String, Any?>>> =
         helper.createDatabase(TEST_DB, 2).use { db ->
-            db.execSQL(
-                "INSERT INTO category (id, name, sort_order, default_tracking_mode, default_base_unit, default_location) " +
-                    "VALUES (1, 'Produce', 1, 'EXACT', 'GRAM', 'FRIDGE'), (2, 'Pantry', 2, 'LEVEL', 'GRAM', 'PANTRY')",
-            )
-            db.execSQL(
-                "INSERT INTO ingredient (id, name, category_id, tracking_mode, base_unit, usual_location, never_expires, " +
-                    "shelf_life_source, user_modified) VALUES " +
-                    "(1, 'Chicken thigh', 1, 'EXACT', 'GRAM', 'FRIDGE', 0, 'FOODKEEPER', 0), " +
-                    "(2, 'Paprika', 2, 'LEVEL', 'GRAM', 'PANTRY', 1, 'FOODKEEPER', 0), " +
-                    "(3, 'Salsa', 2, 'EXACT', 'MILLILITRE', 'PANTRY', 0, 'FOODKEEPER', 1)",
-            )
-            db.execSQL(
-                "INSERT INTO recipe (id, name, type, servings, freezes_well, seasoning, source, created_at, updated_at) " +
-                    "VALUES (1, 'Tray bake', 'MAIN', 4, 1, 'NONE', 'MANUAL', 1000, 2000)",
-            )
-            db.execSQL(
-                "INSERT INTO recipe_ingredient (id, recipe_id, position, original_text, ingredient_id, amount, unit, optional) " +
-                    "VALUES (1, 1, 0, '800 g chicken thighs', 1, 800.0, 'g', 0), (2, 1, 1, 'paprika', 2, NULL, NULL, 0), " +
-                    "(3, 1, 2, '100 ml salsa', 3, 100.0, 'ml', 1)",
-            )
-            db.execSQL(
-                "INSERT INTO meal (id, status, portions, leftover_portions, cooked_at, rating_dismissed, created_at) VALUES " +
-                    "(1, 'COOKED', 4, 2.0, 5000, 0, 1000), (2, 'PLANNED', 2, NULL, NULL, 0, 6000)",
-            )
-            db.execSQL(
-                "INSERT INTO meal_dish (id, meal_id, recipe_id, recipe_name, role, rating, rated_at) VALUES " +
-                    "(1, 1, 1, 'Tray bake', 'MAIN', 'LOVED', 7000), (2, 2, 1, 'Tray bake', 'MAIN', NULL, NULL)",
-            )
-            db.execSQL(
-                "INSERT INTO plan_slot (date, meal_type, kind, meal_id, portions, consumed_at) VALUES " +
-                    "(20790, 'DINNER', 'COOK', 1, NULL, NULL), (20791, 'LUNCH', 'LEFTOVER', 1, 1, 8000), " +
-                    "(20792, 'DINNER', 'COOK', 2, 3, NULL), (20793, 'DINNER', 'SKIP', NULL, NULL, NULL)",
-            )
-            db.execSQL(
-                "INSERT INTO inventory_item (id, kind, ingredient_id, location, amount, use_by, use_by_user_set, added_at) " +
-                    "VALUES (1, 'INGREDIENT', 1, 'FRIDGE', 300.0, 20795, 0, 1000)",
-            )
-            db.execSQL(
-                "INSERT INTO inventory_item (id, kind, ingredient_id, location, level, use_by_user_set, added_at, opened_at) " +
-                    "VALUES (2, 'INGREDIENT', 2, 'PANTRY', 'LOW', 0, 1000, 3000)",
-            )
-            db.execSQL(
-                "INSERT INTO inventory_item (id, kind, meal_id, name, location, amount, use_by, use_by_user_set, added_at) " +
-                    "VALUES (3, 'LEFTOVER', 1, 'Tray bake', 'FRIDGE', 2.0, 20793, 0, 5000)",
-            )
-            event(db, id = 1, type = EventType.ADD, itemId = 1, extra = "amount_delta = 300.0, location_to = 'FRIDGE'")
-            event(db, id = 2, type = EventType.ADD, itemId = 2, extra = "level_after = 'LOW', location_to = 'PANTRY'")
-            db.execSQL(
-                "INSERT INTO grocery_manual_item (id, ingredient_id, text, amount, unit, note, recipe_id, created_at) VALUES " +
-                    "(1, 1, NULL, 1.0, 'kg', 'thighs', 1, 9000), (2, NULL, 'Paper towels', 2.0, 'roll', NULL, NULL, 9100)",
-            )
-            db.execSQL(
-                "INSERT INTO grocery_cart_entry (id, ingredient_id, manual_item_id, amount_bought, unit, ticked_at) VALUES " +
-                    "(1, 3, NULL, 250.0, 'ml', 9200), (2, NULL, 2, NULL, NULL, 9300)",
-            )
-            db.execSQL(
-                "INSERT INTO grocery_dismissal (ingredient_id, dismissed_shortfall, dismissed_level, dismissed_at) VALUES " +
-                    "(1, 500.0, NULL, 9400), (2, NULL, 'LOW', 9500)",
-            )
+            fillVersion2Tables(db)
             v2Tables.associateWith { db.rows(it, orderBy = "rowid") }
         }
+
+    /** Rows in every table of [v2Tables]; the schema is the same in versions 2 and 3. */
+    private fun fillVersion2Tables(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "INSERT INTO category (id, name, sort_order, default_tracking_mode, default_base_unit, default_location) " +
+                "VALUES (1, 'Produce', 1, 'EXACT', 'GRAM', 'FRIDGE'), (2, 'Pantry', 2, 'LEVEL', 'GRAM', 'PANTRY')",
+        )
+        db.execSQL(
+            "INSERT INTO ingredient (id, name, category_id, tracking_mode, base_unit, usual_location, never_expires, " +
+                "shelf_life_source, user_modified) VALUES " +
+                "(1, 'Chicken thigh', 1, 'EXACT', 'GRAM', 'FRIDGE', 0, 'FOODKEEPER', 0), " +
+                "(2, 'Paprika', 2, 'LEVEL', 'GRAM', 'PANTRY', 1, 'FOODKEEPER', 0), " +
+                "(3, 'Salsa', 2, 'EXACT', 'MILLILITRE', 'PANTRY', 0, 'FOODKEEPER', 1)",
+        )
+        db.execSQL(
+            "INSERT INTO recipe (id, name, type, servings, freezes_well, seasoning, source, created_at, updated_at) " +
+                "VALUES (1, 'Tray bake', 'MAIN', 4, 1, 'NONE', 'MANUAL', 1000, 2000)",
+        )
+        db.execSQL(
+            "INSERT INTO recipe_ingredient (id, recipe_id, position, original_text, ingredient_id, amount, unit, optional) " +
+                "VALUES (1, 1, 0, '800 g chicken thighs', 1, 800.0, 'g', 0), (2, 1, 1, 'paprika', 2, NULL, NULL, 0), " +
+                "(3, 1, 2, '100 ml salsa', 3, 100.0, 'ml', 1)",
+        )
+        db.execSQL(
+            "INSERT INTO meal (id, status, portions, leftover_portions, cooked_at, rating_dismissed, created_at) VALUES " +
+                "(1, 'COOKED', 4, 2.0, 5000, 0, 1000), (2, 'PLANNED', 2, NULL, NULL, 0, 6000)",
+        )
+        db.execSQL(
+            "INSERT INTO meal_dish (id, meal_id, recipe_id, recipe_name, role, rating, rated_at) VALUES " +
+                "(1, 1, 1, 'Tray bake', 'MAIN', 'UP', 7000), (2, 2, 1, 'Tray bake', 'MAIN', NULL, NULL)",
+        )
+        db.execSQL(
+            "INSERT INTO plan_slot (date, meal_type, kind, meal_id, portions, consumed_at) VALUES " +
+                "(20790, 'DINNER', 'COOK', 1, NULL, NULL), (20791, 'LUNCH', 'LEFTOVERS', 1, 1, 8000), " +
+                "(20792, 'DINNER', 'COOK', 2, 3, NULL), (20793, 'DINNER', 'SKIP', NULL, NULL, NULL)",
+        )
+        db.execSQL(
+            "INSERT INTO inventory_item (id, kind, ingredient_id, location, amount, use_by, use_by_user_set, added_at) " +
+                "VALUES (1, 'INGREDIENT', 1, 'FRIDGE', 300.0, 20795, 0, 1000)",
+        )
+        db.execSQL(
+            "INSERT INTO inventory_item (id, kind, ingredient_id, location, level, use_by_user_set, added_at, opened_at) " +
+                "VALUES (2, 'INGREDIENT', 2, 'PANTRY', 'LOW', 0, 1000, 3000)",
+        )
+        db.execSQL(
+            "INSERT INTO inventory_item (id, kind, meal_id, name, location, amount, use_by, use_by_user_set, added_at) " +
+                "VALUES (3, 'LEFTOVER', 1, 'Tray bake', 'FRIDGE', 2.0, 20793, 0, 5000)",
+        )
+        event(db, id = 1, type = EventType.ADD, itemId = 1, extra = "amount_delta = 300.0, location_to = 'FRIDGE'")
+        event(db, id = 2, type = EventType.ADD, itemId = 2, extra = "level_after = 'LOW', location_to = 'PANTRY'")
+        db.execSQL(
+            "INSERT INTO grocery_manual_item (id, ingredient_id, text, amount, unit, note, recipe_id, created_at) VALUES " +
+                "(1, 1, NULL, 1.0, 'kg', 'thighs', 1, 9000), (2, NULL, 'Paper towels', 2.0, 'roll', NULL, NULL, 9100)",
+        )
+        db.execSQL(
+            "INSERT INTO grocery_cart_entry (id, ingredient_id, manual_item_id, amount_bought, unit, ticked_at) VALUES " +
+                "(1, 3, NULL, 250.0, 'ml', 9200), (2, NULL, 2, NULL, NULL, 9300)",
+        )
+        db.execSQL(
+            "INSERT INTO grocery_dismissal (ingredient_id, dismissed_shortfall, dismissed_level, dismissed_at) VALUES " +
+                "(1, 500.0, NULL, 9400), (2, NULL, 'LOW', 9500)",
+        )
+    }
 
     @Test
     fun `every row of a populated version 2 database survives the migration to version 3`() {
@@ -314,6 +324,90 @@ class MigrationTest {
         assertEquals(300.0, db.inventoryItemDao().getById(1)?.amount)
         db.groceryDao().insertBuyOriginal(GroceryBuyOriginalEntity(mealId = 2, ingredientId = 1))
         assertEquals(1, db.groceryDao().loadOverlays().buyOriginal.size)
+    }
+
+    // ---- Version 3 to 4 ----
+
+    /** Every table version 3 has rows in: version 2's plus substitutions and the 1.1 tables. */
+    private val v3Tables = v2Tables + listOf(
+        "recipe_suits", "substitution", "substitution_part", "meal_substitution", "grocery_buy_original",
+    )
+
+    /**
+     * Creates a populated version 3 database and returns each table's rows, as [rows] reads them.
+     * Plan slots set portions on a cook, a leftovers and a skip slot, and leave them unset on others.
+     */
+    private fun createVersion3(): Map<String, List<Map<String, Any?>>> =
+        helper.createDatabase(TEST_DB, 3).use { db ->
+            fillVersion2Tables(db)
+            db.execSQL(
+                "INSERT INTO recipe (id, name, type, servings, freezes_well, seasoning, source, created_at, updated_at) " +
+                    "VALUES (2, 'Cajun rub', 'SPICE_RUB', 4, 0, 'NONE', 'MANUAL', 1000, 2000)",
+            )
+            db.execSQL("INSERT INTO recipe_suits (recipe_id, protein) VALUES (2, 'CHICKEN'), (2, 'PORK')")
+            db.execSQL("INSERT INTO meal_dish (id, meal_id, recipe_id, recipe_name, role) VALUES (3, 2, 2, 'Cajun rub', 'SEASONING')")
+            db.execSQL("UPDATE plan_slot SET portions = 5 WHERE date = 20793")
+            db.execSQL(
+                "INSERT INTO substitution (id, ingredient_id, original_amount, original_unit, two_way, note, source, seed_key, " +
+                    "hidden) VALUES (1, 3, 100.0, 'ml', 1, 'milder', 'USER', NULL, 0), " +
+                    "(2, 2, 1.0, 'tsp', 0, NULL, 'SEED', 'paprika-chili', 1)",
+            )
+            db.execSQL(
+                "INSERT INTO substitution_part (id, substitution_id, ingredient_id, amount, unit) VALUES " +
+                    "(1, 1, 1, 50.0, 'g'), (2, 2, 3, 1.0, 'tsp')",
+            )
+            db.execSQL(
+                "INSERT INTO meal_substitution (meal_id, recipe_ingredient_id, substitution_id) VALUES (2, 3, 1), (2, 2, NULL)",
+            )
+            db.execSQL("INSERT INTO grocery_buy_original (meal_id, ingredient_id) VALUES (2, 1)")
+            v3Tables.associateWith { db.rows(it, orderBy = "rowid") }
+        }
+
+    @Test
+    fun `every row of a populated version 3 database survives the migration to version 4`() {
+        val before = createVersion3()
+
+        helper.runMigrationsAndValidate(TEST_DB, 4, true, MIGRATION_3_4).use { db ->
+            val counts = mapOf(
+                "category" to 2L, "ingredient" to 3L, "recipe" to 2L, "recipe_ingredient" to 3L, "meal" to 2L,
+                "meal_dish" to 3L, "plan_slot" to 4L, "inventory_item" to 3L, "inventory_event" to 2L,
+                "grocery_manual_item" to 2L, "grocery_cart_entry" to 2L, "grocery_dismissal" to 2L,
+                "recipe_suits" to 2L, "substitution" to 2L, "substitution_part" to 2L, "meal_substitution" to 2L,
+                "grocery_buy_original" to 1L,
+            )
+            assertEquals(counts.keys, v3Tables.toSet())
+            for ((table, count) in counts) {
+                assertEquals("rows in $table", count, db.long("SELECT COUNT(*) FROM $table"))
+                assertEquals("$table changed", before.getValue(table), db.rows(table, orderBy = "rowid"))
+            }
+            val portions = db.rows("plan_slot", orderBy = "date").map { it["portions"] }
+            assertEquals(listOf(null, 1L, 3L, 5L), portions)
+            assertEquals(0L, db.long("SELECT COUNT(*) FROM plan_slot_portions"))
+        }
+    }
+
+    @Test
+    fun `the app opens a migrated version 3 database and keeps slot portions overrides`() = runTest {
+        createVersion3()
+
+        val db = SousDatabase.build(context, TEST_DB)
+        helper.closeWhenFinished(db)
+
+        val planDao = db.planDao()
+        assertEquals(3, planDao.getSlot(LocalDate.ofEpochDay(20792), MealType.DINNER)?.portions)
+        assertEquals(SlotKind.SKIP, planDao.getSlot(LocalDate.ofEpochDay(20793), MealType.DINNER)?.kind)
+        assertEquals(
+            listOf(MealSubstitutionEntity(2, 2, null), MealSubstitutionEntity(2, 3, 1)),
+            db.mealSubstitutionDao().getForMeal(2).sortedBy { it.recipeIngredientId },
+        )
+        assertEquals(1, db.groceryDao().loadOverlays().buyOriginal.size)
+
+        val empty = LocalDate.ofEpochDay(20794)
+        planDao.upsertSlotPortions(PlanSlotPortionsEntity(empty, MealType.LUNCH, 3))
+        assertEquals(3, planDao.getSlotPortions(empty, MealType.LUNCH)?.portions)
+        val rows = db.kitchenStateDao().load(LocalDate.ofEpochDay(20790))
+        assertEquals(listOf(PlanSlotPortionsEntity(empty, MealType.LUNCH, 3)), rows.slotPortions)
+        assertEquals(4, rows.planSlots.size)
     }
 
     private companion object {

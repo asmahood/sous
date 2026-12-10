@@ -4,10 +4,12 @@ import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
+import com.asmahood.sous.data.db.entity.PlanSlotPortionsEntity
 import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealSubstitution
 import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.model.SlotPortions
 
 fun MealEntity.toModel() = Meal(
     id = id,
@@ -78,3 +80,5 @@ fun MealSubstitution.toEntity() = MealSubstitutionEntity(
     recipeIngredientId = recipeIngredientId,
     substitutionId = substitutionId,
 )
+
+fun PlanSlotPortionsEntity.toModel() = SlotPortions(date = date, mealType = mealType, portions = portions)
