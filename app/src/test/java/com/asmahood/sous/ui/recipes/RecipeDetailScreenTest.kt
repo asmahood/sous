@@ -22,6 +22,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.history.UsedSubstituteView
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -91,7 +92,7 @@ class RecipeDetailScreenTest {
                         onDismissDialog = { calls += "dismiss" },
                         onPortionsChange = { calls += "portions($it)" },
                         onOpenHistory = { calls += "history($it)" },
-                        onCookedIt = { id, portions -> calls += "cookedIt($id, $portions)" },
+                        onCookedIt = { id, portions, _ -> calls += "cookedIt($id, $portions)" },
                         onAddToPlan = { calls += "addToPlan($it)" },
                         onAddMissingToList = { calls += "addMissing" },
                         onAddLineToList = { calls += "addLine($it)" },
@@ -251,13 +252,16 @@ class RecipeDetailScreenTest {
     }
 
     @Test
-    fun `each cook shows its date, meal, portions, rating and pairing`() {
+    fun `each cook shows its date, meal, portions, rating, pairing and substitutes`() {
         show(
             recipe.copy(
                 cookHistory = CookHistoryView(
                     timesCooked = 2,
                     entries = listOf(
-                        CookEntryView(2, LocalDate.of(2026, 12, 3), MealType.DINNER, 4, Rating.UP, listOf("Garlic rub", "Rice")),
+                        CookEntryView(
+                            2, LocalDate.of(2026, 12, 3), MealType.DINNER, 4, Rating.UP, listOf("Garlic rub", "Rice"),
+                            listOf(UsedSubstituteView("onion", "shallot")),
+                        ),
                         CookEntryView(1, LocalDate.of(2026, 11, 2), MealType.LUNCH, 1, null, emptyList()),
                     ),
                 ),
@@ -269,6 +273,7 @@ class RecipeDetailScreenTest {
         composeRule.onNodeWithText("Thu 3 Dec 2026 · Dinner · 4 portions").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.rating_up)).assertIsDisplayed()
         composeRule.onNodeWithText("With Garlic rub, Rice").assertIsDisplayed()
+        composeRule.onNodeWithText("Used onion for shallot").assertIsDisplayed()
         composeRule.onNodeWithText("Mon 2 Nov 2026 · Lunch · 1 portion").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_detail_not_cooked)).assertDoesNotExist()
         composeRule.onNodeWithText("Show all", substring = true).assertDoesNotExist()

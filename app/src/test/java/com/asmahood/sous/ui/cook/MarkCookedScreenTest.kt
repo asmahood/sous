@@ -21,6 +21,9 @@ import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.ui.recipes.LineStatusView
+import com.asmahood.sous.ui.recipes.SubstituteChoices
+import com.asmahood.sous.ui.recipes.SubstituteOptionView
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -58,6 +61,9 @@ class MarkCookedScreenTest {
         onConfirm = { calls += "confirm" },
         onUseOtherSlot = { calls += "other slot" },
         onDismissDialog = { calls += "dismiss dialog" },
+        onOpenSwitch = { calls += "switch $it" },
+        onDismissSwitch = { calls += "dismiss switch" },
+        onSwitchSubstitute = { id, substitutionId -> calls += "substitute $id $substitutionId" },
     )
 
     private val friday = ReservedMealView(mealId = 9, date = LocalDate.of(2026, 12, 11), daysAway = 3, mealType = MealType.DINNER, name = "Tray bake")
@@ -96,6 +102,62 @@ class MarkCookedScreenTest {
 
     private fun scrollTo(text: String) {
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText(text, substring = true))
+    }
+
+    private val onion = SubstituteOptionView(301, "onion", "150 g onion", "Cook it a little longer")
+    private val leek = SubstituteOptionView(302, "leek", "150 g leek", null)
+    private val shallotChoices = SubstituteChoices("shallot", LineStatusView.Missing, listOf(onion, leek), originalChosen = false)
+    private val byOnion = DeductLineView(
+        6, "Onion", "150 g shallot", "150 g", false, emptyList(), null,
+        ingredientId = 16, substituteFor = "shallot", substituteNote = "Cook it a little longer",
+    )
+
+    @Test
+    fun `a line a substitute covers says so, and Switch opens the sheet to choose another`() {
+        show(state.copy(lines = listOf(byOnion), substitutes = mapOf(6L to shallotChoices)))
+        val row = string(R.string.cook_substitute_amount, string(R.string.cook_substitute_for, "Onion", "shallot"), "150 g")
+        assertEquals("Onion for shallot · 150 g", row)
+        scrollTo(row)
+        composeRule.onNodeWithText(row).assertIsDisplayed()
+        composeRule.onNodeWithText("Cook it a little longer").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_switch)).performClick()
+        assertEquals(listOf("switch 6"), calls)
+    }
+
+    @Test
+    fun `the open sheet lists the substitutes and the original, and choosing one switches`() {
+        show(state.copy(lines = listOf(byOnion), substitutes = mapOf(6L to shallotChoices), switching = 6))
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_sheet_title, "shallot")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_original, "shallot")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_status_substitute, "leek")).performClick()
+        composeRule.waitForIdle()
+        assertEquals("substitute 6 302", calls.first())
+    }
+
+    @Test
+    fun `a line on the original by choice offers the substitute in stock`() {
+        val shallot = DeductLineView(6, "Shallot", "150 g shallot", "150 g", false, emptyList(), "150 g", ingredientId = 15)
+        show(state.copy(lines = listOf(shallot), substitutes = mapOf(6L to shallotChoices.copy(originalChosen = true))))
+        val available = string(R.string.recipe_substitute_available, "onion")
+        scrollTo(available)
+        composeRule.onNodeWithText(available).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_switch)).performClick()
+        assertEquals(listOf("switch 6"), calls)
+    }
+
+    @Test
+    fun `a substitute with no amount to deduct is named among the lines not deducted`() {
+        show(
+            state.copy(
+                notDeducted = listOf(NotDeductedView("shallot, to taste", toTaste = true, lineId = 6, substitute = "Onion", substituteFor = "shallot")),
+                substitutes = mapOf(6L to shallotChoices),
+            ),
+        )
+        val row = "Onion for shallot · to taste"
+        scrollTo(row)
+        composeRule.onNodeWithText(row).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_switch)).performClick()
+        assertEquals(listOf("switch 6"), calls)
     }
 
     @Test

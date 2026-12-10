@@ -20,6 +20,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealSubstitution
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Recipe
@@ -28,6 +29,9 @@ import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.model.Substitution
+import com.asmahood.sous.engine.model.SubstitutionPart
+import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
@@ -39,8 +43,10 @@ import java.time.ZoneOffset
  * A small kitchen for the review screen: a stew (chicken 400 g, 2 tomatoes, sour cream 50 ml
  * optional, salt, pepper to taste) for 2, and a rub (salt) on its own.
  *
+ * A soup (150 g shallot) for 2, with onion or leek to stand in for the shallot.
+ *
  * Stock: chicken 600 g in the fridge (use by in 3 days) and 300 g expired, 1 tomato, sour cream
- * 100 ml, salt at Full in two batches.
+ * 100 ml, salt at Full in two batches, onion 300 g (use by in 2 days), leek 500 g (in 4).
  */
 object CookFixtures {
     /** 19:00 UTC: after the default dinner time minus 3 hours, so an unplanned cook is dinner. */
@@ -65,6 +71,15 @@ object CookFixtures {
     const val SOUR_CREAM_LINE = 102L
     const val SALT_LINE = 103L
     const val PEPPER_LINE = 104L
+
+    /** A soup of 150 g shallot, which is out: onion (note: "Cook it a little longer") or leek stands in. */
+    const val SOUP = 3L
+    const val SHALLOT = 15L
+    const val ONION = 16L
+    const val LEEK = 17L
+    const val SHALLOT_LINE = 106L
+    const val BY_ONION = 301L
+    const val BY_LEEK = 302L
 
     const val SALT_BATCH_A = 203L
     const val SALT_BATCH_B = 204L
@@ -123,7 +138,12 @@ object CookFixtures {
         meals: List<Meal> = emptyList(),
         mealDishes: List<MealDish> = emptyList(),
         planSlots: List<PlanSlot> = emptyList(),
-        recipes: List<Recipe> = listOf(recipe(STEW, "Stew", RecipeType.MAIN, 2), recipe(RUB, "Cajun rub", RecipeType.SPICE_RUB, 1)),
+        recipes: List<Recipe> = listOf(
+            recipe(STEW, "Stew", RecipeType.MAIN, 2),
+            recipe(RUB, "Cajun rub", RecipeType.SPICE_RUB, 1),
+            recipe(SOUP, "Soup", RecipeType.MAIN, 2),
+        ),
+        mealSubstitutions: List<MealSubstitution> = emptyList(),
     ): KitchenState {
         val snapshot = KitchenSnapshot(
             now = now,
@@ -135,6 +155,9 @@ object CookFixtures {
                 ingredient(SOUR_CREAM, "Sour cream", BaseUnit.MILLILITRE),
                 ingredient(SALT, "Salt", mode = TrackingMode.LEVEL),
                 ingredient(PEPPER, "Pepper"),
+                ingredient(SHALLOT, "Shallot"),
+                ingredient(ONION, "Onion"),
+                ingredient(LEEK, "Leek"),
             ),
             ingredientUnits = emptyList(),
             inventory = stock ?: defaultStock(),
@@ -146,11 +169,21 @@ object CookFixtures {
                 line(SALT_LINE, STEW, 3, SALT, "salt", null, null),
                 line(PEPPER_LINE, STEW, 4, PEPPER, "pepper, to taste", null, null),
                 line(105L, RUB, 0, SALT, "2 tbsp salt", 2.0, "tbsp"),
+                line(SHALLOT_LINE, SOUP, 0, SHALLOT, "150 g shallot", 150.0, "g"),
             ),
             recipeCuisines = emptyList(),
             meals = meals,
             mealDishes = mealDishes,
             planSlots = planSlots,
+            substitutions = listOf(
+                Substitution(BY_ONION, SHALLOT, 100.0, "g", note = "Cook it a little longer", source = SubstitutionSource.SEED),
+                Substitution(BY_LEEK, SHALLOT, 100.0, "g", source = SubstitutionSource.SEED),
+            ),
+            substitutionParts = listOf(
+                SubstitutionPart(1, BY_ONION, ONION, 100.0, "g"),
+                SubstitutionPart(2, BY_LEEK, LEEK, 100.0, "g"),
+            ),
+            mealSubstitutions = mealSubstitutions,
         )
         return KitchenState(
             snapshot = snapshot,
@@ -168,12 +201,21 @@ object CookFixtures {
         batch(SALT_BATCH_A, SALT, level = Level.FULL, location = Location.PANTRY),
         batch(SALT_BATCH_B, SALT, level = Level.LOW, location = Location.PANTRY),
         batch(205, SOUR_CREAM, amount = 100.0, useBy = TODAY.plusDays(5)),
+        batch(206, ONION, amount = 300.0, useBy = TODAY.plusDays(2)),
+        batch(207, LEEK, amount = 500.0, useBy = TODAY.plusDays(4)),
     )
 
-    /** A planned dinner of the stew on [date] (today by default) for [portions], as meal [id]. */
-    fun plannedStew(id: Long, portions: Int, status: MealStatus = MealStatus.PLANNED, date: LocalDate = TODAY) = Triple(
+    /** A planned dinner of the stew (or [recipeId]) on [date] (today by default) for [portions], as meal [id]. */
+    fun plannedStew(
+        id: Long,
+        portions: Int,
+        status: MealStatus = MealStatus.PLANNED,
+        date: LocalDate = TODAY,
+        recipeId: Long = STEW,
+        name: String = "Stew",
+    ) = Triple(
         Meal(id = id, status = status, portions = portions, createdAt = EVENING),
-        MealDish(id = id, mealId = id, recipeId = STEW, recipeName = "Stew", role = DishRole.MAIN),
+        MealDish(id = id, mealId = id, recipeId = recipeId, recipeName = name, role = DishRole.MAIN),
         PlanSlot(date = date, mealType = MealType.DINNER, kind = SlotKind.COOK, mealId = id, portions = portions),
     )
 

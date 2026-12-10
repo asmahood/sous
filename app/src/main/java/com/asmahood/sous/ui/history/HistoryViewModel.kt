@@ -207,6 +207,7 @@ class HistoryViewModel @Inject constructor(
         mealType = mealType,
         portions = portions,
         dishes = dishes.map { HistoryDishView(it.id, it.recipeId, it.recipeName, it.role, it.rating) },
+        substitutions = usedSubstitutes(substitutions),
     )
 
     internal companion object {
