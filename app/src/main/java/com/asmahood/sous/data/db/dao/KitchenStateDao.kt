@@ -3,15 +3,19 @@ package com.asmahood.sous.data.db.dao
 import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.Transaction
+import com.asmahood.sous.data.db.entity.GroceryBuyOriginalEntity
 import com.asmahood.sous.data.db.entity.IngredientEntity
 import com.asmahood.sous.data.db.entity.IngredientUnitEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
+import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
 import com.asmahood.sous.data.db.entity.RecipeCuisineEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
+import com.asmahood.sous.data.db.entity.SubstitutionEntity
+import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
 import java.time.LocalDate
 
 /** Every row the engine's kitchen snapshot is built from, read together. */
@@ -25,6 +29,14 @@ data class KitchenRows(
     val meals: List<MealEntity>,
     val mealDishes: List<MealDishEntity>,
     val planSlots: List<PlanSlotEntity>,
+    /** Visible substitutions; hidden ones are left out. */
+    val substitutions: List<SubstitutionEntity>,
+    /** The parts of [substitutions]. */
+    val substitutionParts: List<SubstitutionPartEntity>,
+    /** The substitution chosen for a recipe line, for the meals in [meals]. */
+    val mealSubstitutions: List<MealSubstitutionEntity>,
+    /** "Buy the original instead" choices: needs no substitute may cover. */
+    val buyOriginal: List<GroceryBuyOriginalEntity>,
 )
 
 /**
@@ -34,6 +46,10 @@ data class KitchenRows(
  * meals. Past leftover or skip slots aren't read. A planned meal whose cook
  * slot has passed (a missed meal, #40 AC4) is read so Mark as cooked can find
  * it, but reserves nothing: the engine plans only meals cooked from today on.
+ *
+ * Substitutions are the visible ones with their parts (hidden ones never cover
+ * a line), meal substitutions are those of the meals read, and every "buy the
+ * original instead" choice is read so the plan simulation can honour it.
  */
 @Dao
 abstract class KitchenStateDao {
@@ -50,6 +66,10 @@ abstract class KitchenStateDao {
         meals = meals(),
         mealDishes = mealDishes(),
         planSlots = planSlots(today),
+        substitutions = substitutions(),
+        substitutionParts = substitutionParts(),
+        mealSubstitutions = mealSubstitutions(),
+        buyOriginal = buyOriginal(),
     )
 
     @Query("SELECT * FROM ingredient ORDER BY id")
@@ -86,6 +106,26 @@ abstract class KitchenStateDao {
     )
     protected abstract suspend fun planSlots(today: LocalDate): List<PlanSlotEntity>
 
+    @Query("SELECT * FROM substitution WHERE hidden = 0 ORDER BY id")
+    protected abstract suspend fun substitutions(): List<SubstitutionEntity>
+
+    @Query(
+        "SELECT * FROM substitution_part WHERE substitution_id IN (SELECT id FROM substitution WHERE hidden = 0) ORDER BY id",
+    )
+    protected abstract suspend fun substitutionParts(): List<SubstitutionPartEntity>
+
+    @Query(
+        """
+        SELECT * FROM meal_substitution
+        WHERE meal_id IN (SELECT id FROM meal WHERE $SNAPSHOT_MEAL)
+        ORDER BY meal_id, recipe_ingredient_id
+        """,
+    )
+    protected abstract suspend fun mealSubstitutions(): List<MealSubstitutionEntity>
+
+    @Query("SELECT * FROM grocery_buy_original ORDER BY meal_id, ingredient_id")
+    protected abstract suspend fun buyOriginal(): List<GroceryBuyOriginalEntity>
+
     companion object {
         /** The tables [load] reads: a write to any of them changes the kitchen state. */
         val TABLES = arrayOf(
@@ -98,6 +138,10 @@ abstract class KitchenStateDao {
             "meal",
             "meal_dish",
             "plan_slot",
+            "substitution",
+            "substitution_part",
+            "meal_substitution",
+            "grocery_buy_original",
         )
 
         /** A meal the snapshot needs: cooked, or planned with a cook slot (missed ones too). */

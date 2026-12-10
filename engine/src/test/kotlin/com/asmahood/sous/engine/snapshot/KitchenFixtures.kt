@@ -21,6 +21,7 @@ import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeSource
+import com.asmahood.sous.engine.model.RecipeSuits
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.ShelfLifeSource
@@ -103,6 +104,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
     private val substitutions = mutableListOf<Substitution>()
     private val substitutionParts = mutableListOf<SubstitutionPart>()
     private val mealSubstitutions = mutableListOf<MealSubstitution>()
+    private val recipeSuits = mutableListOf<RecipeSuits>()
 
     /** Changes the settings: `settings { copy(maxCookMinutesWeeknight = 30) }`. */
     fun settings(change: KitchenSettings.() -> KitchenSettings) {
@@ -232,6 +234,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         seasoning: Seasoning = Seasoning.NONE,
         marinateMinHours: Double? = null,
         marinateMaxHours: Double? = null,
+        suits: Set<Protein> = emptySet(),
         lines: RecipeBuilder.() -> Unit = {},
     ): Recipe {
         val recipe = Recipe(
@@ -253,6 +256,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         )
         recipes += recipe
         cuisines.forEach { recipeCuisines += RecipeCuisine(recipe.id, it.id) }
+        suits.forEach { recipeSuits += RecipeSuits(recipe.id, it) }
         RecipeBuilder(recipe).lines()
         return recipe
     }
@@ -279,7 +283,8 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
     }
 
     /**
-     * A meal of [main] (and [sides]) cooked [on] a day in a COOK slot. With
+     * A meal of [main] (and [sides], and [seasonings] rated [seasoningRating]) cooked [on] a day
+     * in a COOK slot. With
      * [leftovers], also the leftover item, kept for the recipe's
      * leftover days (else [FIXTURE_LEFTOVER_DAYS]).
      */
@@ -291,6 +296,8 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         rating: Rating? = null,
         sides: List<Recipe> = emptyList(),
         leftovers: Int? = null,
+        seasonings: List<Recipe> = emptyList(),
+        seasoningRating: Rating? = null,
     ): Meal {
         val meal = Meal(
             id = meals.size + 1L,
@@ -301,6 +308,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
             createdAt = now,
         )
         addMeal(meal, main, sides, rating, on, mealType, portions = null)
+        seasonings.forEach { dish(meal, it, DishRole.SEASONING, seasoningRating) }
         if (leftovers != null && leftovers > 0) {
             leftover(
                 main.name,
@@ -456,5 +464,6 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         substitutions = substitutions.toList(),
         substitutionParts = substitutionParts.toList(),
         mealSubstitutions = mealSubstitutions.toList(),
+        recipeSuits = recipeSuits.toList(),
     )
 }
