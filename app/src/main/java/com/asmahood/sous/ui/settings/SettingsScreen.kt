@@ -69,6 +69,7 @@ internal data class SettingsActions(
     val onMaxCookWeekendChange: (Int?) -> Unit,
     val onToggleWeekendDay: (DayOfWeek) -> Unit,
     val onOpenCatalog: () -> Unit,
+    val onOpenCuisinesAndTags: () -> Unit,
     val onOpenStoreOrder: () -> Unit,
 )
 
@@ -77,6 +78,7 @@ internal data class SettingsActions(
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenCatalog: () -> Unit,
+    onOpenCuisinesAndTags: () -> Unit,
     onOpenStoreOrder: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -92,6 +94,7 @@ fun SettingsScreen(
             onMaxCookWeekendChange = viewModel::onMaxCookWeekendChange,
             onToggleWeekendDay = viewModel::onToggleWeekendDay,
             onOpenCatalog = onOpenCatalog,
+            onOpenCuisinesAndTags = onOpenCuisinesAndTags,
             onOpenStoreOrder = onOpenStoreOrder,
         ),
         modifier = modifier,
@@ -190,6 +193,11 @@ private fun KitchenSection(settings: Settings, actions: SettingsActions) {
             onStep = { actions.onStep(StepperSetting.MAX_LEFTOVER_DAYS, it) },
         )
         LinkRow(label = stringResource(R.string.settings_catalog), onClick = actions.onOpenCatalog)
+        LinkRow(
+            label = stringResource(R.string.settings_cuisines_tags),
+            supporting = stringResource(R.string.settings_cuisines_tags_hint),
+            onClick = actions.onOpenCuisinesAndTags,
+        )
         LinkRow(
             label = stringResource(R.string.settings_store_order),
             supporting = stringResource(R.string.settings_store_order_hint),
@@ -322,7 +330,7 @@ private fun SettingsPreview() {
     SousTheme {
         SettingsContent(
             state = SettingsUiState.Loaded(Settings(dinnerPortions = 4)),
-            actions = SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {}),
+            actions = SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}),
         )
     }
 }

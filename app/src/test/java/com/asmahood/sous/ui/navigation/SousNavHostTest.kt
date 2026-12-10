@@ -710,6 +710,20 @@ class SousNavHostTest {
     }
 
     @Test
+    fun `cuisines and tags opens from Settings and back returns to Settings`() {
+        composeRule.onNodeWithContentDescription(string(R.string.settings_title)).performClick()
+        composeRule.onNodeWithText(string(R.string.settings_cuisines_tags)).performScrollTo().performClick()
+
+        composeRule.onNode(title(R.string.title_cuisines_and_tags)).assertIsDisplayed()
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(title(R.string.settings_title)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+    }
+
+    @Test
     fun `debug builds open cuisines and tags by deep link`() {
         composeRule.runOnUiThread { navController.navigate(android.net.Uri.parse(CUISINES_AND_TAGS_DEEP_LINK)) }
 
