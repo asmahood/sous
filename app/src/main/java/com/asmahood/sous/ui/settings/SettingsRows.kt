@@ -5,14 +5,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -80,15 +83,39 @@ internal fun StepperRow(
     )
 }
 
-/** A setting showing its [value]; tapping it opens a picker. */
+/** A setting showing its [value]; tapping it opens a picker. Greyed out and inert unless [enabled]. */
 @Composable
-internal fun ValueRow(label: String, value: String, onClick: () -> Unit) {
+internal fun ValueRow(label: String, value: String, onClick: () -> Unit, enabled: Boolean = true) {
     ListItem(
         headlineContent = { Text(label) },
         supportingContent = { Text(value) },
-        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+        modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick).dimmedUnless(enabled),
     )
 }
+
+/** An on/off setting; the whole row toggles. Greyed out and inert unless [enabled]. */
+@Composable
+internal fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    supporting: String? = null,
+    enabled: Boolean = true,
+) {
+    ListItem(
+        headlineContent = { Text(label) },
+        supportingContent = supporting?.let { { Text(it) } },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
+        modifier = Modifier
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .dimmedUnless(enabled),
+    )
+}
+
+/** The disabled look for a row's text: Material's 38% content alpha. */
+private fun Modifier.dimmedUnless(enabled: Boolean): Modifier = if (enabled) this else alpha(DISABLED_ALPHA)
+
+private const val DISABLED_ALPHA = 0.38f
 
 /** Opens another screen. */
 @Composable
