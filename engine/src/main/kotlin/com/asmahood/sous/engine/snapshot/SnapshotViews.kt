@@ -132,6 +132,18 @@ data class CookSession(
     val dishes: List<MealDish>,
 )
 
+/**
+ * One cook of a base as a meal's main: meal [mealId] on [date], paired with rub or marinade
+ * [seasoningId] (null when it had none, or that recipe was since deleted), whose SEASONING dish
+ * was rated [rating] (the pairing rating; null if not rated).
+ */
+data class BasePairing(
+    val mealId: Long,
+    val date: LocalDate,
+    val seasoningId: Long?,
+    val rating: Rating?,
+)
+
 /** A recipe's cook history. */
 data class RecipeHistory(
     val timesCooked: Int,

@@ -9,10 +9,13 @@ import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealSubstitution
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeIngredient
+import com.asmahood.sous.engine.model.RecipeSuits
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.Substitution
 import com.asmahood.sous.engine.model.SubstitutionPart
@@ -53,6 +56,8 @@ data class KitchenSnapshot(
     val substitutionParts: List<SubstitutionPart> = emptyList(),
     /** The substitution chosen for a recipe line of a planned or cooked meal (1.1). */
     val mealSubstitutions: List<MealSubstitution> = emptyList(),
+    /** The proteins each rub or marinade suits (1.1). */
+    val recipeSuits: List<RecipeSuits> = emptyList(),
 ) {
 
     // ---- Time ----
@@ -159,6 +164,13 @@ data class KitchenSnapshot(
     fun linesOf(recipeId: Long): List<RecipeLine> = linesByRecipe[recipeId].orEmpty()
 
     fun cuisinesOf(recipeId: Long): Set<Long> = cuisinesByRecipe[recipeId].orEmpty()
+
+    private val suitsByRecipe: Map<Long, Set<Protein>> by lazy {
+        recipeSuits.groupBy({ it.recipeId }, { it.protein }).mapValues { it.value.toSet() }
+    }
+
+    /** The proteins the rub or marinade suits; empty if it sets none. */
+    fun suitsOf(recipeId: Long): Set<Protein> = suitsByRecipe[recipeId].orEmpty()
 
     // ---- Inventory ----
 
@@ -281,6 +293,26 @@ data class KitchenSnapshot(
             }
             .toList()
     }
+
+    private val pairingsByBase: Map<Long, List<BasePairing>> by lazy {
+        cookSessions.mapNotNull { session ->
+            val baseId = session.dishes.firstOrNull { it.role == DishRole.MAIN }?.recipeId ?: return@mapNotNull null
+            val seasoning = session.dishes.firstOrNull { it.role == DishRole.SEASONING }
+            baseId to BasePairing(
+                mealId = session.mealId,
+                date = session.date,
+                seasoningId = seasoning?.recipeId,
+                rating = seasoning?.rating,
+            )
+        }.groupBy({ it.first }, { it.second })
+    }
+
+    /**
+     * Each cook of base [baseId] as a meal's main, newest first (as [cookSessions]), with the rub
+     * or marinade it was paired with: the meal's first SEASONING dish, by dish id. Empty if the
+     * base was never cooked as a main.
+     */
+    fun pairingsOf(baseId: Long): List<BasePairing> = pairingsByBase[baseId].orEmpty()
 
     private fun cookedDish(dish: MealDish, date: LocalDate): CookedDish {
         val recipe = dish.recipeId?.let { recipe(it) }
