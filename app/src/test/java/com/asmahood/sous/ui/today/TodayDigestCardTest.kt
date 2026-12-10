@@ -5,7 +5,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.notifications.digest.DigestLine
+import com.asmahood.sous.notifications.digest.MarinadeStart
+import com.asmahood.sous.notifications.digest.MealDay
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
@@ -42,6 +45,7 @@ class TodayDigestCardTest {
                         onNotNow = { calls += "not now" },
                         onOpen = { calls += "open" },
                         onDismiss = { calls += "dismiss" },
+                        onOpenRecipe = { calls += "recipe $it" },
                     ),
                 )
             }
@@ -76,6 +80,29 @@ class TodayDigestCardTest {
         compose.onNodeWithContentDescription("Dismiss").performClick()
 
         assertEquals(listOf("open", "dismiss"), calls)
+    }
+
+    @Test
+    fun `a marinade line has Open recipe for its recipe`() {
+        show(
+            TodayDigest.Card(
+                listOf(
+                    DigestLine.Marinade(
+                        recipeId = 8,
+                        name = "Teriyaki marinade",
+                        start = MarinadeStart(MarinadeStart.Day.TONIGHT, LocalTime.of(21, 0)),
+                        mealDay = MealDay.Tomorrow,
+                        mealType = MealType.DINNER,
+                        dish = "Salmon",
+                    ),
+                ),
+            ),
+        )
+
+        compose.onNodeWithText("Start Teriyaki marinade tonight for tomorrow’s Salmon").assertIsDisplayed()
+        compose.onNodeWithText("Open recipe").performClick()
+
+        assertEquals(listOf("recipe 8"), calls)
     }
 
     @Test

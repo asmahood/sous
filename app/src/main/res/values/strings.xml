@@ -1369,7 +1369,7 @@
     <string name="settings_weekend_days">Weekend days</string>
     <string name="settings_weekend_days_hint">These days use the weekend cook time</string>
     <string name="settings_digest">Daily digest</string>
-    <string name="settings_digest_hint">Once a day: tonight’s dinner, what to use soon and what to thaw for tomorrow</string>
+    <string name="settings_digest_hint">Once a day: tonight’s dinner, what to use soon, what to thaw for tomorrow and when to start a marinade</string>
     <string name="settings_digest_blocked">Notifications are off for Sous, so the digest shows on Today instead</string>
     <string name="settings_notification_settings">Notification settings</string>
     <string name="settings_notification_settings_hint">Turn on notifications for Sous</string>

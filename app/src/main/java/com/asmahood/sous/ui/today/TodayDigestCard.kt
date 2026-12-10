@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.today
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,9 +32,12 @@ import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.di.DefaultDispatcher
+import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.notifications.digest.DigestLine
 import com.asmahood.sous.notifications.digest.DigestNotifications
 import com.asmahood.sous.notifications.digest.DigestStateStore
+import com.asmahood.sous.notifications.digest.MarinadeStart
+import com.asmahood.sous.notifications.digest.MealDay
 import com.asmahood.sous.notifications.digest.digestLines
 import com.asmahood.sous.notifications.digest.text
 import com.asmahood.sous.ui.theme.SousTheme
@@ -162,6 +166,8 @@ internal data class TodayDigestUi(
     val onNotNow: () -> Unit = {},
     val onOpen: () -> Unit = {},
     val onDismiss: () -> Unit = {},
+    /** Opens a marinade line's recipe, given its id. */
+    val onOpenRecipe: (Long) -> Unit = {},
 )
 
 /** The prompt or the card, or nothing while [TodayDigestUi.digest] is hidden. */
@@ -170,7 +176,7 @@ internal fun TodayDigestItem(ui: TodayDigestUi, modifier: Modifier = Modifier) {
     when (val digest = ui.digest) {
         TodayDigest.Hidden -> Unit
         is TodayDigest.Prompt -> TodayDigestPrompt(digest.time, ui.onAllow, ui.onNotNow, modifier)
-        is TodayDigest.Card -> TodayDigestCard(digest.lines, ui.onOpen, ui.onDismiss, modifier)
+        is TodayDigest.Card -> TodayDigestCard(digest.lines, ui.onOpen, ui.onDismiss, modifier, ui.onOpenRecipe)
     }
 }
 
@@ -209,9 +215,18 @@ internal fun TodayDigestPrompt(time: LocalTime, onAllow: () -> Unit, onNotNow: (
     }
 }
 
-/** The digest as a card, when notifications are blocked: its lines; opens the digest screen. */
+/**
+ * The digest as a card, when notifications are blocked: its lines; opens the digest screen. A
+ * marinade line has an Open recipe action for its recipe ([onOpenRecipe]).
+ */
 @Composable
-internal fun TodayDigestCard(lines: List<DigestLine>, onOpen: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TodayDigestCard(
+    lines: List<DigestLine>,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenRecipe: (Long) -> Unit = {},
+) {
     val resources = LocalResources.current
     Card(
         onClick = onOpen,
@@ -236,7 +251,15 @@ internal fun TodayDigestCard(lines: List<DigestLine>, onOpen: () -> Unit, onDism
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() },
                 )
-                lines.forEach { Text(it.text(resources), style = MaterialTheme.typography.bodyMedium) }
+                lines.forEach { line ->
+                    Text(line.text(resources), style = MaterialTheme.typography.bodyMedium)
+                    if (line is DigestLine.Marinade) {
+                        TextButton(
+                            onClick = { onOpenRecipe(line.recipeId) },
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                        ) { Text(stringResource(R.string.today_tonight_open_recipe)) }
+                    }
+                }
             }
             IconButton(onClick = onDismiss) {
                 Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.digest_card_dismiss))
@@ -256,6 +279,14 @@ private fun TodayDigestPreview() {
                     DigestLine.Tonight(listOf("Tray bake chicken", "Rice"), leftovers = false),
                     DigestLine.UseSoon(listOf("Chicken thighs", "Spinach", "Cream"), more = 2),
                     DigestLine.Thaw(listOf("Salmon")),
+                    DigestLine.Marinade(
+                        recipeId = 4,
+                        name = "Teriyaki marinade",
+                        start = MarinadeStart(MarinadeStart.Day.TONIGHT, LocalTime.of(21, 0)),
+                        mealDay = MealDay.Tomorrow,
+                        mealType = MealType.DINNER,
+                        dish = "Teriyaki salmon",
+                    ),
                 ),
                 onOpen = {},
                 onDismiss = {},

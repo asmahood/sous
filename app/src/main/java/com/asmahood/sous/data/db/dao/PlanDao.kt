@@ -117,6 +117,10 @@ interface PlanDao {
     @Update
     suspend fun updateDish(dish: MealDishEntity)
 
+    /** Deletes meal [mealId]'s rub or marinade dishes. */
+    @Query("DELETE FROM meal_dish WHERE meal_id = :mealId AND role = 'SEASONING'")
+    suspend fun deleteSeasoningDishes(mealId: Long)
+
     @Query("SELECT * FROM recipe WHERE id IN (:ids)")
     suspend fun getRecipes(ids: Collection<Long>): List<RecipeEntity>
 }

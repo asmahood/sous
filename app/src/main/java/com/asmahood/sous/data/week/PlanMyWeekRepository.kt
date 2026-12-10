@@ -159,7 +159,9 @@ interface PlanMyWeekRepository {
 
     /**
      * Writes the draft into the plan in one transaction (#37 AC8, AC9): each session as a planned
-     * meal (main, then sides) with its COOK slot and its LEFTOVERS slots. Nothing on the plan is
+     * meal (main, then sides, then for a rubbed or marinated main the rub or marinade
+     * [com.asmahood.sous.engine.pairing.SeasoningPicker.defaultPick] pre-selects, #38 AC1) with
+     * its COOK slot and its LEFTOVERS slots. Nothing on the plan is
      * overwritten: a session whose dinner was filled since is skipped, and a leftover slot filled
      * since is kept and reported. Clears the draft.
      */

@@ -3,6 +3,8 @@ package com.asmahood.sous.ui.digest
 import com.asmahood.sous.data.inventory.Refreeze
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.notifications.digest.MarinadeStart
+import com.asmahood.sous.notifications.digest.MealDay
 import com.asmahood.sous.ui.kitchen.AdjustDone
 import com.asmahood.sous.ui.kitchen.UndoProblem
 import com.asmahood.sous.ui.kitchen.UseByDisplay
@@ -13,19 +15,20 @@ sealed interface DigestUiState {
 
     data object Loading : DigestUiState
 
-    /** Today's digest as the kitchen is now, in the digest's order: tonight, use soon, thaw. */
+    /** Today's digest as the kitchen is now, in the digest's order: tonight, use soon, thaw, marinades. */
     data class Loaded(
         val today: LocalDate,
         val tonight: DigestTonightRow? = null,
         val useSoon: List<DigestUseSoonRow> = emptyList(),
         val thaw: List<DigestThawRow> = emptyList(),
+        val marinades: List<DigestMarinadeRow> = emptyList(),
         /** A change is being saved; the actions wait. */
         val busy: Boolean = false,
         /** The open use-by picker, for a move to a place with no shelf life for the item. */
         val useByPicker: DigestUseByRequest? = null,
     ) : DigestUiState {
         /** Nothing to report. */
-        val isEmpty: Boolean get() = tonight == null && useSoon.isEmpty() && thaw.isEmpty()
+        val isEmpty: Boolean get() = tonight == null && useSoon.isEmpty() && thaw.isEmpty() && marinades.isEmpty()
     }
 }
 
@@ -87,6 +90,25 @@ data class DigestThawRow(
 
 /** A meal tomorrow a thaw item is for: its [mealType] and its [name] (the main dish). */
 data class DigestThawMeal(val mealType: MealType, val name: String)
+
+/**
+ * Marinade [name] (recipe [recipeId], which the row opens) to [start] for meal [mealId] on
+ * [mealDay]: its [mealType] and main [dish] (null when it has no named dish). It marinates at least
+ * [minHours] hours, at most [maxHours] when set ("4", "2.5"); [notBefore] is the earliest start
+ * that keeps within the maximum, while it's still ahead.
+ */
+data class DigestMarinadeRow(
+    val recipeId: Long,
+    val mealId: Long,
+    val name: String,
+    val start: MarinadeStart,
+    val notBefore: java.time.LocalTime?,
+    val minHours: String,
+    val maxHours: String?,
+    val mealDay: MealDay,
+    val mealType: MealType,
+    val dish: String?,
+)
 
 /** A use-by to pick for item [itemId], moving it [to] a place with no shelf life for it. */
 data class DigestUseByRequest(val itemId: Long, val to: Location, val initial: LocalDate)

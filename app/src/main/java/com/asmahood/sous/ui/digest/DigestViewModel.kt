@@ -13,18 +13,21 @@ import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.engine.digest.Digest
 import com.asmahood.sous.engine.digest.DigestBuilder
+import com.asmahood.sous.engine.digest.DigestMarinade
 import com.asmahood.sous.engine.digest.DigestMeal
 import com.asmahood.sous.engine.digest.DigestThaw
 import com.asmahood.sous.engine.model.BaseUnit
-import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Location
-import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.engine.units.UnitNames
+import com.asmahood.sous.notifications.digest.line
+import com.asmahood.sous.notifications.digest.mainDish
+import com.asmahood.sous.notifications.digest.marinateHoursText
+import com.asmahood.sous.notifications.digest.namingDishes
 import com.asmahood.sous.ui.components.UndoableAction
 import com.asmahood.sous.ui.kitchen.AdjustAction
 import com.asmahood.sous.ui.kitchen.AdjustDone
@@ -34,6 +37,7 @@ import com.asmahood.sous.ui.kitchen.undoOrProblem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlin.math.roundToLong
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -264,13 +268,29 @@ internal fun KitchenState.toDigestState(): DigestUiState.Loaded {
             )
         },
         thaw = thawRows(digest),
+        marinades = digest.marinades.map { marinadeRow(it, digest.date) },
     )
 }
 
-/** The dishes that name a meal: seasonings left out, as the digest text does. */
-private fun namingDishes(dishes: List<MealDish>): List<MealDish> = dishes.filter { it.role != DishRole.SEASONING }
-
-private fun mainDish(meal: DigestMeal): MealDish? = namingDishes(meal.dishes).let { named -> named.firstOrNull { it.role == DishRole.MAIN } ?: named.firstOrNull() }
+private fun KitchenState.marinadeRow(marinade: DigestMarinade, today: LocalDate): DigestMarinadeRow {
+    val line = marinade.line(today)
+    // The meal is minHours after the latest start; the earliest start is maxHours before it.
+    val notBefore = marinade.marinateMaxHours?.let { max ->
+        marinade.startAt.plusMinutes(((marinade.marinateMinHours - max) * 60).roundToLong())
+    }?.takeIf { it.atZone(snapshot.zone).toInstant().isAfter(snapshot.now) }
+    return DigestMarinadeRow(
+        recipeId = marinade.recipeId,
+        mealId = marinade.forMeal.mealId,
+        name = marinade.name,
+        start = line.start,
+        notBefore = notBefore?.toLocalTime(),
+        minHours = marinateHoursText(marinade.marinateMinHours),
+        maxHours = marinade.marinateMaxHours?.let(::marinateHoursText),
+        mealDay = line.mealDay,
+        mealType = line.mealType,
+        dish = line.dish,
+    )
+}
 
 private fun tonightRow(meal: DigestMeal): DigestTonightRow? {
     val named = namingDishes(meal.dishes)
