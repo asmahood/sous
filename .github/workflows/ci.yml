@@ -33,6 +33,11 @@ jobs:
       - name: Build, lint and unit tests
         run: ./gradlew assembleDebug lintDebug testDebugUnitTest
 
+      # The release build runs R8 (minify + resource shrinking), so missing keep rules show up
+      # here. There's no keystore in CI, so the APK is unsigned.
+      - name: Release build and lint
+        run: ./gradlew assembleRelease lintRelease
+
       - name: Engine tests and coverage gate (90% lines)
         run: ./gradlew :engine:test :engine:koverVerify :engine:koverHtmlReport
 
