@@ -1,11 +1,13 @@
 package com.asmahood.sous.engine.grocery
 
+import com.asmahood.sous.engine.match.MadeAhead
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.plan.Availability
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
@@ -13,6 +15,7 @@ import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.PlannedMeal
 import com.asmahood.sous.engine.units.Plurals
 import com.asmahood.sous.engine.units.UnitFormatter
+import java.time.LocalDate
 import kotlin.math.ceil
 
 /**
@@ -26,8 +29,11 @@ import kotlin.math.ceil
  *   that's left once earlier meals have their share. Each meal it's short for
  *   is a source, with its amount.
  * - A required "to taste" or unconverted line counts as needed, without an
- *   amount, when its ingredient has no unreserved stock and the meal has none
- *   reserved (as [Matcher] checks presence).
+ *   amount, when its ingredient has no unreserved stock still good on the
+ *   meal's date and the meal has none reserved (as [Matcher] checks presence).
+ * - A planned rub or marinade with a made-ahead batch still good on the meal's
+ *   date ([MadeAhead]) needs nothing: the batch stands in for its lines, as in
+ *   [PlanSimulator].
  * - A level-tracked staple that's [Level.LOW] or [Level.OUT] is an item when
  *   it has a stock row, or when a planned meal needs it and it's OUT. Never
  *   stocked staples aren't listed otherwise, so the seeded catalog doesn't
@@ -65,12 +71,16 @@ object GroceryAutoItemBuilder {
             list.mapNotNull { it.shortfall }.takeIf { it.isNotEmpty() }?.let { need to it.sum() }
         }.toMap()
 
+        val availableByDate = mutableMapOf<LocalDate, Map<Long, Availability>>()
         val sources = mutableMapOf<Long, MutableList<GroceryMealSource>>()
         val substitutions = mutableListOf<GrocerySubstitution>()
         for (planned in meals) {
             val name = mealName(planned)
             val covered = coveredShortfall.filterKeys { it.first == planned.meal.id }.mapKeys { it.key.second }
-            for ((ingredient, amount) in mealNeeds(kitchen, simulation, planned, covered)) {
+            val available = availableByDate.getOrPut(planned.slot.date) {
+                PlanSimulator.availableOn(kitchen, simulation, planned.slot.date)
+            }
+            for ((ingredient, amount) in mealNeeds(kitchen, simulation, planned, covered, available)) {
                 val source = GroceryMealSource(
                     mealId = planned.meal.id,
                     date = planned.slot.date,
@@ -145,19 +155,22 @@ object GroceryAutoItemBuilder {
      * What [planned] needs bought, by ingredient in line order: the simulated
      * shortfall, or null for a need without an amount. [covered] maps an
      * ingredient the meal's covers made up for to their shortfall: a need,
-     * though no longer a simulated one.
+     * though no longer a simulated one. [available] is the unreserved stock on
+     * the meal's date.
      */
     private fun mealNeeds(
         kitchen: KitchenSnapshot,
         simulation: PlanSimulation,
         planned: PlannedMeal,
         covered: Map<Long, Double>,
+        available: Map<Long, Availability>,
     ): Map<Ingredient, Double?> {
         val mealId = planned.meal.id
         val short = covered + simulation.shortfallsOf(mealId).associate { it.ingredientId to it.missing }
         val needs = linkedMapOf<Ingredient, Double?>()
         for (dish in planned.dishes) {
             val recipe = dish.recipeId?.let { kitchen.recipe(it) } ?: continue
+            if (dish.role == DishRole.SEASONING && MadeAhead.batchFor(kitchen, recipe.id, planned.slot.date) != null) continue
             for (line in kitchen.linesOf(recipe.id)) {
                 if (line.optional) continue
                 val ingredient = line.ingredient
@@ -165,7 +178,7 @@ object GroceryAutoItemBuilder {
                     ingredient.trackingMode == TrackingMode.LEVEL ->
                         Matcher.stapleLevel(kitchen, ingredient) != Level.FULL
                     line.amount is LineAmount.Base -> ingredient.id in short
-                    else -> noStockFor(simulation, mealId, ingredient.id)
+                    else -> noStockFor(simulation, available, mealId, ingredient.id)
                 }
                 if (needed && (ingredient !in needs || needs[ingredient] == null)) {
                     needs[ingredient] = short[ingredient.id]
@@ -175,9 +188,15 @@ object GroceryAutoItemBuilder {
         return needs
     }
 
-    private fun noStockFor(simulation: PlanSimulation, mealId: Long, ingredientId: Long): Boolean {
+    /** Whether the meal has none of the ingredient: none unreserved in [available], none reserved for it. */
+    private fun noStockFor(
+        simulation: PlanSimulation,
+        available: Map<Long, Availability>,
+        mealId: Long,
+        ingredientId: Long,
+    ): Boolean {
         val own = simulation.reservationsFor(mealId).filter { it.ingredientId == ingredientId }.sumOf { it.amount }
-        return simulation.availableNow(ingredientId).amount + own <= EPSILON
+        return (available[ingredientId]?.amount ?: 0.0) + own <= EPSILON
     }
 
     /** The meal's name: its main dish, else its first dish. */
