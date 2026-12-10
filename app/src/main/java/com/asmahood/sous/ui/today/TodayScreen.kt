@@ -100,6 +100,8 @@ fun TodayScreen(
     onAddToPlan: (Long) -> Unit = {},
     /** The digest card's tap: the digest screen. */
     onOpenDigest: () -> Unit = {},
+    /** Called once the load gate opens (the first content shows); holds the launch splash until then. */
+    onContentReady: () -> Unit = {},
     viewModel: TodayViewModel = hiltViewModel(),
     digestViewModel: DigestCardViewModel = hiltViewModel(),
 ) {
@@ -178,9 +180,14 @@ fun TodayScreen(
         onUndo = viewModel.groceryAdd::onUndo,
         onDismissed = viewModel.groceryAdd::onDismissed,
     )
+    // The digest card is in the load gate too: it mustn't land above a list already shown (#161).
+    val shownState = if (digest == null) TodayUiState.Loading else state
+    val contentReady = shownState != TodayUiState.Loading
+    LaunchedEffect(contentReady) {
+        if (contentReady) onContentReady()
+    }
     TodayScreen(
-        // The digest card is in the load gate too: it mustn't land above a list already shown (#161).
-        state = if (digest == null) TodayUiState.Loading else state,
+        state = shownState,
         useSoon = useSoon,
         onOpenUseSoon = onOpenUseSoon,
         leftovers = leftovers,

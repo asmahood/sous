@@ -8,7 +8,9 @@ import com.asmahood.sous.ui.navigation.Setup
 import com.asmahood.sous.ui.navigation.TodayGraph
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,5 +63,15 @@ class StartViewModelTest {
         )
 
         assertEquals(TodayGraph, vm.startDestination.value)
+    }
+
+    @Test
+    fun `Today isn't ready until it says so`() {
+        val vm = StartViewModel(FakeSetupRepository(needsSetup = false))
+        assertFalse(vm.todayReady)
+
+        vm.onTodayReady()
+
+        assertTrue(vm.todayReady)
     }
 }

@@ -37,6 +37,11 @@ android {
             // real data; -PsousCheck makes it "Sous Check" instead (see sousCheck above).
             applicationIdSuffix = if (sousCheck) ".check" else ".debug"
             resValue("string", "app_name", if (sousCheck) "Sous Check" else "Sous Dev")
+            // The launcher icon's background (and splash disc): plum for Sous Dev, green for Sous
+            // Check, so neither is mistaken for the release app's indigo on the home screen.
+            resValue("color", "ic_launcher_bg_top", if (sousCheck) "#FF3F7A5E" else "#FF86617F")
+            resValue("color", "ic_launcher_bg_bottom", if (sousCheck) "#FF24523C" else "#FF5B3D58")
+            resValue("color", "ic_launcher_bg", if (sousCheck) "#FF326649" else "#FF745470")
         }
         release {
             isMinifyEnabled = false
@@ -83,6 +88,7 @@ dependencies {
     implementation(project(":engine"))
 
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)

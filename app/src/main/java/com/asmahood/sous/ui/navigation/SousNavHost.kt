@@ -90,6 +90,9 @@ import com.asmahood.sous.ui.usesoon.UseSoonViewModel
  *
  * While [openDigest] is true (the digest notification was tapped), it opens [Digest] over the
  * current screen, then calls [onDigestOpened].
+ *
+ * [onTodayReady] is called once Today's first content shows (its load gate opens), so the
+ * launch splash can stay up until then.
  */
 @Composable
 fun SousNavHost(
@@ -98,6 +101,7 @@ fun SousNavHost(
     startDestination: Any = TodayGraph,
     openDigest: Boolean = false,
     onDigestOpened: () -> Unit = {},
+    onTodayReady: () -> Unit = {},
 ) {
     LaunchedEffect(openDigest) {
         if (openDigest) {
@@ -176,6 +180,7 @@ fun SousNavHost(
                             }
                         },
                         onAddToPlan = { id -> if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openAddToPlan(id) },
+                        onContentReady = onTodayReady,
                         viewModel = viewModel,
                     )
                 }

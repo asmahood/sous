@@ -26,6 +26,18 @@ class StartViewModel @Inject constructor(setup: SetupRepository) : ViewModel() {
     /** Null while deciding; then [Setup] or [TodayGraph]. */
     val startDestination: StateFlow<Any?> = _startDestination.asStateFlow()
 
+    /**
+     * Whether Today has shown its first content (its load gate opened); the launch splash waits
+     * for it. Kept here so a recreated activity doesn't wait again.
+     */
+    @Volatile
+    var todayReady: Boolean = false
+        private set
+
+    fun onTodayReady() {
+        todayReady = true
+    }
+
     init {
         viewModelScope.launch {
             _startDestination.value = try {
