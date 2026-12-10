@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.MealDish
+import com.asmahood.sous.engine.model.MealSubstitution
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
@@ -13,6 +14,8 @@ import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.model.Substitution
+import com.asmahood.sous.engine.model.SubstitutionPart
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import java.time.Instant
 import java.time.LocalDate
@@ -45,6 +48,11 @@ data class KitchenSnapshot(
     val meals: List<Meal>,
     val mealDishes: List<MealDish>,
     val planSlots: List<PlanSlot>,
+    /** Substitutions, hidden ones included (1.1). */
+    val substitutions: List<Substitution> = emptyList(),
+    val substitutionParts: List<SubstitutionPart> = emptyList(),
+    /** The substitution chosen for a recipe line of a planned or cooked meal (1.1). */
+    val mealSubstitutions: List<MealSubstitution> = emptyList(),
 ) {
 
     // ---- Time ----
@@ -72,6 +80,65 @@ data class KitchenSnapshot(
 
     /** The ingredient's own units ("clove", "cup" of flour). */
     fun unitsOf(ingredientId: Long): List<IngredientUnit> = unitsByIngredient[ingredientId].orEmpty()
+
+    // ---- Substitutions ----
+
+    private val substitutesByIngredient: Map<Long, List<SubstituteOption>> by lazy {
+        val partsBySubstitution = substitutionParts.sortedBy { it.id }.groupBy { it.substitutionId }
+        val visible = substitutions.filter { !it.hidden && ingredient(it.ingredientId) != null }.sortedBy { it.id }
+        val forward = visible.mapNotNull { substitution ->
+            val parts = partsBySubstitution[substitution.id].orEmpty()
+            if (parts.isEmpty() || parts.any { ingredient(it.ingredientId) == null }) return@mapNotNull null
+            SubstituteOption(
+                substitution = substitution,
+                forIngredientId = substitution.ingredientId,
+                amount = substitution.originalAmount,
+                unit = substitution.originalUnit,
+                parts = parts,
+                reversed = false,
+            )
+        }
+        val reversed = forward.filter { it.substitution.twoWay && it.parts.size == 1 }.map { option ->
+            val part = option.parts.single()
+            val substitution = option.substitution
+            SubstituteOption(
+                substitution = substitution,
+                forIngredientId = part.ingredientId,
+                amount = part.amount,
+                unit = part.unit,
+                parts = listOf(
+                    SubstitutionPart(
+                        id = part.id,
+                        substitutionId = substitution.id,
+                        ingredientId = substitution.ingredientId,
+                        amount = substitution.originalAmount,
+                        unit = substitution.originalUnit,
+                    ),
+                ),
+                reversed = true,
+            )
+        }
+        (forward + reversed)
+            .filter { option -> option.parts.none { it.ingredientId == option.forIngredientId } }
+            .groupBy { it.forIngredientId }
+            .mapValues { (_, options) -> options.sortedWith(compareBy({ it.substitution.id }, { it.reversed })) }
+    }
+
+    private val substitutionsByMeal: Map<Long, Map<Long, Long>> by lazy {
+        mealSubstitutions.filter { it.substitutionId != null }
+            .groupBy { it.mealId }
+            .mapValues { (_, rows) -> rows.associate { it.recipeIngredientId to it.substitutionId!! } }
+    }
+
+    /**
+     * The ways to replace the ingredient, by substitution id: its own visible substitutions, and
+     * the reverse of every visible two-way, single-part substitution whose part it is. Hidden
+     * substitutions, ones without parts and ones naming an unknown ingredient are left out.
+     */
+    fun substitutesFor(ingredientId: Long): List<SubstituteOption> = substitutesByIngredient[ingredientId].orEmpty()
+
+    /** The meal's chosen substitution per recipe line (recipe ingredient id); deleted ones are left out. */
+    fun substitutionsOf(mealId: Long): Map<Long, Long> = substitutionsByMeal[mealId].orEmpty()
 
     // ---- Recipes ----
 

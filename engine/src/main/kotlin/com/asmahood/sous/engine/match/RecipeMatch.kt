@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.scaling.ScaledRecipe
+import com.asmahood.sous.engine.snapshot.SubstituteOption
 import java.time.LocalDate
 
 /*
@@ -34,10 +35,7 @@ enum class PresenceCheck {
     UNCONVERTED,
 }
 
-/**
- * One line's stock status (#8 AC1). Sealed so a substitute status (#30) can
- * be added later.
- */
+/** One line's stock status (#8 AC1, #30). */
 sealed interface LineStatus {
 
     /** True if the line makes the recipe miss an ingredient (unless it's optional). */
@@ -75,7 +73,41 @@ sealed interface LineStatus {
     data class Present(val reason: PresenceCheck) : LineStatus {
         override val countsAsMissing: Boolean get() = false
     }
+
+    /**
+     * The line's ingredient is missing or short, but an in-stock substitute covers the whole line
+     * (#30 AC1-AC4): "use onion instead of shallot". [option] is the substitution used, [parts]
+     * what it takes at the line's amount, [note] the substitution's note. [alternatives] are the
+     * other substitutes in stock, best first, to switch to. [original] is how the line would stand
+     * without a substitute: [Missing], [Short] or an OUT [Staple].
+     */
+    data class Substitute(
+        val option: SubstituteOption,
+        val parts: List<SubstitutePart>,
+        val note: String?,
+        val alternatives: List<SubstituteOption>,
+        val original: LineStatus,
+    ) : LineStatus {
+        override val countsAsMissing: Boolean get() = false
+    }
 }
+
+/**
+ * One ingredient of a substitute at a line's amount. For an exact-tracked part, [amount] is in
+ * [baseUnit] (null when the line has no amount: then only its presence is checked); a
+ * level-tracked part has its [level] instead. [writtenAmount] is the same amount in the
+ * substitution's own [unit] ("1 cup"), null when the line has no amount. [needsThaw] when some of
+ * it is only in the freezer.
+ */
+data class SubstitutePart(
+    val ingredient: Ingredient,
+    val amount: Double?,
+    val baseUnit: BaseUnit?,
+    val writtenAmount: Double?,
+    val unit: String,
+    val level: Level?,
+    val needsThaw: Boolean,
+)
 
 /** [amount] of the line's ingredient is set aside for planned meal [mealId] on [date] ("300 g reserved for Thu"). */
 data class LineReservation(
@@ -91,7 +123,7 @@ data class LineMatch(
     val status: LineStatus,
     /** Optional lines get a status but never count as missing. */
     val optional: Boolean,
-    /** True when some of what the line uses is only in the freezer. */
+    /** True when some of what the line uses (its substitute's parts, if substituted) is only in the freezer. */
     val needsThaw: Boolean,
     /** The ingredient's reservations for planned meals, in cooking order. */
     val reserved: List<LineReservation>,
