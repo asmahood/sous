@@ -4,6 +4,8 @@ import com.asmahood.sous.data.plan.AddMealResult
 import com.asmahood.sous.data.plan.AssignLeftoversResult
 import com.asmahood.sous.data.plan.LeftoverAssignment
 import com.asmahood.sous.data.plan.LeftoverOption
+import com.asmahood.sous.data.plan.MoveMealResult
+import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
@@ -11,7 +13,9 @@ import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.engine.plan.LeftoverSlot
 import com.asmahood.sous.testing.MainDispatcherRule
@@ -19,6 +23,7 @@ import com.asmahood.sous.ui.navigation.AddMeal
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.recipe
 import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -366,4 +371,127 @@ class AddMealViewModelTest {
             events,
         )
     }
+
+    // ---- Too late to marinate (#15 AC5) ----
+
+    /** Pork chops, marinated, planned tonight with Teriyaki marinade: 12 h, but it's 9:00 and dinner is at 18:00. */
+    private fun tooLateTonight() {
+        kitchen.state.value = fixture.kitchen(
+            recipes = recipes + listOf(
+                recipe(300, "Pork chops").copy(seasoning = Seasoning.MARINATED),
+                recipe(320, "Teriyaki marinade", RecipeType.MARINADE).copy(marinateMinHours = 12.0),
+                recipe(321, "Lemon marinade", RecipeType.MARINADE).copy(marinateMinHours = 2.0),
+            ),
+        )
+        plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320, tooLate = timing(320, tonight, 12.0))
+    }
+
+    private fun timing(id: Long, slot: SlotRef, hours: Double) =
+        MarinadeTiming(id, slot.date.atTime(18, 0).atZone(ZoneOffset.UTC), hours, null)
+
+    private val porkChops = AddMeal(tonight, recipeId = 300, portions = 2)
+
+    @Test
+    fun `a marinade too late to marinate is warned about before the leftovers`() = runWithState(porkChops) {
+        tooLateTonight()
+
+        viewModel.onSave()
+
+        assertEquals(TooLateUi("Teriyaki marinade", 12.0, tonight), form.tooLate)
+        assertTrue(form.saving)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun `keeping it goes on as planned`() = runWithState(porkChops) {
+        tooLateTonight()
+        viewModel.onSave()
+
+        viewModel.onTooLateKeep()
+
+        assertEquals(listOf(AddMealEvent.Finished(MealAdded(listOf("Pork chops"), tonight, emptyList()))), events)
+    }
+
+    @Test
+    fun `another day offers the empty slots with time to marinate, and moves the meal there`() = runWithState(porkChops) {
+        tooLateTonight()
+        viewModel.onSave()
+
+        viewModel.onTooLateMove()
+
+        val targets = form.moveTargets!!
+        assertNull(form.tooLate)
+        assertEquals(ref(1, LUNCH), targets.first()) // tomorrow noon: started by midnight
+        assertFalse(ref(0, LUNCH) in targets)
+        assertFalse(ref(0, DINNER) in targets)
+        assertEquals(AddMealViewModel.MOVE_DAYS * 2 - 2, targets.size.toLong())
+
+        viewModel.onMoveTo(ref(1, DINNER))
+
+        assertEquals(listOf("moveMeal", 7L, ref(1, DINNER)), plan.calls.last())
+        assertEquals(listOf(AddMealEvent.Finished(MealAdded(listOf("Pork chops"), ref(1, DINNER), emptyList()))), events)
+    }
+
+    @Test
+    fun `backing out of the slots or the picker shows the warning again`() = runWithState(porkChops) {
+        tooLateTonight()
+        viewModel.onSave()
+
+        viewModel.onTooLateMove()
+        viewModel.onDismissTooLateChoice()
+        assertNull(form.moveTargets)
+        assertEquals("Teriyaki marinade", form.tooLate?.marinade)
+
+        viewModel.onTooLateOtherMarinade()
+        assertNull(form.tooLate)
+        viewModel.onDismissTooLateChoice()
+        assertNull(form.seasoningPicker)
+        assertEquals("Teriyaki marinade", form.tooLate?.marinade)
+    }
+
+    @Test
+    fun `another marinade is saved to the meal, then planning goes on`() = runWithState(porkChops) {
+        tooLateTonight()
+        viewModel.onSave()
+
+        viewModel.onTooLateOtherMarinade()
+
+        val picker = form.seasoningPicker!!
+        assertEquals(listOf(320L, 321L), picker.options.map { it.recipeId }.sorted())
+        assertEquals(320L, picker.selected)
+
+        viewModel.onChooseSeasoning(321)
+
+        assertEquals(listOf("setSeasoning", 7L, 321L), plan.calls.last())
+        assertEquals(listOf(AddMealEvent.Finished(MealAdded(listOf("Pork chops"), tonight, emptyList()))), events)
+    }
+
+    @Test
+    fun `another marinade that is too late as well is warned about again`() = runWithState(porkChops) {
+        tooLateTonight()
+        plan.setSeasoningResult = SetSeasoningResult.Set(tooLate = timing(321, tonight, 2.0).copy(marinateMinHours = 10.0))
+        viewModel.onSave()
+        viewModel.onTooLateOtherMarinade()
+
+        viewModel.onChooseSeasoning(321)
+
+        assertEquals(TooLateUi("Lemon marinade", 10.0, tonight), form.tooLate)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun `the meal gone meanwhile finishes with nothing to report`() = runWithState(porkChops) {
+        tooLateTonight()
+        plan.moveResult = MoveMealResult.NotFound
+        viewModel.onSave()
+        viewModel.onTooLateMove()
+
+        viewModel.onMoveTo(ref(1, DINNER))
+
+        assertEquals(
+            listOf(AddMealEvent.Message(AddMealMessage.MealGone), AddMealEvent.Finished(null)),
+            events,
+        )
+    }
 }
+

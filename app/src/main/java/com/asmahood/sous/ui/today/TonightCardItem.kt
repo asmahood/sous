@@ -80,6 +80,13 @@ internal fun TonightCardItem(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp),
             )
+            (card as? TonightCard.Cook)?.seasoning?.let {
+                Text(
+                    text = stringResource(R.string.today_with_seasoning, it),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
             Text(
                 text = details(card),
                 style = MaterialTheme.typography.bodyMedium,

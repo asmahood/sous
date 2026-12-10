@@ -15,6 +15,9 @@ import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.ui.recipes.SeasoningOptionView
+import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -51,6 +54,10 @@ class SlotDetailSheetTest {
         onAssignLeftovers = { calls += "assign" to it },
         onSuggest = { slot, recipe -> calls += "suggest" to (slot to recipe) },
         onSetBuyOriginal = { ingredient, buy -> calls += "buyOriginal" to (ingredient to buy) },
+        onOpenSeasoningPicker = { calls += "openSeasoning" },
+        onChooseSeasoning = { calls += "chooseSeasoning" to it },
+        onDismissTooLate = { calls += "dismissTooLate" },
+        onTooLateOtherMarinade = { calls += "otherMarinade" },
     )
 
     private val week = WeekUi(
@@ -59,11 +66,25 @@ class SlotDetailSheetTest {
         (0L until 7L).map { DayUi(TODAY.plusDays(it), emptyList(), SlotUi.Empty(ref(it, LUNCH)), SlotUi.Empty(ref(it, DINNER))) },
     )
 
-    private fun show(detail: SlotDetailUi, picker: RecipePickerUi? = null, message: PlanMessage? = null) {
+    private fun show(
+        detail: SlotDetailUi,
+        picker: RecipePickerUi? = null,
+        message: PlanMessage? = null,
+        seasoningPicker: SeasoningPickerView? = null,
+        tooLate: TooLateUi? = null,
+    ) {
         composeRule.setContent {
             SousTheme {
                 PlanScreen(
-                    state = PlanUiState.Week(TODAY, listOf(week), canLoadMore = false, detail = detail, picker = picker),
+                    state = PlanUiState.Week(
+                        TODAY,
+                        listOf(week),
+                        canLoadMore = false,
+                        detail = detail,
+                        picker = picker,
+                        seasoningPicker = seasoningPicker,
+                        tooLate = tooLate,
+                    ),
                     onSlotClick = {},
                     onLoadMore = {},
                     actions = actions,
@@ -80,6 +101,7 @@ class SlotDetailSheetTest {
         missing: List<MissingUi> = emptyList(),
         bucket: Bucket? = Bucket.READY,
         substitutes: List<SubstituteUi> = emptyList(),
+        pairing: PairingUi? = null,
     ) = SlotDetailUi.Cook(
         ref = ref,
         mealId = 1,
@@ -94,6 +116,7 @@ class SlotDetailSheetTest {
         canCookNow = canCookNow,
         moveTargets = listOf(ref(3, DINNER)),
         substitutes = substitutes,
+        pairing = pairing,
     )
 
     @Test
@@ -128,6 +151,60 @@ class SlotDetailSheetTest {
         composeRule.onNodeWithText("Use lime").performClick()
 
         assertEquals(listOf<Any>("buyOriginal" to (5L to true), "buyOriginal" to (6L to false)), calls)
+    }
+
+    @Test
+    fun `a rubbed meal's pairing row opens the picker`() {
+        show(cook(pairing = PairingUi(Seasoning.RUBBED, 100, 310, "Cajun rub", null)))
+
+        composeRule.onNodeWithText("Rub: Cajun rub").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Change the rub").performClick()
+
+        assertEquals(listOf<Any>("openSeasoning"), calls)
+    }
+
+    @Test
+    fun `a marinated meal without one says None this time, and a cooked one can't change it`() {
+        show(cook(cooked = true, bucket = null, pairing = PairingUi(Seasoning.MARINATED, 100, null, null, null)))
+
+        composeRule.onNodeWithText("Marinade: None this time").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Change").assertCountEquals(0)
+    }
+
+    @Test
+    fun `the seasoning picker opens over the sheet`() {
+        show(
+            cook(pairing = PairingUi(Seasoning.RUBBED, 100, 310, "Cajun rub", null)),
+            seasoningPicker = SeasoningPickerView(
+                kind = Seasoning.RUBBED,
+                protein = null,
+                suitsOnly = true,
+                options = listOf(SeasoningOptionView(311, "Jerk rub", null, Bucket.READY, 0)),
+                selected = 310,
+            ),
+        )
+
+        composeRule.onNodeWithText("Choose a rub").assertIsDisplayed()
+        composeRule.onNodeWithText("Jerk rub").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf<Any>("chooseSeasoning" to 311L), calls)
+    }
+
+    @Test
+    fun `the too-late warning offers another day, another marinade or keeping it`() {
+        val tooLate = TooLateUi("Teriyaki marinade", 12.0, ref(0, DINNER))
+        show(cook(pairing = PairingUi(Seasoning.MARINATED, 100, 320, "Teriyaki marinade", null)), tooLate = tooLate)
+
+        composeRule.onNodeWithText("Too late to marinate").assertIsDisplayed()
+        composeRule.onNodeWithText("Teriyaki marinade needs 12 h before tonight, and there isn’t time now.").assertIsDisplayed()
+        composeRule.onNodeWithText("Another marinade").performClick()
+        composeRule.onNodeWithText("Keep it").performClick()
+        composeRule.onNodeWithText("Another day").performClick()
+
+        assertEquals(listOf<Any>("otherMarinade", "dismissTooLate", "dismissTooLate"), calls)
+        // Another day opens the Move dialog.
+        composeRule.onNodeWithText("Move to").assertIsDisplayed()
     }
 
     @Test

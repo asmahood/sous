@@ -14,7 +14,9 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.RecipeIngredient
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.Shortfall
 import com.asmahood.sous.ui.today.ingredient
@@ -239,4 +241,49 @@ class SlotDetailMappingTest {
         assertEquals(listOf(201L), buildRecipePicker(side, listOf(main, side), "", kitchen).candidates.map { it.id })
         assertEquals(listOf(101L), buildRecipePicker(main, listOf(main, side), " STEW", kitchen).candidates.map { it.id })
     }
+
+    // ---- The pairing row (#38 AC2) ----
+
+    private val pairingRecipes = listOf(
+        recipe(100, "Pork chops").copy(seasoning = Seasoning.RUBBED, mainProtein = Protein.PORK),
+        recipe(101, "Chicken").copy(seasoning = Seasoning.MARINATED),
+        recipe(102, "Chili"),
+        recipe(310, "Cajun rub", RecipeType.SPICE_RUB),
+    )
+
+    @Test
+    fun `a rubbed main's meal has its rub, a marinated one without a marinade has none this time`() {
+        plan.meal(1, "Pork chops", mainRecipeId = 100)
+        plan.seasoning(1, 310, "Cajun rub")
+        plan.cook(1, 0, DINNER)
+        plan.meal(2, "Chicken", mainRecipeId = 101)
+        plan.cook(2, 1, DINNER)
+        val kitchen = plan.kitchen(recipes = pairingRecipes)
+
+        assertEquals(
+            PairingUi(Seasoning.RUBBED, 100, 310, "Cajun rub", Protein.PORK),
+            (detail(ref(0, DINNER), kitchen) as SlotDetailUi.Cook).pairing,
+        )
+        assertEquals(
+            PairingUi(Seasoning.MARINATED, 101, null, null, null),
+            (detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook).pairing,
+        )
+    }
+
+    @Test
+    fun `a main that isn't seasoned, or is gone, has no pairing row, and a cooked one keeps it`() {
+        plan.meal(1, "Chili", mainRecipeId = 102)
+        plan.cook(1, 0, DINNER)
+        plan.meal(2, "Old roast", mainRecipeId = 999)
+        plan.cook(2, 1, DINNER)
+        plan.meal(3, "Pork chops", status = MealStatus.COOKED, mainRecipeId = 100)
+        plan.seasoning(3, 310, "Cajun rub")
+        plan.cook(3, 0, LUNCH)
+        val kitchen = plan.kitchen(recipes = pairingRecipes)
+
+        assertNull((detail(ref(0, DINNER), kitchen) as SlotDetailUi.Cook).pairing)
+        assertNull((detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook).pairing)
+        assertEquals("Cajun rub", (detail(ref(0, LUNCH), kitchen) as SlotDetailUi.Cook).pairing?.name)
+    }
 }
+

@@ -137,6 +137,21 @@ class TonightCardTest {
     }
 
     @Test
+    fun `the card names the meal's rub or marinade, and none without one`() {
+        recipe(10, "Pork chops", 2)
+        recipe(30, "Cajun rub", 2)
+        cookMeal(1, MealType.DINNER, main = 10, portions = 2)
+
+        assertNull((card(beforeDinner = false) as TonightCard.Cook).seasoning)
+
+        dishes += MealDish(19, 1, 30, "Cajun rub", DishRole.SEASONING)
+
+        val card = card(beforeDinner = false) as TonightCard.Cook
+        assertEquals("Cajun rub", card.seasoning)
+        assertEquals(listOf("Pork chops"), card.dishes)
+    }
+
+    @Test
     fun `the meal's own reserved stock isn't missing`() {
         // What can I make would see none of this chicken: tonight's dinner reserves it all.
         recipe(10, "Garlic chicken", 2, line(chicken, 400.0))

@@ -14,10 +14,17 @@ import com.asmahood.sous.data.plan.PlanChangeResult
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.RemoveMealResult
+import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.plan.SkipResult
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.plan.SwapDishResult
 import com.asmahood.sous.di.DefaultDispatcher
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.pairing.SeasoningOption
+import com.asmahood.sous.ui.recipes.seasoningPickerView
 import com.asmahood.sous.ui.today.startedNowWhileSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -29,6 +36,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -50,6 +59,10 @@ import kotlinx.coroutines.plus
  * [messages], so the snackbar shows on the plan rather than behind the sheet. Buying the original
  * instead of a substitute (#25 AC4) keeps the sheet open: its line flips in place, offering the
  * way back.
+ *
+ * A planned meal with a rubbed or marinated main has a pairing row (#38 AC2) whose Change opens the
+ * seasoning picker over the sheet. A choice is saved at once and the sheet stays open on it; a
+ * marinade it's already too late to marinate long enough raises the too-late warning (#15 AC5).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -64,6 +77,9 @@ class PlanViewModel @Inject constructor(
     private val weeks = MutableStateFlow(INITIAL_WEEKS)
     private val selected = MutableStateFlow<SlotRef?>(null)
     private val picking = MutableStateFlow<Picking?>(null)
+    private val seasoningPickerOpen = MutableStateFlow(false)
+    private val suitsOnly = MutableStateFlow(true)
+    private val tooLate = MutableStateFlow<TooLateUi?>(null)
     private val _messages = Channel<PlanMessage>(Channel.BUFFERED)
 
     /** What each plan change did, once each, for a snackbar. */
@@ -87,8 +103,48 @@ class PlanViewModel @Inject constructor(
         }.mapLatest { ref -> ref?.let { LeftoverOptions(it, plan.leftoverOptions(it)) } }
             .onStart { emit(null) }
 
+    /**
+     * The open planned meal's rubbed or marinated main, its portions and the meal, while the
+     * seasoning picker is open; null otherwise.
+     */
+    private val pickerRequest: Flow<PickerRequest?> =
+        combine(seasoningPickerOpen, selected, kitchenState.state) { open, ref, kitchen ->
+            if (!open || ref == null || kitchen == null) return@combine null
+            val snapshot = kitchen.snapshot
+            val mealId = snapshot.planSlots
+                .firstOrNull { it.date == ref.date && it.mealType == ref.mealType && it.kind == SlotKind.COOK }
+                ?.mealId ?: return@combine null
+            val meal = snapshot.meals.firstOrNull { it.id == mealId && it.status == MealStatus.PLANNED } ?: return@combine null
+            val main = snapshot.dishesOf(mealId).firstOrNull { it.role == DishRole.MAIN }?.recipeId?.let { snapshot.recipe(it) }
+            if (main == null || main.seasoning == Seasoning.NONE) return@combine null
+            PickerRequest(main.id, meal.portions, mealId)
+        }.distinctUntilChanged()
+
+    /**
+     * The picker's options while it's open, in the meal's context: those that suit the main's
+     * protein unless suits-only is off, plus all of them to find the one chosen when the filter
+     * hides it. Null while it's closed.
+     */
+    private val pickerOptions: Flow<PickerOptions?> =
+        combine(pickerRequest, suitsOnly) { request, only -> request to only }
+            .flatMapLatest { (request, only) ->
+                when {
+                    request == null -> flowOf(null)
+                    !only -> kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false, request.mealId)
+                        .map { PickerOptions(false, it, it) }
+                    else -> combine(
+                        kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = true, request.mealId),
+                        kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false, request.mealId),
+                    ) { suiting, all -> PickerOptions(true, suiting, all) }
+                }
+            }
+            .onStart { emit(null) }
+
+    /** What opens over the sheet: the swap picker, the seasoning picker's options and the too-late warning. */
+    private val overlays: Flow<Overlays> = combine(picking, pickerOptions, tooLate, ::Overlays)
+
     val uiState: StateFlow<PlanUiState> =
-        combine(slots, kitchenState.state, selected, picking, leftoverOptions) { slots, kitchen, selected, picking, leftovers ->
+        combine(slots, kitchenState.state, selected, overlays, leftoverOptions) { slots, kitchen, selected, overlays, leftovers ->
             if (kitchen == null) {
                 PlanUiState.Loading
             } else {
@@ -97,9 +153,15 @@ class PlanViewModel @Inject constructor(
                     val options = leftovers?.takeIf { it.slot == ref }?.options.orEmpty()
                     buildSlotDetail(ref, weeks, slots.entries, kitchen, options)
                 }
-                val picker = (detail as? SlotDetailUi.Cook)?.takeIf { !it.cooked }?.let { cook ->
+                val picking = overlays.picking
+                val planned = (detail as? SlotDetailUi.Cook)?.takeIf { !it.cooked }
+                val picker = planned?.let { cook ->
                     val dish = cook.dishes.firstOrNull { it.id == picking?.dishId } ?: return@let null
                     buildRecipePicker(dish, cook.dishes, picking!!.query, kitchen)
+                }
+                val pairing = planned?.pairing
+                val seasoningPicker = pairing?.let { p ->
+                    overlays.options?.let { seasoningPickerView(p.kind, p.protein, it.suitsOnly, it.suiting, it.all, p.recipeId) }
                 }
                 PlanUiState.Week(
                     today = slots.today,
@@ -107,6 +169,8 @@ class PlanViewModel @Inject constructor(
                     canLoadMore = slots.weeks < MAX_WEEKS,
                     detail = detail,
                     picker = picker,
+                    seasoningPicker = seasoningPicker,
+                    tooLate = overlays.tooLate?.takeIf { planned != null && it.slot == planned.ref },
                 )
             }
         }.stateIn(viewModelScope + dispatcher, startedNowWhileSubscribed(STOP_TIMEOUT_MILLIS), PlanUiState.Loading)
@@ -119,14 +183,11 @@ class PlanViewModel @Inject constructor(
 
     /** Opens [slot]'s detail. */
     fun onSlotClick(slot: SlotRef) {
-        picking.value = null
+        close()
         selected.value = slot
     }
 
-    fun onDismissDetail() {
-        picking.value = null
-        selected.value = null
-    }
+    fun onDismissDetail() = close()
 
     /** Opens the recipe picker to swap dish [dishId] of the open meal. */
     fun onPickSwap(dishId: Long) {
@@ -258,6 +319,58 @@ class PlanViewModel @Inject constructor(
         }
     }
 
+    /** The pairing row's Change: opens the seasoning picker for the open planned meal. */
+    fun onOpenSeasoningPicker() {
+        if (openCook()?.pairing == null) return
+        tooLate.value = null
+        seasoningPickerOpen.value = true
+    }
+
+    fun onDismissSeasoningPicker() {
+        seasoningPickerOpen.value = false
+    }
+
+    /** The picker's switch: only rubs or marinades that suit the main's protein ([only]), or all of them. */
+    fun onSuitsOnlyChange(only: Boolean) {
+        suitsOnly.value = only
+    }
+
+    /**
+     * The picker's choice for the open planned meal: rub or marinade [recipeId], or "None this
+     * time" when null (#38 AC2). The sheet stays open on the meal; leftover slots the change
+     * empties are reported, and a marinade too late to marinate long enough raises the warning.
+     */
+    fun onChooseSeasoning(recipeId: Long?) {
+        val cook = openCook()?.takeIf { it.pairing != null } ?: return
+        seasoningPickerOpen.value = false
+        val name = recipeId?.let { currentKitchen()?.snapshot?.recipe(it)?.name }.orEmpty()
+        viewModelScope.launch {
+            when (val result = plan.setSeasoning(cook.mealId, recipeId)) {
+                is SetSeasoningResult.Set -> {
+                    result.tooLate?.let { tooLate.value = TooLateUi(name, it.marinateMinHours, cook.ref) }
+                    if (result.clearedSlots.isNotEmpty()) _messages.send(PlanMessage.SeasoningChanged(result.clearedSlots))
+                }
+                SetSeasoningResult.MealNotFound, SetSeasoningResult.NotPlanned -> {
+                    close()
+                    _messages.send(PlanMessage.MealGone)
+                }
+                SetSeasoningResult.RecipeNotFound -> _messages.send(PlanMessage.RecipeGone)
+                SetSeasoningResult.NotApplicable -> Unit
+            }
+        }
+    }
+
+    /** Keep it: the too-late marinade stays. Also clears it once the screen took Another day. */
+    fun onDismissTooLate() {
+        tooLate.value = null
+    }
+
+    /** Another marinade: back to the picker. */
+    fun onTooLateOtherMarinade() {
+        tooLate.value = null
+        seasoningPickerOpen.value = true
+    }
+
     /** Reports what Add meal planned. */
     fun onMealAdded(added: MealAdded) {
         act { PlanMessage.MealAdded(added.dishes, added.slot, added.leftoverSlots) }
@@ -276,6 +389,8 @@ class PlanViewModel @Inject constructor(
 
     private fun close() {
         picking.value = null
+        seasoningPickerOpen.value = false
+        tooLate.value = null
         selected.value = null
     }
 
@@ -290,6 +405,14 @@ class PlanViewModel @Inject constructor(
 
     /** Swapping dish [dishId], with the picker's [query]. */
     private data class Picking(val dishId: Long, val query: String)
+
+    /** The seasoning picker's subject: base [baseId] at [portions] for planned meal [mealId]. */
+    private data class PickerRequest(val baseId: Long, val portions: Int, val mealId: Long)
+
+    /** The picker's options: [suiting] the main's protein when [suitsOnly], and [all] of them. */
+    private data class PickerOptions(val suitsOnly: Boolean, val suiting: List<SeasoningOption>, val all: List<SeasoningOption>)
+
+    private data class Overlays(val picking: Picking?, val options: PickerOptions?, val tooLate: TooLateUi?)
 
     /** The leftover [options] for empty [slot]. */
     private data class LeftoverOptions(val slot: SlotRef, val options: List<LeftoverOption>)

@@ -58,6 +58,7 @@ import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
+import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -113,6 +114,13 @@ fun AddMealScreen(
             onToggleSlot = viewModel::onToggleSlot,
             onAssign = viewModel::onAssign,
             onNotNow = viewModel::onNotNow,
+            onTooLateKeep = viewModel::onTooLateKeep,
+            onTooLateMove = viewModel::onTooLateMove,
+            onTooLateOtherMarinade = viewModel::onTooLateOtherMarinade,
+            onDismissTooLateChoice = viewModel::onDismissTooLateChoice,
+            onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
+            onChooseSeasoning = viewModel::onChooseSeasoning,
+            onMoveTo = viewModel::onMoveTo,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -135,6 +143,15 @@ internal data class AddMealActions(
     val onToggleSlot: (SlotRef) -> Unit = {},
     val onAssign: () -> Unit = {},
     val onNotNow: () -> Unit = {},
+    /** The too-late warning (#15 AC5): keep the marinade, move the meal, or pick another. */
+    val onTooLateKeep: () -> Unit = {},
+    val onTooLateMove: () -> Unit = {},
+    val onTooLateOtherMarinade: () -> Unit = {},
+    /** Back from the seasoning picker or the slots to move to, to the warning. */
+    val onDismissTooLateChoice: () -> Unit = {},
+    val onSuitsOnlyChange: (Boolean) -> Unit = {},
+    val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
+    val onMoveTo: (SlotRef) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -215,6 +232,15 @@ internal fun AddMealScreen(
                 }
             }
         }
+    }
+    if (form != null) {
+        form.tooLate?.let {
+            TooLateDialog(it, form.today, onMove = actions.onTooLateMove, onOtherMarinade = actions.onTooLateOtherMarinade, onKeep = actions.onTooLateKeep)
+        }
+        form.seasoningPicker?.let {
+            SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onSuitsOnlyChange = actions.onSuitsOnlyChange, onDismiss = actions.onDismissTooLateChoice)
+        }
+        form.moveTargets?.let { MoveDialog(it, form.today, onDismiss = actions.onDismissTooLateChoice, onMove = actions.onMoveTo) }
     }
 }
 

@@ -10,6 +10,7 @@ import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Substitution
 import com.asmahood.sous.engine.model.SubstitutionSource
+import com.asmahood.sous.engine.scaling.RecipeScaler
 import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.RecipeLine
@@ -54,6 +55,27 @@ class TodayCardSubstitutesTest {
             .sections.first { it.bucket == Bucket.READY }.cards.single()
 
         assertEquals(emptyList<CardSubstitute>(), card.substitutes)
+    }
+
+    @Test
+    fun `a card names the rub it was matched with (#29 AC6)`() {
+        val rub = recipe(20, "Cajun rub", RecipeType.SPICE_RUB)
+        val scored = suggestion(recipe(10, "Pork chops", RecipeType.MAIN)).let {
+            it.copy(match = it.match.copy(seasoning = RecipeScaler.scale(rub, emptyList(), 2)))
+        }
+
+        val card = (kitchenState(listOf(scored)).toTodayUiState(RecipeTypeFilter.ALL, emptySet()) as TodayUiState.Loaded)
+            .sections.first { it.bucket == Bucket.READY }.cards.single()
+
+        assertEquals("Cajun rub", card.seasoning)
+    }
+
+    @Test
+    fun `a card matched alone names no seasoning`() {
+        val card = (kitchenState(listOf(suggestion(recipe(10, "Plain", RecipeType.MAIN)))).toTodayUiState(RecipeTypeFilter.ALL, emptySet()) as TodayUiState.Loaded)
+            .sections.first { it.bucket == Bucket.READY }.cards.single()
+
+        assertEquals(null, card.seasoning)
     }
 
     private fun substitute(of: Ingredient, vararg parts: Ingredient) = LineStatus.Substitute(

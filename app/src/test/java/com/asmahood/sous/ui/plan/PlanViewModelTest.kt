@@ -8,6 +8,7 @@ import com.asmahood.sous.data.plan.LeftoverOption
 import com.asmahood.sous.data.plan.MoveMealResult
 import com.asmahood.sous.data.plan.PlanChangeResult
 import com.asmahood.sous.data.plan.RemoveMealResult
+import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.plan.SwapDishResult
 import com.asmahood.sous.engine.grocery.BuyOriginal
@@ -17,12 +18,15 @@ import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.grocery.FakeGroceryRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
+import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -30,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -462,4 +467,159 @@ class PlanViewModelTest {
         assertNull(week.detail)
         assertEquals(PlanMessage.MealGone, nextMessage())
     }
+
+    // ---- The pairing row (#38 AC2) and the too-late warning (#15 AC5) ----
+
+    /** Pork chops (rubbed, Cajun rub) tomorrow dinner, with Jerk rub and Teriyaki marinade saved too. */
+    private fun planRubbed() {
+        fixture.meal(2, "Pork chops", portions = 2, mainRecipeId = 300)
+        fixture.seasoning(2, 310, "Cajun rub")
+        fixture.cook(2, 1, DINNER)
+        fixture.leftovers(2, 2, LUNCH)
+        plan.entries.value = fixture.entries()
+        kitchen.state.value = fixture.kitchen(
+            recipes = listOf(
+                recipe(300, "Pork chops").copy(seasoning = Seasoning.RUBBED),
+                recipe(310, "Cajun rub", RecipeType.SPICE_RUB),
+                recipe(311, "Jerk rub", RecipeType.SPICE_RUB),
+                recipe(320, "Teriyaki marinade", RecipeType.MARINADE),
+            ),
+        )
+    }
+
+    private val cook get() = week.detail as SlotDetailUi.Cook
+
+    @Test
+    fun `a rubbed meal's detail has its pairing row`() = runWithState {
+        planRubbed()
+
+        viewModel.onSlotClick(ref(1, DINNER))
+
+        assertEquals(PairingUi(Seasoning.RUBBED, 300, 310, "Cajun rub", null), cook.pairing)
+        assertNull(week.seasoningPicker)
+    }
+
+    @Test
+    fun `Change opens the picker with the meal's rubs, its own selected`() = runWithState {
+        planRubbed()
+        viewModel.onSlotClick(ref(1, DINNER))
+
+        viewModel.onOpenSeasoningPicker()
+
+        val picker = week.seasoningPicker!!
+        assertEquals(listOf(310L, 311L), picker.options.map { it.recipeId })
+        assertEquals(310L, picker.selected)
+        assertTrue(picker.suitsOnly)
+
+        viewModel.onSuitsOnlyChange(false)
+        assertFalse(week.seasoningPicker!!.suitsOnly)
+
+        viewModel.onDismissSeasoningPicker()
+        assertNull(week.seasoningPicker)
+        assertNotNull(week.detail)
+    }
+
+    @Test
+    fun `choosing saves the seasoning to the meal and keeps the detail open`() = runWithState {
+        planRubbed()
+        viewModel.onSlotClick(ref(1, DINNER))
+        viewModel.onOpenSeasoningPicker()
+
+        viewModel.onChooseSeasoning(311)
+
+        assertEquals(listOf("setSeasoning", 2L, 311L), plan.calls.last())
+        assertNull(week.seasoningPicker)
+        assertNull(week.tooLate)
+        assertEquals(2L, cook.mealId)
+
+        viewModel.onChooseSeasoning(null)
+        assertEquals(listOf("setSeasoning", 2L, "none"), plan.calls.last())
+    }
+
+    @Test
+    fun `a change that empties leftover slots says so`() = runWithState {
+        planRubbed()
+        plan.setSeasoningResult = SetSeasoningResult.Set(clearedSlots = listOf(ref(2, LUNCH)))
+        viewModel.onSlotClick(ref(1, DINNER))
+
+        viewModel.onChooseSeasoning(311)
+
+        assertEquals(PlanMessage.SeasoningChanged(listOf(ref(2, LUNCH))), nextMessage())
+        assertNotNull(week.detail)
+    }
+
+    @Test
+    fun `a marinade too late to marinate raises the warning, which can go back to the picker or keep it`() = runWithState {
+        planRubbed()
+        val mealAt = TODAY.plusDays(1).atTime(18, 0).atZone(ZoneOffset.UTC)
+        plan.setSeasoningResult = SetSeasoningResult.Set(tooLate = MarinadeTiming(320, mealAt, 36.0, null))
+        viewModel.onSlotClick(ref(1, DINNER))
+
+        viewModel.onChooseSeasoning(320)
+
+        assertEquals(TooLateUi("Teriyaki marinade", 36.0, ref(1, DINNER)), week.tooLate)
+
+        viewModel.onTooLateOtherMarinade()
+        assertNull(week.tooLate)
+        assertNotNull(week.seasoningPicker)
+
+        viewModel.onChooseSeasoning(320)
+        assertNotNull(week.tooLate)
+        viewModel.onDismissTooLate()
+        assertNull(week.tooLate)
+        assertNotNull(week.detail)
+    }
+
+    @Test
+    fun `the warning goes with the detail`() = runWithState {
+        planRubbed()
+        val mealAt = TODAY.plusDays(1).atTime(18, 0).atZone(ZoneOffset.UTC)
+        plan.setSeasoningResult = SetSeasoningResult.Set(tooLate = MarinadeTiming(320, mealAt, 36.0, null))
+        viewModel.onSlotClick(ref(1, DINNER))
+        viewModel.onChooseSeasoning(320)
+
+        viewModel.onMove(ref(3, DINNER))
+
+        assertNull(week.detail)
+        assertNull(week.tooLate)
+        assertEquals(listOf("moveMeal", 2L, ref(3, DINNER)), plan.calls.last())
+    }
+
+    @Test
+    fun `a seasoning change for a meal gone meanwhile closes the detail and says so`() = runWithState {
+        planRubbed()
+        plan.setSeasoningResult = SetSeasoningResult.MealNotFound
+        viewModel.onSlotClick(ref(1, DINNER))
+
+        viewModel.onChooseSeasoning(311)
+
+        assertEquals(PlanMessage.MealGone, nextMessage())
+        assertNull(week.detail)
+    }
+
+    @Test
+    fun `a rub deleted meanwhile says so`() = runWithState {
+        planRubbed()
+        plan.setSeasoningResult = SetSeasoningResult.RecipeNotFound
+        viewModel.onSlotClick(ref(1, DINNER))
+
+        viewModel.onChooseSeasoning(311)
+
+        assertEquals(PlanMessage.RecipeGone, nextMessage())
+        assertNotNull(week.detail)
+    }
+
+    @Test
+    fun `a meal whose main isn't seasoned has no pairing row and no picker`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(0, DINNER))
+
+        viewModel.onOpenSeasoningPicker()
+        viewModel.onChooseSeasoning(311)
+
+        assertNull(cook.pairing)
+        assertNull(week.seasoningPicker)
+        assertTrue(plan.calls.none { it.first() == "setSeasoning" })
+    }
 }
+

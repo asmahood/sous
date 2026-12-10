@@ -47,6 +47,11 @@ class AddMealScreenTest {
         onToggleSlot = { calls += "toggle" to it },
         onAssign = { calls += "assign" },
         onNotNow = { calls += "notNow" },
+        onTooLateKeep = { calls += "keep" },
+        onTooLateMove = { calls += "anotherDay" },
+        onTooLateOtherMarinade = { calls += "otherMarinade" },
+        onDismissTooLateChoice = { calls += "back" },
+        onMoveTo = { calls += "moveTo" to it },
     )
 
     private fun show(state: AddMealUiState) {
@@ -75,6 +80,31 @@ class AddMealScreenTest {
         )
 
     private fun date(days: Long) = TODAY.plusDays(days).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
+
+    @Test
+    fun `a marinade too late to marinate is warned about, with its three ways on`() {
+        val main = RecipeOptionUi(1, "Pork chops", Bucket.READY)
+        show(form(main = main).copy(saving = true, tooLate = TooLateUi("Teriyaki marinade", 12.0, tonight)))
+
+        composeRule.onNodeWithText("Teriyaki marinade needs 12 h before tonight, and there isn’t time now.").assertIsDisplayed()
+        composeRule.onNodeWithText("Another day").performClick()
+        composeRule.onNodeWithText("Another marinade").performClick()
+        composeRule.onNodeWithText("Keep it").performClick()
+
+        assertEquals(listOf<Any>("anotherDay", "otherMarinade", "keep"), calls)
+    }
+
+    @Test
+    fun `another day lists the slots to move to`() {
+        val main = RecipeOptionUi(1, "Pork chops", Bucket.READY)
+        show(form(main = main).copy(saving = true, moveTargets = listOf(ref(1, LUNCH))))
+
+        composeRule.onNodeWithText("Move to").assertIsDisplayed()
+        composeRule.onNodeWithText("Tomorrow · Lunch").performClick()
+        composeRule.onNodeWithText("Cancel").performClick()
+
+        assertEquals(listOf<Any>("moveTo" to ref(1, LUNCH), "back"), calls)
+    }
 
     @Test
     fun `an empty form asks for a main and can't be saved`() {

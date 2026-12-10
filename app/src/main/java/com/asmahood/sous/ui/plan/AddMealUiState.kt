@@ -6,6 +6,7 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import java.time.LocalDate
 
 /** Add meal (#36 AC1-AC3): the meal for an empty slot, then where its leftovers go. */
@@ -15,6 +16,8 @@ sealed interface AddMealUiState {
     /**
      * Picking the meal for [slot]: [main] and [sides] (each with its bucket now), cooking [portions],
      * [eatsHere] of them eaten at the slot. [picker] is the recipe search open over the form.
+     * Once saved with a marinade too late to marinate (#15 AC5): [tooLate] is the warning, or
+     * [seasoningPicker] another marinade is picked from, or [moveTargets] the slots to move to.
      */
     data class Form(
         val slot: SlotRef,
@@ -25,6 +28,9 @@ sealed interface AddMealUiState {
         val eatsHere: Int,
         val picker: AddMealPickerUi? = null,
         val saving: Boolean = false,
+        val tooLate: TooLateUi? = null,
+        val seasoningPicker: SeasoningPickerView? = null,
+        val moveTargets: List<SlotRef>? = null,
     ) : AddMealUiState {
         /** Portions left over after the slot eats its own. */
         val leftovers: Int get() = (portions - eatsHere).coerceAtLeast(0)

@@ -525,6 +525,16 @@ private fun RecipeCardItem(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // The rub or marinade it was matched with; the card opens the recipe, where it's changed (#29 AC6).
+                card.seasoning?.let {
+                    Text(
+                        text = stringResource(R.string.today_with_seasoning, it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 cardDetails(card)?.let {
                     Text(
                         text = it,

@@ -500,17 +500,8 @@ class RecipeDetailViewModel @Inject constructor(
     )
 
     /** The picker as shown for [slot], with [selected] (the one matched) always among the options. */
-    private fun PickerOptions.toView(slot: SeasoningSlotView, selected: Long?): SeasoningPickerView {
-        val listed = if (suitsOnly) suiting else all
-        val extra = all.firstOrNull { it.recipe.id == selected }?.takeIf { s -> listed.none { it.recipe.id == s.recipe.id } }
-        return SeasoningPickerView(
-            kind = slot.kind,
-            protein = slot.protein,
-            suitsOnly = suitsOnly,
-            options = (listOfNotNull(extra) + listed).map { it.toView() },
-            selected = selected,
-        )
-    }
+    private fun PickerOptions.toView(slot: SeasoningSlotView, selected: Long?): SeasoningPickerView =
+        seasoningPickerView(slot.kind, slot.protein, suitsOnly, suiting, all, selected)
 
     private data class Matched(val match: RecipeMatch, val request: MatchRequest)
 
@@ -647,15 +638,6 @@ class RecipeDetailViewModel @Inject constructor(
 /** The rub or marinade recipes a base seasoned this way is matched with. */
 private val Seasoning.seasoningType: RecipeType
     get() = if (this == Seasoning.MARINATED) RecipeType.MARINADE else RecipeType.SPICE_RUB
-
-private fun SeasoningOption.toView(): SeasoningOptionView = SeasoningOptionView(
-    recipeId = recipe.id,
-    name = recipe.name,
-    rating = pairingRating,
-    bucket = match.bucket,
-    missingCount = match.missingCount,
-    madeAhead = match.madeAhead?.level,
-)
 
 private fun TonightCaveat.toView(): CaveatView = when (this) {
     is TonightCaveat.Thaw -> CaveatView.Thaw(ingredients.map { it.name } + listOfNotNull(madeAhead?.name))

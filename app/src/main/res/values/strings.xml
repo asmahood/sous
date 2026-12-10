@@ -942,6 +942,7 @@
     <!-- %s lists the missing ingredients ("lemon, parsley"). -->
     <string name="today_missing">Missing: %s</string>
     <string name="today_substitute">Use %1$s instead of %2$s</string>
+    <string name="today_with_seasoning">with %1$s</string>
     <string name="today_cooked_it_card">Cooked it: %s</string>
     <plurals name="today_to_buy">
         <item quantity="one">%d to buy</item>
@@ -1079,7 +1080,7 @@
     <string name="plan_skipped">Skipped</string>
     <string name="plan_empty">Empty</string>
     <string name="plan_prep_thaw">Thaw %1$s for %2$s</string>
-    <string name="plan_prep_marinate">Start marinating %1$s for %2$s</string>
+    <string name="plan_prep_marinate">Start marinating %1$s in %2$s for %3$s</string>
     <string name="plan_prep_label">Prep</string>
     <string name="plan_ref_today_lunch">today’s lunch</string>
     <string name="plan_ref_today_dinner">tonight</string>
@@ -1201,6 +1202,14 @@
     <string name="today_add_to_plan_card">Add %s to plan</string>
     <string name="plan_detail_title">%1$s · %2$s</string>
     <string name="plan_detail_swap">Swap</string>
+    <!-- Plan: a planned meal's rub or marinade (#38 AC2) and the too-late warning (#15 AC5) -->
+    <string name="plan_detail_rub">Rub: %1$s</string>
+    <string name="plan_detail_marinade">Marinade: %1$s</string>
+    <string name="plan_too_late_title">Too late to marinate</string>
+    <string name="plan_too_late_message">%1$s needs %2$s h before %3$s, and there isn’t time now.</string>
+    <string name="plan_too_late_move">Another day</string>
+    <string name="plan_too_late_other">Another marinade</string>
+    <string name="plan_too_late_keep">Keep it</string>
     <string name="plan_detail_swap_description">Swap %s</string>
     <string name="plan_detail_recipe_deleted">Recipe deleted</string>
     <string name="plan_detail_missing">Missing</string>
@@ -1243,6 +1252,7 @@
         <item quantity="other">Now cooks %d portions</item>
     </plurals>
     <string name="plan_msg_swapped">Swapped in %s</string>
+    <string name="plan_msg_seasoning">Seasoning changed</string>
     <string name="plan_msg_removed">Meal removed</string>
     <string name="plan_msg_meal_skipped">Meal removed, slot skipped</string>
     <string name="plan_msg_slot_skipped">Slot skipped</string>
