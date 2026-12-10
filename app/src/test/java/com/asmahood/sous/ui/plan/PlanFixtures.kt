@@ -18,6 +18,8 @@ import com.asmahood.sous.data.plan.SkipResult
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.plan.SwapDishResult
 import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.engine.grocery.BuyOriginal
+import com.asmahood.sous.engine.grocery.SubstituteCover
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.Ingredient
@@ -98,6 +100,8 @@ class PlanFixture {
         shortfalls: List<Shortfall> = emptyList(),
         inventory: List<InventoryItem> = emptyList(),
         recipeIngredients: List<RecipeIngredient> = emptyList(),
+        covers: List<SubstituteCover> = emptyList(),
+        buyOriginal: Set<BuyOriginal> = emptySet(),
     ): KitchenState {
         val snapshot = KitchenSnapshot(
             now = NOW,
@@ -113,13 +117,14 @@ class PlanFixture {
             mealDishes = dishes.toList(),
             planSlots = slots.toList(),
         )
-        val simulation = PlanSimulation(emptyList(), shortfalls, frozenDraws, emptyMap(), frozenMadeAhead = frozenMadeAhead)
+        val simulation = PlanSimulation(emptyList(), shortfalls, frozenDraws, emptyMap(), covers = covers, frozenMadeAhead = frozenMadeAhead)
         return KitchenState(
             snapshot = snapshot,
             simulation = simulation,
             portions = PLAN_SETTINGS.dinnerPortions,
             suggestions = emptyList(),
             matches = recipes.associate { it.id to Matcher.match(snapshot, simulation, it.id, PLAN_SETTINGS.dinnerPortions)!! },
+            buyOriginal = buyOriginal,
         )
     }
 }

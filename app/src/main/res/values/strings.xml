@@ -1174,6 +1174,13 @@
     <string name="plan_detail_swap_description">Swap %s</string>
     <string name="plan_detail_recipe_deleted">Recipe deleted</string>
     <string name="plan_detail_missing">Missing</string>
+    <string name="plan_detail_substitutes">Substitutes</string>
+    <!-- %1$s the original ingredient, %2$s the substitute it's bought instead of ("Buying shallot instead of onion"). -->
+    <string name="plan_detail_buying_original">Buying %1$s instead of %2$s</string>
+    <!-- %1$s the original ingredient a substitute covers. -->
+    <string name="substitute_buy_original">Buy %1$s instead</string>
+    <!-- %1$s the substitute to go back to. -->
+    <string name="substitute_use_instead">Use %1$s</string>
     <string name="plan_detail_missing_short">%1$s: %2$s short</string>
     <string name="plan_detail_missing_out">%s: out</string>
     <string name="plan_detail_cook_now">Cook now</string>
@@ -1324,6 +1331,11 @@
     <string name="grocery_meal_short">%1$s %2$s</string>
     <string name="grocery_meal_line">%1$s · %2$s · %3$s</string>
     <string name="grocery_meal_line_amount">%1$s · %2$s · %3$s — %4$s</string>
+    <!-- %1$s a meal line, %2$s the substitute this is bought instead of. -->
+    <string name="grocery_meal_instead">%1$s (instead of %2$s)</string>
+    <!-- %1$s a meal line, %2$s the substitute that covers this ingredient for it. -->
+    <string name="grocery_meal_covered">%1$s: using %2$s</string>
+    <string name="grocery_buy_instead">Buy instead</string>
     <string name="grocery_for_recipe">for %s</string>
     <string name="grocery_bought">Bought %s</string>
     <string name="grocery_day_today">Today</string>

@@ -72,6 +72,7 @@ internal object KitchenEngine {
             portions = portions,
             suggestions = Scorer.scoreAll(suggested, snapshot, simulation, snapshot.today, mealType),
             matches = matches,
+            buyOriginal = buyOriginal,
         )
     }
 }

@@ -91,6 +91,17 @@ class GroceryViewModelTest {
     }
 
     @Test
+    fun `buying the original and going back call the repository, a meal gone meanwhile is ignored`() = runWithState {
+        viewModel.onSetBuyOriginal(mealId = 7, ingredientId = 4, buy = true)
+        viewModel.onSetBuyOriginal(mealId = 7, ingredientId = 4, buy = false)
+        assertEquals(listOf("buyOriginal(7,4,true)", "buyOriginal(7,4,false)"), grocery.calls)
+
+        grocery.buyOriginalFailure = android.database.sqlite.SQLiteConstraintException("FOREIGN KEY constraint failed")
+        viewModel.onSetBuyOriginal(mealId = 8, ingredientId = 4, buy = true)
+        assertEquals(2, grocery.calls.size)
+    }
+
+    @Test
     fun `toggling meals expands one row`() = runWithState {
         grocery.list.value = list(GroceryGroup(meat, listOf(ingredientItem(chicken, auto = chickenAuto))))
         viewModel.onToggleMeals("i:1")

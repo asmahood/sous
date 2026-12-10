@@ -154,7 +154,11 @@ class FakeGroceryRepository : GroceryRepository {
         calls += "untickManual($manualItemId)"
     }
 
+    /** Thrown by [setBuyOriginal] when set. */
+    var buyOriginalFailure: Exception? = null
+
     override suspend fun setBuyOriginal(mealId: Long, ingredientId: Long, buyOriginal: Boolean) {
+        buyOriginalFailure?.let { throw it }
         calls += "buyOriginal($mealId,$ingredientId,$buyOriginal)"
     }
 

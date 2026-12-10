@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.plan
 
+import android.database.sqlite.SQLiteConstraintException
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.plan.AssignLeftoversResult
 import com.asmahood.sous.data.plan.LeftoverAssignment
@@ -9,6 +10,8 @@ import com.asmahood.sous.data.plan.PlanChangeResult
 import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.plan.SwapDishResult
+import com.asmahood.sous.engine.grocery.BuyOriginal
+import com.asmahood.sous.engine.grocery.SubstituteCover
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
@@ -16,7 +19,9 @@ import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.grocery.FakeGroceryRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
+import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +43,8 @@ class PlanViewModelTest {
     private val plan = FakePlanRepository()
     private val kitchen = FakeKitchenStateRepository()
     private val days = MutableStateFlow(TODAY)
-    private val viewModel by lazy { PlanViewModel(plan, kitchen, DayTicker { days }, mainDispatcherRule.dispatcher) }
+    private val grocery = FakeGroceryRepository()
+    private val viewModel by lazy { PlanViewModel(plan, kitchen, grocery, DayTicker { days }, mainDispatcherRule.dispatcher) }
 
     private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
         val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
@@ -396,5 +402,64 @@ class PlanViewModelTest {
         viewModel.onAssignLeftovers(7)
 
         assertTrue(plan.calls.isEmpty())
+    }
+
+    // ---- Buy the original instead (#25 AC4) ----
+
+    /** Chili tonight, its shallot covered by onion; [bought] when the user buys the shallot instead. */
+    private fun planCovered(bought: Boolean = false) {
+        fixture.meal(1, "Chili", portions = 4, mainRecipeId = 100)
+        fixture.cook(1, 0, DINNER)
+        plan.entries.value = fixture.entries()
+        kitchen.state.value = fixture.kitchen(
+            recipes = listOf(recipe(100, "Chili")),
+            ingredients = listOf(ingredient(5, "Shallot"), ingredient(6, "Onion")),
+            covers = listOf(SubstituteCover(mealId = 1, ingredientId = 5, substituteIds = listOf(6))),
+            buyOriginal = if (bought) setOf(BuyOriginal(1, 5)) else emptySet(),
+        )
+    }
+
+    @Test
+    fun `buying the original saves the choice for the open meal and keeps the detail open`() = runWithState {
+        planCovered()
+        viewModel.onSlotClick(ref(0, DINNER))
+
+        viewModel.onSetBuyOriginal(5, buy = true)
+
+        assertEquals(listOf("buyOriginal(1,5,true)"), grocery.calls)
+        assertEquals(1L, (week.detail as SlotDetailUi.Cook).mealId)
+    }
+
+    @Test
+    fun `going back to the substitute clears the choice`() = runWithState {
+        planCovered(bought = true)
+        viewModel.onSlotClick(ref(0, DINNER))
+        assertTrue((week.detail as SlotDetailUi.Cook).substitutes.single().boughtOriginal)
+
+        viewModel.onSetBuyOriginal(5, buy = false)
+
+        assertEquals(listOf("buyOriginal(1,5,false)"), grocery.calls)
+    }
+
+    @Test
+    fun `buying an original no substitute covers, or with no meal open, does nothing`() = runWithState {
+        planCovered()
+        viewModel.onSetBuyOriginal(5, buy = true)
+        viewModel.onSlotClick(ref(0, DINNER))
+        viewModel.onSetBuyOriginal(6, buy = true)
+
+        assertTrue(grocery.calls.isEmpty())
+    }
+
+    @Test
+    fun `buying the original for a meal gone meanwhile closes the detail and says so`() = runWithState {
+        planCovered()
+        viewModel.onSlotClick(ref(0, DINNER))
+        grocery.buyOriginalFailure = SQLiteConstraintException("FOREIGN KEY constraint failed")
+
+        viewModel.onSetBuyOriginal(5, buy = true)
+
+        assertNull(week.detail)
+        assertEquals(PlanMessage.MealGone, nextMessage())
     }
 }

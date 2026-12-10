@@ -1,7 +1,9 @@
 package com.asmahood.sous.ui.plan
 
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.asmahood.sous.data.grocery.GroceryRepository
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.plan.AssignLeftoversResult
@@ -45,13 +47,16 @@ import kotlinx.coroutines.plus
  *
  * A tapped slot opens its detail (#35 AC7), which follows the plan as it changes. Its actions
  * close it, change the plan and report what they did, cleared leftover slots included, in
- * [messages], so the snackbar shows on the plan rather than behind the sheet.
+ * [messages], so the snackbar shows on the plan rather than behind the sheet. Buying the original
+ * instead of a substitute (#25 AC4) keeps the sheet open: its line flips in place, offering the
+ * way back.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class PlanViewModel @Inject constructor(
     private val plan: PlanRepository,
     private val kitchenState: KitchenStateRepository,
+    private val grocery: GroceryRepository,
     dayTicker: DayTicker,
     @DefaultDispatcher dispatcher: CoroutineDispatcher,
 ) : ViewModel() {
@@ -231,6 +236,24 @@ class PlanViewModel @Inject constructor(
                 is AssignLeftoversResult.PastUseBy,
                 is AssignLeftoversResult.NotEnoughPortions,
                 -> PlanMessage.LeftoversUnavailable
+            }
+        }
+    }
+
+    /**
+     * Buys [ingredientId] for the open planned meal instead of the substitute that covers it
+     * ([buy]), or goes back to the substitute. The sheet stays open; if the meal went meanwhile
+     * it closes and says so.
+     */
+    fun onSetBuyOriginal(ingredientId: Long, buy: Boolean) {
+        val cook = openCook() ?: return
+        if (cook.substitutes.none { it.ingredientId == ingredientId }) return
+        viewModelScope.launch {
+            try {
+                grocery.setBuyOriginal(cook.mealId, ingredientId, buy)
+            } catch (e: SQLiteException) {
+                close()
+                _messages.send(PlanMessage.MealGone)
             }
         }
     }

@@ -127,8 +127,9 @@ private fun openRecipeId(dishes: List<MealDish>): Long? =
  * shortfall leaves less than [Matcher.SLIGHTLY_SHORT_FRACTION] of what it needs, a staple that's
  * OUT (the plan never reserves staples), and a "to taste" or unconverted line with no stock left
  * for it, unless a substitute covers it (#30: covered lines count as present; a covered exact line
- * is no longer a shortfall). Required lines only; distinct, in dish then recipe order. A rub or
- * marinade with a made-ahead batch good on the meal's day ([MadeAhead]) misses nothing.
+ * is no longer a shortfall) and the user didn't choose to buy the original. Required lines only;
+ * distinct, in dish then recipe order. A rub or marinade with a made-ahead batch good on the meal's
+ * day ([MadeAhead]) misses nothing.
  */
 internal fun plannedMissing(kitchen: KitchenState, mealId: Long, dishes: List<MealDish>): List<Ingredient> {
     val snapshot = kitchen.snapshot
@@ -142,7 +143,8 @@ internal fun plannedMissing(kitchen: KitchenState, mealId: Long, dishes: List<Me
         }
         .keys
     val reservedHere = simulation.reservationsFor(mealId).map { it.ingredientId }.toSet()
-    val covered = simulation.coversOf(mealId).map { it.ingredientId }.toSet()
+    // A need the user buys the original for isn't covered (#25 AC4).
+    val covered = kitchen.substitutesOf(mealId).map { it.ingredientId }.toSet()
     val date = snapshot.cookSlotOf(mealId)?.date ?: snapshot.today
     // Every dish, rubs and marinades too, as the plan reserves for them all; but not a rub or
     // marinade with a made-ahead batch, which stands in for its lines as in the plan.
@@ -166,14 +168,11 @@ internal fun plannedMissing(kitchen: KitchenState, mealId: Long, dishes: List<Me
 
 /**
  * The substitutes the plan uses for planned meal [mealId] (#30 AC2): "Use onion instead of shallot"
- * per covered ingredient, in line order. A need the user chose to buy the original for is still
- * short of it, so it isn't listed.
+ * per covered ingredient, in line order. A need the user chose to buy the original for isn't listed.
  */
 internal fun plannedSubstitutes(kitchen: KitchenState, mealId: Long): List<CardSubstitute> {
     val snapshot = kitchen.snapshot
-    val short = kitchen.simulation.shortfallsOf(mealId).filter { it.missing > EPSILON }.map { it.ingredientId }.toSet()
-    return kitchen.simulation.coversOf(mealId)
-        .filter { it.ingredientId !in short }
+    return kitchen.substitutesOf(mealId)
         .mapNotNull { cover ->
             val original = snapshot.ingredient(cover.ingredientId) ?: return@mapNotNull null
             val parts = cover.substituteIds.mapNotNull { snapshot.ingredient(it)?.name?.inSentence() }

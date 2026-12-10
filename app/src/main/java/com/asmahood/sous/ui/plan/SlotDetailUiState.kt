@@ -18,6 +18,7 @@ import com.asmahood.sous.engine.score.ScoreFactor
 import com.asmahood.sous.engine.score.Scorer
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.ui.recipes.inSentence
 import java.time.LocalDate
 
 /** The sheet a tapped slot opens (#35 AC7). */
@@ -26,8 +27,9 @@ sealed interface SlotDetailUi {
 
     /**
      * Meal [mealId] cooks (or cooked, if [cooked]) at [ref]: [dishes], main first, [portions] of
-     * them, [eatsHere] as on the slot. A planned meal has a [bucket] and its [missing] ingredients;
-     * [canCookNow] when the slot is today. [moveTargets] are the empty slots it can move to.
+     * them, [eatsHere] as on the slot. A planned meal has a [bucket], its [missing] ingredients and
+     * the [substitutes] the plan uses for it; [canCookNow] when the slot is today. [moveTargets]
+     * are the empty slots it can move to.
      */
     data class Cook(
         override val ref: SlotRef,
@@ -42,6 +44,7 @@ sealed interface SlotDetailUi {
         val missing: List<MissingUi>,
         val canCookNow: Boolean,
         val moveTargets: List<SlotRef>,
+        val substitutes: List<SubstituteUi> = emptyList(),
     ) : SlotDetailUi
 
     /** [portions] of meal [mealId]'s leftovers ([dishes]) are eaten at [ref]; cooked at [from]. */
@@ -110,6 +113,18 @@ sealed interface MissingUi {
     /** A level-tracked staple that's out. */
     data class Out(override val name: String) : MissingUi
 }
+
+/**
+ * A need of the planned meal an in-stock substitute covers (#25 AC4, #30): "Use [use] instead of
+ * [original]", names in sentence case. When [boughtOriginal], the user chose to buy the original
+ * (ingredient [ingredientId]) instead, and it's on the grocery list.
+ */
+data class SubstituteUi(
+    val ingredientId: Long,
+    val original: String,
+    val use: String,
+    val boughtOriginal: Boolean,
+)
 
 /** Picking another recipe for dish [dishId] ([role]): [query] typed, [candidates] that match it. */
 data class RecipePickerUi(
@@ -182,6 +197,7 @@ internal fun buildSlotDetail(
                 } else {
                     days.flatMap { listOf(it.lunch, it.dinner) }.filterIsInstance<SlotUi.Empty>().map { it.ref }
                 },
+                substitutes = if (slot.cooked) emptyList() else substitutesOf(slot.mealId, kitchen),
             )
         }
     }
@@ -189,7 +205,8 @@ internal fun buildSlotDetail(
 
 /**
  * The planned meal's missing ingredients, as the bucket counts them: exact lines the plan's stock
- * can't cover once earlier meals have reserved theirs, then required staples that are out.
+ * can't cover once earlier meals have reserved theirs, then required staples that are out and no
+ * substitute stands in for (one the user buys the original for is still missing).
  */
 private fun missingOf(mealId: Long, entry: PlanEntry?, kitchen: KitchenState): List<MissingUi> {
     val snapshot = kitchen.snapshot
@@ -205,10 +222,12 @@ private fun missingOf(mealId: Long, entry: PlanEntry?, kitchen: KitchenState): L
             MissingUi.Short(ingredient.name, UnitFormatter.format(shortfalls.sumOf { it.missing }, unit))
         }
     val shortIds = kitchen.simulation.shortfallsOf(mealId).map { it.ingredientId }.toSet()
+    val covered = kitchen.substitutesOf(mealId).map { it.ingredientId }.toSet()
     val out = entry?.dishes.orEmpty()
         .mapNotNull { it.recipeId }
         .flatMap { snapshot.linesOf(it) }
-        .filter { !it.optional && it.ingredient.trackingMode == TrackingMode.LEVEL && it.ingredient.id !in shortIds }
+        .filter { !it.optional && it.ingredient.trackingMode == TrackingMode.LEVEL }
+        .filter { it.ingredient.id !in shortIds && it.ingredient.id !in covered }
         .map { it.ingredient }
         .distinctBy { it.id }
         .filter { ingredient ->
@@ -219,6 +238,22 @@ private fun missingOf(mealId: Long, entry: PlanEntry?, kitchen: KitchenState): L
         }
         .map { MissingUi.Out(it.name) }
     return short + out
+}
+
+/** The substitutes the plan uses for planned meal [mealId], in line order, with the user's buy-original choices. */
+private fun substitutesOf(mealId: Long, kitchen: KitchenState): List<SubstituteUi> {
+    val snapshot = kitchen.snapshot
+    return kitchen.simulation.coversOf(mealId).mapNotNull { cover ->
+        val original = snapshot.ingredient(cover.ingredientId) ?: return@mapNotNull null
+        val parts = cover.substituteIds.mapNotNull { snapshot.ingredient(it)?.name?.inSentence() }
+        if (parts.isEmpty()) return@mapNotNull null
+        SubstituteUi(
+            ingredientId = original.id,
+            original = original.name.inSentence(),
+            use = parts.joinToString(" + "),
+            boughtOriginal = kitchen.buysOriginal(mealId, original.id),
+        )
+    }
 }
 
 /** How many suggestions an empty slot offers. */

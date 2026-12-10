@@ -2,10 +2,12 @@ package com.asmahood.sous.ui.grocery
 
 import com.asmahood.sous.engine.grocery.GroceryGroup
 import com.asmahood.sous.engine.grocery.GroceryList
+import com.asmahood.sous.engine.grocery.GrocerySubstitution
 import com.asmahood.sous.engine.grocery.KeepStockedShortfall
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.TrackingMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,6 +115,34 @@ class GroceryRowsTest {
         assertNull(r.unitChoices)
         assertEquals("roll", r.defaultUnit)
         assertEquals(listOf("big"), r.notes)
+    }
+
+    @Test
+    fun `a meal the row is bought for instead of a substitute names it, other meals it covers are offered`() {
+        val shallot = groceryIngredient(4, "Shallot")
+        val onion = groceryIngredient(5, "Onion")
+        val soy = groceryIngredient(6, "Soy sauce")
+        val honey = groceryIngredient(7, "Honey")
+        fun substitution(mealId: Long, ingredient: com.asmahood.sous.engine.model.Ingredient, bought: Boolean, vararg uses: com.asmahood.sous.engine.model.Ingredient) =
+            GrocerySubstitution(mealId, TODAY.plusDays(mealId), MealType.DINNER, "Meal $mealId", ingredient, uses.toList(), 50.0, bought)
+        val list = GroceryList.EMPTY.copy(
+            groups = listOf(
+                GroceryGroup(
+                    category(1, "Veg"),
+                    listOf(ingredientItem(shallot, auto = auto(shallot, 100.0, "100 g", sources = listOf(source(1, TODAY.plusDays(1), "Meal 1", 50.0), source(2, TODAY.plusDays(2), "Meal 2", 50.0))))),
+                ),
+            ),
+            substitutions = listOf(
+                substitution(1, shallot, bought = true, onion),
+                substitution(3, shallot, bought = false, soy, honey),
+                substitution(4, chicken, bought = false, onion),
+            ),
+        )
+
+        val r = groceryState(list, emptySet(), emptyMap(), emptyMap()).first.single().rows.single()
+
+        assertEquals(listOf("onion", null), r.meals.map { it.instead })
+        assertEquals(listOf(GroceryCoveredLine(3, TODAY.plusDays(3), MealType.DINNER, "Meal 3", "soy sauce + honey")), r.covered)
     }
 
     @Test
