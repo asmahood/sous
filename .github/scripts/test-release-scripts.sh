@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for release-check.sh and changelog-notes.sh. Run from anywhere:
+# Tests for release-check.sh, changelog-notes.sh and require-ci-success.sh. Run from anywhere:
 #   .github/scripts/test-release-scripts.sh
 set -uo pipefail
 
@@ -40,6 +40,7 @@ expect_fail() {
 
 check="$here/release-check.sh"
 notes="$here/changelog-notes.sh"
+require_ci="$here/require-ci-success.sh"
 
 cat > "$tmp/changelog.md" <<'MD'
 # Changelog
@@ -115,6 +116,40 @@ if "$notes" "$version" "$root/CHANGELOG.md" > "$tmp/notes.md" && [[ -s "$tmp/not
 else
   fail "repo notes for $version have no headings or link references"
 fi
+
+# require-ci-success.sh, with a stub gh first on PATH. It records its arguments and prints
+# $STUB_GH_OUT, or fails when STUB_GH_FAIL is set.
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$STUB_GH_ARGS"
+if [[ -n "${STUB_GH_FAIL:-}" ]]; then
+  echo "HTTP 404: Not Found" >&2
+  exit 1
+fi
+printf '%s\n' "$STUB_GH_OUT"
+SH
+chmod +x "$tmp/bin/gh"
+sha=0123456789abcdef0123456789abcdef01234567
+stub() { env PATH="$tmp/bin:$PATH" GH_REPO=owner/repo STUB_GH_ARGS="$tmp/gh-args" "$@"; }
+expect_ok "commit with a successful CI run" "CI passed for $sha." stub STUB_GH_OUT=1 "$require_ci" "$sha"
+if grep -qxF "repos/owner/repo/actions/workflows/ci.yml/runs?head_sha=$sha&status=success&per_page=1" "$tmp/gh-args" &&
+  grep -qxF -- "--jq" "$tmp/gh-args"; then
+  pass "queries ci.yml runs for the commit with status=success"
+else
+  fail "queries ci.yml runs for the commit with status=success"
+  printf '  gh args: %s\n' "$(cat "$tmp/gh-args")"
+fi
+expect_ok "several successful CI runs" "CI passed for $sha." stub STUB_GH_OUT=3 "$require_ci" "$sha"
+expect_fail "commit without a successful CI run" "Commit $sha has no successful CI run" \
+  stub STUB_GH_OUT=0 "$require_ci" "$sha"
+expect_fail "GitHub API failure" "Couldn't look up CI runs for commit $sha" \
+  stub STUB_GH_FAIL=1 "$require_ci" "$sha"
+expect_fail "unexpected API output" "Unexpected CI run count" stub STUB_GH_OUT=null "$require_ci" "$sha"
+expect_fail "missing sha" "usage: require-ci-success.sh" stub STUB_GH_OUT=1 "$require_ci"
+expect_fail "short sha" "isn't a full commit SHA" stub STUB_GH_OUT=1 "$require_ci" 0123456
+expect_fail "missing GH_REPO" "GH_REPO" env -u GH_REPO PATH="$tmp/bin:$PATH" STUB_GH_ARGS="$tmp/gh-args" \
+  STUB_GH_OUT=1 "$require_ci" "$sha"
 
 if [[ $failures -gt 0 ]]; then
   echo "$failures failed"

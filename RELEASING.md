@@ -1,8 +1,9 @@
 # Releasing Sous
 
 Releases are published by the [Release workflow](.github/workflows/release.yml) when a version
-tag `vX.Y.Z` is pushed. It checks the version, runs the unit tests, builds the release APK with
-R8, signs it, verifies the signature and publishes a GitHub release named "Sous X.Y.Z" with:
+tag `vX.Y.Z` is pushed. It checks the version and that CI passed for the tagged commit (it
+doesn't run the tests again), builds the release APK with R8, signs it, verifies the signature and
+publishes a GitHub release named "Sous X.Y.Z" with:
 
 - `sous-X.Y.Z.apk`: the signed APK.
 - `sous-X.Y.Z-mapping.txt`: the R8 mapping file, for reading obfuscated crash stack traces
@@ -22,7 +23,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
    there's nothing else to change. Minor and patch must stay below 100.
 3. **Check locally.** `.github/scripts/release-check.sh vX.Y.Z` prints `X.Y.Z` when the version
    and changelog are ready; `.github/scripts/changelog-notes.sh X.Y.Z` prints the release notes.
-4. **Merge to main** with a commit like `chore(release): X.Y.Z` and wait for CI to pass.
+4. **Merge to main** with a commit like `chore(release): X.Y.Z` and wait for CI to pass on that
+   commit. The Release workflow refuses a commit without a successful CI run.
 5. **Tag and push** the merge commit on main:
 
    ```sh
@@ -43,7 +45,13 @@ Nothing is published unless every step passes.
 - **Tag isn't a release tag / doesn't match the app version / no CHANGELOG section:** fix the
   version or changelog on main, then delete the tag (`git push origin :refs/tags/vX.Y.Z` and
   `git tag -d vX.Y.Z`) and tag the fixed commit.
-- **Tests, build or signature check failed:** fix it on main and re-tag as above. If the failure
+- **No successful CI run for the commit:** the tag points at a commit whose CI run on main
+  failed, was cancelled or hasn't finished. If CI is still running, wait for it. If it failed for
+  a real reason, fix it on main and re-tag as above. If it was cancelled or flaked, re-run it
+  (Actions → CI → the run → Re-run jobs). Once it's green, run the Release workflow by hand with
+  the tag (Actions → Release → Run workflow); there's no need to re-tag. The workflow only counts
+  CI runs for the exact commit the tag points at.
+- **Build or signature check failed:** fix it on main and re-tag as above. If the failure
   was a flake (nothing to fix), re-run the failed job, or run the workflow by hand: Actions →
   Release → Run workflow, with the tag `vX.Y.Z`.
 - **A release for the tag already exists:** the workflow won't replace a published release.
