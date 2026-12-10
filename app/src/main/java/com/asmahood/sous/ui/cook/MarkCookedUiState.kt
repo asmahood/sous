@@ -76,7 +76,12 @@ data class DeductLineView(
     val short: String?,
     /** What the line takes from other planned meals' reservations, one entry per meal in the order drawn. */
     val reserved: List<ReservedUseView> = emptyList(),
-)
+    /** The ingredient deducted: the line's own, or one part of its substitute. */
+    val ingredientId: Long = 0,
+) {
+    /** Unique per row: a line covered by a substitute of several parts has one row per part. */
+    val key: String get() = "$lineId-$ingredientId"
+}
 
 /**
  * Another planned meal, cooked on [date] ([daysAway] days from the kitchen's today) at [mealType];

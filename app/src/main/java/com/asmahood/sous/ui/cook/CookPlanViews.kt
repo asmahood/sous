@@ -55,6 +55,7 @@ internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val 
 
     private fun DeductionLine.toView() = DeductLineView(
         lineId = recipeLineId,
+        ingredientId = ingredient.id,
         name = ingredient.name,
         text = text(dish, scaled),
         amount = ingredient.amount(needed),
