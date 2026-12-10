@@ -2,6 +2,7 @@ package com.asmahood.sous.notifications.nudge
 
 import com.asmahood.sous.data.kitchen.MutableClock
 import com.asmahood.sous.data.plan.PlanEntry
+import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
@@ -11,7 +12,11 @@ import com.asmahood.sous.ui.plan.FakePlanRepository
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -110,11 +115,28 @@ class NudgeRunnerTest {
     @Test
     fun `the debug trigger posts even when off, already run and planned`() = runTest {
         settings.settings.value = Settings(weeklyNudgeEnabled = false)
-        store.setLastRunDate(today)
+        store.setLastRunDate(today.minusDays(7))
         plan.entries.value = fullWeek()
 
         assertEquals(NudgeRunResult.POSTED, runner.run(force = true))
+        assertEquals(NudgeRunResult.POSTED, runner.run(force = true))
 
-        assertEquals(1, notifications.posted)
+        assertEquals(2, notifications.posted)
+        // It doesn't count as today's run: the real one still happens.
+        assertEquals(today.minusDays(7), store.lastRunDate.value)
+    }
+
+    @Test
+    fun `a run that times out reading the plan is retried that day and still reschedules`() = runTest {
+        val stuck = object : PlanRepository by plan {
+            override fun observeSlots(from: LocalDate, to: LocalDate): Flow<List<PlanEntry>> = flow { awaitCancellation() }
+        }
+        val stuckRunner = NudgeRunner(settings, stuck, store, notifications, scheduler, clock)
+
+        assertEquals(null, withTimeoutOrNull(1_000) { stuckRunner.run() })
+
+        assertEquals(1, scheduler.reschedules)
+        assertEquals(null, store.lastRunDate.value)
+        assertEquals(NudgeRunResult.POSTED, runner.run())
     }
 }

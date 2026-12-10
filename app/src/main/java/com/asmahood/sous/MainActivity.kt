@@ -37,8 +37,10 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null && intent.opensDigest()) openDigest = true
-        if (savedInstanceState == null && intent.opensPlanWeek()) openPlanWeek = true
+        // A relaunch from Recents replays the intent that first started the task: not a new tap.
+        val tapped = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        if (tapped && intent.opensDigest()) openDigest = true
+        if (tapped && intent.opensPlanWeek()) openPlanWeek = true
         holdSplashUntilFirstScreenIsReady(
             splash,
             // A restored back stack, or the digest or Plan my week opening on top: Today may never show first.

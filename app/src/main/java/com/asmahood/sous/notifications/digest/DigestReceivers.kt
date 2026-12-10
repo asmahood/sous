@@ -13,7 +13,9 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /** Runs the daily digest when its alarm goes off. */
@@ -61,7 +63,7 @@ class DigestRescheduleReceiver : BroadcastReceiver() {
             try {
                 scheduler.reschedule()
             } finally {
-                nudgeScheduler.reschedule()
+                withContext(NonCancellable) { nudgeScheduler.reschedule() }
             }
         }
     }

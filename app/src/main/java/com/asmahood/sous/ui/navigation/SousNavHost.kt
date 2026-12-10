@@ -90,7 +90,7 @@ import com.asmahood.sous.ui.usesoon.UseSoonViewModel
  *
  * While [openDigest] is true (the digest notification was tapped), it opens [Digest] over the
  * current screen, then calls [onDigestOpened]. Likewise [openPlanWeek] (the weekly nudge was
- * tapped) opens [PlanMyWeek], then calls [onPlanWeekOpened].
+ * tapped) opens [PlanMyWeek] unless it is already open, then calls [onPlanWeekOpened].
  *
  * [onTodayReady] is called once Today's first content shows (its load gate opens), so the
  * launch splash can stay up until then.
@@ -114,7 +114,9 @@ fun SousNavHost(
     }
     LaunchedEffect(openPlanWeek) {
         if (openPlanWeek) {
-            navController.navigate(PlanMyWeek) { launchSingleTop = true }
+            // Already planning (setup or draft open): stay there rather than stack a second setup.
+            val planning = runCatching { navController.getBackStackEntry<PlanMyWeek>() }.isSuccess
+            if (!planning) navController.navigate(PlanMyWeek) { launchSingleTop = true }
             onPlanWeekOpened()
         }
     }

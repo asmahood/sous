@@ -8,7 +8,9 @@ import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 /** What one [NudgeRunner.run] did. */
 enum class NudgeRunResult {
@@ -59,21 +61,24 @@ class NudgeRunner @Inject constructor(
 
     /**
      * Runs the nudge; with [force] (the debug trigger), it posts even if it is off, already ran
-     * today or the week is planned.
+     * today or the week is planned, and doesn't count as today's run.
      */
     suspend fun run(force: Boolean = false): NudgeRunResult {
         try {
             if (!settingsRepository.settings.first().weeklyNudgeEnabled && !force) return NudgeRunResult.DISABLED
             val today = LocalDate.ofInstant(clock.instant(), clock.zone)
             if (store.lastRunDate.first() == today && !force) return NudgeRunResult.ALREADY_RAN
-            store.setLastRunDate(today)
             val entries = planRepository.observeSlots(today, today.plusDays(NUDGE_WEEK_DAYS - 1)).first()
+            // Only once the plan was read, so a failed run can be retried the same day; the debug
+            // trigger doesn't count, so the real run still happens.
+            if (!force) store.setLastRunDate(today)
             if (isWeekFullyPlanned(entries, today) && !force) return NudgeRunResult.PLANNED
             if (!notifications.canPost()) return NudgeRunResult.BLOCKED
             notifications.post()
             return NudgeRunResult.POSTED
         } finally {
-            scheduler.reschedule()
+            // Even when the run timed out: a one-shot alarm not set again means no nudge next week.
+            withContext(NonCancellable) { scheduler.reschedule() }
         }
     }
 }
