@@ -1,5 +1,6 @@
 package com.asmahood.sous.engine.plan
 
+import com.asmahood.sous.engine.grocery.SubstituteCover
 import com.asmahood.sous.engine.model.MealType
 import java.time.LocalDate
 
@@ -56,11 +57,14 @@ data class PlanSimulation(
     val frozenDraws: List<FrozenDraw>,
     /** By ingredient id; only ingredients with exact stock that isn't expired today. */
     val available: Map<Long, Availability>,
+    /** Planned meals' needs covered by an in-stock substitute, in cooking order (#30). */
+    val covers: List<SubstituteCover> = emptyList(),
 ) {
     private val reservationsByBatch by lazy { reservations.groupBy { it.batchId } }
     private val reservationsByMeal by lazy { reservations.groupBy { it.mealId } }
     private val shortfallsByMeal by lazy { shortfalls.groupBy { it.mealId } }
     private val frozenDrawsByMeal by lazy { frozenDraws.groupBy { it.mealId } }
+    private val coversByMeal by lazy { covers.groupBy { it.mealId } }
 
     /** The batch's reservations in cooking order ("300 g reserved for Thu"). */
     fun reservationsOf(batchId: Long): List<Reservation> = reservationsByBatch[batchId].orEmpty()
@@ -71,6 +75,9 @@ data class PlanSimulation(
     fun shortfallsOf(mealId: Long): List<Shortfall> = shortfallsByMeal[mealId].orEmpty()
 
     fun frozenDrawsOf(mealId: Long): List<FrozenDraw> = frozenDrawsByMeal[mealId].orEmpty()
+
+    /** The planned meal's needs covered by a substitute, in line order. */
+    fun coversOf(mealId: Long): List<SubstituteCover> = coversByMeal[mealId].orEmpty()
 
     /** Unreserved stock of the ingredient today; [Availability.NONE] if there is none. */
     fun availableNow(ingredientId: Long): Availability = available[ingredientId] ?: Availability.NONE

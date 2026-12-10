@@ -51,8 +51,10 @@ import java.time.Duration
  *
  * Matched for a planned meal (`forMealId`, the recipe opened from its slot),
  * what that meal has reserved counts as available too, and lines don't list
- * the meal's own reservations (#40 note). A meal with nothing reserved (not
- * planned, already cooked, unknown) matches as without it.
+ * the meal's own reservations (#40 note). That includes the substitute stock
+ * the plan simulation reserved to cover its lines, so the meal finds its
+ * substitutes again. A meal with nothing reserved (not planned, already
+ * cooked, unknown) matches as without it.
  */
 object Matcher {
 

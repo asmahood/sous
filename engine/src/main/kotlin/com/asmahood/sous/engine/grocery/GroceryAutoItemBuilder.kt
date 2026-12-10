@@ -34,8 +34,10 @@ import kotlin.math.ceil
  *   flood the list. Planned meals that need a LOW or OUT staple are its sources.
  * - A keep-stocked ingredient whose unreserved stock is below its minimum is an
  *   item; the top-up to the minimum adds to any planned shortfall.
- * - A meal's need covered by a [SubstituteCover] isn't added but is reported in
- *   [GroceryAutoItems.substitutions], unless [BuyOriginal] asks for the original.
+ * - A meal's need covered by a [SubstituteCover] (by default the simulation's
+ *   covers) isn't added but is reported in [GroceryAutoItems.substitutions],
+ *   unless [BuyOriginal] asks for the original. A covered exact line is no
+ *   longer a simulated shortfall, so its amount is the cover's shortfall.
  * - Optional lines never count.
  *
  * The result depends only on the inputs: items by name then id, sources and
@@ -52,19 +54,23 @@ object GroceryAutoItemBuilder {
     fun build(
         kitchen: KitchenSnapshot,
         simulation: PlanSimulation = PlanSimulator.simulate(kitchen),
-        covers: List<SubstituteCover> = emptyList(),
+        covers: List<SubstituteCover> = simulation.covers,
         buyOriginal: Set<BuyOriginal> = emptySet(),
     ): GroceryAutoItems {
         val end = kitchen.today.plusDays(HORIZON_DAYS)
         val meals = kitchen.plannedCookMeals(from = kitchen.today).filter { it.slot.date.isBefore(end) }
-        val coverOf = covers.groupBy { it.mealId to it.ingredientId }
-            .mapValues { (_, list) -> list.flatMap { it.substituteIds }.distinct() }
+        val coversByNeed = covers.groupBy { it.mealId to it.ingredientId }
+        val coverOf = coversByNeed.mapValues { (_, list) -> list.flatMap { it.substituteIds }.distinct() }
+        val coveredShortfall = coversByNeed.mapNotNull { (need, list) ->
+            list.mapNotNull { it.shortfall }.takeIf { it.isNotEmpty() }?.let { need to it.sum() }
+        }.toMap()
 
         val sources = mutableMapOf<Long, MutableList<GroceryMealSource>>()
         val substitutions = mutableListOf<GrocerySubstitution>()
         for (planned in meals) {
             val name = mealName(planned)
-            for ((ingredient, amount) in mealNeeds(kitchen, simulation, planned)) {
+            val covered = coveredShortfall.filterKeys { it.first == planned.meal.id }.mapKeys { it.key.second }
+            for ((ingredient, amount) in mealNeeds(kitchen, simulation, planned, covered)) {
                 val source = GroceryMealSource(
                     mealId = planned.meal.id,
                     date = planned.slot.date,
@@ -137,15 +143,18 @@ object GroceryAutoItemBuilder {
 
     /**
      * What [planned] needs bought, by ingredient in line order: the simulated
-     * shortfall, or null for a need without an amount.
+     * shortfall, or null for a need without an amount. [covered] maps an
+     * ingredient the meal's covers made up for to their shortfall: a need,
+     * though no longer a simulated one.
      */
     private fun mealNeeds(
         kitchen: KitchenSnapshot,
         simulation: PlanSimulation,
         planned: PlannedMeal,
+        covered: Map<Long, Double>,
     ): Map<Ingredient, Double?> {
         val mealId = planned.meal.id
-        val short = simulation.shortfallsOf(mealId).associate { it.ingredientId to it.missing }
+        val short = covered + simulation.shortfallsOf(mealId).associate { it.ingredientId to it.missing }
         val needs = linkedMapOf<Ingredient, Double?>()
         for (dish in planned.dishes) {
             val recipe = dish.recipeId?.let { kitchen.recipe(it) } ?: continue
