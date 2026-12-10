@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.PlanSimulator
@@ -469,6 +470,89 @@ class GroceryAutoItemBuilderTest {
         item.stapleLevel shouldBe Level.OUT
         item.sources.shouldBeEmpty()
         stocked.substitutions.single().mealId shouldBe 1
+    }
+
+    // ---- Made-ahead seasonings and the meal's date ----
+
+    /** Pork chops with a BBQ rub of flaky salt (to taste), smoked paprika and OUT pepper; [batch] may make the rub ahead. */
+    private fun rubbedChops(asMain: Boolean = false, batch: KitchenBuilder.(Recipe) -> Unit = {}) = kitchen {
+        val pork = ingredient("Pork chops")
+        val salt = ingredient("Flaky salt")
+        val paprika = ingredient("Smoked paprika")
+        val pepper = staple("Pepper")
+        stock(pork, 400.0)
+        stock(pepper, level = Level.OUT)
+        val chops = recipe("Pork chops", servings = 2) { line(pork, 400.0, "g") }
+        val rub = recipe("BBQ rub", type = RecipeType.SPICE_RUB, servings = 2) {
+            line(salt)
+            line(paprika, 10.0, "g")
+            line(pepper, 1.0, "g")
+        }
+        batch(rub)
+        if (asMain) {
+            planned(rub, on = today.plusDays(2))
+        } else {
+            planned(chops, on = today.plusDays(2), seasonings = listOf(rub))
+        }
+    }
+
+    private fun GroceryAutoItems.rubNeeds() {
+        items.map { it.ingredient.name } shouldContainExactly listOf("Flaky salt", "Pepper", "Smoked paprika")
+        items.forEach { it.sources.map { source -> source.mealId } shouldBe listOf(1L) }
+        item("Flaky salt")!!.amount.shouldBeNull()
+        item("Smoked paprika")!!.amount shouldBe 10.0
+        item("Pepper")!!.stapleLevel shouldBe Level.OUT
+    }
+
+    @Test
+    fun `a rub with a made ahead batch good on the meal's day needs nothing for the meal`() {
+        rubbedChops().let(::build).rubNeeds()
+
+        val result = build(rubbedChops { prepared(it, useBy = today.plusDays(2)) })
+        val pepper = result.items.single()
+        pepper.ingredient.name shouldBe "Pepper"
+        pepper.stapleLevel shouldBe Level.OUT
+        pepper.sources.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a made ahead batch past its use by or out, or a rub planned as a main, still needs the rub's lines`() {
+        build(rubbedChops { prepared(it, useBy = today.plusDays(1)) }).rubNeeds()
+        build(rubbedChops { prepared(it, level = Level.OUT) }).rubNeeds()
+        build(rubbedChops(asMain = true) { prepared(it) }).rubNeeds()
+    }
+
+    @Test
+    fun `a to taste line whose stock is past its use by on the meal's day is added`() {
+        fun parsley(useBy: Int) = kitchen {
+            val parsley = ingredient("Parsley")
+            stock(parsley, 30.0, useBy = today.plusDays(useBy.toLong()))
+            planned(recipe("Pasta") { line(parsley) }, on = today.plusDays(3))
+        }
+        val item = build(parsley(useBy = 2)).item("Parsley").shouldNotBeNull()
+        item.amount.shouldBeNull()
+        item.sources.single().date shouldBe today.plusDays(3)
+
+        build(parsley(useBy = 3)).items.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a to taste line whose stock is past its use by is reported covered by an in stock substitute`() {
+        val k = kitchen {
+            val lemon = ingredient("Lemon")
+            val lime = ingredient("Lime")
+            stock(lemon, 20.0, useBy = today.plusDays(1))
+            stock(lime, 20.0)
+            substitution(lemon, 1.0, "g", KitchenBuilder.Part(lime, 1.0, "g"))
+            planned(recipe("Fish") { line(lemon) }, on = today.plusDays(3))
+        }
+        val result = GroceryAutoItemBuilder.build(k)
+        result.items.shouldBeEmpty()
+        val substitution = result.substitutions.single()
+        substitution.ingredient.name shouldBe "Lemon"
+        substitution.mealId shouldBe 1
+        substitution.shortfall.shouldBeNull()
+        substitution.substitutes.map { it.name } shouldBe listOf("Lime")
     }
 
     // ---- Display ----

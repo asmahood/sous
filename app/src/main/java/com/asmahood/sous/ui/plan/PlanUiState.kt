@@ -8,12 +8,10 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
-import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.plan.LeftoverAllocator
 import java.time.LocalDate
-import java.time.LocalTime
-import kotlin.math.roundToLong
 
 sealed interface PlanUiState {
     data object Loading : PlanUiState
@@ -141,11 +139,7 @@ sealed interface SlotUi {
     data class Empty(override val ref: SlotRef) : SlotUi
 }
 
-/** Lunch has no time setting; a marinade for lunch is timed against midday. */
-internal val LUNCH_TIME: LocalTime = LocalTime.NOON
-
 private const val DAYS_PER_WEEK = 7
-private const val MINUTES_PER_HOUR = 60.0
 
 /**
  * [weeks] weeks of days from [today] with the plan's [entries] in them. [kitchen] links each
@@ -231,8 +225,8 @@ internal fun mealName(dishes: List<MealDish>): List<String> =
 
 /**
  * Prep for the planned meals cooked from [today] on, by the day it's due: thawing the day before
- * (#35 AC4), and a marinade on the day it must start when that's before the cook day. Prep due
- * before today is due today.
+ * (#35 AC4), and the meal's marinade on the day it must start ([MarinadeTiming.forMeal], #15 AC3)
+ * when that's before the cook day. Prep due before today is due today.
  */
 private fun prepByDay(today: LocalDate, kitchen: KitchenState): Map<LocalDate, List<PrepUi>> {
     val snapshot = kitchen.snapshot
@@ -246,13 +240,8 @@ private fun prepByDay(today: LocalDate, kitchen: KitchenState): Map<LocalDate, L
         if (thaw.isNotEmpty()) add(slot.date.minusDays(1), PrepUi.Thaw(thaw, slot))
 
         val main = planned.dishes.firstOrNull { it.role == DishRole.MAIN }
-        val recipe = main?.recipeId?.let { snapshot.recipe(it) }
-        val hours = recipe?.marinateMinHours
-        if (recipe != null && recipe.seasoning == Seasoning.MARINATED && hours != null) {
-            val mealTime = slot.date.atTime(if (slot.mealType == MealType.LUNCH) LUNCH_TIME else snapshot.settings.dinnerTime)
-            val start = mealTime.minusMinutes((hours * MINUTES_PER_HOUR).roundToLong()).toLocalDate()
-            if (start.isBefore(slot.date)) add(start, PrepUi.Marinate(main.recipeName, slot))
-        }
+        val start = MarinadeTiming.forMeal(snapshot, planned.meal.id)?.startAt?.toLocalDate()
+        if (main != null && start != null && start.isBefore(slot.date)) add(start, PrepUi.Marinate(main.recipeName, slot))
     }
     return result
 }

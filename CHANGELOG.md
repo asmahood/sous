@@ -17,10 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A substitute you have in stock now also stands in for a "to taste" ingredient or a pantry staple you're out of in your planned meals, so the grocery list no longer asks you to buy it for that meal.
 - The daily digest tells you when to start a marinade ("Start Teriyaki marinade tonight for tomorrow's Salmon"), and the digest screen lists it with how long it marinates and a link to its recipe.
 - A rub or marinade you made ahead and froze now reminds you to thaw it: on the recipe's card, Tonight, the Plan tab's prep line and the daily digest, where Thawed moves it to the fridge.
+- When you plan a rubbed or marinated meal, or accept one from Plan my week, Sous picks its rub or marinade for you: your best-rated pairing first, skipping the one you used last time. Its ingredients count toward the grocery list and what's reserved.
+- What can I make now matches rubbed and marinated mains together with their rub or marinade.
 
 ### Fixed
 
 - The daily digest no longer stops arriving after a run that takes too long; the next day's digest stays scheduled.
+- The grocery list no longer asks for a rub's or marinade's ingredients when you have a made-ahead batch of it, and now lists a "to taste" ingredient that will be past its use-by by the meal's day (or shows the substitute that covers it).
+- The Plan tab's "Start marinating" reminder now uses the planned marinade's time.
 
 ## [1.0.0] - 2026-12-10
 

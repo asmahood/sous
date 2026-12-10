@@ -5,6 +5,7 @@ import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.engine.substitution.SubstituteChoice
 import java.time.LocalDate
@@ -21,8 +22,17 @@ data class SlotRef(val date: LocalDate, val mealType: MealType)
 data class PlanEntry(val slot: PlanSlot, val meal: Meal?, val dishes: List<MealDish>)
 
 sealed interface AddMealResult {
-    /** Saved: PLANNED meal [mealId] cooking [portions] portions. */
-    data class Added(val mealId: Long, val portions: Int) : AddMealResult
+    /**
+     * Saved: PLANNED meal [mealId] cooking [portions] portions, with rub or marinade [seasoningId]
+     * pre-selected (null if none was). [tooLate] is that marinade's timing when it's already too
+     * late to marinate for its minimum time (#15 AC5); null otherwise.
+     */
+    data class Added(
+        val mealId: Long,
+        val portions: Int,
+        val seasoningId: Long? = null,
+        val tooLate: MarinadeTiming? = null,
+    ) : AddMealResult
 
     /** The slot already holds [occupant] (a COOK, LEFTOVERS or SKIP slot). Nothing was saved. */
     data class SlotTaken(val occupant: PlanSlot) : AddMealResult
@@ -124,6 +134,32 @@ sealed interface SetSubstitutionResult {
     data object NotApplicable : SetSubstitutionResult
 }
 
+sealed interface SetSeasoningResult {
+    /**
+     * Saved. [clearedSlots] were LEFTOVERS slots of the meal its leftovers no longer cover (the
+     * rub or marinade keeps leftovers fewer days), now empty, in slot order. [tooLate] is the
+     * chosen marinade's timing when it's already past its start (#15 AC5): the UI warns, and
+     * the user can keep it, pick another marinade or move the meal. Null for a rub, a marinade
+     * without a minimum time, one still on time, or None.
+     */
+    data class Set(val clearedSlots: List<SlotRef> = emptyList(), val tooLate: MarinadeTiming? = null) : SetSeasoningResult
+
+    /** The meal no longer exists. Nothing changed. */
+    data object MealNotFound : SetSeasoningResult
+
+    /** The meal is cooked: its seasoning is history. Nothing changed. */
+    data object NotPlanned : SetSeasoningResult
+
+    /** The rub or marinade no longer exists. Nothing changed. */
+    data object RecipeNotFound : SetSeasoningResult
+
+    /**
+     * The meal's main isn't rubbed or marinated (it may have been edited since), or the recipe
+     * isn't a spice rub for a rubbed main or a marinade for a marinated one. Nothing changed.
+     */
+    data object NotApplicable : SetSeasoningResult
+}
+
 /** One slot to fill with a meal's leftovers: [portions] of them, the slot's default portions when null. */
 data class LeftoverAssignment(val slot: SlotRef, val portions: Int? = null)
 
@@ -201,6 +237,11 @@ interface PlanRepository {
      * recipe names copied) and a COOK slot with no portions override, so the slot eats its
      * default portions and the rest are the meal's leftovers.
      *
+     * A rubbed or marinated main gets a rub or marinade pre-selected (#38 AC1) as a SEASONING
+     * dish: [com.asmahood.sous.engine.pairing.SeasoningPicker.defaultPick] at the meal's portions
+     * against the current kitchen state, skipping the one used the last time the main was cooked.
+     * None is added when none is offered; [setSeasoning] changes it.
+     *
      * A slot that isn't empty, a Skip included, is [AddMealResult.SlotTaken].
      *
      * @throws IllegalArgumentException for input the screen never sends: [portions] below 1, or
@@ -250,6 +291,9 @@ interface PlanRepository {
      * leftovers fewer days) are emptied and reported in [SwapDishResult.Swapped]. Swapping a dish
      * for its own recipe changes nothing.
      *
+     * Swapping the main drops the meal's rub or marinade and pre-selects one for the new main as
+     * [addMeal] does (none if it isn't rubbed or marinated).
+     *
      * @throws IllegalArgumentException for input the screen never sends: a recipe already another
      *   dish of the meal, a seasoning dish, or a recipe of the wrong type for the role (a main for a
      *   main, a side for a side)
@@ -273,6 +317,15 @@ interface PlanRepository {
      * use-by. A pick whose substitution is later hidden or deleted goes back to Auto.
      */
     suspend fun setSubstitution(mealId: Long, recipeIngredientId: Long, choice: SubstituteChoice): SetSubstitutionResult
+
+    /**
+     * Sets planned meal [mealId]'s rub or marinade to recipe [recipeId] (#38 AC2), in one
+     * transaction: its SEASONING dishes are replaced by one for the recipe (name copied, no
+     * rating), or removed when [recipeId] is null ("None this time"). Choosing the meal's only
+     * seasoning again changes nothing. LEFTOVERS slots its leftovers no longer cover are emptied
+     * and reported, as [swapDish].
+     */
+    suspend fun setSeasoning(mealId: Long, recipeId: Long?): SetSeasoningResult
 
     /**
      * The suggested fill for meal [mealId]'s unassigned leftovers (#36 AC3): the next empty slots
