@@ -22,9 +22,9 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.pairing.SeasoningPicker
-import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.plan.LeftoverAllocator
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
@@ -226,7 +226,9 @@ class OfflinePlanRepository @Inject constructor(
             }
             val cook = planDao.getCookSlot(mealId)?.let { SlotRef(it.date, it.mealType) }
             val tooLate = if (recipe != null && cook != null) tooLate(recipe, cook, settings) else null
-            if (current.map { it.recipeId } == listOfNotNull(recipe?.id)) return@withTransaction SetSeasoningResult.Set(tooLate = tooLate)
+            if (current.map { it.recipeId } == listOfNotNull(recipe?.id)) {
+                return@withTransaction SetSeasoningResult.Set(tooLate = tooLate)
+            }
             planDao.deleteSeasoningDishes(mealId)
             recipe?.let { planDao.insertDishes(listOf(dish(mealId, it, DishRole.SEASONING))) }
             SetSeasoningResult.Set(clearUncovered(meal, settings), tooLate)
