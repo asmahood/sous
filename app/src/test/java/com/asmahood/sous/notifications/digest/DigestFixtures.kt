@@ -15,6 +15,7 @@ import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.kitchenState
 import java.time.LocalDate
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.yield
 
 /** The fixture kitchen's day (`kitchenState()` is at 2026-12-02 12:00 UTC). */
 val DIGEST_TODAY: LocalDate = LocalDate.of(2026, 12, 2)
@@ -78,13 +79,14 @@ class FakeDigestNotifications(var allowed: Boolean = true) : DigestNotifications
     }
 }
 
-/** A [DigestScheduler] that counts reschedules. */
+/** A [DigestScheduler] that counts reschedules; like the real one, it can't reschedule once cancelled. */
 class FakeDigestScheduler : DigestScheduler {
     var reschedules = 0
 
     override fun start() = Unit
 
     override suspend fun reschedule() {
+        yield()
         reschedules++
     }
 
