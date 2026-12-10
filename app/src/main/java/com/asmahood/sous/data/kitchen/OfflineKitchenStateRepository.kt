@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -50,7 +51,7 @@ import kotlinx.coroutines.withContext
 class OfflineKitchenStateRepository @Inject constructor(
     private val db: SousDatabase,
     private val clock: Clock,
-    settingsRepository: SettingsRepository,
+    private val settingsRepository: SettingsRepository,
     ticker: DayTicker,
     @ApplicationScope scope: CoroutineScope,
     @DefaultDispatcher private val dispatcher: CoroutineDispatcher,
@@ -85,6 +86,8 @@ class OfflineKitchenStateRepository @Inject constructor(
             .distinctUntilChanged()
             .flowOn(dispatcher)
     }
+
+    override suspend fun computeNow(): KitchenState = compute(settingsRepository.settings.first())
 
     private suspend fun compute(settings: Settings): KitchenState {
         val now = clock.instant()

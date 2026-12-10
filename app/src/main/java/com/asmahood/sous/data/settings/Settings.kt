@@ -16,7 +16,7 @@ data class Settings(
     val dinnerTime: LocalTime = LocalTime.of(18, 0),
     val digestEnabled: Boolean = true,
     val digestTime: LocalTime = LocalTime.of(17, 0),
-    /** On: exact alarm (needs the alarms permission). Off: WorkManager, may be ~15 min late. */
+    /** On: an exact alarm (needs the Alarms & reminders permission). Off: an inexact alarm, up to ~15 min late. */
     val digestExactTiming: Boolean = false,
     val weeklyNudgeEnabled: Boolean = false,
     val weeklyNudgeDay: DayOfWeek = DayOfWeek.SUNDAY,

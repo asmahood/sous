@@ -3,6 +3,8 @@ package com.asmahood.sous.data.kitchen
 import com.asmahood.sous.engine.match.RecipeMatch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 /**
  * The kitchen state, shared by every screen that shows availability, buckets
@@ -23,4 +25,11 @@ interface KitchenStateRepository {
      * @throws IllegalArgumentException if [portions] is less than 1.
      */
     fun observeMatch(recipeId: Long, portions: Int, forMealId: Long? = null): Flow<RecipeMatch?>
+
+    /**
+     * The kitchen computed now, from what is stored now, for work that runs without a screen (the
+     * daily digest): [state] may hold a value computed earlier while nothing was collecting it.
+     * Defaults to [state]'s next value.
+     */
+    suspend fun computeNow(): KitchenState = state.filterNotNull().first()
 }

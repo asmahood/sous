@@ -7,6 +7,7 @@ import android.util.Log
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.plan.DayRolloverRunner
 import com.asmahood.sous.data.seed.SeedMerger
+import com.asmahood.sous.notifications.digest.DigestScheduler
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -30,6 +31,9 @@ class SousApplication : Application() {
     @Inject
     lateinit var dayRollover: DayRolloverRunner
 
+    @Inject
+    lateinit var digestScheduler: DigestScheduler
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
@@ -37,6 +41,8 @@ class SousApplication : Application() {
         warmUpKitchenState()
         // Eats the planned leftovers of days that ended while the app wasn't running, then at each midnight.
         dayRollover.start()
+        // Schedules the daily digest, and again whenever its settings change.
+        digestScheduler.start()
         // The catalog fills in as soon as the merge commits; screens observe it through Flows.
         appScope.launch {
             try {

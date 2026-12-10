@@ -1,5 +1,10 @@
 package com.asmahood.sous.ui.today
 
+import java.time.Clock
+import kotlinx.coroutines.flow.flowOf
+import com.asmahood.sous.notifications.digest.FakeDigestNotifications
+import com.asmahood.sous.notifications.digest.FakeDigestStateStore
+import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.data.grocery.FakeGroceryAdds
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -167,7 +172,7 @@ class TodayPastMealsScreenTest {
         val viewModel = viewModel(plan = plan)
         composeRule.setContent {
             SousTheme {
-                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel)
+                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest())
             }
         }
 
@@ -192,7 +197,7 @@ class TodayPastMealsScreenTest {
         )
         composeRule.setContent {
             SousTheme {
-                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel)
+                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest())
             }
         }
 
@@ -221,3 +226,14 @@ class TodayPastMealsScreenTest {
         )
     }
 }
+
+/** A digest view model that shows nothing: the digest is off. */
+internal fun hiddenDigest() = DigestCardViewModel(
+    FakeSettingsRepository(Settings(digestEnabled = false)),
+    FakeDigestStateStore(),
+    FakeDigestNotifications(),
+    FakeKitchenStateRepository(),
+    DayTicker { flowOf(TODAY) },
+    Clock.systemUTC(),
+    Dispatchers.Unconfined,
+)

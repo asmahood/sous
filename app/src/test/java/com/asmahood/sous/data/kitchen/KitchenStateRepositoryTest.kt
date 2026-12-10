@@ -108,6 +108,20 @@ class KitchenStateRepositoryTest {
         assertEquals(1, chicken.reserved.size)
     }
 
+    // ---- Computed now ----
+
+    @Test
+    fun `computeNow reads what is stored now, with the clock's now, without a collector`() = runBlocking {
+        f.meal(f.garlicChicken, MealStatus.PLANNED, f.today)
+        val later = f.clock.now.plusSeconds(3600)
+        f.clock.now = later
+
+        val state = f.repository.computeNow()
+
+        assertEquals(later, state.snapshot.now)
+        assertEquals(1, state.snapshot.meals.size)
+    }
+
     // ---- What's read ----
 
     @Test
