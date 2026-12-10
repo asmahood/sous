@@ -325,3 +325,37 @@ def test_cnf_undecodable_bytes_are_a_seed_error(tmp_path):
 def test_cnf_duplicate_food_code(tmp_path):
     with pytest.raises(SeedError, match="duplicate"):
         bs.load_cnf(write_cnf(tmp_path / "cnf", [], foods=((10, 20, "A"), (11, 20, "B"))))
+
+
+# -- substitution units ------------------------------------------------------------
+
+def unit_ingredient(base_unit, each_unit_name=None, key="thing"):
+    return bs.IngredientSource(
+        seed_key=key, name=key, category="Produce", tracking_mode="EXACT", base_unit=base_unit,
+        each_unit_name=each_unit_name, usual_location="PANTRY", never_expires=False, protein=None,
+        foodkeeper_id=None, where="here",
+    )
+
+
+@pytest.mark.parametrize(
+    "unit, base_unit, each_unit_name, units, ok",
+    [
+        ("cup", "MILLILITRE", None, {}, True),
+        ("g", "MILLILITRE", None, {}, False),
+        ("lb", "GRAM", None, {}, True),
+        ("cup", "GRAM", None, {}, False),
+        ("cup", "GRAM", None, {"ml": 0.5}, True),  # bridged through a density
+        ("tsp", "GRAM", None, {"tbsp": 14}, True),  # bridged through another volume unit
+        ("tub", "GRAM", None, {"tub": 500}, True),
+        ("each", "EACH", "bulb", {}, True),
+        ("bulb", "EACH", "bulb", {}, True),
+        ("clove", "EACH", "bulb", {}, False),
+        ("clove", "EACH", "bulb", {"clove": 0.1}, True),
+        ("g", "EACH", "bulb", {"g": 0.02}, True),
+        ("kg", "EACH", "bulb", {"g": 0.02}, True),
+        ("each", "GRAM", None, {}, False),
+    ],
+)
+def test_converts_to_base(unit, base_unit, each_unit_name, units, ok):
+    ingredient = unit_ingredient(base_unit, each_unit_name)
+    assert bs.converts_to_base(unit, ingredient, {("thing", u): f for u, f in units.items()}) is ok

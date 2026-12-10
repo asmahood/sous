@@ -12,6 +12,8 @@ import com.asmahood.sous.data.db.entity.IngredientAliasEntity
 import com.asmahood.sous.data.db.entity.IngredientEntity
 import com.asmahood.sous.data.db.entity.IngredientNutritionEntity
 import com.asmahood.sous.data.db.entity.IngredientUnitEntity
+import com.asmahood.sous.data.db.entity.SubstitutionEntity
+import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
 
 /** Writes used only by [SeedMerger]. */
 @Dao
@@ -67,4 +69,20 @@ interface SeedMergeDao {
     /** Skips cuisines that already exist by name. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCuisines(cuisines: List<CuisineEntity>)
+
+    /** Substitutions that came from the seed (edited and hidden ones included). */
+    @Query("SELECT * FROM substitution WHERE seed_key IS NOT NULL")
+    suspend fun seededSubstitutions(): List<SubstitutionEntity>
+
+    @Insert
+    suspend fun insertSubstitution(substitution: SubstitutionEntity): Long
+
+    @Update
+    suspend fun updateSubstitution(substitution: SubstitutionEntity)
+
+    @Query("DELETE FROM substitution_part WHERE substitution_id = :substitutionId")
+    suspend fun deleteSubstitutionParts(substitutionId: Long)
+
+    @Insert
+    suspend fun insertSubstitutionParts(parts: List<SubstitutionPartEntity>)
 }

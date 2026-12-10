@@ -24,7 +24,19 @@ class TestSeed(private val version: Int) {
         val trackingMode: String,
     )
 
+    class Substitution(
+        val seedKey: String,
+        val ingredient: String,
+        val amount: Double,
+        val unit: String,
+        val twoWay: Boolean,
+        val note: String?,
+        /** (ingredient seed_key, amount, unit) per part. */
+        val parts: List<Triple<String, Double, String>>,
+    )
+
     private val categories = mutableListOf<String>()
+    private val substitutions = mutableListOf<Substitution>()
     private val ingredients = mutableListOf<Ingredient>()
     private val cuisines = mutableListOf<String>()
     private val cnfFoods = mutableMapOf<Int, String>()
@@ -49,6 +61,17 @@ class TestSeed(private val version: Int) {
     }
 
     fun cuisine(name: String) = apply { cuisines += name }
+
+    /** Ids follow `seed_key` order, as in `tools/build_seed.py`. */
+    fun substitution(
+        seedKey: String,
+        ingredient: String,
+        parts: List<Triple<String, Double, String>>,
+        amount: Double = 1.0,
+        unit: String = "cup",
+        twoWay: Boolean = false,
+        note: String? = null,
+    ) = apply { substitutions += Substitution(seedKey, ingredient, amount, unit, twoWay, note, parts) }
 
     fun cnfFood(code: Int, name: String) = apply { cnfFoods[code] = name }
 
@@ -124,6 +147,38 @@ class TestSeed(private val version: Int) {
                             put("cnf_food_name", "${ing.name}, raw")
                             put("calories_kcal", kcal)
                             put("source", "SEED")
+                        },
+                    )
+                }
+            }
+            val ingredientIds = ingredients.map { it.seedKey }.sorted()
+                .mapIndexed { index, key -> key to index + 1L }.toMap()
+            substitutions.sortedBy { it.seedKey }.forEachIndexed { index, sub ->
+                val id = index + 1L
+                db.insertOrThrow(
+                    "substitution",
+                    null,
+                    ContentValues().apply {
+                        put("id", id)
+                        put("ingredient_id", ingredientIds.getValue(sub.ingredient))
+                        put("original_amount", sub.amount)
+                        put("original_unit", sub.unit)
+                        put("two_way", if (sub.twoWay) 1 else 0)
+                        put("note", sub.note)
+                        put("source", "SEED")
+                        put("seed_key", sub.seedKey)
+                        put("hidden", 0)
+                    },
+                )
+                sub.parts.forEach { (ingredient, amount, unit) ->
+                    db.insertOrThrow(
+                        "substitution_part",
+                        null,
+                        ContentValues().apply {
+                            put("substitution_id", id)
+                            put("ingredient_id", ingredientIds.getValue(ingredient))
+                            put("amount", amount)
+                            put("unit", unit)
                         },
                     )
                 }
