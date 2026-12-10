@@ -1,5 +1,8 @@
 package com.asmahood.sous.ui.today
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.UseSoonCount
@@ -93,9 +97,20 @@ fun TodayScreen(
     onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
     /** A suggestion's Add to plan: the day and slot picker for recipe [Long]. */
     onAddToPlan: (Long) -> Unit = {},
+    /** The digest card's tap: the digest screen. */
+    onOpenDigest: () -> Unit = {},
     viewModel: TodayViewModel = hiltViewModel(),
+    digestViewModel: DigestCardViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val digest by digestViewModel.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(digestViewModel) {
+        digestViewModel.onResume()
+        onPauseOrDispose {}
+    }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        digestViewModel.onPromptAnswered(granted)
+    }
     val useSoon by viewModel.useSoon.collectAsStateWithLifecycle()
     val leftovers by viewModel.leftovers.collectAsStateWithLifecycle()
     val rating by viewModel.rating.collectAsStateWithLifecycle()
@@ -195,6 +210,13 @@ fun TodayScreen(
             onRemove = viewModel::onRemoveMissed,
             onNotEaten = viewModel::onNotEaten,
         ),
+        digest = TodayDigestUi(
+            digest = digest,
+            onAllow = { askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) },
+            onNotNow = { digestViewModel.onPromptAnswered(granted = false) },
+            onOpen = onOpenDigest,
+            onDismiss = digestViewModel::onDismissCard,
+        ),
         modifier = modifier,
     )
 }
@@ -255,6 +277,8 @@ internal fun TodayScreen(
     onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
     /** Missed meals and leftovers marked eaten; none by default. */
     past: PastMeals? = null,
+    /** The daily digest's prompt or card (#52 AC7), at the top; hidden by default. */
+    digest: TodayDigestUi = TodayDigestUi(),
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -303,6 +327,7 @@ internal fun TodayScreen(
                 CircularProgressIndicator()
             }
             TodayUiState.NoRecipes -> Column(contentModifier) {
+                TodayDigestItem(digest, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 past?.missed.orEmpty().forEach { missedCard(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
                 if (tonight != null) {
                     TonightCardItem(tonight, onCookedMeal, onOpenTonightRecipe, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
@@ -330,7 +355,10 @@ internal fun TodayScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Cards above What can I make: meals the plan missed, tonight's meal, then the time-sensitive rating.
+                // Cards above What can I make: the digest, meals the plan missed, tonight's meal, then the time-sensitive rating.
+                if (digest.digest != TodayDigest.Hidden) {
+                    item(key = "digest") { TodayDigestItem(digest) }
+                }
                 past?.missed.orEmpty().forEach { meal ->
                     item(key = "missed-${meal.mealId}") { missedCard(meal, Modifier) }
                 }

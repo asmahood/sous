@@ -13,6 +13,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
@@ -44,6 +45,7 @@ import com.asmahood.sous.R
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.cook.CookUndoEffect
 import com.asmahood.sous.ui.cook.MarkCookedScreen
+import com.asmahood.sous.ui.digest.DigestScreen
 import com.asmahood.sous.ui.grocery.GroceryAddItemScreen
 import com.asmahood.sous.ui.grocery.GroceryAddItemViewModel
 import com.asmahood.sous.ui.grocery.GroceryScreen
@@ -83,13 +85,24 @@ import com.asmahood.sous.ui.usesoon.UseSoonViewModel
  * [startDestination] is [TodayGraph], or [Setup] on first launch. Setup is then the only entry,
  * so Back from it leaves the app; finishing or skipping it replaces it with Today, so Today is
  * the root of the back stack either way.
+ *
+ * While [openDigest] is true (the digest notification was tapped), it opens [Digest] over the
+ * current screen, then calls [onDigestOpened].
  */
 @Composable
 fun SousNavHost(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
     startDestination: Any = TodayGraph,
+    openDigest: Boolean = false,
+    onDigestOpened: () -> Unit = {},
 ) {
+    LaunchedEffect(openDigest) {
+        if (openDigest) {
+            navController.navigate(Digest) { launchSingleTop = true }
+            onDigestOpened()
+        }
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val shellSnackbarHostState = remember { SnackbarHostState() }
@@ -147,6 +160,7 @@ fun SousNavHost(
                             }
                         },
                         onOpenHistory = dropUnlessResumed { navController.navigate(History()) },
+                        onOpenDigest = dropUnlessResumed { navController.navigate(Digest) { launchSingleTop = true } },
                         onCookedIt = { id, portions ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 navController.openMarkCooked(id, portions)
@@ -449,6 +463,10 @@ fun SousNavHost(
             composable<IngredientDetail> {
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
+            // Opened by the digest notification and the Today digest card; debug builds also by deep link.
+            composable<Digest>(deepLinks = debugDeepLinks<Digest>(DIGEST_DEEP_LINK)) {
+                DigestScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            }
             // Settings will link here; until it exists, debug builds open it by deep link.
             composable<CuisinesAndTags>(deepLinks = debugDeepLinks<CuisinesAndTags>(CUISINES_AND_TAGS_DEEP_LINK)) {
                 CuisinesAndTagsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
@@ -492,6 +510,9 @@ internal const val RECIPE_DETAIL_DEEP_LINK = "sous://recipe"
  * sous://recipes-using/<ingredientId>`.
  */
 internal const val RECIPES_USING_DEEP_LINK = "sous://recipes-using"
+
+/** Opens the digest screen in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://digest`. */
+internal const val DIGEST_DEEP_LINK = "sous://digest"
 
 /**
  * [basePath] as a deep link in debug builds only. Release builds get none, so an intent sent to the

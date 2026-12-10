@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The daily digest: its notification, the Today prompt and card, and the digest screen. -->
+<resources>
+    <string name="digest_channel_name">Daily digest</string>
+    <string name="digest_channel_description">Once a day: tonight’s dinner, what to use soon and what to thaw for tomorrow.</string>
+    <string name="digest_title">Daily digest</string>
+
+    <string name="digest_line_tonight">Tonight: %1$s</string>
+    <string name="digest_line_tonight_leftovers">Tonight: leftover %1$s</string>
+    <string name="digest_line_use_soon">Use soon: %1$s</string>
+    <string name="digest_line_thaw">Thaw for tomorrow: %1$s</string>
+    <string name="digest_names_more">%1$s, +%2$d</string>
+
+    <string name="digest_prompt_title">Daily digest</string>
+    <string name="digest_prompt_body">Each day at %1$s, Sous can tell you what’s for dinner, what to use soon and what to thaw for tomorrow.</string>
+    <string name="digest_prompt_not_now">Not now</string>
+    <string name="digest_prompt_allow">Allow notifications</string>
+
+    <string name="digest_card_dismiss">Dismiss</string>
+
+    <string name="digest_screen_empty">Nothing to report today.</string>
+</resources>
