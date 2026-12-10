@@ -5,6 +5,7 @@ import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
+import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.mapper.toModel
@@ -23,6 +24,7 @@ import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.plan.LeftoverAllocator
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.engine.substitution.SubstituteChoice
 import java.time.Clock
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -42,6 +44,8 @@ class OfflinePlanRepository @Inject constructor(
 
     private val planDao = db.planDao()
     private val itemDao = db.inventoryItemDao()
+    private val mealSubstitutionDao = db.mealSubstitutionDao()
+    private val substitutionDao = db.substitutionDao()
 
     override fun observeSlots(from: LocalDate, to: LocalDate): Flow<List<PlanEntry>> =
         planDao.observeSlots(from, to).map { rows -> rows.map { it.toEntry() }.sortedWith(SLOT_ORDER) }
@@ -153,6 +157,34 @@ class OfflinePlanRepository @Inject constructor(
         val removed = removeMeal(mealId)
         cook?.let { skip(SlotRef(it.date, it.mealType)) }
         removed
+    }
+
+    override suspend fun setSubstitution(
+        mealId: Long,
+        recipeIngredientId: Long,
+        choice: SubstituteChoice,
+    ): SetSubstitutionResult = db.withTransaction {
+        val meal = planDao.getMeal(mealId) ?: return@withTransaction SetSubstitutionResult.MealNotFound
+        if (meal.status != MealStatus.PLANNED) return@withTransaction SetSubstitutionResult.NotPlanned
+        val line = mealSubstitutionDao.getLine(recipeIngredientId)
+        if (line == null || planDao.getDishes(mealId).none { it.recipeId == line.recipeId }) {
+            return@withTransaction SetSubstitutionResult.LineNotInMeal
+        }
+        when (choice) {
+            SubstituteChoice.Auto -> mealSubstitutionDao.delete(mealId, recipeIngredientId)
+            SubstituteChoice.Original -> mealSubstitutionDao.upsert(MealSubstitutionEntity(mealId, recipeIngredientId, null))
+            is SubstituteChoice.Pick -> {
+                val substitution = substitutionDao.get(choice.substitutionId)
+                val replacesLine = substitution != null && !substitution.hidden && (
+                    substitution.ingredientId == line.ingredientId ||
+                        substitution.twoWay &&
+                        substitutionDao.getParts(substitution.id).singleOrNull()?.ingredientId == line.ingredientId
+                    )
+                if (!replacesLine) return@withTransaction SetSubstitutionResult.NotApplicable
+                mealSubstitutionDao.upsert(MealSubstitutionEntity(mealId, recipeIngredientId, choice.substitutionId))
+            }
+        }
+        SetSubstitutionResult.Set
     }
 
     override suspend fun swapDish(mealId: Long, dishId: Long, recipeId: Long): SwapDishResult {

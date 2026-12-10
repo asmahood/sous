@@ -1,6 +1,7 @@
 package com.asmahood.sous.data.cook
 
 import com.asmahood.sous.data.db.entity.MealEntity
+import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.engine.cook.DeductionPlan
 import com.asmahood.sous.engine.model.Level
@@ -87,19 +88,22 @@ sealed interface MarkCookedResult {
 /**
  * What undoing a cook needs that the database doesn't keep: the meal row as the cook wrote it (to
  * tell whether it changed since), the planned meal's portions and leftover portions from before
- * (null for an unplanned cook, whose meal is new) and whether the cook wrote any inventory events.
- * Lives only as long as the [MarkCookedResult.Cooked] that holds it.
+ * (null for an unplanned cook, whose meal is new) with its saved substitution choices, and whether
+ * the cook wrote any inventory events. Lives only as long as the [MarkCookedResult.Cooked] that
+ * holds it.
  */
 class CookUndo internal constructor(
     internal val cookedMeal: MealEntity,
     internal val plannedBefore: PlannedMeal?,
     internal val hasEvents: Boolean,
+    internal val substitutionsBefore: List<MealSubstitutionEntity> = emptyList(),
 ) {
     /** A planned meal's [portions] and [leftoverPortions] before it was cooked. */
     internal data class PlannedMeal(val portions: Int, val leftoverPortions: Int?)
 
     override fun equals(other: Any?): Boolean = other is CookUndo &&
-        cookedMeal == other.cookedMeal && plannedBefore == other.plannedBefore && hasEvents == other.hasEvents
+        cookedMeal == other.cookedMeal && plannedBefore == other.plannedBefore && hasEvents == other.hasEvents &&
+        substitutionsBefore == other.substitutionsBefore
 
     override fun hashCode(): Int = cookedMeal.hashCode()
 }
@@ -161,11 +165,12 @@ interface CookRepository {
      * events deleted), then the meal. Use this, not the inventory undo, for a cook's action id:
      * that one leaves the meal cooked.
      *
-     * - Unplanned cook (and a made-ahead rub or marinade): its meal is deleted, with its dishes
-     *   and its COOK slot.
+     * - Unplanned cook (and a made-ahead rub or marinade): its meal is deleted, with its dishes,
+     *   its COOK slot and its substitutions.
      * - Planned meal: back to PLANNED with no cooked-at and the portions and leftover portions it
-     *   had before; its dishes, slot and rating-dismissed flag were never changed. Its
-     *   reservations come back with its planned status.
+     *   had before, and the substitution choices saved before the cook; its dishes, slot and
+     *   rating-dismissed flag were never changed. Its reservations come back with its planned
+     *   status.
      *
      * [UndoResult.NotFound] when the meal is gone or no longer this cook (already undone).
      * [UndoResult.Superseded] when a later action touched an item the cook touched, or the meal
@@ -175,7 +180,7 @@ interface CookRepository {
 
     /**
      * Deletes cooked meal [mealId] from the history (#46 AC4), in one transaction: the meal with
-     * its dishes, their ratings and its plan slot. Events and leftovers that stay lose their link
+     * its dishes, their ratings, its substitutions and its plan slot. Events and leftovers that stay lose their link
      * to the meal.
      *
      * Without [restoreInventory] the inventory stays as it is, events included. With it, allowed

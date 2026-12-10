@@ -184,6 +184,7 @@ class KitchenFixture(now: Instant = Instant.parse("2026-12-02T12:00:00Z")) {
         originalUnit: String,
         vararg parts: Line,
         hidden: Boolean = false,
+        twoWay: Boolean = false,
     ): Long = db.withTransaction {
         val dao = db.substitutionDao()
         val id = dao.insert(
@@ -191,7 +192,7 @@ class KitchenFixture(now: Instant = Instant.parse("2026-12-02T12:00:00Z")) {
                 ingredientId = ingredientId,
                 originalAmount = originalAmount,
                 originalUnit = originalUnit,
-                twoWay = false,
+                twoWay = twoWay,
                 note = null,
                 source = SubstitutionSource.USER,
                 seedKey = null,

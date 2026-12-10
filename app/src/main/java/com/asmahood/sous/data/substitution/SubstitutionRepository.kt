@@ -119,7 +119,10 @@ interface SubstitutionRepository {
      */
     suspend fun update(id: Long, draft: SubstitutionDraft): SaveSubstitutionResult
 
-    /** Deletes the user's own substitution, or hides a seeded one (edited or not). */
+    /**
+     * Deletes the user's own substitution, or hides a seeded one (edited or not). Planned meals that
+     * picked a deleted one go back to the in-stock default; undoing the delete doesn't restore that.
+     */
     suspend fun delete(id: Long): DeleteSubstitutionResult
 
     /**

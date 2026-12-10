@@ -21,6 +21,7 @@ import com.asmahood.sous.data.db.dao.IngredientUsageDao
 import com.asmahood.sous.data.db.dao.InventoryEventDao
 import com.asmahood.sous.data.db.dao.InventoryItemDao
 import com.asmahood.sous.data.db.dao.KitchenStateDao
+import com.asmahood.sous.data.db.dao.MealSubstitutionDao
 import com.asmahood.sous.data.db.dao.PlanDao
 import com.asmahood.sous.data.db.dao.RatingDao
 import com.asmahood.sous.data.db.dao.RecipeDao
@@ -140,6 +141,7 @@ abstract class SousDatabase : RoomDatabase() {
     abstract fun seedMergeDao(): SeedMergeDao
     abstract fun userDataDao(): UserDataDao
     abstract fun substitutionDao(): SubstitutionDao
+    abstract fun mealSubstitutionDao(): MealSubstitutionDao
 
     companion object {
         const val NAME = "sous.db"

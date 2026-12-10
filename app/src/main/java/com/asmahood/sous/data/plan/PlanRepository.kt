@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.plan.LeftoverFill
+import com.asmahood.sous.engine.substitution.SubstituteChoice
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 
@@ -102,6 +103,25 @@ sealed interface SwapDishResult {
 
     /** The new recipe no longer exists. Nothing changed. */
     data object RecipeNotFound : SwapDishResult
+}
+
+sealed interface SetSubstitutionResult {
+    data object Set : SetSubstitutionResult
+
+    /** The meal no longer exists. Nothing changed. */
+    data object MealNotFound : SetSubstitutionResult
+
+    /** The meal is cooked: its substitutions are history. Nothing changed. */
+    data object NotPlanned : SetSubstitutionResult
+
+    /** The recipe line is gone or isn't a line of one of the meal's dishes. Nothing changed. */
+    data object LineNotInMeal : SetSubstitutionResult
+
+    /**
+     * The substitution is gone, hidden, or doesn't replace the line's ingredient (it names
+     * another ingredient, and isn't a two-way one whose only part is this one). Nothing changed.
+     */
+    data object NotApplicable : SetSubstitutionResult
 }
 
 /** One slot to fill with a meal's leftovers: [portions] of them, the slot's default portions when null. */
@@ -243,6 +263,16 @@ interface PlanRepository {
      * slot changes nothing.
      */
     suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult
+
+    /**
+     * Saves which substitute planned meal [mealId] uses for recipe line [recipeIngredientId]
+     * (#30 AC3), as the Matcher and cook review read it for that meal:
+     * [SubstituteChoice.Pick] that substitution (if it's in stock, else as Auto),
+     * [SubstituteChoice.Original] no substitute (the original is bought), and
+     * [SubstituteChoice.Auto] drops the saved choice: the in-stock substitute with the earliest
+     * use-by. A pick whose substitution is later hidden or deleted goes back to Auto.
+     */
+    suspend fun setSubstitution(mealId: Long, recipeIngredientId: Long, choice: SubstituteChoice): SetSubstitutionResult
 
     /**
      * The suggested fill for meal [mealId]'s unassigned leftovers (#36 AC3): the next empty slots
