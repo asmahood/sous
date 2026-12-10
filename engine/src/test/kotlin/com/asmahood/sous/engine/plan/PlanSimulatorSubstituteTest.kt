@@ -360,6 +360,39 @@ class PlanSimulatorSubstituteTest {
     }
 
     @Test
+    fun `a to taste line after a measured one that took all its stock is covered`() {
+        val k = kitchen {
+            val lemon = ingredient("Lemon")
+            val lime = ingredient("Lime")
+            stock(lemon, 50.0)
+            stock(lime, 20.0)
+            substitution(lemon, 1.0, "g", Part(lime, 1.0, "g"))
+            val fish = recipe("Fish", servings = 2) {
+                line(lemon, 50.0, "g")
+                line(lemon)
+            }
+            planned(fish, on = today, portions = 2)
+        }
+        val sim = PlanSimulator.simulate(k)
+        sim.covers.single().shortfall shouldBe null
+        sim.reserved() shouldBe listOf(Triple(1L, 1L, 50.0))
+    }
+
+    @Test
+    fun `a presence cover is dropped when a later meal takes all of the substitute`() {
+        fun limeFor(laterMeal: Double) = kitchen {
+            val lemon = ingredient("Lemon")
+            val lime = ingredient("Lime")
+            stock(lime, 20.0)
+            substitution(lemon, 1.0, "g", Part(lime, 1.0, "g"))
+            planned(recipe("Fish", servings = 2) { line(lemon) }, on = today.plusDays(1))
+            planned(recipe("Ceviche", servings = 2) { line(lime, laterMeal, "g") }, on = today.plusDays(2), portions = 2)
+        }
+        PlanSimulator.simulate(limeFor(20.0)).covers.shouldBeEmpty()
+        PlanSimulator.simulate(limeFor(15.0)).covers.single().mealId shouldBe 1
+    }
+
+    @Test
     fun `an unconverted line is covered like a to taste one`() {
         val k = kitchen {
             val lemon = ingredient("Lemon")

@@ -45,12 +45,14 @@ import java.time.LocalDate
  * Not allocated: "to taste" and unconverted lines, optional lines, and
  * level-tracked staples (checked by level only, never reserved). Leftovers and
  * prepared items are not ingredient stock. A required "to taste" or
- * unconverted line the meal has no stock for (none reserved for it, none left
- * still good on its date), or a required staple that's OUT, counts as missing
- * as in the matcher (#251) and is covered by a substitute in the same pass, in
- * line order: its exact parts only need to be present, and only an exact part
- * with an amount (a staple line's, scaled) is reserved. Its cover has no
- * shortfall of its own.
+ * unconverted line with no stock in reach (none left still good on the meal's
+ * date, nor taken by the meal's later lines, as the matcher takes stock in line
+ * order), or a required staple that's OUT, counts as missing as in the matcher
+ * (#251) and is covered by a substitute in the same pass, in line order: its
+ * exact parts only need to be present, and only an exact part with an amount
+ * (a staple line's, scaled) is reserved. Its cover has no shortfall of its
+ * own. Since a presence-only part isn't reserved, the cover is dropped if the
+ * whole plan leaves none of it (unreserved today or reserved by the meal).
  *
  * A planned rub or marinade (a SEASONING dish) is scaled to the meal's
  * portions like any dish, unless it has a made-ahead batch still good on the
@@ -73,21 +75,25 @@ object PlanSimulator {
         val reservations = mutableListOf<Reservation>()
         val shortfalls = mutableListOf<Shortfall>()
         val frozenDraws = mutableListOf<FrozenDraw>()
-        val covers = mutableListOf<SubstituteCover>()
+        val covers = mutableListOf<MealCover>()
 
         for (planned in kitchen.plannedCookMeals(from = kitchen.today)) {
             val meal = MealRun(kitchen, planned, remaining)
             val lines = neededLines(kitchen, planned)
             val taken = lines.map { line -> line.amount?.let { meal.allocate(line.ingredientId, it) }.orEmpty() }
             // As in the matcher, every line's status is settled before any substitute is found.
-            val missing = lines.mapIndexed { index, line -> meal.isMissing(line, taken[index].sumOf { it.second }) }
+            val got = taken.map { list -> list.sumOf { it.second } }
+            val missing = lines.mapIndexed { index, line ->
+                // In the matcher, the meal's later lines haven't taken their stock yet.
+                val later = (index + 1 until lines.size).filter { lines[it].ingredientId == line.ingredientId }.sumOf { got[it] }
+                meal.isMissing(line, got[index], later)
+            }
             val substituted = BooleanArray(lines.size)
             for ((index, line) in lines.withIndex()) {
                 if (!missing[index]) continue
-                val got = taken[index].sumOf { it.second }
                 val bought = BuyOriginal(planned.meal.id, line.ingredientId) in buyOriginal
-                val substitute = meal.substitute(line, got, bought) ?: continue
-                meal.cover(line, substitute, short = line.amount?.let { it - got })
+                val substitute = meal.substitute(line, got[index], bought) ?: continue
+                meal.cover(line, substitute, short = line.amount?.let { it - got[index] })
                 if (bought) continue
                 meal.release(taken[index])
                 meal.reserveParts(substitute)
@@ -104,14 +110,37 @@ object PlanSimulator {
             covers += meal.covers()
         }
 
+        val available = availableOn(kitchen, remaining, kitchen.today)
         return PlanSimulation(
             reservations = reservations,
             shortfalls = shortfalls,
             frozenDraws = frozenDraws,
-            available = availableOn(kitchen, remaining, kitchen.today),
-            covers = covers,
+            available = available,
+            covers = stillPresent(covers, reservations, available),
         )
     }
+
+    /**
+     * The covers whose presence-only parts (exact parts of a line without an amount, which
+     * reserve nothing) still have stock once the whole plan has taken its share: unreserved
+     * stock today, or what the meal itself reserved. A later meal can take all of such a part;
+     * then, as in the matcher, it no longer stands in.
+     */
+    private fun stillPresent(
+        covers: List<MealCover>,
+        reservations: List<Reservation>,
+        available: Map<Long, Availability>,
+    ): List<SubstituteCover> {
+        val own = reservations.groupBy({ it.mealId to it.ingredientId }, { it.amount }).mapValues { it.value.sum() }
+        return covers.filter { (cover, presenceOnly) ->
+            presenceOnly.all { id ->
+                (available[id]?.amount ?: 0.0) + (own[cover.mealId to id] ?: 0.0) > EPSILON
+            }
+        }.map { it.cover }
+    }
+
+    /** A meal's [cover], and the substitute parts it only checked for presence. */
+    private data class MealCover(val cover: SubstituteCover, val presenceOnly: Set<Long>)
 
     /**
      * Unreserved stock by ingredient as it will stand on [date]: like
@@ -153,14 +182,19 @@ object PlanSimulator {
                 if (line.optional) return@mapNotNull null
                 val amount = line.amount as? LineAmount.Base
                 when {
-                    line.ingredient.trackingMode == TrackingMode.LEVEL ->
-                        NeededLine(RecipeScaler.scaleLine(line, factor), LineKind.STAPLE, amount = null)
-                    amount == null -> NeededLine(RecipeScaler.scaleLine(line, factor), LineKind.PRESENCE, amount = null)
+                    amount == null -> {
+                        val kind = if (line.ingredient.trackingMode == TrackingMode.LEVEL) LineKind.STAPLE else LineKind.PRESENCE
+                        NeededLine(RecipeScaler.scaleLine(line, factor), kind, amount = null)
+                    }
                     else -> {
                         val scaled = scaledAmount(amount.amount, recipe.servings, planned.meal.portions)
-                        // The resolver's ratio is taken on the amount the simulator allocates.
-                        val base = amount.copy(amount = scaled)
-                        NeededLine(RecipeScaler.scaleLine(line, factor).copy(base = base), LineKind.EXACT, scaled)
+                        // The resolver's ratio is taken on the amount the simulator allocates (unrounded).
+                        val base = RecipeScaler.scaleLine(line, factor).copy(base = amount.copy(amount = scaled))
+                        if (line.ingredient.trackingMode == TrackingMode.LEVEL) {
+                            NeededLine(base, LineKind.STAPLE, amount = null)
+                        } else {
+                            NeededLine(base, LineKind.EXACT, scaled)
+                        }
                     }
                 }
             }
@@ -199,6 +233,8 @@ object PlanSimulator {
         val claims = MealClaims()
         private val pools = mutableMapOf<Long, StockPool>()
         private val covers = linkedMapOf<Long, SubstituteCover>()
+        private val presenceParts = mutableMapOf<Long, MutableSet<Long>>()
+        private val reservedParts = mutableMapOf<Long, MutableSet<Long>>()
         private val date: LocalDate get() = planned.slot.date
 
         /** Takes up to [amount] of the ingredient from its batches in order; what each batch gave. */
@@ -230,12 +266,13 @@ object PlanSimulator {
         /**
          * Whether [line], which got [got] of its own ingredient, counts as missing as in the
          * matcher: an exact line that got less than [Matcher.SLIGHTLY_SHORT_FRACTION] of its
-         * amount, a "to taste" or unconverted line the meal has no stock of (none reserved, none
-         * left still good on its date), a staple that's OUT.
+         * amount, a "to taste" or unconverted line with no stock in reach (none left still good on
+         * the meal's date, nor [later] the meal's later lines of its ingredient took), a staple
+         * that's OUT.
          */
-        fun isMissing(line: NeededLine, got: Double): Boolean = when (line.kind) {
+        fun isMissing(line: NeededLine, got: Double, later: Double): Boolean = when (line.kind) {
             LineKind.EXACT -> got < line.amount!! * Matcher.SLIGHTLY_SHORT_FRACTION - EPSILON
-            LineKind.PRESENCE -> claims.reserved(line.ingredientId) <= EPSILON && pool(line.ingredientId).total <= EPSILON
+            LineKind.PRESENCE -> pool(line.ingredientId).total + later <= EPSILON
             LineKind.STAPLE -> Matcher.stapleLevel(kitchen, line.scaled.source.ingredient) == Level.OUT
         }
 
@@ -272,6 +309,10 @@ object PlanSimulator {
         /** Notes that [substitute] covers [line], which was [short] (null: a line without an amount). */
         fun cover(line: NeededLine, substitute: LineStatus.Substitute, short: Double?) {
             val ids = substitute.parts.map { it.ingredient.id }
+            val exact = substitute.parts.filter { it.level == null }
+            val (checked, reserved) = exact.partition { it.amount == null }
+            presenceParts.getOrPut(line.ingredientId) { mutableSetOf() } += checked.map { it.ingredient.id }
+            reservedParts.getOrPut(line.ingredientId) { mutableSetOf() } += reserved.map { it.ingredient.id }
             val before = covers[line.ingredientId]
             covers[line.ingredientId] = before?.copy(
                 substituteIds = (before.substituteIds + ids).distinct(),
@@ -285,7 +326,9 @@ object PlanSimulator {
             )
         }
 
-        fun covers(): List<SubstituteCover> = covers.values.toList()
+        fun covers(): List<MealCover> = covers.map { (ingredientId, cover) ->
+            MealCover(cover, presenceParts.getValue(ingredientId) - reservedParts.getValue(ingredientId))
+        }
 
         /** The ingredient's stock left for this meal, split by whether it's frozen. */
         private fun pool(ingredientId: Long): StockPool = pools.getOrPut(ingredientId) {
@@ -325,10 +368,6 @@ object PlanSimulator {
                 if (drawn <= EPSILON) frozen.remove(ingredientId) else frozen[ingredientId] = drawn
             }
         }
-
-        /** What this meal has reserved of the ingredient so far. */
-        fun reserved(ingredientId: Long): Double =
-            byBatch.values.filter { it.first.ingredientId == ingredientId }.sumOf { it.second }
 
         fun need(ingredientId: Long, amount: Double, short: Double) {
             needed.merge(ingredientId, amount, Double::plus)
