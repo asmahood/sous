@@ -1,0 +1,184 @@
+package com.asmahood.sous.ui.settings
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.R
+import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.ui.theme.SousTheme
+import java.time.DayOfWeek
+import java.time.LocalTime
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en")
+class SettingsScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private val calls = mutableListOf<String>()
+
+    private fun show(settings: Settings = Settings(dinnerPortions = 4)) {
+        composeRule.setContent {
+            SousTheme {
+                SettingsContent(
+                    state = SettingsUiState.Loaded(settings),
+                    actions = SettingsActions(
+                        onBack = { calls += "back" },
+                        onStep = { setting, delta -> calls += "step($setting,$delta)" },
+                        onDinnerTimeChange = { calls += "dinnerTime($it)" },
+                        onMaxCookWeeknightChange = { calls += "weeknight($it)" },
+                        onMaxCookWeekendChange = { calls += "weekend($it)" },
+                        onToggleWeekendDay = { calls += "toggle($it)" },
+                        onOpenCatalog = { calls += "catalog" },
+                        onOpenStoreOrder = { calls += "storeOrder" },
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
+
+    private fun text(id: Int, vararg args: Any) = composeRule.onNodeWithText(string(id, *args))
+
+    private fun fewer(label: Int) = composeRule.onNodeWithContentDescription(string(R.string.settings_step_fewer, string(label)))
+
+    private fun more(label: Int) = composeRule.onNodeWithContentDescription(string(R.string.settings_step_more, string(label)))
+
+    @Test
+    fun `shows each section with the saved values`() {
+        show(Settings(dinnerPortions = 4, lunchPortions = 2, dinnerTime = LocalTime.of(18, 0), useSoonWindowDays = 3, maxLeftoverDays = 1))
+
+        text(R.string.settings_section_meals).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.settings_step_value, string(R.string.settings_dinner_portions), "4")).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.settings_step_value, string(R.string.settings_lunch_portions), "2")).assertIsDisplayed()
+        composeRule.onNodeWithText("6:00 PM").assertIsDisplayed()
+        text(R.string.settings_section_kitchen).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("3 days").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1 day").performScrollTo().assertIsDisplayed()
+        text(R.string.settings_section_planning).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("45 min").performScrollTo().assertIsDisplayed()
+        text(R.string.settings_no_limit).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the weekly nudge isn't offered`() {
+        show()
+        composeRule.onNodeWithText("nudge", substring = true, ignoreCase = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `stepper buttons step and stop at the ends of the range`() {
+        show(Settings(dinnerPortions = 20, lunchPortions = 1))
+
+        more(R.string.settings_dinner_portions).assertIsNotEnabled()
+        fewer(R.string.settings_dinner_portions).assertIsEnabled().performClick()
+        fewer(R.string.settings_lunch_portions).assertIsNotEnabled()
+        more(R.string.settings_lunch_portions).performClick()
+        more(R.string.settings_use_soon_window).performScrollTo().performClick()
+        fewer(R.string.settings_max_leftover_days).performScrollTo().performClick()
+
+        assertEquals(
+            listOf(
+                "step(DINNER_PORTIONS,-1)",
+                "step(LUNCH_PORTIONS,1)",
+                "step(USE_SOON_WINDOW,1)",
+                "step(MAX_LEFTOVER_DAYS,-1)",
+            ),
+            calls,
+        )
+    }
+
+    @Test
+    fun `dinner time opens a time picker that saves on OK`() {
+        show()
+
+        text(R.string.settings_dinner_time).performClick()
+        text(R.string.action_ok).performClick()
+
+        assertEquals(listOf("dinnerTime(18:00)"), calls)
+    }
+
+    @Test
+    fun `cancelling the time picker saves nothing`() {
+        show()
+
+        text(R.string.settings_dinner_time).performClick()
+        text(R.string.action_cancel).performClick()
+
+        assertEquals(emptyList<String>(), calls)
+        text(R.string.action_ok).assertDoesNotExist()
+    }
+
+    @Test
+    fun `choosing a weeknight cook time saves it and closes the dialog`() {
+        show()
+
+        text(R.string.settings_max_cook_weeknights).performScrollTo().performClick()
+        composeRule.onNodeWithText("90 min").performClick()
+
+        assertEquals(listOf("weeknight(90)"), calls)
+        composeRule.onNodeWithText("90 min").assertDoesNotExist()
+    }
+
+    @Test
+    fun `choosing No limit for weekends saves null`() {
+        show(Settings(maxCookMinutesWeekend = 60))
+
+        text(R.string.settings_max_cook_weekends).performScrollTo().performClick()
+        text(R.string.settings_no_limit).performClick()
+
+        assertEquals(listOf("weekend(null)"), calls)
+    }
+
+    @Test
+    fun `a saved cook time that isn't a choice is still offered`() {
+        show(Settings(maxCookMinutesWeeknight = 50))
+
+        text(R.string.settings_max_cook_weeknights).performScrollTo().performClick()
+        // The row and the dialog's option.
+        composeRule.onAllNodesWithText("50 min").assertCountEquals(2)
+        composeRule.onNodeWithText("15 min").assertIsDisplayed()
+    }
+
+    @Test
+    fun `weekend day chips show the saved days and toggle`() {
+        show(Settings(weekendDays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)))
+
+        composeRule.onNodeWithText("Sat").performScrollTo().assertIsSelected()
+        composeRule.onNodeWithText("Fri").performScrollTo().assertIsNotSelected().performClick()
+
+        assertEquals(listOf("toggle(FRIDAY)"), calls)
+    }
+
+    @Test
+    fun `link rows open the catalog and store section order`() {
+        show()
+
+        text(R.string.settings_catalog).performScrollTo().performClick()
+        text(R.string.settings_store_order).performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+
+        assertEquals(listOf("catalog", "storeOrder", "back"), calls)
+    }
+}

@@ -13,6 +13,7 @@
 
                 <data android:scheme="sous" />
                 <data android:host="cuisines-tags" />
+                <data android:host="settings" />
                 <data android:host="recipes-using" />
                 <data android:host="mark-cooked" />
                 <data android:host="recipe" />
