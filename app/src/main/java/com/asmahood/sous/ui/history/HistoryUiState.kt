@@ -24,7 +24,7 @@ sealed interface HistoryUiState {
 /**
  * One cook session: meal [mealId] cooked on [date] for [mealType] (null when it isn't on the
  * plan) and [portions], with its [dishes]: the main, sides, then seasonings. [cookedAt] is when it
- * was marked cooked, null if never recorded.
+ * was marked cooked, null if never recorded. [substitutions] are the substitutes it used.
  */
 data class HistoryEntryView(
     val mealId: Long,
@@ -33,6 +33,8 @@ data class HistoryEntryView(
     val mealType: MealType?,
     val portions: Int,
     val dishes: List<HistoryDishView>,
+    /** The substitutes the cook used ("Used onion for shallot"), in dish then line order. */
+    val substitutions: List<UsedSubstituteView> = emptyList(),
 ) {
     /** The main and sides, each rated on its own. */
     val rateable: List<HistoryDishView> get() = dishes.filter { it.rateable }

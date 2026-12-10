@@ -53,8 +53,15 @@ import kotlinx.serialization.Serializable
  * The Mark as cooked review (#41): a cook of recipe [recipeId] off-plan, or of planned meal
  * [mealId] (its dishes; [recipeId] is then ignored). [portions] are the portions cooked: the
  * recipe's servings, or the meal's portions, when null. One of [recipeId] and [mealId] is set.
+ * [substitutes] are the substitutes chosen on an off-plan recipe's view, to start the review with,
+ * as [com.asmahood.sous.ui.recipes.RecipeDetailViewModel.encodeChosen] pairs them.
  */
-@Serializable data class MarkCooked(val recipeId: Long? = null, val portions: Int? = null, val mealId: Long? = null)
+@Serializable data class MarkCooked(
+    val recipeId: Long? = null,
+    val portions: Int? = null,
+    val mealId: Long? = null,
+    val substitutes: LongArray? = null,
+)
 
 @Serializable data object AddItem
 

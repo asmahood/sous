@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.cook.CookRepository
 import com.asmahood.sous.data.cook.DeleteCookResult
 import com.asmahood.sous.data.cook.OfflineCookRepository
+import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.data.rating.OfflineRatingRepository
 import com.asmahood.sous.data.tag.OfflineTagRepository
@@ -156,6 +157,31 @@ class HistoryViewModelTest {
             assertEquals(MealType.LUNCH, lunch.mealType)
             assertEquals(Rating.MEH, lunch.dishes.single().rating)
             assertEquals(HistoryFilters(), state.filters)
+        }
+    }
+
+    @Test
+    fun `a cook lists the substitutes it used`() {
+        val i = f.inventory
+        val bySoy = runBlocking { f.substitution(i.salsa, 50.0, "ml", KitchenFixture.Line(i.soySauce, 1.0, "tbsp")) }
+        val byTwo = runBlocking {
+            f.substitution(i.cannedTomatoes, 1.0, "each", KitchenFixture.Line(i.chicken, 50.0, "g"), KitchenFixture.Line(i.garlic, 1.0, "clove"))
+        }
+        val lines = runBlocking { f.db.recipeDao().getIngredients(f.chickenStew) }
+        runBlocking {
+            f.db.mealSubstitutionDao().insertAll(
+                listOf(MealSubstitutionEntity(stewLunch, lines[1].id, byTwo), MealSubstitutionEntity(stewLunch, lines[2].id, bySoy)),
+            )
+        }
+        val vm = viewModel()
+        withState(vm) {
+            val state = vm.awaitLoaded { s -> s.entries.any { it.substitutions.size == 2 } }
+            val stew = state.entries.single { it.mealId == stewLunch }
+            assertEquals(
+                listOf(UsedSubstituteView("chicken thigh + garlic", "canned tomatoes"), UsedSubstituteView("soy sauce", "salsa")),
+                stew.substitutions,
+            )
+            assertTrue(state.entries.filter { it.mealId != stewLunch }.all { it.substitutions.isEmpty() })
         }
     }
 

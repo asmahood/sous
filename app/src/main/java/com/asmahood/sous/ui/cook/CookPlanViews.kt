@@ -11,11 +11,16 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.engine.snapshot.SubstituteOption
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.recipes.detailLineText
 
 /** [plan] as the review screen shows it. */
 internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val plan: DeductionPlan) {
+
+    /** The first row of each recipe line: its substitute's first part, or the line itself. */
+    private val firstRows: Set<DeductionLine> =
+        (plan.lines + plan.optionalLines).groupBy { it.recipeLineId to it.dish }.values.mapTo(HashSet()) { it.first() }
 
     /** Required exact lines, in plan order. */
     val required: List<DeductLineView> = plan.lines.filterNot { it.optional }.map { it.toView() }
@@ -25,8 +30,14 @@ internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val 
         .sortedWith(compareBy({ plan.dishes.indexOf(it.dish) }, { it.scaled.source.line.position }))
         .map { OptionalLineView(it.toView(), it.used) }
 
-    val notDeducted: List<NotDeductedView> = plan.notDeducted.map {
-        NotDeductedView(text(it.dish, it.scaled), toTaste = it.reason == SkipReason.ToTaste)
+    val notDeducted: List<NotDeductedView> = plan.notDeducted.map { skipped ->
+        NotDeductedView(
+            text = text(skipped.dish, skipped.scaled),
+            toTaste = skipped.reason == SkipReason.ToTaste,
+            lineId = skipped.scaled.source.line.id,
+            substitute = skipped.substitute?.let { substituteNames(it) },
+            substituteFor = skipped.substitute?.let { sentenceName(skipped.scaled.source.ingredient.name) },
+        )
     }
 
     /** Staples with the level set for each, by ingredient id, in [chosen]. */
@@ -56,6 +67,9 @@ internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val 
     private fun DeductionLine.toView() = DeductLineView(
         lineId = recipeLineId,
         ingredientId = ingredient.id,
+        substituteFor = substitute?.let { sentenceName(scaled.source.ingredient.name) },
+        substituteNote = substitute?.substitution?.note?.takeIf { this in firstRows },
+        firstOfLine = this in firstRows,
         name = ingredient.name,
         text = text(dish, scaled),
         amount = ingredient.amount(needed),
@@ -79,6 +93,12 @@ internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val 
             .groupBy({ it.first }, { it.second })
             .map { (source, amounts) -> ReservedUseView(reservedMeal(source), ingredient.amount(amounts.sum())) },
     )
+
+    /** "Milk + lemon juice": the substitute's parts as the row names them, the first capitalised. */
+    private fun substituteNames(option: SubstituteOption): String =
+        option.parts.mapNotNull { snapshot.ingredient(it.ingredientId)?.name }
+            .mapIndexed { index, name -> if (index == 0) name else sentenceName(name) }
+            .joinToString(" + ")
 
     private fun reservedMeal(source: AllocationSource.OtherMeal) =
         reservedMealView(snapshot, source.mealId, source.date, source.mealType)

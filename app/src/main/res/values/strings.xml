@@ -426,6 +426,8 @@
     <string name="history_side">Side</string>
     <!-- %s lists the meal's rubs and marinades ("Cajun rub"). -->
     <string name="history_with_seasoning">With %s</string>
+    <!-- A substitute a cook used: %1$s is the substitute ("onion", "milk + lemon juice"), %2$s the ingredient it replaced ("shallot"). -->
+    <string name="history_used_substitute">Used %1$s for %2$s</string>
     <string name="history_rate">Rate</string>
     <string name="history_clear_rating">Clear rating</string>
     <string name="history_entry_more">More options for this cook</string>
@@ -980,6 +982,10 @@
     <string name="cook_optional_used">Used</string>
     <!-- %s is the would-be amount ("2 tbsp"). -->
     <string name="cook_optional_would_use">Would use %s</string>
+    <!-- A line covered by a substitute: %1$s is the substitute ("Onion", "Milk + lemon juice"), %2$s the ingredient it replaces ("shallot"). -->
+    <string name="cook_substitute_for">%1$s for %2$s</string>
+    <!-- %1$s is cook_substitute_for ("Onion for shallot"), %2$s the amount ("150 g"). -->
+    <string name="cook_substitute_amount">%1$s · %2$s</string>
     <string name="cook_staple_not_in_stock">Not in stock</string>
     <!-- %s is the staple's level now ("Full"). -->
     <string name="cook_staple_now">Now %s</string>

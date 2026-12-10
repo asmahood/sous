@@ -24,6 +24,7 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.navigation.MarkCooked as MarkCookedRoute
+import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.abs
@@ -55,13 +56,17 @@ internal data class CookChoices(
     val usedOptional: Set<Long> = emptySet(),
     /** Levels set for staples, by ingredient id: [Level.LOW] or [Level.OUT]. */
     val stapleLevels: Map<Long, Level> = emptyMap(),
+    /** Substitutes chosen per recipe line, over the meal's saved choices: null is the original. */
+    val substitutions: Map<Long, Long?> = emptyMap(),
 ) {
-    val edits: CookEdits get() = CookEdits(amounts, usedOptional)
+    val edits: CookEdits get() = CookEdits(amounts, usedOptional, substitutions)
 }
 
 /** Dialogs and the line being edited: screen state that isn't a cook choice. */
 private data class Transient(
     val editing: Long? = null,
+    /** The line whose substitute sheet is open. */
+    val switching: Long? = null,
     val dialog: CookDialog? = null,
     val saving: Boolean = false,
     /** Saved: the screen is closing, so the kitchen changes the save made are not shown. */
@@ -75,7 +80,12 @@ private data class Transient(
  *
  * Every change plans the deduction again with [CookDeductionPlanner], as does every kitchen
  * change. Confirm saves through [CookRepository.markCooked] and leaves the cook in [CookUndoStore]
- * for the shell's Undo snackbar. A stale plan is planned again from the current kitchen for the
+ * for the shell's Undo snackbar.
+ *
+ * A line a substitute covers says so and deducts the substitute; it can switch to another substitute
+ * in stock or back to the original (#30 AC3), and a line on the original by choice can switch to a
+ * substitute in stock. The review starts with the meal's saved choices, or for a recipe off the plan
+ * those made on its recipe view ([MarkCookedRoute.substitutes]). A stale plan is planned again from the current kitchen for the
  * user to check; a taken slot offers the other meal type.
  */
 @HiltViewModel
@@ -178,6 +188,20 @@ class MarkCookedViewModel @Inject constructor(
     fun onStapleLevelChange(ingredientId: Long, level: Level?) = updateChoices { c ->
         require(level != Level.FULL) { "staples can only be set Low or Out" }
         c.copy(stapleLevels = if (level == null) c.stapleLevels - ingredientId else c.stapleLevels + (ingredientId to level))
+    }
+
+    // ---- Substitutes ----
+
+    fun onOpenSwitch(lineId: Long) = transient.update { it.copy(switching = lineId) }
+
+    fun onDismissSwitch() = transient.update { it.copy(switching = null) }
+
+    /**
+     * Line [lineId] uses substitution [substitutionId], or the original when null. Its amount edit
+     * is dropped: it was for the previous choice.
+     */
+    fun onSwitchSubstitute(lineId: Long, substitutionId: Long?) = updateChoices { c ->
+        c.copy(substitutions = c.substitutions + (lineId to substitutionId), amounts = c.amounts - lineId)
     }
 
     // ---- Saving ----
@@ -323,6 +347,7 @@ class MarkCookedViewModel @Inject constructor(
             leftovers = if (target.leftoversAllowed) cooked - eaten else 0,
             toFreezer = 0,
             mealType = mealType,
+            substitutions = if (target.mealId == null) RecipeDetailViewModel.decodeChosen(route.substitutes) else emptyMap(),
         )
     }
 
@@ -354,6 +379,14 @@ class MarkCookedViewModel @Inject constructor(
             optional = views.optional,
             staples = views.staples(choices.stapleLevels),
             notDeducted = views.notDeducted,
+            substitutes = cookSubstitutes(
+                snapshot = state.snapshot,
+                simulation = state.simulation,
+                dishes = plan.dishes,
+                mealId = target.mealId,
+                chosen = choices.substitutions,
+            ),
+            switching = transient.switching,
             editing = transient.editing?.let { views.editing(it) },
             dialog = transient.dialog,
             saving = transient.saving,
