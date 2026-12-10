@@ -48,6 +48,7 @@ import com.asmahood.sous.ui.grocery.GroceryAddItemScreen
 import com.asmahood.sous.ui.grocery.GroceryAddItemViewModel
 import com.asmahood.sous.ui.grocery.GroceryCategoryOrderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
+import com.asmahood.sous.ui.grocery.PutAwayUndoEffect
 import com.asmahood.sous.ui.history.HistoryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.kitchen.AddItemScreen
@@ -233,9 +234,14 @@ fun SousNavHost(
             }
             navigation<GroceryGraph>(startDestination = GroceryHome) {
                 composable<GroceryHome> {
+                    // Shared with the put-away undo, so it shows over the list it returned to.
+                    val grocerySnackbarHostState = remember { SnackbarHostState() }
+                    PutAwayUndoEffect(grocerySnackbarHostState)
                     GroceryScreen(
                         onAddItem = dropUnlessResumed { navController.navigate(GroceryAddItem) },
                         onReorderCategories = dropUnlessResumed { navController.navigate(GroceryCategoryOrder) },
+                        onPutAway = dropUnlessResumed { navController.navigate(PutAway) },
+                        snackbarHostState = grocerySnackbarHostState,
                     )
                 }
             }
@@ -422,6 +428,7 @@ fun SousNavHost(
                 )
             }
             addToPlanDestination(navController)
+            putAwayDestination(navController)
             composable<PlanMyWeek> { entry ->
                 PlanWeekSetupScreen(
                     onBack = dropUnlessResumed { navController.popBackStack() },
