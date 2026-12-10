@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The daily digest no longer stops arriving after a run that takes too long; the next day's digest stays scheduled.
+- The grocery list no longer asks for a rub's or marinade's ingredients when you have a made-ahead batch of it, and now lists a "to taste" ingredient that will be past its use-by by the meal's day (or shows the substitute that covers it).
 
 ## [1.0.0] - 2026-12-10
 
