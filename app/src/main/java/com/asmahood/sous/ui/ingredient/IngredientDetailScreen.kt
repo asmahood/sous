@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.ingredient
 
+import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,6 +73,7 @@ import com.asmahood.sous.R
 import com.asmahood.sous.data.catalog.IngredientUsage
 import com.asmahood.sous.data.catalog.RecipeRef
 import com.asmahood.sous.data.catalog.StockCount
+import com.asmahood.sous.data.substitution.NamedAmount
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
@@ -78,6 +82,9 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.catalog.SourceBadge
 import com.asmahood.sous.ui.components.Badge
 import com.asmahood.sous.ui.components.SourceBadgeLabel
+import com.asmahood.sous.ui.components.UndoSnackbarEffect
+import com.asmahood.sous.ui.components.UndoableAction
+import com.asmahood.sous.ui.cook.sentenceName
 import com.asmahood.sous.ui.theme.SousTheme
 import kotlinx.coroutines.launch
 
@@ -86,6 +93,10 @@ import kotlinx.coroutines.launch
 fun IngredientDetailScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens the form for a new substitution of this ingredient; null hides "Add substitution". */
+    onAddSubstitution: (() -> Unit)? = null,
+    /** Opens the form for the substitution with this id; null hides "Edit". */
+    onEditSubstitution: ((Long) -> Unit)? = null,
     viewModel: IngredientDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -96,7 +107,7 @@ fun IngredientDetailScreen(
             when (event) {
                 DetailEvent.Saved, DetailEvent.Deleted -> onBack()
                 is DetailEvent.Message -> launch {
-                    snackbarHostState.showSnackbar(resources.getString(event.message.text(), *event.message.args()))
+                    snackbarHostState.showSnackbar(event.message.text(resources))
                 }
             }
         }
@@ -125,6 +136,12 @@ fun IngredientDetailScreen(
             onDeleteClick = viewModel::onDeleteClick,
             onDeleteConfirmed = viewModel::onDeleteConfirmed,
             onSave = viewModel::onSave,
+            onAddSubstitution = onAddSubstitution,
+            onEditSubstitution = onEditSubstitution,
+            onDeleteSubstitution = viewModel::onDeleteSubstitution,
+            onUndoDeleteSubstitution = viewModel::onUndoDeleteSubstitution,
+            onUndoSubstitutionDismissed = viewModel::onUndoSubstitutionDismissed,
+            onRestoreHiddenSubstitutions = viewModel::onRestoreHiddenSubstitutions,
         ),
         onBack = onBack,
         snackbarHostState = snackbarHostState,
@@ -155,6 +172,14 @@ internal data class DetailActions(
     val onDeleteClick: () -> Unit = {},
     val onDeleteConfirmed: () -> Unit = {},
     val onSave: () -> Unit = {},
+    /** Null when there's nowhere to add one yet: the button is hidden. */
+    val onAddSubstitution: (() -> Unit)? = null,
+    /** Null when there's nowhere to edit one yet: the menu item is hidden. */
+    val onEditSubstitution: ((Long) -> Unit)? = null,
+    val onDeleteSubstitution: (Long) -> Unit = {},
+    val onUndoDeleteSubstitution: (token: Long) -> Unit = {},
+    val onUndoSubstitutionDismissed: (token: Long) -> Unit = {},
+    val onRestoreHiddenSubstitutions: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -247,6 +272,17 @@ internal fun IngredientDetailScreen(
         )
     }
     loaded?.dialog?.let { ViewModelDialog(it, loaded, actions) }
+
+    val pendingUndo = loaded?.substitutions?.pendingUndo
+    val undoMessage = stringResource(
+        if (pendingUndo?.hidden == true) R.string.ingredient_msg_substitution_hidden else R.string.ingredient_msg_substitution_deleted,
+    )
+    UndoSnackbarEffect(
+        action = pendingUndo?.let { UndoableAction(undoMessage, it.token.toString()) },
+        snackbarHostState = snackbarHostState,
+        onUndo = { actions.onUndoDeleteSubstitution(it.toLong()) },
+        onDismissed = { pendingUndo?.let { actions.onUndoSubstitutionDismissed(it.token) } },
+    )
 }
 
 @Composable
@@ -341,6 +377,7 @@ private fun DetailContent(state: IngredientDetailUiState.Loaded, actions: Detail
         if (form.trackingMode == TrackingMode.EXACT) KeepStockedSection(state, actions)
         UnitsSection(state, actions, onAdd = { localDialog = LocalDialog.AddUnit })
         AliasesSection(state, actions)
+        state.substitutions?.let { SubstitutionsSection(it, actions) }
     }
 
     when (val dialog = localDialog) {
@@ -558,6 +595,137 @@ private fun AliasesSection(state: IngredientDetailUiState.Loaded, actions: Detai
         }
     }
 }
+
+@Composable
+private fun SubstitutionsSection(section: SubstitutionsSection, actions: DetailActions) {
+    Column {
+        SectionLabel(stringResource(R.string.ingredient_substitutions))
+        if (section.rows.isEmpty()) {
+            Text(
+                stringResource(R.string.ingredient_no_substitutions),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        section.rows.forEach { row ->
+            SubstitutionRowItem(row, enabled = !section.isBusy, actions)
+            HorizontalDivider()
+        }
+        if (section.hiddenSeeded > 0) {
+            TextButton(onClick = actions.onRestoreHiddenSubstitutions, enabled = !section.isBusy) {
+                Icon(painterResource(R.drawable.ic_history), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    pluralStringResource(
+                        R.plurals.ingredient_restore_hidden_substitutions,
+                        section.hiddenSeeded,
+                        section.hiddenSeeded,
+                    ),
+                )
+            }
+        }
+        actions.onAddSubstitution?.let { onAdd ->
+            TextButton(onClick = onAdd) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.ingredient_add_substitution))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubstitutionRowItem(row: SubstitutionRow, enabled: Boolean, actions: DetailActions) {
+    val line = substitutionLine(row.original, row.parts)
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(line, style = MaterialTheme.typography.bodyLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                SubstitutionBadgeLabel(row.badge)
+                if (row.twoWay) {
+                    Icon(
+                        painterResource(R.drawable.ic_swap_horiz),
+                        contentDescription = stringResource(R.string.ingredient_substitution_two_way),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                row.note?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        var menuOpen by remember { mutableStateOf(false) }
+        Box {
+            IconButton(onClick = { menuOpen = true }, enabled = enabled) {
+                Icon(
+                    painterResource(R.drawable.ic_more_vert),
+                    contentDescription = stringResource(R.string.ingredient_substitution_more, line),
+                )
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                actions.onEditSubstitution?.let { onEdit ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ingredient_substitution_edit)) },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onEdit(row.id)
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.ingredient_substitution_delete)) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
+                    onClick = {
+                        menuOpen = false
+                        actions.onDeleteSubstitution(row.id)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubstitutionBadgeLabel(badge: SubstitutionBadge) {
+    val colors = MaterialTheme.colorScheme
+    when (badge) {
+        SubstitutionBadge.BUILT_IN -> Badge(
+            stringResource(R.string.ingredient_substitution_built_in),
+            colors.secondaryContainer,
+            colors.onSecondaryContainer,
+        )
+        SubstitutionBadge.EDITED -> Badge(
+            stringResource(R.string.ingredient_edited_by_you),
+            colors.tertiaryContainer,
+            colors.onTertiaryContainer,
+        )
+        SubstitutionBadge.MINE -> Badge(
+            stringResource(R.string.ingredient_substitution_mine),
+            colors.primaryContainer,
+            colors.onPrimaryContainer,
+        )
+    }
+}
+
+/** A substitution as one line: "1 cup buttermilk = 1 cup milk + 1 tbsp lemon juice". */
+internal fun substitutionLine(original: NamedAmount, parts: List<NamedAmount>): String =
+    original.shown() + " = " + parts.joinToString(" + ") { it.shown() }
+
+private fun NamedAmount.shown() = "${formatAmount(amount)} $unit ${sentenceName(name)}"
 
 // ---- Dialogs -----------------------------------------------------------------------------
 
@@ -844,7 +1012,14 @@ private fun unitLabel(baseUnit: BaseUnit, eachUnitName: String?): String = when 
     BaseUnit.EACH -> eachUnitName ?: stringResource(R.string.catalog_unit_each)
 }
 
-private fun DetailMessage.text(): Int = when (this) {
+private fun DetailMessage.text(resources: Resources): String = when (this) {
+    is DetailMessage.ResetConflict -> resources.getString(R.string.ingredient_msg_reset_conflict, names.joinToString(", "))
+    is DetailMessage.SubstitutionsRestored ->
+        resources.getQuantityString(R.plurals.ingredient_msg_substitutions_restored, count, count)
+    else -> resources.getString(textRes())
+}
+
+private fun DetailMessage.textRes(): Int = when (this) {
     DetailMessage.AliasTaken -> R.string.ingredient_msg_alias_taken
     DetailMessage.SaveFailed -> R.string.ingredient_msg_save_failed
     DetailMessage.ResetDone -> R.string.ingredient_msg_reset_done
@@ -852,11 +1027,9 @@ private fun DetailMessage.text(): Int = when (this) {
     DetailMessage.ResetNotInSeed -> R.string.ingredient_msg_reset_not_in_seed
     DetailMessage.ResetNotPossible -> R.string.ingredient_msg_reset_not_possible
     DetailMessage.DeleteFailed -> R.string.ingredient_msg_delete_failed
-}
-
-private fun DetailMessage.args(): Array<Any> = when (this) {
-    is DetailMessage.ResetConflict -> arrayOf(names.joinToString(", "))
-    else -> emptyArray()
+    is DetailMessage.SubstitutionsRestored -> R.plurals.ingredient_msg_substitutions_restored
+    DetailMessage.SubstitutionUndoFailed -> R.string.ingredient_msg_substitution_undo_failed
+    DetailMessage.SubstitutionChangeFailed -> R.string.ingredient_msg_substitution_change_failed
 }
 
 // ---- Previews ----------------------------------------------------------------------------
@@ -892,6 +1065,48 @@ private val previewState = IngredientDetailUiState.Loaded(
     canSave = true,
     canReset = true,
 )
+
+private val previewSubstitutions = SubstitutionsSection(
+    rows = listOf(
+        SubstitutionRow(
+            id = 1,
+            original = NamedAmount(1, "Buttermilk", 1.0, "cup"),
+            parts = listOf(NamedAmount(2, "Milk", 1.0, "cup"), NamedAmount(3, "Lemon juice", 1.0, "tbsp")),
+            note = "baking only",
+            twoWay = false,
+            badge = SubstitutionBadge.BUILT_IN,
+        ),
+        SubstitutionRow(
+            id = 2,
+            original = NamedAmount(1, "Buttermilk", 1.0, "cup"),
+            parts = listOf(NamedAmount(4, "Plain yogurt", 0.75, "cup"), NamedAmount(2, "Milk", 0.25, "cup")),
+            note = null,
+            twoWay = false,
+            badge = SubstitutionBadge.EDITED,
+        ),
+        SubstitutionRow(
+            id = 3,
+            original = NamedAmount(1, "Buttermilk", 1.0, "cup"),
+            parts = listOf(NamedAmount(5, "Kefir", 1.0, "cup")),
+            note = null,
+            twoWay = true,
+            badge = SubstitutionBadge.MINE,
+        ),
+    ),
+    hiddenSeeded = 2,
+)
+
+@PreviewLightDark
+@Composable
+private fun IngredientDetailSubstitutionsPreview() {
+    SousTheme {
+        IngredientDetailScreen(
+            state = previewState.copy(name = "Buttermilk", isDirty = false, canSave = false, substitutions = previewSubstitutions),
+            actions = DetailActions(onAddSubstitution = {}, onEditSubstitution = {}),
+            onBack = {},
+        )
+    }
+}
 
 @PreviewLightDark
 @Composable

@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.ingredient
 
 import com.asmahood.sous.data.catalog.IngredientUsage
+import com.asmahood.sous.data.substitution.NamedAmount
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
@@ -41,6 +42,8 @@ sealed interface IngredientDetailUiState {
          * (their factors were in the saved unit); null otherwise.
          */
         val unitsClearedFrom: SavedUnit? = null,
+        /** The ingredient's substitutions; null until they've loaded. Changes to them save at once. */
+        val substitutions: SubstitutionsSection? = null,
     ) : IngredientDetailUiState {
         /** The base unit as the form has it. */
         val baseUnit: BaseUnit get() = form.baseUnit
@@ -49,6 +52,49 @@ sealed interface IngredientDetailUiState {
         val eachUnitName: String? get() = form.eachUnitNameToSave
     }
 }
+
+/** The substitutions section: what replaces this ingredient (and two-way ones it can replace). */
+data class SubstitutionsSection(
+    val rows: List<SubstitutionRow>,
+    /** Seeded substitutions the user deleted that would show here: offers "Restore N hidden". */
+    val hiddenSeeded: Int,
+    /** True while a delete, undo or restore runs. */
+    val isBusy: Boolean = false,
+    /** The latest delete, offered for undo until the snackbar goes. */
+    val pendingUndo: PendingUndo? = null,
+)
+
+/**
+ * One substitution as a row: [original] (this ingredient, for a two-way one shown from its part's
+ * side) can be replaced by all of [parts].
+ *
+ * @property id the stored substitution's id, for edit and delete
+ */
+data class SubstitutionRow(
+    val id: Long,
+    val original: NamedAmount,
+    val parts: List<NamedAmount>,
+    val note: String?,
+    val twoWay: Boolean,
+    val badge: SubstitutionBadge,
+)
+
+enum class SubstitutionBadge {
+    /** Came with the app, unchanged. */
+    BUILT_IN,
+
+    /** Came with the app; the user has edited it. */
+    EDITED,
+
+    /** The user added it. */
+    MINE,
+}
+
+/**
+ * A delete the user can undo. [token] tells deletes apart; [hidden] is true when a seeded
+ * substitution was hidden rather than deleted.
+ */
+data class PendingUndo(val token: Long, val hidden: Boolean)
 
 /** A base unit as saved, with its unit name for [BaseUnit.EACH]. */
 data class SavedUnit(val baseUnit: BaseUnit, val eachUnitName: String?)
@@ -135,4 +181,13 @@ sealed interface DetailMessage {
 
     /** The delete failed; nothing was deleted. */
     data object DeleteFailed : DetailMessage
+
+    /** [count] hidden seeded substitutions were brought back. */
+    data class SubstitutionsRestored(val count: Int) : DetailMessage
+
+    /** A deleted substitution couldn't be put back, e.g. an ingredient it uses is gone. */
+    data object SubstitutionUndoFailed : DetailMessage
+
+    /** Deleting or restoring substitutions failed; nothing changed. */
+    data object SubstitutionChangeFailed : DetailMessage
 }
