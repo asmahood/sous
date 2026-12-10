@@ -11,6 +11,8 @@ import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeIngredient
+import com.asmahood.sous.engine.model.Substitution
+import com.asmahood.sous.engine.model.SubstitutionPart
 import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.UnitConverter
 import java.time.Instant
@@ -64,6 +66,20 @@ data class RecipeLine(
         }
     }
 }
+
+/**
+ * One way to replace ingredient [forIngredientId]: [amount] [unit] of it can be replaced by
+ * [parts]. For a two-way [substitution] used in reverse ([reversed]), [forIngredientId] is the
+ * substitution's one part and the one part is the substitution's own ingredient.
+ */
+data class SubstituteOption(
+    val substitution: Substitution,
+    val forIngredientId: Long,
+    val amount: Double,
+    val unit: String,
+    val parts: List<SubstitutionPart>,
+    val reversed: Boolean,
+)
 
 /** A planned meal with its COOK slot and its dishes. */
 data class PlannedMeal(

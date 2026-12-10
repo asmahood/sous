@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.MealDish
+import com.asmahood.sous.engine.model.MealSubstitution
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
@@ -24,6 +25,9 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.model.Substitution
+import com.asmahood.sous.engine.model.SubstitutionPart
+import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.engine.model.TrackingMode
 import java.time.DayOfWeek
 import java.time.Instant
@@ -96,6 +100,9 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
     private val mealDishes = mutableListOf<MealDish>()
     private val planSlots = mutableListOf<PlanSlot>()
     private var cuisineCount = 0L
+    private val substitutions = mutableListOf<Substitution>()
+    private val substitutionParts = mutableListOf<SubstitutionPart>()
+    private val mealSubstitutions = mutableListOf<MealSubstitution>()
 
     /** Changes the settings: `settings { copy(maxCookMinutesWeeknight = 30) }`. */
     fun settings(change: KitchenSettings.() -> KitchenSettings) {
@@ -314,6 +321,46 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         return meal
     }
 
+    /** One part of a substitution: [amount] [unit] of [ingredient]. */
+    data class Part(val ingredient: Ingredient, val amount: Double, val unit: String)
+
+    /** [amount] [unit] of [original] can be replaced by [parts]. */
+    fun substitution(
+        original: Ingredient,
+        amount: Double,
+        unit: String,
+        vararg parts: Part,
+        twoWay: Boolean = false,
+        note: String? = null,
+        hidden: Boolean = false,
+    ): Substitution {
+        val substitution = Substitution(
+            id = substitutions.size + 1L,
+            ingredientId = original.id,
+            originalAmount = amount,
+            originalUnit = unit,
+            twoWay = twoWay,
+            note = note,
+            source = SubstitutionSource.USER,
+            hidden = hidden,
+        )
+        substitutions += substitution
+        parts.forEach {
+            substitutionParts += SubstitutionPart(
+                id = substitutionParts.size + 1L,
+                substitutionId = substitution.id,
+                ingredientId = it.ingredient.id,
+                amount = it.amount,
+                unit = it.unit,
+            )
+        }
+        return substitution
+    }
+
+    /** [meal] uses [substitution] (null: since deleted) for recipe [line]. */
+    fun mealSubstitution(meal: Meal, line: RecipeIngredient, substitution: Substitution?): MealSubstitution =
+        MealSubstitution(meal.id, line.id, substitution?.id).also { mealSubstitutions += it }
+
     /** A slot eating leftovers of [meal]. */
     fun leftoversSlot(meal: Meal, on: LocalDate, mealType: MealType = MealType.LUNCH, portions: Int? = null): PlanSlot =
         PlanSlot(date = on, mealType = mealType, kind = SlotKind.LEFTOVERS, mealId = meal.id, portions = portions)
@@ -389,5 +436,8 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         meals = meals.toList(),
         mealDishes = mealDishes.toList(),
         planSlots = planSlots.toList(),
+        substitutions = substitutions.toList(),
+        substitutionParts = substitutionParts.toList(),
+        mealSubstitutions = mealSubstitutions.toList(),
     )
 }

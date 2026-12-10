@@ -313,6 +313,8 @@ private fun LineStatus.toView(ingredient: Ingredient): LineStatusView = when (th
     LineStatus.Missing -> LineStatusView.Missing
     is LineStatus.Staple -> LineStatusView.Staple(level)
     is LineStatus.Present -> LineStatusView.Present(toTaste = reason == PresenceCheck.TO_TASTE)
+    // Covered by a substitute; shown as in stock until the recipe view names the substitute.
+    is LineStatus.Substitute -> LineStatusView.InStock
 }
 
 /**

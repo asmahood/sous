@@ -12,6 +12,8 @@ import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.scaling.ScaledRecipe
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.LineAmount
+import com.asmahood.sous.engine.substitution.SubstituteChoice
+import com.asmahood.sous.engine.substitution.SubstituteResolver
 import java.time.Duration
 
 /**
@@ -36,6 +38,17 @@ import java.time.Duration
  * The bucket counts the distinct ingredients of required lines that are
  * Missing, Short or a staple that's OUT. Slightly short isn't missing.
  *
+ * A required or optional line that counts as missing in itself (Missing,
+ * Short, a staple that's OUT) can be covered by an in-stock substitute
+ * ([SubstituteResolver], #30): it becomes [LineStatus.Substitute] and no
+ * longer counts as missing. Substitutes are found after every line has taken
+ * its own ingredient's stock, in the same line order, from the same pools, so
+ * they never take stock a recipe line uses directly. A short line that's
+ * substituted gives back the stock of its own ingredient it had taken. A
+ * line uses the substitute chosen for it, else the planned meal's saved
+ * choice, else the one with the earliest use-by; choosing null keeps the
+ * original. Hidden substitutions are never used.
+ *
  * Matched for a planned meal (`forMealId`, the recipe opened from its slot),
  * what that meal has reserved counts as available too, and lines don't list
  * the meal's own reservations (#40 note). A meal with nothing reserved (not
@@ -55,8 +68,8 @@ object Matcher {
     private const val MINUTES_PER_HOUR = 60.0
 
     /**
-     * The snapshot's recipe [recipeId] at [portions], for planned meal [forMealId] if set; null if
-     * there is no such recipe.
+     * The snapshot's recipe [recipeId] at [portions], for planned meal [forMealId] if set, with the
+     * substitutes [chosen] per recipe line; null if there is no such recipe.
      */
     fun match(
         kitchen: KitchenSnapshot,
@@ -64,29 +77,52 @@ object Matcher {
         recipeId: Long,
         portions: Int,
         forMealId: Long? = null,
+        chosen: Map<Long, Long?> = emptyMap(),
     ): RecipeMatch? =
-        RecipeScaler.scale(kitchen, recipeId, portions)?.let { match(kitchen, simulation, it, forMealId) }
+        RecipeScaler.scale(kitchen, recipeId, portions)?.let { match(kitchen, simulation, it, forMealId, chosen) }
 
     /**
      * [recipe], already scaled, against the unreserved stock in [simulation], plus what planned
-     * meal [forMealId] has reserved if set.
+     * meal [forMealId] has reserved if set. [chosen] maps a recipe ingredient id to the
+     * substitution to use for it, or to null to use the original; a line not in it uses
+     * [forMealId]'s saved choice, else the best substitute in stock.
      */
     fun match(
         kitchen: KitchenSnapshot,
         simulation: PlanSimulation,
         recipe: ScaledRecipe,
         forMealId: Long? = null,
+        chosen: Map<Long, Long?> = emptyMap(),
     ): RecipeMatch {
-        val pools = mutableMapOf<Long, Pool>()
+        val pools = mutableMapOf<Long, StockPool>()
         val reservations = reservationsByIngredient(simulation, exceptMealId = forMealId)
         val own = forMealId?.let { ownReservations(kitchen, simulation, it) }.orEmpty()
+        val pool = { ingredientId: Long ->
+            pools.getOrPut(ingredientId) { StockPool.of(simulation, ingredientId, own[ingredientId]) }
+        }
         val order = recipe.lines.indices.sortedBy { recipe.lines[it].source.optional }
         val matched = arrayOfNulls<LineMatch>(recipe.lines.size)
+        val taken = arrayOfNulls<StockPool.Taken>(recipe.lines.size)
         for (index in order) {
             val line = recipe.lines[index]
             val ingredient = line.source.ingredient
-            val pool = pools.getOrPut(ingredient.id) { Pool.of(simulation, ingredient.id, own[ingredient.id]) }
-            matched[index] = matchLine(kitchen, line, pool, reservations[ingredient.id].orEmpty())
+            val (match, took) = matchLine(kitchen, line, pool(ingredient.id), reservations[ingredient.id].orEmpty())
+            matched[index] = match
+            taken[index] = took
+        }
+        val choices = forMealId?.let { kitchen.substitutionsOf(it) }.orEmpty() + chosen
+        for (index in order) {
+            val match = matched[index]!!
+            if (!match.status.countsAsMissing) continue
+            val lineId = match.line.source.line.id
+            val choice = if (lineId !in choices) {
+                SubstituteChoice.Auto
+            } else {
+                choices[lineId]?.let { SubstituteChoice.Pick(it) } ?: SubstituteChoice.Original
+            }
+            val substitute = SubstituteResolver.resolve(kitchen, match.line, match.status, pool, choice) ?: continue
+            pool(match.ingredient.id).release(taken[index]!!)
+            matched[index] = match.copy(status = substitute, needsThaw = substitute.parts.any { it.needsThaw })
         }
         val lines = matched.map { it!! }
         val missing = lines.filter { it.countsAsMissing }.map { it.ingredient }.distinctBy { it.id }
@@ -112,17 +148,19 @@ object Matcher {
     private fun matchLine(
         kitchen: KitchenSnapshot,
         line: ScaledLine,
-        pool: Pool,
+        pool: StockPool,
         reserved: List<LineReservation>,
-    ): LineMatch {
+    ): Pair<LineMatch, StockPool.Taken> {
         val ingredient = line.source.ingredient
         var needsThaw = false
+        var taken = StockPool.Taken.NOTHING
         val status = when {
             ingredient.trackingMode == TrackingMode.LEVEL -> LineStatus.Staple(stapleLevel(kitchen, ingredient))
             else -> when (val amount = line.base) {
                 is LineAmount.Base -> {
                     val have = pool.total
-                    needsThaw = pool.take(amount.amount) > EPSILON
+                    taken = pool.take(amount.amount)
+                    needsThaw = taken.frozen > EPSILON
                     exactStatus(have, amount)
                 }
                 LineAmount.ToTaste, is LineAmount.Unconverted -> presence(pool, amount).also {
@@ -130,13 +168,14 @@ object Matcher {
                 }
             }
         }
-        return LineMatch(
+        val match = LineMatch(
             line = line,
             status = status,
             optional = line.source.optional,
             needsThaw = needsThaw,
             reserved = if (ingredient.trackingMode == TrackingMode.EXACT) reserved else emptyList(),
         )
+        return match to taken
     }
 
     private fun exactStatus(have: Double, amount: LineAmount.Base): LineStatus {
@@ -149,7 +188,7 @@ object Matcher {
         }
     }
 
-    private fun presence(pool: Pool, amount: LineAmount): LineStatus {
+    private fun presence(pool: StockPool, amount: LineAmount): LineStatus {
         if (pool.total <= EPSILON) return LineStatus.Missing
         val reason = if (amount is LineAmount.ToTaste) PresenceCheck.TO_TASTE else PresenceCheck.UNCONVERTED
         return LineStatus.Present(reason)
@@ -182,7 +221,14 @@ object Matcher {
 
     private fun caveats(kitchen: KitchenSnapshot, recipe: ScaledRecipe, lines: List<LineMatch>): List<TonightCaveat> {
         val caveats = mutableListOf<TonightCaveat>()
-        val thaw = lines.filter { it.needsThaw }.map { it.ingredient }.distinctBy { it.id }
+        val thaw = lines.filter { it.needsThaw }
+            .flatMap { line ->
+                when (val status = line.status) {
+                    is LineStatus.Substitute -> status.parts.filter { it.needsThaw }.map { it.ingredient }
+                    else -> listOf(line.ingredient)
+                }
+            }
+            .distinctBy { it.id }
         if (thaw.isNotEmpty()) caveats += TonightCaveat.Thaw(thaw)
         marinadeCaveat(kitchen, recipe)?.let { caveats += it }
         return caveats
@@ -199,30 +245,4 @@ object Matcher {
     internal fun hoursUntilDinner(kitchen: KitchenSnapshot): Double =
         (Duration.between(kitchen.currentTime, kitchen.settings.dinnerTime).toMinutes() / MINUTES_PER_HOUR)
             .coerceAtLeast(0.0)
-
-    /** An ingredient's unreserved stock still free for this recipe. */
-    private class Pool(var unfrozen: Double, var frozen: Double) {
-        val total: Double get() = unfrozen + frozen
-
-        /** Takes up to [amount], unfrozen first; returns how much came from the freezer. */
-        fun take(amount: Double): Double {
-            val fromUnfrozen = minOf(unfrozen, amount).coerceAtLeast(0.0)
-            val fromFrozen = minOf(frozen, amount - fromUnfrozen).coerceAtLeast(0.0)
-            unfrozen -= fromUnfrozen
-            frozen -= fromFrozen
-            return fromFrozen
-        }
-
-        companion object {
-            /** The unreserved stock of the ingredient, plus [own] (what the meal matched for reserved). */
-            fun of(simulation: PlanSimulation, ingredientId: Long, own: Availability?): Pool {
-                val available = simulation.availableNow(ingredientId)
-                val extra = own ?: Availability.NONE
-                return Pool(
-                    unfrozen = available.unfrozenAmount + extra.unfrozenAmount,
-                    frozen = available.frozenAmount + extra.frozenAmount,
-                )
-            }
-        }
-    }
 }

@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.shelflife.UseByStatus
@@ -375,6 +376,80 @@ class KitchenSnapshotTest {
         val undated = k.copy(planSlots = emptyList(), meals = k.meals.map { it.copy(cookedAt = null) })
         undated.cookedDishes.shouldBeEmpty()
         undated.meals.single().status shouldBe MealStatus.COOKED
+    }
+
+    // ---- Substitutions ----
+
+    @Test
+    fun `substitutes for an ingredient are its own, and two-way single-part ones in reverse`() {
+        val k = kitchen {
+            val shallot = ingredient("Shallot")
+            val onion = ingredient("Onion")
+            val buttermilk = ingredient("Buttermilk", baseUnit = BaseUnit.MILLILITRE)
+            val milk = ingredient("Milk", baseUnit = BaseUnit.MILLILITRE)
+            val lemon = ingredient("Lemon juice", baseUnit = BaseUnit.MILLILITRE)
+            substitution(shallot, 30.0, "g", KitchenBuilder.Part(onion, 40.0, "g"), twoWay = true, note = "Milder")
+            substitution(
+                buttermilk,
+                1.0,
+                "cup",
+                KitchenBuilder.Part(milk, 1.0, "cup"),
+                KitchenBuilder.Part(lemon, 1.0, "tbsp"),
+                twoWay = true,
+            )
+            substitution(onion, 1.0, "g", KitchenBuilder.Part(shallot, 1.0, "g"), hidden = true)
+            substitution(onion, 1.0, "g") // no parts
+            substitution(onion, 1.0, "g", KitchenBuilder.Part(onion, 1.0, "g")) // itself
+        }
+        val forShallot = k.substitutesFor(1).single()
+        forShallot.substitution.note shouldBe "Milder"
+        forShallot.reversed shouldBe false
+        forShallot.amount shouldBe 30.0
+        forShallot.unit shouldBe "g"
+        forShallot.parts.map { it.ingredientId to it.amount } shouldBe listOf(2L to 40.0)
+
+        val forOnion = k.substitutesFor(2).single()
+        forOnion.reversed shouldBe true
+        forOnion.forIngredientId shouldBe 2
+        forOnion.amount shouldBe 40.0
+        forOnion.unit shouldBe "g"
+        forOnion.parts.single().let { (it.ingredientId to it.amount) shouldBe (1L to 30.0) }
+
+        k.substitutesFor(3).single().parts.map { it.ingredientId } shouldBe listOf(4L, 5L)
+        k.substitutesFor(4).shouldBeEmpty() // multi-part: not reversed
+        k.substitutesFor(5).shouldBeEmpty()
+        k.substitutesFor(99).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a substitution naming an unknown ingredient is left out`() {
+        val k = kitchen {
+            val shallot = ingredient("Shallot")
+            val onion = ingredient("Onion")
+            substitution(shallot, 1.0, "g", KitchenBuilder.Part(onion, 1.0, "g"))
+        }
+        k.copy(ingredients = k.ingredients.take(1)).substitutesFor(1).shouldBeEmpty()
+        k.copy(ingredients = k.ingredients.drop(1)).substitutesFor(1).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a meal's substitutions by recipe line, deleted ones left out`() {
+        val k = kitchen {
+            val shallot = ingredient("Shallot")
+            val onion = ingredient("Onion")
+            val sub = substitution(shallot, 1.0, "g", KitchenBuilder.Part(onion, 1.0, "g"))
+            lateinit var first: RecipeIngredient
+            lateinit var second: RecipeIngredient
+            val recipe = recipe("Salad") {
+                first = line(shallot, 30.0, "g")
+                second = line(onion, 30.0, "g")
+            }
+            val meal = planned(recipe, on = today.plusDays(1))
+            mealSubstitution(meal, first, sub)
+            mealSubstitution(meal, second, null)
+        }
+        k.substitutionsOf(1) shouldBe mapOf(1L to 1L)
+        k.substitutionsOf(2) shouldBe emptyMap()
     }
 
     @Test
