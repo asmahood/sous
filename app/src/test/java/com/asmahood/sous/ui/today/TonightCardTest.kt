@@ -165,6 +165,28 @@ class TonightCardTest {
     }
 
     @Test
+    fun `a rub with a made-ahead batch misses none of its spices, one without does`() {
+        recipe(10, "Cajun chicken", 2)
+        recipes += Recipe(
+            id = 20, name = "Cajun rub", type = RecipeType.SPICE_RUB, servings = 2,
+            source = RecipeSource.MANUAL, createdAt = now, updatedAt = now,
+        )
+        lines += RecipeIngredient(id = 2000, recipeId = 20, position = 0, originalText = "Salt", ingredientId = salt.id, amount = 1.0, unit = "g")
+        level(salt, Level.OUT)
+        cookMeal(1, MealType.DINNER, main = 10, portions = 2)
+        dishes += MealDish(19, 1, 20, "Cajun rub", DishRole.SEASONING)
+        assertEquals(listOf("Salt"), (card(beforeDinner = false) as TonightCard.Cook).missing)
+
+        inventory += InventoryItem(
+            id = 9, kind = InventoryKind.PREPARED, recipeId = 20, name = "Cajun rub",
+            location = Location.PANTRY, level = Level.FULL, useBy = today.plusDays(60), addedAt = now,
+        )
+        val card = card(beforeDinner = false) as TonightCard.Cook
+        assertEquals(emptyList<String>(), card.missing)
+        assertEquals(Bucket.READY, card.bucket)
+    }
+
+    @Test
     fun `before dinner time, a planned lunch comes first`() {
         recipe(10, "Garlic chicken", 2)
         recipe(11, "Soup", 2)
