@@ -40,13 +40,26 @@ sealed interface GroceryRowState {
     data class KeepStocked(val have: String, val min: String) : GroceryRowState
 }
 
-/** A planned meal a row is for (#25 AC2); [amount] is what it's short, null when not known. */
+/**
+ * A planned meal a row is for (#25 AC2); [amount] is what it's short, null when not known.
+ * [instead] names the substitute (in sentence case) the user chose to buy this instead of (#25 AC4).
+ */
 data class GroceryMealLine(
     val mealId: Long,
     val date: LocalDate,
     val mealType: MealType,
     val name: String,
     val amount: String?,
+    val instead: String? = null,
+)
+
+/** A planned meal whose need for a row's ingredient [use] (in sentence case) covers, so it's not bought for it (#25 AC4). */
+data class GroceryCoveredLine(
+    val mealId: Long,
+    val date: LocalDate,
+    val mealType: MealType,
+    val name: String,
+    val use: String,
 )
 
 /** What removing a row does: dismiss its auto item, remove the user's items, or both. */
@@ -77,6 +90,8 @@ data class GroceryRow(
     val defaultUnit: String?,
     /** The items the user added to this row, which Edit changes (#26 AC3); empty for an auto-only row. */
     val editable: List<EditableItem> = emptyList(),
+    /** Planned meals a substitute covers this ingredient for, offering to buy it instead. */
+    val covered: List<GroceryCoveredLine> = emptyList(),
 )
 
 /**

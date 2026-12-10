@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The daily digest tells you when to start a marinade ("Start Teriyaki marinade tonight for tomorrow's Salmon"), and the digest screen lists it with how long it marinates and a link to its recipe.
 - When you plan a rubbed or marinated meal, or accept one from Plan my week, Sous picks its rub or marinade for you: your best-rated pairing first, skipping the one you used last time. Its ingredients count toward the grocery list and what's reserved.
 - What can I make now matches rubbed and marinated mains together with their rub or marinade.
+- A planned meal's sheet lists the substitutes it uses ("Use onion instead of shallot"), with Buy shallot instead to put the original on the grocery list, and Use onion to go back. The grocery list shows the same choice on a meal's line ("(instead of onion)").
 
 ### Fixed
 

@@ -75,6 +75,8 @@ internal data class SlotDetailActions(
     val onAssignLeftovers: (mealId: Long) -> Unit = {},
     /** Opens Add meal for [slot] with suggested main [recipeId]. */
     val onSuggest: (slot: SlotRef, recipeId: Long) -> Unit = { _, _ -> },
+    /** Buys original [ingredientId] for the open meal instead of its substitute ([buy]), or goes back. */
+    val onSetBuyOriginal: (ingredientId: Long, buy: Boolean) -> Unit = { _, _ -> },
 )
 
 /** The most portions the stepper offers. */
@@ -257,6 +259,14 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
             )
         }
     }
+    if (detail.substitutes.isNotEmpty()) {
+        Text(
+            stringResource(R.string.plan_detail_substitutes),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp),
+        )
+        detail.substitutes.forEach { substitute -> SubstituteRow(substitute, actions) }
+    }
 
     Spacer(Modifier.padding(top = 8.dp))
     detail.dishes.forEach { dish ->
@@ -318,6 +328,38 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
 }
 
 private enum class CookDialog { PORTIONS, MOVE, SKIP, REMOVE }
+
+/** "Use onion instead of shallot" with Buy shallot instead, or what's bought with the way back. */
+@Composable
+private fun SubstituteRow(substitute: SubstituteUi, actions: SlotDetailActions) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val text = if (substitute.boughtOriginal) {
+            stringResource(R.string.plan_detail_buying_original, substitute.original, substitute.use)
+        } else {
+            stringResource(R.string.today_substitute, substitute.use, substitute.original)
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { actions.onSetBuyOriginal(substitute.ingredientId, !substitute.boughtOriginal) }) {
+            Text(
+                if (substitute.boughtOriginal) {
+                    stringResource(R.string.substitute_use_instead, substitute.use)
+                } else {
+                    stringResource(R.string.substitute_buy_original, substitute.original)
+                },
+            )
+        }
+    }
+}
 
 @Composable
 private fun DishRow(dish: DishUi, plannedMealId: Long?, actions: SlotDetailActions) {

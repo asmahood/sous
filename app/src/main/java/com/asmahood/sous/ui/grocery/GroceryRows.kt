@@ -3,12 +3,14 @@ package com.asmahood.sous.ui.grocery
 import com.asmahood.sous.engine.grocery.GroceryAmount
 import com.asmahood.sous.engine.grocery.GroceryList
 import com.asmahood.sous.engine.grocery.GroceryListItem
+import com.asmahood.sous.engine.grocery.GrocerySubstitution
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.engine.units.UnitNames
 import com.asmahood.sous.ui.kitchen.addItemUnits
 import com.asmahood.sous.ui.kitchen.formatAmount
+import com.asmahood.sous.ui.recipes.inSentence
 
 /*
  * Turns the assembled grocery list into the rows the Grocery tab shows.
@@ -21,7 +23,8 @@ internal fun groceryState(
     recipeNames: Map<Long, String>,
     units: Map<Long, List<IngredientUnit>>,
 ): Pair<List<GrocerySection>, List<GroceryRow>> {
-    fun row(item: GroceryListItem) = item.toRow(expanded, recipeNames, units)
+    val substitutions = list.substitutions.groupBy { it.ingredient.id }
+    fun row(item: GroceryListItem) = item.toRow(expanded, recipeNames, units, substitutions)
     val sections = list.groups.map { group ->
         GrocerySection(
             key = group.category?.let { "c:${it.id}" } ?: "c:none",
@@ -43,11 +46,14 @@ internal fun GroceryListItem.toRow(
     expanded: Set<String>,
     recipeNames: Map<Long, String>,
     units: Map<Long, List<IngredientUnit>>,
+    substitutions: Map<Long, List<GrocerySubstitution>> = emptyMap(),
 ): GroceryRow = when (this) {
     is GroceryListItem.IngredientItem -> {
         val auto = auto
         val ingredient = ingredient
         val choices = addItemUnits(ingredient, units[ingredient.id].orEmpty())
+        val (boughtOriginal, covered) = substitutions[ingredient.id].orEmpty().partition { it.boughtOriginal }
+        val boughtInstead = boughtOriginal.associate { it.mealId to it.substitutesText() }
         GroceryRow(
             key = key,
             target = GroceryTarget.Ingredient(ingredient.id),
@@ -70,8 +76,10 @@ internal fun GroceryListItem.toRow(
                     mealType = source.mealType,
                     name = source.name,
                     amount = source.amount?.takeIf { it > 0 }?.let { formatAmount(it, ingredient.baseUnit, ingredient.eachUnitName) },
+                    instead = boughtInstead[source.mealId],
                 )
             },
+            covered = covered.map { GroceryCoveredLine(it.mealId, it.date, it.mealType, it.name, it.substitutesText()) },
             notes = manualItems.mapNotNull { m ->
                 // A note that only repeats the item's recipe ("for Chickpea curry" says it already).
                 m.note?.takeUnless { note -> m.recipeId?.let { recipeNames[it] }.equals(note, ignoreCase = true) }
@@ -129,6 +137,9 @@ internal fun GroceryListItem.toRow(
         ),
     )
 }
+
+/** The substitutes, as "Use [this] instead" names them ("soy sauce + honey"). */
+private fun GrocerySubstitution.substitutesText(): String = substitutes.joinToString(" + ") { it.name.inSentence() }
 
 private fun List<GroceryAmount>.joined(): String? = takeIf { it.isNotEmpty() }?.joinToString(" + ") { it.display }
 

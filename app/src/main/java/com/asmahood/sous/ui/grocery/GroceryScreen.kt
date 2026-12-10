@@ -115,6 +115,7 @@ fun GroceryScreen(
         onSetAmountBought = viewModel::onSetAmountBought,
         onRemove = viewModel::onRemove,
         onToggleMeals = viewModel::onToggleMeals,
+        onSetBuyOriginal = viewModel::onSetBuyOriginal,
         modifier = modifier,
         onAddItem = onAddItem,
         onReorderCategories = onReorderCategories,
@@ -133,6 +134,8 @@ internal fun GroceryContent(
     onSetAmountBought: (GroceryRow, Double, String?) -> Unit,
     onRemove: (GroceryRow) -> Unit,
     onToggleMeals: (String) -> Unit,
+    /** Buys ingredient [ingredientId] for planned meal [mealId] instead of its substitute ([buy]), or goes back. */
+    onSetBuyOriginal: (mealId: Long, ingredientId: Long, buy: Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
     onAddItem: (() -> Unit)? = null,
     onReorderCategories: (() -> Unit)? = null,
@@ -179,13 +182,13 @@ internal fun GroceryContent(
                     item(key = section.key, contentType = "header") {
                         SectionHeader(section.title ?: stringResource(R.string.grocery_section_other))
                     }
-                    rows(section.rows, state.today, onTick, onUntick, onRemove, onToggleMeals, openEdit) { amountFor = it.key }
+                    rows(section.rows, state.today, onTick, onUntick, onRemove, onToggleMeals, onSetBuyOriginal, openEdit) { amountFor = it.key }
                 }
                 if (state.inCart.isNotEmpty()) {
                     item(key = "cart", contentType = "cart-header") {
                         InCartHeader(count = state.inCart.size, onPutAway = orComingSoon(onPutAway))
                     }
-                    rows(state.inCart, state.today, onTick, onUntick, onRemove, onToggleMeals, openEdit) { amountFor = it.key }
+                    rows(state.inCart, state.today, onTick, onUntick, onRemove, onToggleMeals, onSetBuyOriginal, openEdit) { amountFor = it.key }
                 }
             }
         }
@@ -230,6 +233,7 @@ private fun LazyListScope.rows(
     onUntick: (GroceryRow) -> Unit,
     onRemove: (GroceryRow) -> Unit,
     onToggleMeals: (String) -> Unit,
+    onSetBuyOriginal: (mealId: Long, ingredientId: Long, buy: Boolean) -> Unit,
     onEdit: (GroceryRow) -> Unit,
     onAmount: (GroceryRow) -> Unit,
 ) {
@@ -246,6 +250,9 @@ private fun LazyListScope.rows(
                 onEdit = { onEdit(row) },
                 onRemove = { onRemove(row) },
                 onToggleMeals = { onToggleMeals(row.key) },
+                onSetBuyOriginal = { mealId, buy ->
+                    (row.target as? GroceryTarget.Ingredient)?.let { onSetBuyOriginal(mealId, it.ingredientId, buy) }
+                },
             )
         }
     }
@@ -293,6 +300,7 @@ private fun GroceryRowItem(
     onEdit: () -> Unit,
     onRemove: () -> Unit,
     onToggleMeals: () -> Unit,
+    onSetBuyOriginal: (mealId: Long, buy: Boolean) -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
@@ -322,8 +330,8 @@ private fun GroceryRowItem(
                     Text(row.amount, style = MaterialTheme.typography.bodyMedium, color = muted)
                 }
             }
-            if (row.meals.isNotEmpty() && today != null) {
-                MealsText(row, today, onToggleMeals)
+            if ((row.meals.isNotEmpty() || row.covered.isNotEmpty()) && today != null) {
+                MealsText(row, today, onToggleMeals, onSetBuyOriginal)
             }
             val details = row.notes + row.recipes.map { stringResource(R.string.grocery_for_recipe, it) }
             if (details.isNotEmpty()) {
@@ -365,11 +373,16 @@ private fun nameText(row: GroceryRow) = buildAnnotatedString {
     if (row.inCart) append(text) else withStyle(SpanStyle(color = color)) { append(text) }
 }
 
-/** The meals a row is for: two inline ("Thu tray bake, Sat curry +1 more"), all on their own lines when expanded. */
+/**
+ * The meals a row is for: two inline ("Thu tray bake, Sat curry +1 more"), all on their own lines
+ * when expanded. Expanded, a meal the row is bought for instead of a substitute offers the
+ * substitute back, and a meal a substitute covers the row's ingredient for (not counted inline
+ * unless it's all there is) offers to buy it instead (#25 AC4).
+ */
 @Composable
-private fun MealsText(row: GroceryRow, today: LocalDate, onToggle: () -> Unit) {
+private fun MealsText(row: GroceryRow, today: LocalDate, onToggle: () -> Unit, onSetBuyOriginal: (mealId: Long, buy: Boolean) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val expandable = row.meals.size > 2 || row.meals.any { it.amount != null }
+    val expandable = row.meals.size > 2 || row.meals.any { it.amount != null || it.instead != null } || row.covered.isNotEmpty()
     val toggleLabel = stringResource(if (row.expanded) R.string.grocery_meals_show_less else R.string.grocery_meals_show_all)
     Row(
         modifier = Modifier
@@ -380,13 +393,35 @@ private fun MealsText(row: GroceryRow, today: LocalDate, onToggle: () -> Unit) {
         if (row.expanded) {
             Column(Modifier.weight(1f, fill = false)) {
                 row.meals.forEach { meal ->
-                    Text(fullMealText(meal, today), style = MaterialTheme.typography.bodySmall, color = muted)
+                    val text = fullMealText(meal.date, meal.mealType, meal.name, meal.amount, today)
+                    if (meal.instead == null) {
+                        Text(text, style = MaterialTheme.typography.bodySmall, color = muted)
+                    } else {
+                        SubstituteChoice(
+                            text = stringResource(R.string.grocery_meal_instead, text, meal.instead),
+                            action = stringResource(R.string.substitute_use_instead, meal.instead),
+                            onClick = { onSetBuyOriginal(meal.mealId, false) },
+                        )
+                    }
+                }
+                row.covered.forEach { line ->
+                    SubstituteChoice(
+                        text = stringResource(R.string.grocery_meal_covered, fullMealText(line.date, line.mealType, line.name, null, today), line.use),
+                        action = stringResource(R.string.grocery_buy_instead),
+                        onClick = { onSetBuyOriginal(line.mealId, true) },
+                    )
                 }
             }
         } else {
-            val shown = row.meals.take(2).map { stringResource(R.string.grocery_meal_short, dayText(it.date, today), it.name) }
-            val extra = row.meals.size - 2
-            val text = shown.joinToString(", ") + if (extra > 0) " " + pluralStringResource(R.plurals.grocery_meals_more, extra, extra) else ""
+            val text = if (row.meals.isNotEmpty()) {
+                val shown = row.meals.take(2).map { stringResource(R.string.grocery_meal_short, dayText(it.date, today), it.name) }
+                val extra = row.meals.size - 2
+                shown.joinToString(", ") + if (extra > 0) " " + pluralStringResource(R.plurals.grocery_meals_more, extra, extra) else ""
+            } else {
+                row.covered.map {
+                    stringResource(R.string.grocery_meal_covered, stringResource(R.string.grocery_meal_short, dayText(it.date, today), it.name), it.use)
+                }.joinToString(", ")
+            }
             Text(text, style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f, fill = false))
         }
         if (expandable) {
@@ -400,19 +435,35 @@ private fun MealsText(row: GroceryRow, today: LocalDate, onToggle: () -> Unit) {
     }
 }
 
+/** A meal line with a substitute choice after it ("Use onion", "Buy instead"). */
 @Composable
-private fun fullMealText(meal: GroceryMealLine, today: LocalDate): String {
+private fun SubstituteChoice(text: String, action: String, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Text(action, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun fullMealText(date: LocalDate, mealType: MealType, name: String, amount: String?, today: LocalDate): String {
     val locale = LocalConfiguration.current.locales[0]
-    val day = when (meal.date) {
+    val day = when (date) {
         today -> stringResource(R.string.grocery_day_today)
         today.plusDays(1) -> stringResource(R.string.grocery_day_tomorrow)
-        else -> meal.date.format(DateTimeFormatter.ofPattern("EEE d MMM", locale))
+        else -> date.format(DateTimeFormatter.ofPattern("EEE d MMM", locale))
     }
-    val type = stringResource(if (meal.mealType == MealType.LUNCH) R.string.meal_type_lunch else R.string.meal_type_dinner)
-    return if (meal.amount != null) {
-        stringResource(R.string.grocery_meal_line_amount, day, type, meal.name, meal.amount)
+    val type = stringResource(if (mealType == MealType.LUNCH) R.string.meal_type_lunch else R.string.meal_type_dinner)
+    return if (amount != null) {
+        stringResource(R.string.grocery_meal_line_amount, day, type, name, amount)
     } else {
-        stringResource(R.string.grocery_meal_line, day, type, meal.name)
+        stringResource(R.string.grocery_meal_line, day, type, name)
     }
 }
 

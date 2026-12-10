@@ -119,6 +119,7 @@ fun PlanScreen(
                 onAddMeal(slot, null)
             },
             onAssignLeftovers = viewModel::onAssignLeftovers,
+            onSetBuyOriginal = viewModel::onSetBuyOriginal,
             onSuggest = { slot, recipeId ->
                 viewModel.onDismissDetail()
                 onAddMeal(slot, recipeId)

@@ -50,6 +50,7 @@ class SlotDetailSheetTest {
         onAddMeal = { calls += "addMeal" to it },
         onAssignLeftovers = { calls += "assign" to it },
         onSuggest = { slot, recipe -> calls += "suggest" to (slot to recipe) },
+        onSetBuyOriginal = { ingredient, buy -> calls += "buyOriginal" to (ingredient to buy) },
     )
 
     private val week = WeekUi(
@@ -78,6 +79,7 @@ class SlotDetailSheetTest {
         canCookNow: Boolean = true,
         missing: List<MissingUi> = emptyList(),
         bucket: Bucket? = Bucket.READY,
+        substitutes: List<SubstituteUi> = emptyList(),
     ) = SlotDetailUi.Cook(
         ref = ref,
         mealId = 1,
@@ -91,6 +93,7 @@ class SlotDetailSheetTest {
         missing = missing,
         canCookNow = canCookNow,
         moveTargets = listOf(ref(3, DINNER)),
+        substitutes = substitutes,
     )
 
     @Test
@@ -105,6 +108,26 @@ class SlotDetailSheetTest {
         composeRule.onNodeWithText("Chicken: 300 g short").assertIsDisplayed()
         composeRule.onNodeWithText("Olive oil: out").assertIsDisplayed()
         composeRule.onNodeWithText("Recipe deleted").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a planned meal's substitutes offer the original, and a bought one offers the substitute back`() {
+        show(
+            cook(
+                substitutes = listOf(
+                    SubstituteUi(5, "shallot", "onion", boughtOriginal = false),
+                    SubstituteUi(6, "lemon", "lime", boughtOriginal = true),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("Substitutes").assertIsDisplayed()
+        composeRule.onNodeWithText("Use onion instead of shallot").assertIsDisplayed()
+        composeRule.onNodeWithText("Buying lemon instead of lime").assertIsDisplayed()
+        composeRule.onNodeWithText("Buy shallot instead").performClick()
+        composeRule.onNodeWithText("Use lime").performClick()
+
+        assertEquals(listOf<Any>("buyOriginal" to (5L to true), "buyOriginal" to (6L to false)), calls)
     }
 
     @Test

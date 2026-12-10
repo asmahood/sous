@@ -39,6 +39,7 @@ class GroceryScreenTest {
     private val removed = mutableListOf<String>()
     private val toggled = mutableListOf<String>()
     private val bought = mutableListOf<Triple<String, Double, String?>>()
+    private val buyOriginal = mutableListOf<Triple<Long, Long, Boolean>>()
     private var putAways = 0
 
     private fun row(
@@ -53,10 +54,11 @@ class GroceryScreenTest {
         notes: List<String> = emptyList(),
         recipes: List<String> = emptyList(),
         unitChoices: List<String?>? = listOf("g", "kg"),
+        covered: List<GroceryCoveredLine> = emptyList(),
     ) = GroceryRow(
         key = key, target = GroceryTarget.Ingredient(key.removePrefix("i:").toLongOrNull() ?: 0), name = name, amount = amount,
         state = state, meals = meals, notes = notes, recipes = recipes, inCart = inCart, bought = bought, expanded = expanded,
-        removal = GroceryRemoval.DISMISS, unitChoices = unitChoices, defaultUnit = unitChoices?.firstOrNull(),
+        removal = GroceryRemoval.DISMISS, unitChoices = unitChoices, defaultUnit = unitChoices?.firstOrNull(), covered = covered,
     )
 
     private val meals = listOf(
@@ -75,6 +77,7 @@ class GroceryScreenTest {
                     onSetAmountBought = { r, a, u -> bought += Triple(r.key, a, u) },
                     onRemove = { removed += it.key },
                     onToggleMeals = { toggled += it },
+                    onSetBuyOriginal = { meal, ingredient, buy -> buyOriginal += Triple(meal, ingredient, buy) },
                     onPutAway = if (putAway) ({ putAways++ }) else null,
                 )
             }
@@ -119,6 +122,28 @@ class GroceryScreenTest {
         composeRule.onNodeWithText("Mon 14 Dec · Lunch · Wraps").assertExists()
         composeRule.onNodeWithText("Fri 11 Dec · Dinner · Tray bake — 600 g").performClick()
         assertEquals(listOf("i:1"), toggled)
+    }
+
+    @Test
+    fun `expanded meal lines offer the substitute back, or the original for a meal it covers`() {
+        val lines = listOf(GroceryMealLine(7, TODAY.plusDays(2), MealType.DINNER, "Tray bake", "50 g", instead = "onion"))
+        val covered = listOf(GroceryCoveredLine(8, TODAY.plusDays(3), MealType.DINNER, "Curry", "onion"))
+        show(loaded(sections = listOf(GrocerySection("c:4", "Veg", listOf(row("i:4", "Shallot", meals = lines, expanded = true, covered = covered))))))
+
+        composeRule.onNodeWithText("Fri 11 Dec · Dinner · Tray bake — 50 g (instead of onion)").assertIsDisplayed()
+        composeRule.onNodeWithText("Sat 12 Dec · Dinner · Curry: using onion").assertIsDisplayed()
+        composeRule.onNodeWithText("Use onion").performClick()
+        composeRule.onNodeWithText("Buy instead").performClick()
+
+        assertEquals(listOf(Triple(7L, 4L, false), Triple(8L, 4L, true)), buyOriginal)
+    }
+
+    @Test
+    fun `a row a substitute covers for every meal says so collapsed`() {
+        val covered = listOf(GroceryCoveredLine(8, TODAY.plusDays(3), MealType.DINNER, "Curry", "onion"))
+        show(loaded(sections = listOf(GrocerySection("c:4", "Veg", listOf(row("i:4", "Shallot", state = GroceryRowState.KeepStocked("1", "4"), covered = covered))))))
+
+        composeRule.onNodeWithText("Sat Curry: using onion").assertIsDisplayed()
     }
 
     @Test

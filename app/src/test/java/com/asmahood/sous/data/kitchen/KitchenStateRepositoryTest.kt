@@ -1,7 +1,9 @@
 package com.asmahood.sous.data.kitchen
 
 import com.asmahood.sous.data.db.entity.CuisineEntity
+import com.asmahood.sous.data.db.entity.GroceryBuyOriginalEntity
 import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
+import com.asmahood.sous.engine.grocery.BuyOriginal
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.model.Level
@@ -22,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -381,6 +384,20 @@ class KitchenStateRepositoryTest {
         assertEquals(listOf(visible to i.soySauce), rows.substitutionParts.map { it.substitutionId to it.ingredientId })
         assertEquals(listOf(planned), rows.mealSubstitutions.map { it.mealId })
         assertEquals(listOf(planned to i.salsa), rows.buyOriginal.map { it.mealId to it.ingredientId })
+    }
+
+    @Test
+    fun `the state carries the buy-original choices`() = runBlocking {
+        val i = f.inventory
+        val planned = f.meal(f.garlicChicken, MealStatus.PLANNED, f.today.plusDays(1))
+        f.awaitState { it.buyOriginal.isEmpty() }
+
+        f.db.groceryDao().insertBuyOriginal(GroceryBuyOriginalEntity(mealId = planned, ingredientId = i.salsa))
+
+        val state = f.awaitState { it.buyOriginal.isNotEmpty() }
+        assertEquals(setOf(BuyOriginal(planned, i.salsa)), state.buyOriginal)
+        assertTrue(state.buysOriginal(planned, i.salsa))
+        assertFalse(state.buysOriginal(planned, i.soySauce))
     }
 
     @Test

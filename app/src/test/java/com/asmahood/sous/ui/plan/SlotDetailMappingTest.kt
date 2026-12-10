@@ -2,6 +2,8 @@ package com.asmahood.sous.ui.plan
 
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.plan.LeftoverOption
+import com.asmahood.sous.engine.grocery.BuyOriginal
+import com.asmahood.sous.engine.grocery.SubstituteCover
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.InventoryItem
@@ -101,6 +103,61 @@ class SlotDetailMappingTest {
 
         assertEquals(listOf(MissingUi.Short("Chicken", "300 g"), MissingUi.Out("Olive oil")), cook.missing)
         assertEquals(Bucket.ALMOST, cook.bucket)
+    }
+
+    @Test
+    fun `a planned meal lists its substitutes, and a covered staple is only missing when the original is bought`() {
+        val shallot = ingredient(1, "Shallot")
+        val onion = ingredient(2, "Onion")
+        val salt = ingredient(3, "Salt").copy(trackingMode = TrackingMode.LEVEL)
+        val pepper = ingredient(4, "Pepper")
+        val oil = ingredient(5, "Olive oil").copy(trackingMode = TrackingMode.LEVEL)
+        val soy = ingredient(6, "Soy sauce")
+        val honey = ingredient(7, "Honey")
+        plan.meal(1, "Stew", mainRecipeId = 100)
+        plan.cook(1, 1, DINNER)
+        fun line(id: Long, ingredientId: Long) =
+            RecipeIngredient(id = id, recipeId = 100, position = id.toInt(), originalText = "x", ingredientId = ingredientId)
+        fun kitchen(buyOriginal: Set<BuyOriginal>) = plan.kitchen(
+            recipes = listOf(recipe(100, "Stew")),
+            ingredients = listOf(shallot, onion, salt, pepper, oil, soy, honey),
+            recipeIngredients = listOf(line(1, 1), line(2, 3), line(3, 5)),
+            covers = listOf(
+                SubstituteCover(mealId = 1, ingredientId = 1, substituteIds = listOf(2)),
+                SubstituteCover(mealId = 1, ingredientId = 3, substituteIds = listOf(4)),
+                SubstituteCover(mealId = 1, ingredientId = 5, substituteIds = listOf(6, 7)),
+            ),
+            buyOriginal = buyOriginal,
+        )
+
+        val covered = detail(ref(1, DINNER), kitchen(emptySet())) as SlotDetailUi.Cook
+        assertEquals(
+            listOf(
+                SubstituteUi(1, "shallot", "onion", boughtOriginal = false),
+                SubstituteUi(3, "salt", "pepper", boughtOriginal = false),
+                SubstituteUi(5, "olive oil", "soy sauce + honey", boughtOriginal = false),
+            ),
+            covered.substitutes,
+        )
+        // Salt and olive oil are out (no stock), but substitutes stand in for them.
+        assertTrue(covered.missing.isEmpty())
+        assertEquals(Bucket.READY, covered.bucket)
+
+        val bought = detail(ref(1, DINNER), kitchen(setOf(BuyOriginal(1, 3)))) as SlotDetailUi.Cook
+        assertEquals(listOf(false, true, false), bought.substitutes.map { it.boughtOriginal })
+        assertEquals(listOf(MissingUi.Out("Salt")), bought.missing)
+    }
+
+    @Test
+    fun `a cooked meal has no substitutes`() {
+        plan.meal(1, "Chili", portions = 4, status = MealStatus.COOKED, cookedAt = TODAY.atTime(12, 0).toInstant(ZoneOffset.UTC))
+        plan.cook(1, 0, LUNCH)
+        val kitchen = plan.kitchen(
+            ingredients = listOf(ingredient(1, "Shallot"), ingredient(2, "Onion")),
+            covers = listOf(SubstituteCover(mealId = 1, ingredientId = 1, substituteIds = listOf(2))),
+        )
+
+        assertTrue((detail(ref(0, LUNCH), kitchen) as SlotDetailUi.Cook).substitutes.isEmpty())
     }
 
     @Test

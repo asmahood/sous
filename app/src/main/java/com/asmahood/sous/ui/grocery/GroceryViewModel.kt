@@ -126,6 +126,20 @@ class GroceryViewModel @Inject constructor(
         expanded.update { if (key in it) it - key else it + key }
     }
 
+    /**
+     * Buys [ingredientId] for planned meal [mealId] instead of the substitute that covers it
+     * ([buy]), or goes back to the substitute (#25 AC4). The list follows by itself.
+     */
+    fun onSetBuyOriginal(mealId: Long, ingredientId: Long, buy: Boolean) {
+        viewModelScope.launch {
+            try {
+                grocery.setBuyOriginal(mealId, ingredientId, buy)
+            } catch (e: SQLiteException) {
+                // The meal went meanwhile: the list drops its line by itself.
+            }
+        }
+    }
+
     /** Dismisses [row]'s auto item and removes the user's items for it, offering undo. */
     fun onRemove(row: GroceryRow) {
         val item = latest?.let { list -> (list.groups.flatMap { it.items } + list.inCart).firstOrNull { it.key == row.key } } ?: return
