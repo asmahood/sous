@@ -108,6 +108,7 @@ import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
 import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.ui.components.DiscardChangesDialog
@@ -211,6 +212,9 @@ fun RecipeFormScreen(
             onAddCuisine = viewModel::onAddCuisine,
             onRemoveCuisine = viewModel::onRemoveCuisine,
             onMainProteinChange = viewModel::onMainProteinChange,
+            onSeasoningChange = viewModel::onSeasoningChange,
+            onMarinateMinHoursChange = viewModel::onMarinateMinHoursChange,
+            onMarinateMaxHoursChange = viewModel::onMarinateMaxHoursChange,
             onToggleSuits = viewModel::onToggleSuits,
             onTagQueryChange = viewModel::onTagQueryChange,
             onAddTag = viewModel::onAddTag,
@@ -250,6 +254,9 @@ internal data class RecipeFormActions(
     val onCookMinutesChange: (String) -> Unit = {},
     val onLeftoversKeepDaysChange: (String) -> Unit = {},
     val onFreezesWellChange: (Boolean) -> Unit = {},
+    val onSeasoningChange: (Seasoning) -> Unit = {},
+    val onMarinateMinHoursChange: (String) -> Unit = {},
+    val onMarinateMaxHoursChange: (String) -> Unit = {},
     val onAddLine: () -> Unit = {},
     val onLineChange: (id: Long, text: String) -> Unit = { _, _ -> },
     val onLineOptionalChange: (id: Long, optional: Boolean) -> Unit = { _, _ -> },
@@ -378,7 +385,7 @@ internal fun RecipeFormScreen(
     }
 }
 
-/** Name, type, yield, times and, for mains and sides, leftovers. */
+/** Name, type, yield, times and, for mains and sides, leftovers and seasoning; for marinades, marinating time. */
 @Composable
 private fun BasicsSection(state: RecipeFormUiState, actions: RecipeFormActions) {
     val form = state.form
@@ -440,7 +447,101 @@ private fun BasicsSection(state: RecipeFormUiState, actions: RecipeFormActions) 
                 )
             }
         }
+        if (form.hasSeasoning) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel(stringResource(R.string.recipe_form_seasoning))
+                SeasoningChoice(selected = form.seasoning, onSelect = actions.onSeasoningChange)
+            }
+        }
+        if (form.hasMarinateHours) {
+            MarinateHoursRow(state, actions)
+        }
     }
+}
+
+/** None / Rubbed / Marinated, in the order of [Seasoning]. */
+@Composable
+private fun SeasoningChoice(selected: Seasoning, onSelect: (Seasoning) -> Unit) {
+    val choices = Seasoning.entries
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        choices.forEachIndexed { index, seasoning ->
+            SegmentedButton(
+                selected = seasoning == selected,
+                onClick = { onSelect(seasoning) },
+                shape = SegmentedButtonDefaults.itemShape(index, choices.size),
+                icon = {},
+            ) { Text(stringResource(seasoningLabel(seasoning)), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+internal fun seasoningLabel(seasoning: Seasoning): Int = when (seasoning) {
+    Seasoning.NONE -> R.string.recipe_seasoning_none
+    Seasoning.RUBBED -> R.string.recipe_seasoning_rubbed
+    Seasoning.MARINATED -> R.string.recipe_seasoning_marinated
+}
+
+/** A marinade's "at least N h" and optional "no more than N h". */
+@Composable
+private fun MarinateHoursRow(state: RecipeFormUiState, actions: RecipeFormActions) {
+    val form = state.form
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        HoursField(
+            value = form.marinateMinHours,
+            onValueChange = actions.onMarinateMinHoursChange,
+            label = stringResource(R.string.recipe_form_marinate_min),
+            error = when {
+                RecipeField.MARINATE_MIN_HOURS in state.missing -> stringResource(R.string.recipe_form_required)
+                RecipeField.MARINATE_MIN_HOURS in state.outOfRange -> stringResource(R.string.recipe_form_marinate_positive)
+                else -> null
+            },
+            modifier = Modifier.weight(1f),
+        )
+        HoursField(
+            value = form.marinateMaxHours,
+            onValueChange = actions.onMarinateMaxHoursChange,
+            label = stringResource(R.string.recipe_form_marinate_max),
+            error = when {
+                RecipeField.MARINATE_MAX_HOURS !in state.outOfRange -> null
+                (RecipeFormFields.parseHours(form.marinateMaxHours) ?: 0.0) <= 0 ->
+                    stringResource(R.string.recipe_form_marinate_positive)
+                else -> stringResource(R.string.recipe_form_marinate_max_below_min)
+            },
+            hint = stringResource(R.string.recipe_form_optional),
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** A number of hours, decimals allowed, with an "h" suffix; [error] shows under it, else [hint]. */
+@Composable
+private fun HoursField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    error: String?,
+    modifier: Modifier = Modifier,
+    hint: String? = null,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        suffix = { Text(stringResource(R.string.recipe_form_hours_suffix)) },
+        singleLine = true,
+        isError = error != null,
+        supportingText = when {
+            error != null -> {
+                { ErrorText(error) }
+            }
+            hint != null -> {
+                { Text(hint) }
+            }
+            else -> null
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+    )
 }
 
 /** Main / Side / Rub / Marinade, in the order of [RecipeType]. */
@@ -1059,6 +1160,7 @@ private fun RecipeFormFilledPreview() {
                 cookMinutes = "12",
                 leftoversKeepDays = "2",
                 freezesWell = true,
+                seasoning = Seasoning.MARINATED,
                 cuisines = listOf("Japanese"),
                 tags = listOf("weeknight", "quick"),
             ),
@@ -1221,6 +1323,24 @@ private fun RecipeFormPickerPreview() {
                     IngredientPickerRow(2, "Onion", detail = "Produce"),
                 ),
             ),
+        ),
+    )
+}
+
+@PreviewLightDark
+@Composable
+private fun RecipeFormMarinadePreview() {
+    Preview(
+        RecipeFormUiState(
+            form = RecipeFormFields(
+                name = "Lemon herb marinade",
+                type = RecipeType.MARINADE,
+                servings = "4",
+                marinateMinHours = "4",
+                marinateMaxHours = "2",
+            ),
+            outOfRange = setOf(RecipeField.MARINATE_MAX_HOURS),
+            isDirty = true,
         ),
     )
 }

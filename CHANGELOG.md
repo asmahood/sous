@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Mark a main or side as rubbed or marinated, and give a marinade how long it needs: at least so many hours, and optionally no more than so many.
+
 ## [1.0.0] - 2026-12-10
 
 The first release. Sous knows what's in your kitchen and what's about to go off, suggests what to cook, plans your week around batch cooking and leftovers, and builds the grocery list for whatever's missing.
