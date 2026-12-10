@@ -1,3 +1,6 @@
+import java.io.StringReader
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -15,6 +18,39 @@ plugins {
 // -PsousCheck=false also leaves it off.
 val sousCheck = providers.gradleProperty("sousCheck").map { it != "false" }.getOrElse(false)
 
+// The app version. versionCode is derived from it as major * 10000 + minor * 100 + patch, so
+// 1.0.0 is 10000 and 1.2.3 is 10203; the release workflow tags releases v<sousVersion>.
+val sousVersion = "1.0.0"
+val sousVersionCode: Int = run {
+    val parts = sousVersion.split(".").map { it.toIntOrNull() }
+    require(parts.size == 3 && parts.all { it != null && it >= 0 } && parts[1]!! < 100 && parts[2]!! < 100) {
+        "sousVersion must be major.minor.patch with minor and patch below 100, was $sousVersion"
+    }
+    val (major, minor, patch) = parts.map { it!! }
+    major * 10000 + minor * 100 + patch
+}
+
+// Release signing. The user-level Gradle property SOUS_RELEASE_KEYSTORE_PROPERTIES (e.g. in
+// ~/.gradle/gradle.properties) points at a properties file outside the repo with storeFile,
+// storePassword, keyAlias and keyPassword. Without the property or the file (CI, other machines)
+// the release build is unsigned rather than failing. Never print the file's values.
+val releaseSigningKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+val releaseSigning: Properties? = run {
+    val path = providers.gradleProperty("SOUS_RELEASE_KEYSTORE_PROPERTIES").orNull?.takeIf { it.isNotBlank() }
+    val text = path?.let { providers.fileContents(layout.projectDirectory.file(it)).asText.orNull }
+    when {
+        path == null -> logger.lifecycle("Release build unsigned: SOUS_RELEASE_KEYSTORE_PROPERTIES is not set.")
+        text == null -> logger.lifecycle("Release build unsigned: the SOUS_RELEASE_KEYSTORE_PROPERTIES file doesn't exist.")
+    }
+    text?.let { Properties().apply { load(StringReader(it)) } }?.also { props ->
+        val missing = releaseSigningKeys.filter { props.getProperty(it).isNullOrBlank() }
+        require(missing.isEmpty()) { "The SOUS_RELEASE_KEYSTORE_PROPERTIES file is missing: ${missing.joinToString()}" }
+        require(file(props.getProperty("storeFile")).isFile) {
+            "The keystore named by storeFile in the SOUS_RELEASE_KEYSTORE_PROPERTIES file doesn't exist."
+        }
+    }
+}
+
 android {
     namespace = "com.asmahood.sous"
     compileSdk {
@@ -25,10 +61,21 @@ android {
         applicationId = "com.asmahood.sous"
         minSdk = 34
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = sousVersionCode
+        versionName = sousVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (releaseSigning != null) {
+            create("release") {
+                storeFile = file(releaseSigning.getProperty("storeFile"))
+                storePassword = releaseSigning.getProperty("storePassword")
+                keyAlias = releaseSigning.getProperty("keyAlias")
+                keyPassword = releaseSigning.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -44,7 +91,9 @@ android {
             resValue("color", "ic_launcher_bg", if (sousCheck) "#FF326649" else "#FF745470")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
