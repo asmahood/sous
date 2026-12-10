@@ -46,6 +46,7 @@ import com.asmahood.sous.ui.cook.CookUndoEffect
 import com.asmahood.sous.ui.cook.MarkCookedScreen
 import com.asmahood.sous.ui.grocery.GroceryAddItemScreen
 import com.asmahood.sous.ui.grocery.GroceryAddItemViewModel
+import com.asmahood.sous.ui.grocery.GroceryCategoryOrderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.grocery.PutAwayUndoEffect
 import com.asmahood.sous.ui.history.HistoryScreen
@@ -238,6 +239,7 @@ fun SousNavHost(
                     PutAwayUndoEffect(grocerySnackbarHostState)
                     GroceryScreen(
                         onAddItem = dropUnlessResumed { navController.navigate(GroceryAddItem) },
+                        onReorderCategories = dropUnlessResumed { navController.navigate(GroceryCategoryOrder) },
                         onPutAway = dropUnlessResumed { navController.navigate(PutAway) },
                         snackbarHostState = grocerySnackbarHostState,
                     )
@@ -383,6 +385,9 @@ fun SousNavHost(
                     navController.currentBackStackEntry?.putBulkAdded(count)
                 },
             )
+            composable<GroceryCategoryOrder> {
+                GroceryCategoryOrderScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            }
             composable<ItemDetail> { entry ->
                 ItemDetailScreen(
                     onBack = dropUnlessResumed { navController.popBackStack() },
