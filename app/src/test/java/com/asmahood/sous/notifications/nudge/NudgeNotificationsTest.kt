@@ -78,4 +78,18 @@ class NudgeNotificationsTest {
         )
         assertFalse(notifications.canPost())
     }
+
+    @Test
+    fun `cancel takes the nudge away and leaves the digest`() {
+        grant()
+        val digest = Notification.Builder(app, SystemDigestNotifications.CHANNEL_ID).setSmallIcon(android.R.drawable.ic_dialog_info).build()
+        manager.notify(SystemDigestNotifications.NOTIFICATION_ID, digest)
+        notifications.post()
+
+        notifications.cancel()
+
+        assertEquals(listOf(SystemDigestNotifications.CHANNEL_ID), posted().map { it.channelId })
+        // Nothing left to cancel: still fine.
+        notifications.cancel()
+    }
 }

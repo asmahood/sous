@@ -26,6 +26,9 @@ interface NudgeNotifications {
 
     /** Posts the nudge, replacing an earlier one. Does nothing if [canPost] is false. */
     fun post()
+
+    /** Takes a posted nudge away; does nothing if none is showing. */
+    fun cancel()
 }
 
 @Singleton
@@ -60,6 +63,10 @@ class SystemNudgeNotifications @Inject constructor(
         } catch (e: SecurityException) {
             // The permission went away since canPost(): nothing to show.
         }
+    }
+
+    override fun cancel() {
+        manager.cancel(NOTIFICATION_ID)
     }
 
     private fun createChannel() {

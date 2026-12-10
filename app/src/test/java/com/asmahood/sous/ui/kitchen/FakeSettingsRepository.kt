@@ -33,9 +33,9 @@ class FakeSettingsRepository(initial: Settings = Settings()) : SettingsRepositor
     override suspend fun setDigestEnabled(enabled: Boolean) = write { it.copy(digestEnabled = enabled) }
     override suspend fun setDigestTime(time: LocalTime) = write { it.copy(digestTime = time) }
     override suspend fun setDigestExactTiming(exact: Boolean) = write { it.copy(digestExactTiming = exact) }
-    override suspend fun setWeeklyNudgeEnabled(enabled: Boolean) = unused()
-    override suspend fun setWeeklyNudgeDay(day: DayOfWeek) = unused()
-    override suspend fun setWeeklyNudgeTime(time: LocalTime) = unused()
+    override suspend fun setWeeklyNudgeEnabled(enabled: Boolean) = write { it.copy(weeklyNudgeEnabled = enabled) }
+    override suspend fun setWeeklyNudgeDay(day: DayOfWeek) = write { it.copy(weeklyNudgeDay = day) }
+    override suspend fun setWeeklyNudgeTime(time: LocalTime) = write { it.copy(weeklyNudgeTime = time) }
     override suspend fun setMaxLeftoverDays(days: Int) = write { it.copy(maxLeftoverDays = days) }
     override suspend fun setMaxCookMinutesWeeknight(minutes: Int?) = write { it.copy(maxCookMinutesWeeknight = minutes) }
     override suspend fun setMaxCookMinutesWeekend(minutes: Int?) = write { it.copy(maxCookMinutesWeekend = minutes) }

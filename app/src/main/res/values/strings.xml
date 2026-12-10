@@ -1369,6 +1369,11 @@
     <string name="settings_exact_timing">Exact timing</string>
     <string name="settings_exact_timing_on_hint">Arrives right at the digest time</string>
     <string name="settings_exact_timing_off_hint">May arrive up to ~15 min late</string>
+    <string name="settings_nudge">Weekly plan reminder</string>
+    <string name="settings_nudge_hint">Once a week, a reminder to plan the week ahead (skipped if it’s already planned)</string>
+    <string name="settings_nudge_blocked">Notifications are off for Sous, so the reminder can’t show</string>
+    <string name="settings_nudge_day">Reminder day</string>
+    <string name="settings_nudge_time">Reminder time</string>
     <string name="settings_step_fewer">Decrease %s</string>
     <string name="settings_step_more">Increase %s</string>
     <string name="settings_step_value">%1$s: %2$s</string>
