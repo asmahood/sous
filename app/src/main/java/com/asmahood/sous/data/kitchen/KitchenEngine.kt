@@ -3,6 +3,7 @@ package com.asmahood.sous.data.kitchen
 import com.asmahood.sous.data.db.dao.KitchenRows
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.engine.grocery.BuyOriginal
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.plan.PlanSimulator
@@ -32,14 +33,21 @@ internal object KitchenEngine {
         meals = rows.meals.map { it.toModel() },
         mealDishes = rows.mealDishes.map { it.toModel() },
         planSlots = rows.planSlots.map { it.toModel() },
+        substitutions = rows.substitutions.map { it.toModel() },
+        substitutionParts = rows.substitutionParts.map { it.toModel() },
+        mealSubstitutions = rows.mealSubstitutions.map { it.toModel() },
     )
+
+    /** The "buy the original instead" choices in [rows], for [run]. */
+    fun buyOriginal(rows: KitchenRows): Set<BuyOriginal> = rows.buyOriginal.map { it.toModel() }.toSet()
 
     /**
      * Simulates the plan, matches every recipe at today's dinner portions and
-     * scores the mains and sides for today's dinner.
+     * scores the mains and sides for today's dinner. A planned meal's need in [buyOriginal] is
+     * never covered by a substitute.
      */
-    fun run(snapshot: KitchenSnapshot): KitchenState {
-        val simulation = PlanSimulator.simulate(snapshot)
+    fun run(snapshot: KitchenSnapshot, buyOriginal: Set<BuyOriginal> = emptySet()): KitchenState {
+        val simulation = PlanSimulator.simulate(snapshot, buyOriginal)
         val mealType = KitchenState.SUGGESTION_MEAL_TYPE
         val portions = snapshot.portionsFor(snapshot.today, mealType)
         val matches = snapshot.recipes.associate { recipe ->

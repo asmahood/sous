@@ -93,7 +93,9 @@ class OfflineKitchenStateRepository @Inject constructor(
         val now = clock.instant()
         val zone = clock.zone
         val rows = dao.load(LocalDate.ofInstant(now, zone))
-        return withContext(dispatcher) { KitchenEngine.run(KitchenEngine.snapshot(rows, settings, now, zone)) }
+        return withContext(dispatcher) {
+            KitchenEngine.run(KitchenEngine.snapshot(rows, settings, now, zone), KitchenEngine.buyOriginal(rows))
+        }
     }
 
     companion object {
