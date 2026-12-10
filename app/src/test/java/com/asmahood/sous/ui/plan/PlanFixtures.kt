@@ -11,6 +11,7 @@ import com.asmahood.sous.data.plan.PlanChangeResult
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.RemoveMealResult
+import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.plan.SetSubstitutionResult
 import com.asmahood.sous.data.plan.SkipResult
 import com.asmahood.sous.data.plan.SlotRef
@@ -64,6 +65,11 @@ class PlanFixture {
                 role = if (i == 0) DishRole.MAIN else DishRole.SIDE,
             )
         }
+    }
+
+    /** Adds rub or marinade [recipeId] to meal [mealId] as its SEASONING dish. */
+    fun seasoning(mealId: Long, recipeId: Long, name: String) {
+        dishes += MealDish(id = mealId * 10 + 9, mealId = mealId, recipeId = recipeId, recipeName = name, role = DishRole.SEASONING)
     }
 
     fun cook(mealId: Long, days: Long, type: MealType, portions: Int? = null) {
@@ -134,6 +140,7 @@ class FakePlanRepository : PlanRepository {
     var moveResult: MoveMealResult = MoveMealResult.Moved(emptyList())
     var unassignResult = true
     var setSubstitutionResult: SetSubstitutionResult = SetSubstitutionResult.Set
+    var setSeasoningResult: SetSeasoningResult = SetSeasoningResult.Set()
     var defaultPortions: (MealType, Long) -> Int? = { _, _ -> null }
     var addResult: AddMealResult = AddMealResult.Added(1, 4)
     var fill: LeftoverFill? = LeftoverFill(emptyList(), 0)
@@ -163,6 +170,8 @@ class FakePlanRepository : PlanRepository {
     override suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult = call("moveMeal", mealId, to) { moveResult }
     override suspend fun setSubstitution(mealId: Long, recipeIngredientId: Long, choice: SubstituteChoice): SetSubstitutionResult =
         call("setSubstitution", mealId, recipeIngredientId, choice) { setSubstitutionResult }
+    override suspend fun setSeasoning(mealId: Long, recipeId: Long?): SetSeasoningResult =
+        call("setSeasoning", mealId, recipeId ?: "none") { setSeasoningResult }
     override suspend fun suggestLeftoverFill(mealId: Long): LeftoverFill? = fill
     override suspend fun assignLeftovers(mealId: Long, slots: List<LeftoverAssignment>): AssignLeftoversResult =
         call("assignLeftovers", mealId, slots) { assignResult(slots) }

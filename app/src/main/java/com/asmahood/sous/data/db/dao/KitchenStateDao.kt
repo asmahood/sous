@@ -14,6 +14,7 @@ import com.asmahood.sous.data.db.entity.PlanSlotEntity
 import com.asmahood.sous.data.db.entity.RecipeCuisineEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
+import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
 import com.asmahood.sous.data.db.entity.SubstitutionEntity
 import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
 import java.time.LocalDate
@@ -26,6 +27,8 @@ data class KitchenRows(
     val recipes: List<RecipeEntity>,
     val recipeIngredients: List<RecipeIngredientEntity>,
     val recipeCuisines: List<RecipeCuisineEntity>,
+    /** The proteins each rub or marinade suits. */
+    val recipeSuits: List<RecipeSuitsEntity>,
     val meals: List<MealEntity>,
     val mealDishes: List<MealDishEntity>,
     val planSlots: List<PlanSlotEntity>,
@@ -63,6 +66,7 @@ abstract class KitchenStateDao {
         recipes = recipes(),
         recipeIngredients = recipeIngredients(),
         recipeCuisines = recipeCuisines(),
+        recipeSuits = recipeSuits(),
         meals = meals(),
         mealDishes = mealDishes(),
         planSlots = planSlots(today),
@@ -89,6 +93,9 @@ abstract class KitchenStateDao {
 
     @Query("SELECT * FROM recipe_cuisine ORDER BY recipe_id, cuisine_id")
     protected abstract suspend fun recipeCuisines(): List<RecipeCuisineEntity>
+
+    @Query("SELECT * FROM recipe_suits ORDER BY recipe_id, protein")
+    protected abstract suspend fun recipeSuits(): List<RecipeSuitsEntity>
 
     @Query("SELECT * FROM meal WHERE $SNAPSHOT_MEAL ORDER BY id")
     protected abstract suspend fun meals(): List<MealEntity>
@@ -135,6 +142,7 @@ abstract class KitchenStateDao {
             "recipe",
             "recipe_ingredient",
             "recipe_cuisine",
+            "recipe_suits",
             "meal",
             "meal_dish",
             "plan_slot",

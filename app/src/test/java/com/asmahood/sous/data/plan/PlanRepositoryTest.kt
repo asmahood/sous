@@ -29,7 +29,7 @@ import org.robolectric.RobolectricTestRunner
 class PlanRepositoryTest {
 
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
-    private val repository by lazy { OfflinePlanRepository(f.db, f.clock, f.settings) }
+    private val repository by lazy { OfflinePlanRepository(f.db, f.clock, f.settings, f.repository) }
     private val dao get() = f.db.planDao()
     private val tomorrow get() = f.today.plusDays(1)
     private val dinner get() = SlotRef(tomorrow, MealType.DINNER)

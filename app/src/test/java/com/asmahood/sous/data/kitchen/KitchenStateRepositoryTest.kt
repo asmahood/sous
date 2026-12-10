@@ -1,11 +1,14 @@
 package com.asmahood.sous.data.kitchen
 
 import com.asmahood.sous.data.db.entity.CuisineEntity
+import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.score.ScoreFactor
 import java.time.Instant
@@ -71,6 +74,35 @@ class KitchenStateRepositoryTest {
             setOf(f.garlicChicken, f.chickenStew, f.bigFeast, f.garlicBread, f.cajunRub),
             state.matches.keys,
         )
+    }
+
+    @Test
+    fun `a rubbed main is matched and suggested with its pre-selected rub`() = runBlocking {
+        val chicken = f.db.planDao().getRecipes(listOf(f.garlicChicken)).single()
+        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED))
+
+        val state = f.awaitState { it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.RUBBED }
+
+        val match = state.suggestion(f.garlicChicken)!!.match
+        assertSame(match, state.matches.getValue(f.garlicChicken))
+        assertEquals(f.cajunRub, match.seasoning?.recipe?.id)
+        // The rub's oil is missing: the chicken is no longer Ready on its own.
+        assertEquals(Bucket.ALMOST, match.bucket)
+        assertNull(state.matches.getValue(f.chickenStew).seasoning)
+    }
+
+    @Test
+    fun `a rub's suits are loaded, and a rub that doesn't suit the main isn't picked`() = runBlocking {
+        val chicken = f.db.planDao().getRecipes(listOf(f.garlicChicken)).single()
+        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED, mainProtein = Protein.CHICKEN))
+        f.awaitState { it.matches.getValue(f.garlicChicken).seasoning != null }
+
+        f.db.recipeDao().insertSuits(listOf(RecipeSuitsEntity(f.cajunRub, Protein.BEEF)))
+
+        val state = f.awaitState { it.snapshot.suitsOf(f.cajunRub).isNotEmpty() }
+        assertEquals(setOf(Protein.BEEF), state.snapshot.suitsOf(f.cajunRub))
+        assertNull(state.matches.getValue(f.garlicChicken).seasoning)
+        assertEquals(Bucket.READY, state.bucketOf(f.garlicChicken))
     }
 
     @Test
