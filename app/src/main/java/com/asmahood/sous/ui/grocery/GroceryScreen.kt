@@ -134,9 +134,9 @@ internal fun GroceryContent(
     onSetAmountBought: (GroceryRow, Double, String?) -> Unit,
     onRemove: (GroceryRow) -> Unit,
     onToggleMeals: (String) -> Unit,
+    modifier: Modifier = Modifier,
     /** Buys ingredient [ingredientId] for planned meal [mealId] instead of its substitute ([buy]), or goes back. */
     onSetBuyOriginal: (mealId: Long, ingredientId: Long, buy: Boolean) -> Unit = { _, _, _ -> },
-    modifier: Modifier = Modifier,
     onAddItem: (() -> Unit)? = null,
     onReorderCategories: (() -> Unit)? = null,
     onPutAway: (() -> Unit)? = null,
