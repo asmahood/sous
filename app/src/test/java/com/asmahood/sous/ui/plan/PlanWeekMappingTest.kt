@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.plan
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.plan.FrozenDraw
 import com.asmahood.sous.ui.today.ingredient
@@ -158,21 +159,33 @@ class PlanWeekMappingTest {
     }
 
     @Test
-    fun `a marinade shows on the day it must start, if that is before the cook day`() {
-        val long = recipe(20, "Bulgogi").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 30.0)
-        val short = recipe(21, "Lemon chicken").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 4.0)
-        val lunch = recipe(22, "Tandoori").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 13.0)
-        val notMarinated = recipe(23, "Stew").copy(marinateMinHours = 30.0)
+    fun `a meal's marinade shows on the day it must start, if that is before the cook day`() {
+        val marinated = { id: Long, name: String -> recipe(id, name).copy(seasoning = Seasoning.MARINATED) }
+        val marinade = { id: Long, name: String, hours: Double ->
+            recipe(id, name).copy(type = RecipeType.MARINADE, marinateMinHours = hours)
+        }
         plan.meal(1, "Bulgogi", "Rice", mainRecipeId = 20)
+        plan.seasoning(1, 30, "Soy-pear marinade")
         plan.cook(1, 3, DINNER) // 18:00 - 30 h: the day before at 12:00
         plan.meal(2, "Lemon chicken", mainRecipeId = 21)
-        plan.cook(2, 4, DINNER)
+        plan.seasoning(2, 31, "Lemon marinade")
+        plan.cook(2, 4, DINNER) // 4 h: the same day
         plan.meal(3, "Tandoori", mainRecipeId = 22)
+        plan.seasoning(3, 32, "Yogurt marinade")
         plan.cook(3, 5, LUNCH) // 12:00 - 13 h: the day before at 23:00
-        plan.meal(4, "Stew", mainRecipeId = 23)
+        plan.meal(4, "Stew", mainRecipeId = 23) // marinated, but no marinade chosen
         plan.cook(4, 6, DINNER)
 
-        val weeks = weeks(kitchen = plan.kitchen(recipes = listOf(long, short, lunch, notMarinated)))
+        val recipes = listOf(
+            marinated(20, "Bulgogi"),
+            marinated(21, "Lemon chicken"),
+            marinated(22, "Tandoori"),
+            marinated(23, "Stew").copy(marinateMinHours = 30.0), // a base's own hours don't count
+            marinade(30, "Soy-pear marinade", 30.0),
+            marinade(31, "Lemon marinade", 4.0),
+            marinade(32, "Yogurt marinade", 13.0),
+        )
+        val weeks = weeks(kitchen = plan.kitchen(recipes = recipes))
 
         assertEquals(listOf(PrepUi.Marinate("Bulgogi", ref(3, DINNER))), weeks.day(2).prep)
         assertEquals(listOf(PrepUi.Marinate("Tandoori", ref(5, LUNCH))), weeks.day(4).prep)
@@ -182,11 +195,13 @@ class PlanWeekMappingTest {
 
     @Test
     fun `prep due before today shows today`() {
-        val recipe = recipe(20, "Bulgogi").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 48.0)
+        val base = recipe(20, "Bulgogi").copy(seasoning = Seasoning.MARINATED)
+        val marinade = recipe(30, "Soy-pear marinade").copy(type = RecipeType.MARINADE, marinateMinHours = 48.0)
         plan.meal(1, "Bulgogi", mainRecipeId = 20)
+        plan.seasoning(1, 30, "Soy-pear marinade")
         plan.cook(1, 1, LUNCH) // starts two days before: yesterday
 
-        val weeks = weeks(kitchen = plan.kitchen(recipes = listOf(recipe)))
+        val weeks = weeks(kitchen = plan.kitchen(recipes = listOf(base, marinade)))
 
         assertEquals(listOf(PrepUi.Marinate("Bulgogi", ref(1, LUNCH))), weeks.day(0).prep)
     }

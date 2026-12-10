@@ -24,7 +24,8 @@ data class KitchenState(
     val suggestions: List<ScoredRecipe>,
     /**
      * Every recipe by id, all types (spice rubs and marinades too, for their
-     * badges), matched at [portions].
+     * badges), matched at [portions]. A rubbed or marinated main or side is matched with the
+     * rub or marinade pre-selected for it ([RecipeMatch.seasoning]), or alone when none is offered.
      */
     val matches: Map<Long, RecipeMatch>,
 ) {

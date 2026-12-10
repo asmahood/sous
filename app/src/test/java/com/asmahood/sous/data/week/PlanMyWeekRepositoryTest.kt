@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.plan.ClashKind
 import com.asmahood.sous.engine.plan.LeftoverSlot
@@ -44,7 +45,7 @@ class PlanMyWeekRepositoryTest {
     private val repository by lazy {
         OfflinePlanMyWeekRepository(f.db, f.clock, f.settings, f.repository, Dispatchers.Default)
     }
-    private val plan by lazy { OfflinePlanRepository(f.db, f.clock, f.settings) }
+    private val plan by lazy { OfflinePlanRepository(f.db, f.clock, f.settings, f.repository) }
 
     private val wed get() = f.today
     private val thu get() = wed.plusDays(1)
@@ -347,6 +348,24 @@ class PlanMyWeekRepositoryTest {
         )
         assertEquals(5, entries.count { it.meal?.id == result.mealIds.getValue(fri) })
         assertEquals(AcceptResult.NoDraft, repository.accept())
+    }
+
+    @Test
+    fun `accepting pre-selects a rub for each rubbed main`() = runBlocking {
+        val chicken = f.db.planDao().getRecipes(listOf(f.garlicChicken)).single()
+        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED))
+        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.RUBBED }
+        val draft = buildWedFri()
+        if (draft.on(wed).main.recipe.id != f.garlicChicken) repository.swap(wed, f.garlicChicken)
+
+        val result = repository.accept() as AcceptResult.Accepted
+
+        val dishes = f.db.planDao().getDishes(result.mealIds.getValue(wed)).sortedBy { it.id }
+        assertEquals(
+            listOf(DishRole.MAIN to "Garlic chicken", DishRole.SEASONING to "Cajun rub"),
+            dishes.map { it.role to it.recipeName },
+        )
+        assertTrue(f.db.planDao().getDishes(result.mealIds.getValue(fri)).none { it.role == DishRole.SEASONING })
     }
 
     @Test

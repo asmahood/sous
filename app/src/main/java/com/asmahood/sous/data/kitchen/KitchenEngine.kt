@@ -6,6 +6,8 @@ import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.grocery.BuyOriginal
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.pairing.SeasoningPicker
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.scaling.RecipeScaler
 import com.asmahood.sous.engine.score.Scorer
@@ -30,6 +32,7 @@ internal object KitchenEngine {
         recipes = rows.recipes.map { it.toModel() },
         recipeIngredients = rows.recipeIngredients.map { it.toModel() },
         recipeCuisines = rows.recipeCuisines.map { it.toModel() },
+        recipeSuits = rows.recipeSuits.map { it.toModel() },
         meals = rows.meals.map { it.toModel() },
         mealDishes = rows.mealDishes.map { it.toModel() },
         planSlots = rows.planSlots.map { it.toModel() },
@@ -43,16 +46,23 @@ internal object KitchenEngine {
 
     /**
      * Simulates the plan, matches every recipe at today's dinner portions and
-     * scores the mains and sides for today's dinner. A planned meal's need in [buyOriginal] is
-     * never covered by a substitute.
+     * scores the mains and sides for today's dinner. A rubbed or marinated recipe is matched with
+     * the rub or marinade [SeasoningPicker.defaultPick] pre-selects (#29 AC6, #38 AC1), or alone
+     * when none is offered. A planned meal's need in [buyOriginal] is never covered by a substitute.
      */
     fun run(snapshot: KitchenSnapshot, buyOriginal: Set<BuyOriginal> = emptySet()): KitchenState {
         val simulation = PlanSimulator.simulate(snapshot, buyOriginal)
         val mealType = KitchenState.SUGGESTION_MEAL_TYPE
         val portions = snapshot.portionsFor(snapshot.today, mealType)
         val matches = snapshot.recipes.associate { recipe ->
-            val scaled = RecipeScaler.scale(recipe, snapshot.linesOf(recipe.id), portions)
-            recipe.id to Matcher.match(snapshot, simulation, scaled)
+            val paired = if (recipe.seasoning == Seasoning.NONE) {
+                null
+            } else {
+                SeasoningPicker.defaultPick(snapshot, simulation, recipe.id, portions)?.match
+            }
+            recipe.id to (
+                paired ?: Matcher.match(snapshot, simulation, RecipeScaler.scale(recipe, snapshot.linesOf(recipe.id), portions))
+                )
         }
         val suggested = snapshot.recipes.filter { it.type in SUGGESTED_TYPES }.map { matches.getValue(it.id) }
         return KitchenState(
