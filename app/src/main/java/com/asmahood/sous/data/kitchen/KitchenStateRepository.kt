@@ -1,10 +1,13 @@
 package com.asmahood.sous.data.kitchen
 
 import com.asmahood.sous.engine.match.RecipeMatch
+import com.asmahood.sous.engine.pairing.SeasoningOption
+import com.asmahood.sous.engine.pairing.SeasoningPicker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /**
  * The kitchen state, shared by every screen that shows availability, buckets
@@ -22,7 +25,8 @@ interface KitchenStateRepository {
      * no such recipe. For planned meal [forMealId] (the recipe opened from its
      * slot), what that meal has reserved counts as available. [chosen] maps a recipe line's id to
      * the substitution to use for it, or to null for the original (#30 AC3); a line not in it uses
-     * the meal's saved choice, else the best substitute in stock.
+     * the meal's saved choice, else the best substitute in stock. [seasoningId] is the rub or
+     * marinade matched with it, scaled to the same portions (#14 AC5); null for none.
      *
      * @throws IllegalArgumentException if [portions] is less than 1.
      */
@@ -31,7 +35,28 @@ interface KitchenStateRepository {
         portions: Int,
         forMealId: Long? = null,
         chosen: Map<Long, Long?> = emptyMap(),
+        seasoningId: Long? = null,
     ): Flow<RecipeMatch?>
+
+    /**
+     * The rubs or marinades offered for base [baseId] at [portions] ([SeasoningPicker.options]),
+     * best first, against the current state; emits again whenever the state changes.
+     */
+    fun observeSeasoningOptions(
+        baseId: Long,
+        portions: Int,
+        suitsOnly: Boolean,
+        forMealId: Long? = null,
+    ): Flow<List<SeasoningOption>> =
+        state.filterNotNull().map { SeasoningPicker.options(it.snapshot, it.simulation, baseId, portions, suitsOnly, forMealId) }
+
+    /**
+     * The id of the rub or marinade to pre-select for base [baseId] at [portions]
+     * ([SeasoningPicker.defaultPick], only those that suit its protein), against the current state;
+     * null when none is offered. Emits again whenever the state changes.
+     */
+    fun observeDefaultSeasoning(baseId: Long, portions: Int, forMealId: Long? = null): Flow<Long?> =
+        state.filterNotNull().map { SeasoningPicker.defaultPick(it.snapshot, it.simulation, baseId, portions, forMealId = forMealId)?.recipe?.id }
 
     /**
      * The kitchen computed now, from what is stored now, for work that runs without a screen (the

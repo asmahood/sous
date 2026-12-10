@@ -86,16 +86,20 @@ import androidx.lifecycle.withResumed
 import coil3.compose.SubcomposeAsyncImage
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.MatchedDish
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.cook.shortDayText
 import com.asmahood.sous.ui.history.usedSubstituteText
 import com.asmahood.sous.ui.plan.MealAdded
 import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.messageText
+import com.asmahood.sous.ui.plan.slotsText
+import com.asmahood.sous.ui.kitchen.label
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
 import java.io.File
@@ -121,9 +125,10 @@ fun RecipeDetailScreen(
     onOpenHistory: (Long) -> Unit = {},
     /**
      * Cooked it: the Mark as cooked review of recipe [Long] at the chosen portions [Int], starting
-     * with the substitutes chosen here off the plan (line id to substitution id, null the original).
+     * with the substitutes chosen here off the plan (line id to substitution id, null the original),
+     * and cooking the rub or marinade matched with it (its id, null for none) too.
      */
-    onCookedIt: (Long, Int, Map<Long, Long?>) -> Unit = { _, _, _ -> },
+    onCookedIt: (Long, Int, Map<Long, Long?>, Long?) -> Unit = { _, _, _, _ -> },
     /** Add to plan: the day and slot picker for recipe [Long]. */
     onAddToPlan: (Long) -> Unit = {},
     viewModel: RecipeDetailViewModel = hiltViewModel(),
@@ -136,6 +141,7 @@ fun RecipeDetailScreen(
     val resources = LocalResources.current
     // Worded in composition, where slot labels are.
     var planned by remember { mutableStateOf<MealAdded?>(null) }
+    var seasoningSet by remember { mutableStateOf<RecipeDetailEvent.SeasoningSet?>(null) }
     // Each delivered once, and not dropped if it arrives while the screen is still animating in.
     LaunchedEffect(state is RecipeDetailUiState.Gone) {
         if (state !is RecipeDetailUiState.Gone) return@LaunchedEffect
@@ -155,10 +161,12 @@ fun RecipeDetailScreen(
                         RecipeMenuAction.DELETE -> R.string.recipe_msg_delete_failed
                         RecipeMenuAction.ADD_TO_LIST -> R.string.grocery_add_failed
                         RecipeMenuAction.SUBSTITUTE -> R.string.recipe_substitute_failed
+                        RecipeMenuAction.SEASONING -> R.string.recipe_seasoning_failed
                     }
                     launch { snackbarHostState.showSnackbar(resources.getString(message)) }
                 }
                 is RecipeDetailEvent.Planned -> planned = event.added
+                is RecipeDetailEvent.SeasoningSet -> seasoningSet = event
             }
         }
     }
@@ -170,6 +178,14 @@ fun RecipeDetailScreen(
             // Cleared only once shown: clearing first would leave composition and cancel this effect.
             snackbarHostState.showSnackbar(text, withDismissAction = true)
             planned = null
+        }
+    }
+    seasoningSet?.let { event ->
+        if (today == null) return@let
+        val text = seasoningSetText(event, today)
+        LaunchedEffect(event) {
+            snackbarHostState.showSnackbar(text, withDismissAction = true)
+            seasoningSet = null
         }
     }
     GroceryAddSnackbarEffect(
@@ -195,6 +211,10 @@ fun RecipeDetailScreen(
             onAddLineToList = viewModel::onAddLineToList,
             onSwitchSubstitute = viewModel::onSwitchSubstitute,
             onUseSubstitute = viewModel::onUseSubstitute,
+            onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
+            onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
+            onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
+            onChooseSeasoning = viewModel::onChooseSeasoning,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -213,8 +233,8 @@ internal data class RecipeDetailActions(
     val onPortionsChange: (Int) -> Unit = {},
     /** "See all in History": History filtered to this recipe. */
     val onOpenHistory: (Long) -> Unit = {},
-    /** Cooked it: the review of this recipe at these portions. */
-    val onCookedIt: (Long, Int, Map<Long, Long?>) -> Unit = { _, _, _ -> },
+    /** Cooked it: the review of this recipe at these portions, with these substitutes and this rub or marinade. */
+    val onCookedIt: (Long, Int, Map<Long, Long?>, Long?) -> Unit = { _, _, _, _ -> },
     /** Add to plan: the day and slot picker for this recipe. */
     val onAddToPlan: (Long) -> Unit = {},
     /** An Almost recipe's Add missing to list. */
@@ -225,6 +245,13 @@ internal data class RecipeDetailActions(
     val onSwitchSubstitute: (Long, Long?) -> Unit = { _, _ -> },
     /** A line using the original by choice goes back to a substitute: the line's id. */
     val onUseSubstitute: (Long) -> Unit = {},
+    /** The seasoning slot's Change. */
+    val onOpenSeasoningPicker: () -> Unit = {},
+    val onDismissSeasoningPicker: () -> Unit = {},
+    /** The picker's suits-only switch. */
+    val onSuitsOnlyChange: (Boolean) -> Unit = {},
+    /** The picker's choice: a rub or marinade's id, null for None this time. */
+    val onChooseSeasoning: (Long?) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -246,7 +273,7 @@ internal fun RecipeDetailScreen(
         floatingActionButton = {
             if (loaded != null && !loaded.busy) {
                 // The content overload: the icon-and-text one hides its label from accessibility.
-                ExtendedFloatingActionButton(onClick = { actions.onCookedIt(loaded.recipe.id, loaded.portions, loaded.substitutes) }) {
+                ExtendedFloatingActionButton(onClick = { actions.onCookedIt(loaded.recipe.id, loaded.portions, loaded.substitutes, loaded.seasoningId) }) {
                     Icon(painterResource(R.drawable.ic_check), contentDescription = null)
                     Text(stringResource(R.string.recipe_action_cooked_it), modifier = Modifier.padding(start = 12.dp))
                 }
@@ -289,6 +316,14 @@ internal fun RecipeDetailScreen(
                 CircularProgressIndicator()
             }
             return@Scaffold
+        }
+        loaded.picker?.let { picker ->
+            SeasoningPickerSheet(
+                picker = picker,
+                onChoose = actions.onChooseSeasoning,
+                onSuitsOnlyChange = actions.onSuitsOnlyChange,
+                onDismiss = actions.onDismissSeasoningPicker,
+            )
         }
         RecipeDetailContent(loaded.recipe, loaded.portions, actions, Modifier.padding(innerPadding))
     }
@@ -404,18 +439,32 @@ private fun RecipeDetailContent(
                 onAddMissingToList = actions.onAddMissingToList,
             )
         }
+        recipe.seasoning?.let { slot ->
+            item(key = "seasoning") { SeasoningSlot(slot, onChange = actions.onOpenSeasoningPicker) }
+        }
         if (recipe.lastCooked != null || recipe.notes.isNotEmpty()) {
             item(key = "history") { History(recipe) }
         }
+        // Indexed in the whole list, as a line's add to list expects; the seasoning's lines follow the base's.
+        val indexed = recipe.lines.withIndex()
+        val (seasoningLines, baseLines) = indexed.partition { it.value.dish == MatchedDish.SEASONING }
         item(key = "ingredients") { SectionTitle(stringResource(R.string.recipe_detail_ingredients)) }
-        itemsIndexed(recipe.lines, key = { index, _ -> "line$index" }) { index, line ->
-            IngredientLine(
-                line,
-                recipe.today,
-                onAddToList = { actions.onAddLineToList(index) },
-                onSwitch = { switching = line.lineId },
-                onUseSubstitute = { actions.onUseSubstitute(line.lineId) },
-            )
+        val lineItem: LazyListScope.(IndexedValue<DetailLine>) -> Unit = { (index, line) ->
+            item(key = "line$index") {
+                IngredientLine(
+                    line,
+                    recipe.today,
+                    onAddToList = { actions.onAddLineToList(index) },
+                    onSwitch = { switching = line.lineId },
+                    onUseSubstitute = { actions.onUseSubstitute(line.lineId) },
+                )
+            }
+        }
+        baseLines.forEach { lineItem(it) }
+        val seasoningName = recipe.seasoning?.name
+        if (seasoningLines.isNotEmpty() && seasoningName != null) {
+            item(key = "seasoningIngredients") { SectionTitle(seasoningName) }
+            seasoningLines.forEach { lineItem(it) }
         }
         if (recipe.steps.isNotEmpty()) {
             item(key = "steps") { SectionTitle(stringResource(R.string.recipe_detail_steps)) }
@@ -705,6 +754,64 @@ private fun caveatText(caveat: CaveatView): String = when (caveat) {
         stringResource(R.string.recipe_detail_marinade, hours(caveat.minHours), hours(caveat.hoursLeft))
 }
 
+/**
+ * The seasoning slot (#14 AC3): "Rub: Smoky paprika" or "Marinade: None this time" with Change,
+ * then the made-ahead batch standing in for its ingredients (#14 AC6) and, for a marinade, how long
+ * to marinate it (#15 AC2).
+ */
+@Composable
+private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit) {
+    val rub = slot.kind != Seasoning.MARINATED
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(if (rub) R.string.recipe_seasoning_slot_rub else R.string.recipe_seasoning_slot_marinade),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        slot.name ?: stringResource(R.string.recipe_seasoning_none_this_time),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                val changeLabel = stringResource(if (rub) R.string.recipe_seasoning_change_rub else R.string.recipe_seasoning_change_marinade)
+                TextButton(onClick = onChange, modifier = Modifier.semantics { contentDescription = changeLabel }) {
+                    Text(stringResource(R.string.recipe_seasoning_change))
+                }
+            }
+            slot.madeAhead?.let { level ->
+                Text(
+                    stringResource(R.string.recipe_seasoning_made_ahead, stringResource(level.label)),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            slot.marinate?.let { marinate ->
+                Text(
+                    if (marinate.maxHours == null) {
+                        stringResource(R.string.recipe_seasoning_marinate_min, hours(marinate.minHours))
+                    } else {
+                        stringResource(R.string.recipe_seasoning_marinate_min_max, hours(marinate.minHours), hours(marinate.maxHours))
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+/** What changing a planned meal's seasoning did: the leftovers it cleared, or that it's too late to marinate. */
+@Composable
+private fun seasoningSetText(event: RecipeDetailEvent.SeasoningSet, today: LocalDate): String = listOfNotNull(
+    event.tooLateHours?.let { stringResource(R.string.recipe_seasoning_too_late, hours(it)) },
+    event.clearedSlots.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.recipe_seasoning_cleared, slotsText(it, today)) },
+).joinToString(" ")
+
 /** Hours to at most one decimal: "4", "2.5". */
 private fun hours(value: Double): String =
     BigDecimal.valueOf(value).setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
@@ -874,6 +981,14 @@ private fun statusOf(status: LineStatusView): Pair<String, Tone> = when (status)
     is LineStatusView.Present ->
         stringResource(if (status.toTaste) R.string.recipe_status_in_stock else R.string.recipe_status_have_some) to Tone.Good
     is LineStatusView.Substitute -> substituteText(status.option) to Tone.Good
+    is LineStatusView.MadeAhead -> {
+        val tone = when (status.level) {
+            Level.FULL -> Tone.Good
+            Level.LOW -> Tone.Warning
+            Level.OUT -> Tone.Bad
+        }
+        stringResource(R.string.recipe_status_made_ahead, stringResource(status.level.label)) to tone
+    }
 }
 
 /** "Use onion instead · 1 onion", or without the amounts when the line has none. */

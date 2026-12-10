@@ -1,11 +1,14 @@
 package com.asmahood.sous.ui.recipes
 
+import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.MatchedDish
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.plan.MealAdded
 import com.asmahood.sous.ui.history.UsedSubstituteView
 import java.time.LocalDate
@@ -36,6 +39,10 @@ sealed interface RecipeDetailUiState {
          * choices are saved to it.
          */
         val substitutes: Map<Long, Long?> = emptyMap(),
+        /** The rub or marinade matched with the recipe, which Cooked it cooks with it; null for none. */
+        val seasoningId: Long? = null,
+        /** The seasoning picker, while it's open. */
+        val picker: SeasoningPickerView? = null,
     ) : RecipeDetailUiState
 }
 
@@ -82,6 +89,50 @@ data class RecipeDetailView(
     val steps: List<String>,
     /** Today, for reading reservation days ("today", "Thu"). */
     val today: LocalDate,
+    /** The seasoning slot of a rubbed or marinated recipe (#14 AC3); null otherwise. */
+    val seasoning: SeasoningSlotView? = null,
+)
+
+/**
+ * A rubbed or marinated recipe's seasoning slot: the rub or marinade [name] chosen for it (null:
+ * "None this time"), the level of the [madeAhead] batch standing in for its ingredients, and how
+ * long to [marinate] a marinade. [protein] is the base's main protein, which the picker can filter by.
+ */
+data class SeasoningSlotView(
+    val kind: Seasoning,
+    val protein: Protein?,
+    val name: String?,
+    val madeAhead: Level? = null,
+    val marinate: MarinateView? = null,
+)
+
+/** "Marinate at least [minHours] h (no more than [maxHours] h) before cooking" (#15 AC2). */
+data class MarinateView(val minHours: Double, val maxHours: Double?)
+
+/**
+ * The seasoning picker (#14 AC2-AC4): rubs or marinades for a base seasoned as [kind], best first,
+ * only those that suit [protein] while [suitsOnly]; [selected] is the one chosen, null for "None
+ * this time".
+ */
+data class SeasoningPickerView(
+    val kind: Seasoning,
+    val protein: Protein?,
+    val suitsOnly: Boolean,
+    val options: List<SeasoningOptionView>,
+    val selected: Long?,
+)
+
+/**
+ * One rub or marinade in the picker: its pairing [rating] with the base (null: untried) and how the
+ * base and it stand together ([bucket], [missingCount]), or the level of its [madeAhead] batch.
+ */
+data class SeasoningOptionView(
+    val recipeId: Long,
+    val name: String,
+    val rating: Rating?,
+    val bucket: Bucket,
+    val missingCount: Int,
+    val madeAhead: Level? = null,
 )
 
 /** A tonight caveat ready to show. */
@@ -144,6 +195,8 @@ data class DetailLine(
      * stock ([SubstituteChoices.originalChosen]); null otherwise.
      */
     val substitute: SubstituteChoices? = null,
+    /** The base's line, or the seasoning's (listed in their own group). */
+    val dish: MatchedDish = MatchedDish.BASE,
 )
 
 /**
@@ -193,13 +246,16 @@ sealed interface LineStatusView {
 
     /** Covered by [option] in stock (#30 AC2): "Use onion instead · 1 onion". */
     data class Substitute(val option: SubstituteOptionView) : LineStatusView
+
+    /** A rub or marinade line covered by its made-ahead batch at [level] (#14 AC6). */
+    data class MadeAhead(val level: Level) : LineStatusView
 }
 
 /** [amount] reserved for the [mealType] planned on [date]. */
 data class ReservedView(val amount: String, val date: LocalDate, val mealType: MealType)
 
 /** The detail screen's actions that can fail in the database, for saying which one did. */
-enum class RecipeMenuAction { DUPLICATE, DELETE, ADD_TO_LIST, SUBSTITUTE }
+enum class RecipeMenuAction { DUPLICATE, DELETE, ADD_TO_LIST, SUBSTITUTE, SEASONING }
 
 /** One-off results of the detail screen's actions. */
 sealed interface RecipeDetailEvent {
@@ -211,4 +267,10 @@ sealed interface RecipeDetailEvent {
 
     /** Add to plan came back from Add meal having planned [added]; the screen says so. */
     data class Planned(val added: MealAdded) : RecipeDetailEvent
+
+    /**
+     * The planned meal's rub or marinade was changed: its leftovers no longer cover [clearedSlots],
+     * now empty, and/or it is already too late to marinate for [tooLateHours] (#15 AC5).
+     */
+    data class SeasoningSet(val clearedSlots: List<SlotRef>, val tooLateHours: Double?) : RecipeDetailEvent
 }

@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The daily digest tells you when to start a marinade ("Start Teriyaki marinade tonight for tomorrow's Salmon"), and the digest screen lists it with how long it marinates and a link to its recipe.
 - When you plan a rubbed or marinated meal, or accept one from Plan my week, Sous picks its rub or marinade for you: your best-rated pairing first, skipping the one you used last time. Its ingredients count toward the grocery list and what's reserved.
 - What can I make now matches rubbed and marinated mains together with their rub or marinade.
+- A rubbed or marinated recipe shows its rub or marinade, with Change to pick another or None this time. The picker shows how each pairing was rated and how ready you are with it, and lists only those that suit the recipe's protein until you turn that off. The rub's ingredients, scaled to your portions, are listed in their own group and count toward the recipe's readiness and Add missing to list. A made-ahead batch is used in their place when you have one, and a marinade says how long to marinate. For a planned meal the choice is saved to the meal, and Cooked it records the rub or marinade with the recipe.
 
 ### Fixed
 

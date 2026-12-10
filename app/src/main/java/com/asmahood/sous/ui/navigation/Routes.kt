@@ -55,12 +55,14 @@ import kotlinx.serialization.Serializable
  * recipe's servings, or the meal's portions, when null. One of [recipeId] and [mealId] is set.
  * [substitutes] are the substitutes chosen on an off-plan recipe's view, to start the review with,
  * as [com.asmahood.sous.ui.recipes.RecipeDetailViewModel.encodeChosen] pairs them.
+ * [seasoningId] is the rub or marinade chosen on the recipe's view, cooked with it (#14).
  */
 @Serializable data class MarkCooked(
     val recipeId: Long? = null,
     val portions: Int? = null,
     val mealId: Long? = null,
     val substitutes: LongArray? = null,
+    val seasoningId: Long? = null,
 )
 
 @Serializable data object AddItem
