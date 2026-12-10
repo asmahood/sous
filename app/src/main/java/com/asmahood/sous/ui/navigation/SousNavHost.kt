@@ -53,6 +53,8 @@ import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.grocery.PutAwayUndoEffect
 import com.asmahood.sous.ui.history.HistoryScreen
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
+import com.asmahood.sous.ui.ingredient.SubstitutionFormScreen
+import com.asmahood.sous.ui.ingredient.SubstitutionFormViewModel
 import com.asmahood.sous.ui.kitchen.AddItemScreen
 import com.asmahood.sous.ui.kitchen.AddItemViewModel
 import com.asmahood.sous.ui.kitchen.ItemDetailScreen
@@ -483,8 +485,32 @@ fun SousNavHost(
                     onFinished = { result -> navController.returnMealAdded(result) },
                 )
             }
-            composable<IngredientDetail> {
-                IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            composable<IngredientDetail> { entry ->
+                val ingredientId = entry.toRoute<IngredientDetail>().ingredientId
+                IngredientDetailScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onAddSubstitution = dropUnlessResumed { navController.navigate(SubstitutionForm(ingredientId)) },
+                    onEditSubstitution = { substitutionId ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(SubstitutionForm(ingredientId, substitutionId))
+                        }
+                    },
+                )
+            }
+            composable<SubstitutionForm> { entry ->
+                val viewModel: SubstitutionFormViewModel = hiltViewModel()
+                entry.NewIngredientResultEffect(viewModel::onNewIngredient)
+                SubstitutionFormScreen(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
+                    // Back to the ingredient's page, which lists the change.
+                    onDone = { navController.popBackStack() },
+                    onAddNewIngredient = { name ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(NewIngredient(name))
+                        }
+                    },
+                    viewModel = viewModel,
+                )
             }
             // Opened by the digest notification and the Today digest card; debug builds also by deep link.
             composable<Digest>(deepLinks = debugDeepLinks<Digest>(DIGEST_DEEP_LINK)) { entry ->

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Mark a main or side as rubbed or marinated, and give a marinade how long it needs: at least so many hours, and optionally no more than so many.
 - An ingredient's page lists its substitutions, with ratios and notes ("1 cup buttermilk = 1 cup milk + 1 tbsp lemon juice"). Delete one with undo, and bring back built-in ones you deleted.
+- Add your own ingredient substitutions, or edit any of them, from an ingredient's page: pick one or more ingredients with amounts, add a note such as "baking only", and say whether it works both ways.
 
 ### Fixed
 

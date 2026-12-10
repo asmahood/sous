@@ -88,6 +88,12 @@ import kotlinx.serialization.Serializable
 @Serializable data class IngredientDetail(val ingredientId: Long)
 
 /**
+ * Adds a substitution for [ingredientId] (the ingredient replaced), or with [substitutionId] edits
+ * that one as listed on [ingredientId]'s screen.
+ */
+@Serializable data class SubstitutionForm(val ingredientId: Long, val substitutionId: Long? = null)
+
+/**
  * Adds a custom ingredient, with [name] pre-filled (the text a picker searched for). Saving returns
  * the new ingredient's id to the calling screen; see `ui/navigation/NewIngredientNavigation.kt`.
  */
