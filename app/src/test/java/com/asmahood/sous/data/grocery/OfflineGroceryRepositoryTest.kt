@@ -359,7 +359,7 @@ class OfflineGroceryRepositoryTest {
         repository.setBuyOriginal(meal, i.salsa, buyOriginal = true)
         repository.setBuyOriginal(meal, i.salsa, buyOriginal = true)
         assertEquals(listOf(meal to i.salsa), dao.loadOverlays().buyOriginal.map { it.mealId to it.ingredientId })
-        // Without substitute covers (#30) it changes nothing on the list.
+        // With no substitute covering salsa it changes nothing on the list.
         assertEquals(setOf(i.cannedTomatoes, i.salsa), awaitList { it.toBuy().isNotEmpty() }.toBuyIds())
 
         repository.setBuyOriginal(meal, i.salsa, buyOriginal = false)
@@ -368,5 +368,52 @@ class OfflineGroceryRepositoryTest {
         repository.setBuyOriginal(meal, i.cannedTomatoes, buyOriginal = true)
         db.runInTransaction { db.openHelper.writableDatabase.execSQL("DELETE FROM meal WHERE id = $meal") }
         assertTrue(dao.loadOverlays().buyOriginal.isEmpty())
+    }
+
+    // ---- Substitute covers ----
+
+    /** Salsa can be swapped 1:1 for soy sauce, which is stocked (a level above Out). */
+    private suspend fun stockSoySauceForSalsa(hidden: Boolean = false): Long {
+        f.level(i.soySauce, Level.FULL)
+        return f.substitution(i.salsa, 1.0, "ml", KitchenFixture.Line(i.soySauce, 1.0, "ml"), hidden = hidden)
+    }
+
+    @Test
+    fun `adding a substitute in stock drops the covered need off the list without a refresh`() = runBlocking {
+        f.level(i.soySauce, Level.FULL)
+        val meal = planStew()
+        awaitList { it.toBuyIds() == setOf(i.cannedTomatoes, i.salsa) }
+
+        f.substitution(i.salsa, 1.0, "ml", KitchenFixture.Line(i.soySauce, 1.0, "ml"))
+        val covered = awaitList { it.toBuyIds() == setOf(i.cannedTomatoes) }
+        val substitution = covered.substitutions.single()
+        assertEquals(meal, substitution.mealId)
+        assertEquals(i.salsa, substitution.ingredient.id)
+        assertEquals(listOf(i.soySauce), substitution.substitutes.map { it.id })
+    }
+
+    @Test
+    fun `a hidden substitution covers nothing`() = runBlocking {
+        stockSoySauceForSalsa(hidden = true)
+        planStew()
+
+        val list = awaitList { it.toBuy().isNotEmpty() }
+        assertEquals(setOf(i.cannedTomatoes, i.salsa), list.toBuyIds())
+        assertTrue(list.substitutions.isEmpty())
+    }
+
+    @Test
+    fun `buying the original puts a covered need back on the list, and undoing it covers it again`() = runBlocking {
+        stockSoySauceForSalsa()
+        val meal = planStew()
+        awaitList { it.toBuyIds() == setOf(i.cannedTomatoes) }
+
+        repository.setBuyOriginal(meal, i.salsa, buyOriginal = true)
+        val bought = awaitList { it.toBuyIds() == setOf(i.cannedTomatoes, i.salsa) }
+        assertEquals(200.0, bought.row(i.salsa)!!.auto!!.amount!!, 1e-9)
+
+        repository.setBuyOriginal(meal, i.salsa, buyOriginal = false)
+        awaitList { it.toBuyIds() == setOf(i.cannedTomatoes) }
+        Unit
     }
 }

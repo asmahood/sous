@@ -3,6 +3,7 @@ package com.asmahood.sous.data.kitchen
 import com.asmahood.sous.data.db.entity.CuisineEntity
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.SlotKind
@@ -320,5 +321,49 @@ class KitchenStateRepositoryTest {
     @Test(expected = IllegalArgumentException::class)
     fun `observeMatch needs at least one portion`() {
         f.repository.observeMatch(f.garlicChicken, 0)
+    }
+
+    // ---- Substitutions ----
+
+    @Test
+    fun `load reads visible substitutions with their parts, the snapshot meals' choices and buy-original`() = runBlocking {
+        val i = f.inventory
+        val visible = f.substitution(i.salsa, 1.0, "ml", KitchenFixture.Line(i.soySauce, 1.0, "ml"))
+        f.substitution(i.salsa, 1.0, "ml", KitchenFixture.Line(i.oil, 1.0, "ml"), hidden = true)
+        val planned = f.meal(f.garlicChicken, MealStatus.PLANNED, f.today.plusDays(1))
+        val offPlan = f.meals.meal(MealStatus.PLANNED) // no cook slot: not a snapshot meal
+        f.db.runInTransaction {
+            val sql = f.db.openHelper.writableDatabase
+            for (meal in listOf(planned, offPlan)) {
+                sql.execSQL(
+                    "INSERT INTO meal_substitution (meal_id, recipe_ingredient_id, substitution_id) VALUES (?, ?, ?)",
+                    arrayOf<Any>(meal, f.garlicChickenChickenLine, visible),
+                )
+            }
+            sql.execSQL("INSERT INTO grocery_buy_original (meal_id, ingredient_id) VALUES (?, ?)", arrayOf<Any>(planned, i.salsa))
+        }
+
+        val rows = f.db.kitchenStateDao().load(f.today)
+
+        assertEquals(listOf(visible), rows.substitutions.map { it.id })
+        assertEquals(listOf(visible to i.soySauce), rows.substitutionParts.map { it.substitutionId to it.ingredientId })
+        assertEquals(listOf(planned), rows.mealSubstitutions.map { it.mealId })
+        assertEquals(listOf(planned to i.salsa), rows.buyOriginal.map { it.mealId to it.ingredientId })
+    }
+
+    @Test
+    fun `a substitute in stock covers a missing line, and the state follows substitution changes`() = runBlocking {
+        val i = f.inventory
+        f.level(i.soySauce, Level.FULL)
+        f.awaitState { it.matches.getValue(f.chickenStew).missingCount == 2 }
+
+        val id = f.substitution(i.salsa, 1.0, "ml", KitchenFixture.Line(i.soySauce, 1.0, "ml"))
+        val covered = f.awaitState { it.matches.getValue(f.chickenStew).missingCount == 1 }
+        val salsa = covered.matches.getValue(f.chickenStew).lines.single { it.line.source.ingredient.id == i.salsa }
+        assertEquals(id, (salsa.status as LineStatus.Substitute).option.substitution.id)
+
+        f.db.substitutionDao().setHidden(id, hidden = true)
+        f.awaitState { it.matches.getValue(f.chickenStew).missingCount == 2 }
+        Unit
     }
 }

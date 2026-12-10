@@ -48,7 +48,8 @@ import kotlinx.coroutines.withContext
  * read in one transaction) and the category order. Each change runs
  * [GroceryAutoItemBuilder] and [GroceryListAssembler] on [dispatcher]; a newer
  * change cancels a run still going. A failed run is logged and the last list
- * kept. Covers stay empty until substitute coverage ships (#30).
+ * kept. Substitute covers come from the kitchen state's plan simulation, which
+ * already honours the buy-original choices.
  *
  * After each list, the overlays it reports stale are cleared: a dismissal only
  * if it's still the one the list saw, a cart entry only if what it ticks is
@@ -106,7 +107,7 @@ class OfflineGroceryRepository @Inject constructor(
         val auto = GroceryAutoItemBuilder.build(
             kitchen = snapshot,
             simulation = inputs.kitchen.simulation,
-            covers = emptyList(),
+            covers = inputs.kitchen.simulation.covers,
             buyOriginal = overlays.buyOriginal.map { it.toModel() }.toSet(),
         )
         return GroceryListAssembler.assemble(

@@ -1,8 +1,11 @@
 package com.asmahood.sous.data.kitchen
 
+import androidx.room.withTransaction
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
+import com.asmahood.sous.data.db.entity.SubstitutionEntity
+import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
 import com.asmahood.sous.data.inventory.InventoryFixture
 import com.asmahood.sous.data.recipe.MealFixtures
 import com.asmahood.sous.data.settings.Settings
@@ -17,6 +20,7 @@ import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.Clock
 import java.time.Instant
@@ -172,6 +176,33 @@ class KitchenFixture(now: Instant = Instant.parse("2026-12-02T12:00:00Z")) {
             meals.slot(mealId, date)
             mealId
         }
+
+    /** A user substitution: [originalAmount] [originalUnit] of [ingredientId] = [parts], in one transaction. */
+    suspend fun substitution(
+        ingredientId: Long,
+        originalAmount: Double,
+        originalUnit: String,
+        vararg parts: Line,
+        hidden: Boolean = false,
+    ): Long = db.withTransaction {
+        val dao = db.substitutionDao()
+        val id = dao.insert(
+            SubstitutionEntity(
+                ingredientId = ingredientId,
+                originalAmount = originalAmount,
+                originalUnit = originalUnit,
+                twoWay = false,
+                note = null,
+                source = SubstitutionSource.USER,
+                seedKey = null,
+                hidden = hidden,
+            ),
+        )
+        dao.insertParts(
+            parts.map { SubstitutionPartEntity(substitutionId = id, ingredientId = it.ingredientId, amount = it.amount!!, unit = it.unit!!) },
+        )
+        id
+    }
 
     /** A slot with no meal (SKIP) that sets the portions of [type] on [date]. */
     fun portionsOverride(date: LocalDate, portions: Int, type: MealType = MealType.DINNER) = db.runInTransaction {
