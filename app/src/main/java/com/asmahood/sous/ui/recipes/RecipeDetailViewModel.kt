@@ -422,7 +422,7 @@ class RecipeDetailViewModel @Inject constructor(
 }
 
 private fun TonightCaveat.toView(): CaveatView = when (this) {
-    is TonightCaveat.Thaw -> CaveatView.Thaw(ingredients.map { it.name })
+    is TonightCaveat.Thaw -> CaveatView.Thaw(ingredients.map { it.name } + listOfNotNull(madeAhead?.name))
     is TonightCaveat.MarinadeWontFit -> CaveatView.MarinadeWontFit(marinateMinHours, hoursUntilDinner)
 }
 

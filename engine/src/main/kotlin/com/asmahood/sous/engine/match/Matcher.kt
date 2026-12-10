@@ -161,7 +161,7 @@ object Matcher {
             lines = lines,
             missing = missing,
             bucket = bucketOf(missing.size),
-            caveats = caveats(kitchen, lines, seasoning),
+            caveats = caveats(kitchen, lines, seasoning, madeAhead),
             seasoning = seasoning,
             madeAhead = madeAhead,
         )
@@ -260,7 +260,12 @@ object Matcher {
             )
         }
 
-    private fun caveats(kitchen: KitchenSnapshot, lines: List<LineMatch>, seasoning: ScaledRecipe?): List<TonightCaveat> {
+    private fun caveats(
+        kitchen: KitchenSnapshot,
+        lines: List<LineMatch>,
+        seasoning: ScaledRecipe?,
+        madeAhead: InventoryItem?,
+    ): List<TonightCaveat> {
         val caveats = mutableListOf<TonightCaveat>()
         val thaw = lines.filter { it.needsThaw }
             .flatMap { line ->
@@ -270,7 +275,8 @@ object Matcher {
                 }
             }
             .distinctBy { it.id }
-        if (thaw.isNotEmpty()) caveats += TonightCaveat.Thaw(thaw)
+        val frozenBatch = madeAhead?.takeIf { it.location == Location.FREEZER }
+        if (thaw.isNotEmpty() || frozenBatch != null) caveats += TonightCaveat.Thaw(thaw, frozenBatch)
         seasoning?.let { marinadeCaveat(kitchen, it) }?.let { caveats += it }
         return caveats
     }

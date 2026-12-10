@@ -25,7 +25,9 @@ import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
+import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
@@ -308,6 +310,19 @@ class TodayViewModelTest {
             listOf(CardCaveat.Thaw(listOf("chicken thighs", "peas")), CardCaveat.Marinade(4.0, 2.5)),
             loaded.section(Bucket.READY).cards.single().caveats,
         )
+    }
+
+    @Test
+    fun `a frozen made-ahead batch is named after the thaw caveat's ingredients`() = runWithState {
+        val rub = InventoryItem(
+            id = 9, kind = InventoryKind.PREPARED, recipeId = 20, name = "Cajun rub",
+            location = Location.FREEZER, level = Level.FULL, useBy = null, addedAt = Instant.EPOCH,
+        )
+        repository.state.value = kitchenState(
+            listOf(suggestion(chicken, caveats = listOf(TonightCaveat.Thaw(listOf(ingredient(1, "chicken thighs")), madeAhead = rub)))),
+        )
+
+        assertEquals(listOf(CardCaveat.Thaw(listOf("chicken thighs", "Cajun rub"))), loaded.section(Bucket.READY).cards.single().caveats)
     }
 
     @Test

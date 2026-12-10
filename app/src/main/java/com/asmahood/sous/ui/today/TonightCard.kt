@@ -4,6 +4,7 @@ import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.MadeAhead
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Ingredient
@@ -16,6 +17,7 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.ui.plan.SessionRef
 import com.asmahood.sous.ui.plan.mealName
+import com.asmahood.sous.ui.plan.thawNamesOf
 import com.asmahood.sous.ui.recipes.inSentence
 import java.time.LocalDate
 
@@ -33,7 +35,8 @@ sealed interface TonightCard {
     /**
      * Meal [mealId] is cooked here: [portions] in all, [eatsHere] when the slot overrides how many
      * are eaten here. [bucket] and [missing] (ingredient names, recipe order) are what stands
-     * between the kitchen and cooking it; [thaw] are ingredients the plan draws from the freezer.
+     * between the kitchen and cooking it; [thaw] are what the plan draws from the freezer:
+     * ingredients and made-ahead rubs or marinades.
      */
     data class Cook(
         override val slot: SlotRef,
@@ -92,9 +95,7 @@ private fun PlanEntry.toTonightCard(kitchen: KitchenState): TonightCard? {
                 eatsHere = slot.portions,
                 bucket = Matcher.bucketOf(missing.size),
                 missing = missing.map { it.name },
-                thaw = kitchen.simulation.frozenDrawsOf(mealId)
-                    .mapNotNull { kitchen.snapshot.ingredient(it.ingredientId)?.name }
-                    .distinct(),
+                thaw = kitchen.thawNamesOf(mealId),
                 substitutes = plannedSubstitutes(kitchen, mealId),
             )
         }
@@ -126,7 +127,8 @@ private fun openRecipeId(dishes: List<MealDish>): Long? =
  * shortfall leaves less than [Matcher.SLIGHTLY_SHORT_FRACTION] of what it needs, a staple that's
  * OUT (the plan never reserves staples), and a "to taste" or unconverted line with no stock left
  * for it, unless a substitute covers it (#30: covered lines count as present; a covered exact line
- * is no longer a shortfall). Required lines only; distinct, in dish then recipe order.
+ * is no longer a shortfall). Required lines only; distinct, in dish then recipe order. A rub or
+ * marinade with a made-ahead batch good on the meal's day ([MadeAhead]) misses nothing.
  */
 internal fun plannedMissing(kitchen: KitchenState, mealId: Long, dishes: List<MealDish>): List<Ingredient> {
     val snapshot = kitchen.snapshot
@@ -141,8 +143,11 @@ internal fun plannedMissing(kitchen: KitchenState, mealId: Long, dishes: List<Me
         .keys
     val reservedHere = simulation.reservationsFor(mealId).map { it.ingredientId }.toSet()
     val covered = simulation.coversOf(mealId).map { it.ingredientId }.toSet()
-    // Every dish, rubs and marinades too, as the plan reserves for them all.
+    val date = snapshot.cookSlotOf(mealId)?.date ?: snapshot.today
+    // Every dish, rubs and marinades too, as the plan reserves for them all; but not a rub or
+    // marinade with a made-ahead batch, which stands in for its lines as in the plan.
     return dishes.asSequence()
+        .filterNot { it.role == DishRole.SEASONING && it.recipeId?.let { id -> MadeAhead.batchFor(snapshot, id, date) } != null }
         .mapNotNull { it.recipeId }
         .flatMap { snapshot.linesOf(it).asSequence() }
         .filter { !it.optional }

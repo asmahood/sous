@@ -85,6 +85,14 @@ sealed interface DigestThaw {
         val sourceMealId: Long?,
         val portions: Double,
     ) : DigestThaw
+
+    /** Made-ahead batch [itemId] of rub or marinade [recipeId], standing in for its spices (#253). */
+    data class Prepared(
+        override val itemId: Long,
+        override val name: String,
+        override val forMeal: DigestMeal,
+        val recipeId: Long,
+    ) : DigestThaw
 }
 
 /**

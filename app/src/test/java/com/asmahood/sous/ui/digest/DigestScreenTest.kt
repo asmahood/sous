@@ -235,6 +235,19 @@ class DigestScreenTest {
     }
 
     @Test
+    fun `a made-ahead thaw row shows its badge and just the freezer`() {
+        val rub = salmon.copy(itemId = 30, name = "Cajun rub", amount = null, moveAmount = null, moveUnit = null, isPrepared = true)
+        show(DigestUiState.Loaded(today, thaw = listOf(rub)))
+
+        composeRule.onNodeWithText("Cajun rub").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.kitchen_made_ahead_badge)).assertIsDisplayed()
+        composeRule.onNodeWithText("Freezer").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.digest_action_thawed)).performClick()
+
+        assertEquals(listOf("thawed 30"), calls)
+    }
+
+    @Test
     fun `Thawed moves the item, and leftovers say their portions`() {
         show(DigestUiState.Loaded(today, thaw = listOf(salmon, salmon.copy(itemId = 10, name = "Chili", amount = null, portions = "2", moveUnit = null))))
 

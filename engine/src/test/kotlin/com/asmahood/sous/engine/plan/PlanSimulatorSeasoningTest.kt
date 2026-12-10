@@ -1,6 +1,7 @@
 package com.asmahood.sous.engine.plan
 
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.snapshot.FIXTURE_TODAY
 import com.asmahood.sous.engine.snapshot.KitchenBuilder.Part
@@ -94,5 +95,34 @@ class PlanSimulatorSeasoningTest {
             planned(chicken, on = today.plusDays(1), seasonings = listOf(rub))
         }
         PlanSimulator.simulate(k).covers.shouldBeEmpty()
+    }
+
+    // ---- Thaw (#253) ----
+
+    @Test
+    fun `a frozen made-ahead batch is reported to thaw`() {
+        val k = kitchen {
+            val cumin = ingredient("Cumin")
+            val chicken = recipe("Roast chicken")
+            val rub = recipe("Cajun rub", type = RecipeType.SPICE_RUB) { line(cumin, 8.0, "g") }
+            prepared(rub, location = Location.FREEZER)
+            planned(chicken, on = today.plusDays(1), seasonings = listOf(rub))
+        }
+        val sim = PlanSimulator.simulate(k)
+        sim.frozenMadeAheadOf(1) shouldBe listOf(FrozenMadeAhead(mealId = 1, batchId = 1, recipeId = 2))
+        sim.frozenDrawsOf(1).shouldBeEmpty()
+        sim.shortfalls.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a made-ahead batch out of the freezer isn't reported`() {
+        val k = kitchen {
+            val chicken = recipe("Roast chicken")
+            val rub = recipe("Cajun rub", type = RecipeType.SPICE_RUB)
+            prepared(rub, location = Location.FREEZER)
+            prepared(rub, location = Location.FRIDGE)
+            planned(chicken, on = today.plusDays(1), seasonings = listOf(rub))
+        }
+        PlanSimulator.simulate(k).frozenMadeAhead.shouldBeEmpty()
     }
 }
