@@ -106,7 +106,7 @@ data class CookedDish(
 /**
  * One cook of a recipe: the cooked meal [mealId] on [date], in its [mealType] slot (null when the
  * meal has no cook slot), for [portions], with the recipe's [rating] and the names of the meal's
- * other dishes it was [pairedWith], in dish order.
+ * other dishes it was [pairedWith], in dish order, and the [substitutions] its lines used, in line order.
  */
 data class RecipeCook(
     val mealId: Long,
@@ -115,13 +115,15 @@ data class RecipeCook(
     val portions: Int,
     val rating: Rating?,
     val pairedWith: List<String>,
+    val substitutions: List<CookSubstitution> = emptyList(),
 )
 
 /**
  * One cooked meal, for the History screen: [mealId] cooked on [date] in its [mealType] slot (null
  * when it has no cook slot) for [portions], with its [dishes], main first, then sides, then
  * seasonings, each in dish order. Dishes keep the name they were cooked under. [cookedAt] is when
- * it was marked cooked (null only for a meal that never recorded it).
+ * it was marked cooked (null only for a meal that never recorded it). [substitutions] are those its
+ * dishes used, in the order of [dishes], then line order.
  */
 data class CookSession(
     val mealId: Long,
@@ -130,6 +132,19 @@ data class CookSession(
     val mealType: MealType?,
     val portions: Int,
     val dishes: List<MealDish>,
+    val substitutions: List<CookSubstitution> = emptyList(),
+)
+
+/**
+ * A substitution a cook used (#46 AC1): recipe [recipeId]'s line [recipeIngredientId], whose
+ * ingredient [original] was replaced by [substitutes] ("Used onion for shallot", "Used milk + lemon
+ * juice for buttermilk"). Names are the ingredients' current names.
+ */
+data class CookSubstitution(
+    val recipeId: Long,
+    val recipeIngredientId: Long,
+    val original: String,
+    val substitutes: List<String>,
 )
 
 /**

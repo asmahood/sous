@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.shelflife.UseByStatus
+import com.asmahood.sous.engine.substitution.SubstituteChoice
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
@@ -476,23 +477,106 @@ class KitchenSnapshotTest {
     }
 
     @Test
-    fun `a meal's substitutions by recipe line, deleted ones left out`() {
+    fun `a meal's substitution choices by recipe line, with original kept and hidden or deleted picks left out`() {
         val k = kitchen {
             val shallot = ingredient("Shallot")
             val onion = ingredient("Onion")
+            val leek = ingredient("Leek")
             val sub = substitution(shallot, 1.0, "g", KitchenBuilder.Part(onion, 1.0, "g"))
+            val hidden = substitution(onion, 1.0, "g", KitchenBuilder.Part(leek, 1.0, "g"), hidden = true)
             lateinit var first: RecipeIngredient
             lateinit var second: RecipeIngredient
+            lateinit var third: RecipeIngredient
+            lateinit var fourth: RecipeIngredient
             val recipe = recipe("Salad") {
                 first = line(shallot, 30.0, "g")
                 second = line(onion, 30.0, "g")
+                third = line(onion, 10.0, "g")
+                fourth = line(shallot, 10.0, "g")
             }
             val meal = planned(recipe, on = today.plusDays(1))
             mealSubstitution(meal, first, sub)
             mealSubstitution(meal, second, null)
+            mealSubstitution(meal, third, hidden)
+            mealSubstitutionId(meal, fourth, 99)
         }
-        k.substitutionsOf(1) shouldBe mapOf(1L to 1L)
+        k.substitutionsOf(1) shouldBe mapOf(1L to 1L, 2L to null)
         k.substitutionsOf(2) shouldBe emptyMap()
+        k.substituteChoiceOf(1, 1) shouldBe SubstituteChoice.Pick(1)
+        k.substituteChoiceOf(1, 2) shouldBe SubstituteChoice.Original
+        k.substituteChoiceOf(1, 3) shouldBe SubstituteChoice.Auto
+        k.substituteChoiceOf(1, 4) shouldBe SubstituteChoice.Auto
+    }
+
+    @Test
+    fun `a cook's substitutions name the original and its substitutes, by dish then line`() {
+        var chiliId = 0L
+        var riceId = 0L
+        val k = kitchen {
+            val shallot = ingredient("Shallot")
+            val onion = ingredient("Onion")
+            val buttermilk = ingredient("Buttermilk")
+            val milk = ingredient("Milk")
+            val lemon = ingredient("Lemon juice")
+            val butter = ingredient("Butter")
+            val oil = ingredient("Oil")
+            val byOnion = substitution(shallot, 1.0, "g", KitchenBuilder.Part(onion, 1.0, "g"))
+            val byMilk = substitution(
+                buttermilk,
+                1.0,
+                "cup",
+                KitchenBuilder.Part(milk, 1.0, "cup"),
+                KitchenBuilder.Part(lemon, 1.0, "tbsp"),
+            )
+            // Two-way: oil for butter, used here the other way round.
+            val butterOil = substitution(butter, 1.0, "g", KitchenBuilder.Part(oil, 1.0, "g"), twoWay = true, hidden = true)
+            lateinit var shallotLine: RecipeIngredient
+            lateinit var buttermilkLine: RecipeIngredient
+            lateinit var oilLine: RecipeIngredient
+            val chili = recipe("Chili") {
+                buttermilkLine = line(buttermilk, 1.0, "cup")
+                shallotLine = line(shallot, 30.0, "g")
+            }
+            chiliId = chili.id
+            val rice = recipe("Rice", type = RecipeType.SIDE) { oilLine = line(oil, 10.0, "g") }
+            riceId = rice.id
+            val meal = cooked(chili, on = today.minusDays(1), sides = listOf(rice))
+            // Rows in another order than dish and line order.
+            mealSubstitution(meal, oilLine, butterOil)
+            mealSubstitution(meal, shallotLine, byOnion)
+            mealSubstitution(meal, buttermilkLine, byMilk)
+        }
+
+        val chili = listOf(
+            CookSubstitution(chiliId, 1, "Buttermilk", listOf("Milk", "Lemon juice")),
+            CookSubstitution(chiliId, 2, "Shallot", listOf("Onion")),
+        )
+        val rice = CookSubstitution(riceId, 3, "Oil", listOf("Butter"))
+        k.cookSessions.single().substitutions shouldBe chili + rice
+        k.cooksOf(chiliId).single().substitutions shouldBe chili
+        k.cooksOf(riceId).single().substitutions shouldBe listOf(rice)
+    }
+
+    @Test
+    fun `a cook's substitutions leave out deleted ones and ones that no longer replace their line`() {
+        val k = kitchen {
+            val shallot = ingredient("Shallot")
+            val onion = ingredient("Onion")
+            val leek = ingredient("Leek")
+            val byOnion = substitution(shallot, 1.0, "g", KitchenBuilder.Part(onion, 1.0, "g"))
+            lateinit var deletedLine: RecipeIngredient
+            lateinit var editedLine: RecipeIngredient
+            val soup = recipe("Soup") {
+                deletedLine = line(shallot, 30.0, "g")
+                // Was a shallot line when cooked; the recipe now says leek.
+                editedLine = line(leek, 30.0, "g")
+            }
+            val meal = cooked(soup, on = today.minusDays(1))
+            mealSubstitution(meal, deletedLine, substitution = null)
+            mealSubstitution(meal, editedLine, byOnion)
+        }
+        k.cookSessions.single().substitutions.shouldBeEmpty()
+        k.cooksOf(1).single().substitutions.shouldBeEmpty()
     }
 
     @Test

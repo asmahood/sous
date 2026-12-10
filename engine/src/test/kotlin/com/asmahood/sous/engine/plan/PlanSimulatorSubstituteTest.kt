@@ -188,11 +188,25 @@ class PlanSimulatorSubstituteTest {
     }
 
     @Test
-    fun `the meal's saved choice wins, and a deleted one falls back to the earliest use-by`() {
+    fun `the meal's saved choice wins`() {
         val chosen = PlanSimulator.simulate(twoSubstitutes(choose = 1))
         chosen.covers.single().substitutionId shouldBe 1
         chosen.reserved() shouldBe listOf(Triple(1L, 1L, 150.0))
-        PlanSimulator.simulate(twoSubstitutes(choose = 0)).covers.single().substitutionId shouldBe 2
+    }
+
+    @Test
+    fun `a meal that saved the original has no substitute and a shortfall`() {
+        val sim = PlanSimulator.simulate(twoSubstitutes(choose = 0))
+        sim.covers.shouldBeEmpty()
+        sim.reservations.shouldBeEmpty()
+        sim.shortfalls.single().ingredientId shouldBe 1
+    }
+
+    @Test
+    fun `a pick of a hidden substitution falls back to the earliest use-by`() {
+        val k = twoSubstitutes(choose = 2)
+        val hidden = k.copy(substitutions = k.substitutions.map { if (it.id == 2L) it.copy(hidden = true) else it })
+        PlanSimulator.simulate(hidden).covers.single().substitutionId shouldBe 1
     }
 
     @Test

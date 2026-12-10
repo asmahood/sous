@@ -19,6 +19,7 @@ import com.asmahood.sous.engine.model.RecipeSuits
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.Substitution
 import com.asmahood.sous.engine.model.SubstitutionPart
+import com.asmahood.sous.engine.substitution.SubstituteChoice
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import java.time.Instant
 import java.time.LocalDate
@@ -88,8 +89,11 @@ data class KitchenSnapshot(
 
     // ---- Substitutions ----
 
+    private val partsBySubstitution: Map<Long, List<SubstitutionPart>> by lazy {
+        substitutionParts.sortedBy { it.id }.groupBy { it.substitutionId }
+    }
+
     private val substitutesByIngredient: Map<Long, List<SubstituteOption>> by lazy {
-        val partsBySubstitution = substitutionParts.sortedBy { it.id }.groupBy { it.substitutionId }
         val visible = substitutions.filter { !it.hidden && ingredient(it.ingredientId) != null }.sortedBy { it.id }
         val forward = visible.mapNotNull { substitution ->
             val parts = partsBySubstitution[substitution.id].orEmpty()
@@ -129,10 +133,13 @@ data class KitchenSnapshot(
             .mapValues { (_, options) -> options.sortedWith(compareBy({ it.substitution.id }, { it.reversed })) }
     }
 
-    private val substitutionsByMeal: Map<Long, Map<Long, Long>> by lazy {
-        mealSubstitutions.filter { it.substitutionId != null }
+    private val substitutionsById: Map<Long, Substitution> by lazy { substitutions.associateBy { it.id } }
+
+    private val substitutionsByMeal: Map<Long, Map<Long, Long?>> by lazy {
+        mealSubstitutions
+            .filter { row -> row.substitutionId == null || substitutionsById[row.substitutionId]?.hidden == false }
             .groupBy { it.mealId }
-            .mapValues { (_, rows) -> rows.associate { it.recipeIngredientId to it.substitutionId!! } }
+            .mapValues { (_, rows) -> rows.associate { it.recipeIngredientId to it.substitutionId } }
     }
 
     /**
@@ -142,8 +149,19 @@ data class KitchenSnapshot(
      */
     fun substitutesFor(ingredientId: Long): List<SubstituteOption> = substitutesByIngredient[ingredientId].orEmpty()
 
-    /** The meal's chosen substitution per recipe line (recipe ingredient id); deleted ones are left out. */
-    fun substitutionsOf(mealId: Long): Map<Long, Long> = substitutionsByMeal[mealId].orEmpty()
+    /**
+     * The meal's saved substitution choice per recipe line (recipe ingredient id): a substitution
+     * id, or null for "use the original". Picks of a hidden or unknown substitution are left out,
+     * so those lines fall back to the in-stock default; a cooked meal's are what it used.
+     */
+    fun substitutionsOf(mealId: Long): Map<Long, Long?> = substitutionsByMeal[mealId].orEmpty()
+
+    /** The meal's saved choice for recipe line [recipeIngredientId], as [substitutionsOf] has it. */
+    fun substituteChoiceOf(mealId: Long, recipeIngredientId: Long): SubstituteChoice {
+        val choices = substitutionsOf(mealId)
+        if (recipeIngredientId !in choices) return SubstituteChoice.Auto
+        return choices[recipeIngredientId]?.let { SubstituteChoice.Pick(it) } ?: SubstituteChoice.Original
+    }
 
     // ---- Recipes ----
 
@@ -261,6 +279,7 @@ data class KitchenSnapshot(
                         portions = meal.portions,
                         rating = own.rating,
                         pairedWith = others.filter { it.recipeId != dish.recipeId }.map { it.recipeName },
+                        substitutions = cookSubstitutionsOf(meal.id).filter { it.recipeId == dish.recipeId },
                     )
                 }
             }
@@ -289,6 +308,7 @@ data class KitchenSnapshot(
                     mealType = cookSlotOf(meal.id)?.mealType,
                     portions = meal.portions,
                     dishes = dishesOf(meal.id).sortedBy { it.role.ordinal },
+                    substitutions = cookSubstitutionsOf(meal.id),
                 )
             }
             .toList()
@@ -313,6 +333,41 @@ data class KitchenSnapshot(
      * base was never cooked as a main.
      */
     fun pairingsOf(baseId: Long): List<BasePairing> = pairingsByBase[baseId].orEmpty()
+
+    /**
+     * Each cooked meal's substitutions, by dish (main, then sides, then seasonings, each in dish
+     * order) then line position. Left out: rows of a deleted substitution, of unknown ingredients,
+     * or that no longer replace their line's ingredient (the recipe was edited since).
+     */
+    private val cookSubstitutionsByMeal: Map<Long, List<CookSubstitution>> by lazy {
+        mealSubstitutions.filter { it.substitutionId != null }
+            .groupBy { it.mealId }
+            .mapValues { (mealId, rows) ->
+                val used = rows.associate { it.recipeIngredientId to it.substitutionId!! }
+                dishesOf(mealId).sortedBy { it.role.ordinal }.mapNotNull { it.recipeId }.distinct()
+                    .flatMap { recipeId ->
+                        linesOf(recipeId).mapNotNull { line ->
+                            used[line.line.id]?.let { cookSubstitution(recipeId, line, it) }
+                        }
+                    }
+            }
+    }
+
+    private fun cookSubstitution(recipeId: Long, line: RecipeLine, substitutionId: Long): CookSubstitution? {
+        val substitution = substitutionsById[substitutionId] ?: return null
+        val parts = partsBySubstitution[substitutionId].orEmpty()
+        val replacing = line.ingredient.id
+        val substituteIds = when {
+            substitution.ingredientId == replacing -> parts.map { it.ingredientId }
+            substitution.twoWay && parts.singleOrNull()?.ingredientId == replacing -> listOf(substitution.ingredientId)
+            else -> return null
+        }
+        if (substituteIds.isEmpty()) return null
+        val substitutes = substituteIds.map { ingredient(it)?.name ?: return null }
+        return CookSubstitution(recipeId, line.line.id, line.ingredient.name, substitutes)
+    }
+
+    private fun cookSubstitutionsOf(mealId: Long): List<CookSubstitution> = cookSubstitutionsByMeal[mealId].orEmpty()
 
     private fun cookedDish(dish: MealDish, date: LocalDate): CookedDish {
         val recipe = dish.recipeId?.let { recipe(it) }

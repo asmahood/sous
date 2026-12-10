@@ -8,7 +8,9 @@ import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.RecipeIngredient
+import com.asmahood.sous.engine.model.Substitution
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.FIXTURE_TODAY
 import com.asmahood.sous.engine.snapshot.KitchenBuilder
@@ -278,17 +280,37 @@ class SubstituteMatchingTest {
         match(k).substitute().option.substitution.id shouldBe 2
     }
 
+    private fun savedChoice(save: KitchenBuilder.(Meal, RecipeIngredient, Substitution) -> Unit): KitchenSnapshot = kitchen {
+        val a = alliums()
+        stock(a.onion, 200.0)
+        val byOnion = substitution(a.shallot, 1.0, "each", KitchenBuilder.Part(a.onion, 0.5, "each"))
+        lateinit var shallotLine: RecipeIngredient
+        val recipe = recipe("Vinaigrette") { shallotLine = line(a.shallot, 2.0, "each") }
+        save(planned(recipe, on = today.plusDays(1)), shallotLine, byOnion)
+    }
+
     @Test
-    fun `a meal's choice of a since-deleted substitution falls back to the best one`() {
-        val k = kitchen {
+    fun `a meal's saved original keeps the line missing`() {
+        val k = savedChoice { meal, line, _ -> mealSubstitution(meal, line, substitution = null) }
+        match(k, forMealId = 1).lines.single().status shouldBe LineStatus.Missing
+        match(k, forMealId = 1, chosen = mapOf(1L to 1L)).substitute().option.substitution.id shouldBe 1
+    }
+
+    @Test
+    fun `a meal's pick of a deleted or hidden substitution falls back to the best one`() {
+        val deleted = savedChoice { meal, line, _ -> mealSubstitutionId(meal, line, 99) }
+        match(deleted, forMealId = 1).substitute().option.substitution.id shouldBe 1
+        val leek = kitchen {
             val a = alliums()
             stock(a.onion, 200.0)
+            stock(a.leek, 200.0)
             substitution(a.shallot, 1.0, "each", KitchenBuilder.Part(a.onion, 0.5, "each"))
+            val byLeek = substitution(a.shallot, 1.0, "each", KitchenBuilder.Part(a.leek, 0.5, "each"), hidden = true)
             lateinit var shallotLine: RecipeIngredient
             val recipe = recipe("Vinaigrette") { shallotLine = line(a.shallot, 2.0, "each") }
-            mealSubstitution(planned(recipe, on = today.plusDays(1)), shallotLine, substitution = null)
+            mealSubstitution(planned(recipe, on = today.plusDays(1)), shallotLine, byLeek)
         }
-        match(k, forMealId = 1).substitute().option.substitution.id shouldBe 1
+        match(leek, forMealId = 1).substitute().option.substitution.id shouldBe 1
     }
 
     @Test
