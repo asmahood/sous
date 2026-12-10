@@ -4,7 +4,7 @@
     <string name="setup_step">Step %1$d of %2$d</string>
     <string name="setup_action_next">Next</string>
     <string name="setup_action_skip_setup">Skip setup</string>
-    <string name="setup_skip_setup_hint">Anything you skip keeps its default. You can change it in Settings.</string>
+    <string name="setup_skip_setup_hint">You can change these any time in Settings.</string>
     <string name="setup_portions_body">How many people do you usually cook dinner for? Recipes and suggestions start from this.</string>
     <string name="setup_digest_title">Daily digest</string>
     <string name="setup_digest_body">Once a day, a short heads-up: tonight’s dinner, what to use soon and what to thaw.</string>
