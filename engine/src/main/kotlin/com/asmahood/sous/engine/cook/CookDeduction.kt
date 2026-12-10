@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.shelflife.OpenedEstimate
+import com.asmahood.sous.engine.snapshot.SubstituteOption
 import java.time.LocalDate
 
 /*
@@ -31,11 +32,18 @@ data class CookEdits(
     /**
      * The amount actually used, in the ingredient's base unit, replacing the
      * recipe's. Only lines with a base amount deduct, so edits on "to taste",
-     * unconverted and staple lines are ignored.
+     * unconverted and staple lines are ignored. On a substituted line the
+     * amount is its first exact part's, and its other parts scale with it.
      */
     val amounts: Map<Long, Double> = emptyMap(),
     /** Optional lines the user says they used: these deduct. */
     val usedOptional: Set<Long> = emptySet(),
+    /**
+     * The substitution to use per line, overriding the meal's saved choice:
+     * null means the original ingredient. A line not in it uses the meal's
+     * choice, else the in-stock substitute with the earliest use-by (#30).
+     */
+    val substitutions: Map<Long, Long?> = emptyMap(),
 ) {
     init {
         require(amounts.values.all { it.isFinite() && it >= 0 }) { "edited amounts must not be negative: $amounts" }
@@ -78,7 +86,12 @@ data class Allocation(
     val expired: Boolean get() = source == AllocationSource.Expired
 }
 
-/** One exact-tracked line with a base amount, and the batches it takes from. */
+/**
+ * One exact-tracked line with a base amount, and the batches it takes from. A
+ * line covered by a [substitute] gives one of these per exact part of the
+ * substitute, all with the line's [scaled] line: [ingredient], [baseUnit] and
+ * the amounts are then the part's.
+ */
 data class DeductionLine(
     val dish: CookDish,
     /** The line at the dish's portions: its source line, display text and unit. */
@@ -99,13 +112,18 @@ data class DeductionLine(
     val allocations: List<Allocation>,
     /** What no stock covers: inventory goes to zero, never negative. */
     val short: Double,
+    /** The substitute used instead of the line's own ingredient; null for the original. */
+    val substitute: SubstituteOption? = null,
 ) {
     val recipeLineId: Long get() = scaled.source.line.id
 
     val allocated: Double get() = allocations.sumOf { it.amount }
 }
 
-/** A level-tracked staple the dishes use, listed once with its current level. */
+/**
+ * A level-tracked staple the dishes use, listed once with its current level:
+ * an ingredient of a line, or a part of a line's substitute.
+ */
 data class StapleLine(
     val ingredient: Ingredient,
     /** The recipe lines that use it. */
@@ -131,6 +149,8 @@ data class SkippedLine(
     val dish: CookDish,
     val scaled: ScaledLine,
     val reason: SkipReason,
+    /** The substitute used instead of the line's own ingredient: its exact parts aren't deducted either. */
+    val substitute: SubstituteOption? = null,
 ) {
     val optional: Boolean get() = scaled.source.optional
 }
@@ -163,6 +183,12 @@ data class DeductionPlan(
     val notDeducted: List<SkippedLine>,
     /** Per batch, in the order first drawn. */
     val batches: List<BatchDeduction>,
+    /**
+     * The substitution used per recipe line id, for every substituted line the
+     * cook uses: all but unused optional lines that have parts to deduct
+     * (those are in [optionalLines]).
+     */
+    val substitutions: Map<Long, Long> = emptyMap(),
 ) {
     /** Any line comes up short. */
     val hasShortfall: Boolean get() = lines.any { it.short > 0 }

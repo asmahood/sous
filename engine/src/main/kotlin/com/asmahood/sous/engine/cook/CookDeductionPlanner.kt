@@ -1,5 +1,9 @@
 package com.asmahood.sous.engine.cook
 
+import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.match.Matcher
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
@@ -12,6 +16,7 @@ import com.asmahood.sous.engine.shelflife.OpenedEstimate
 import com.asmahood.sous.engine.shelflife.ShelfLife
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.LineAmount
+import com.asmahood.sous.engine.snapshot.SubstituteOption
 import java.time.LocalDate
 
 /**
@@ -33,7 +38,15 @@ import java.time.LocalDate
  * shortfall. A batch left partly used whose ingredient has an after-opening
  * shelf life, and that isn't opened yet, is marked Opened.
  *
- * Level-tracked staples are listed with their level, never deducted. Optional
+ * A line the [Matcher] covers with a substitute ([LineStatus.Substitute], #30)
+ * deducts the substitute instead of its own ingredient: each exact part at its
+ * converted amount, rescaled to the line's exact amount like any line, from its
+ * own ingredient's pool. Substitute parts draw after the recipes' own lines, as
+ * in matching. The Matcher picks the substitute as the recipe view shows it:
+ * [CookEdits.substitutions], else the meal's saved choice, else the in-stock
+ * one with the earliest use-by.
+ *
+ * Level-tracked staples (and substitute parts) are listed with their level, never deducted. Optional
  * lines deduct only when the user says they used them; until then they carry
  * would-be deductions. "To taste" and unconverted lines don't deduct.
  *
@@ -56,10 +69,12 @@ object CookDeductionPlanner {
         simulation: PlanSimulation = PlanSimulator.simulate(kitchen),
         edits: CookEdits = CookEdits.NONE,
     ): DeductionPlan {
-        val lines = classify(kitchen, dishes, edits)
+        val lines = classify(kitchen, simulation, dishes, mealId, edits)
         val pools = Pools(kitchen, simulation, mealId)
-        val used = (lines.required + lines.usedOptional).map { pools.draw(it, commit = true) }
-        val wouldBe = lines.unusedOptional.map { pools.draw(it, commit = false) }
+        val drawn = HashMap<Pending, DeductionLine>()
+        lines.pending.sortedBy { it.drawRank }.forEach { drawn[it] = pools.draw(it, commit = it.used) }
+        val used = lines.pending.filter { it.used && !it.optional } + lines.pending.filter { it.used && it.optional }
+        val wouldBe = lines.pending.filter { !it.used }
         val batches = pools.deductions()
         val opening = batches.filter { it.opened != null }.map { it.batch.id }.toSet()
         fun flagOpened(line: DeductionLine) =
@@ -67,11 +82,12 @@ object CookDeductionPlanner {
         return DeductionPlan(
             dishes = dishes,
             mealId = mealId,
-            lines = used.map(::flagOpened),
-            optionalLines = wouldBe.map(::flagOpened),
+            lines = used.map { flagOpened(drawn.getValue(it)) },
+            optionalLines = wouldBe.map { flagOpened(drawn.getValue(it)) },
             staples = lines.staples,
             notDeducted = lines.skipped,
             batches = batches,
+            substitutions = lines.substitutions,
         )
     }
 
@@ -92,77 +108,157 @@ object CookDeductionPlanner {
         return plan(kitchen, dishes, mealId, simulation, edits)
     }
 
-    /** An exact line with a base amount, waiting to draw. */
+    /**
+     * An exact line with a base amount, or one exact part of its [substitute],
+     * waiting to draw. Compared by identity.
+     */
     private class Pending(
         val dish: CookDish,
         val scaled: ScaledLine,
+        val ingredient: Ingredient,
+        val baseUnit: BaseUnit,
         val recipeAmount: Double,
         val needed: Double,
         val edited: Boolean,
         val used: Boolean,
-    )
+        val substitute: SubstituteOption? = null,
+    ) {
+        val optional: Boolean get() = scaled.source.optional
+
+        /**
+         * Drawing order: required lines, then used optional ones, then the
+         * substitute parts of each; unused optional lines last.
+         */
+        val drawRank: Int get() = when {
+            !used -> if (substitute == null) 4 else 5
+            substitute == null -> if (optional) 1 else 0
+            else -> if (optional) 3 else 2
+        }
+    }
+
+    /** A staple used by recipe lines, gathered across dishes. */
+    private class StapleUse(val ingredient: Ingredient) {
+        val lineIds = mutableListOf<Long>()
+        var optional = true
+    }
 
     private class ClassifiedLines(
-        val required: List<Pending>,
-        val usedOptional: List<Pending>,
-        val unusedOptional: List<Pending>,
+        /** In dish then recipe line order. */
+        val pending: List<Pending>,
         val staples: List<StapleLine>,
         val skipped: List<SkippedLine>,
+        val substitutions: Map<Long, Long>,
     )
 
-    private fun classify(kitchen: KitchenSnapshot, dishes: List<CookDish>, edits: CookEdits): ClassifiedLines {
-        val required = mutableListOf<Pending>()
-        val usedOptional = mutableListOf<Pending>()
-        val unusedOptional = mutableListOf<Pending>()
-        val staples = linkedMapOf<Long, MutableList<ScaledLine>>()
+    private fun classify(
+        kitchen: KitchenSnapshot,
+        simulation: PlanSimulation,
+        dishes: List<CookDish>,
+        mealId: Long?,
+        edits: CookEdits,
+    ): ClassifiedLines {
+        val pending = mutableListOf<Pending>()
+        val staples = linkedMapOf<Long, StapleUse>()
         val skipped = mutableListOf<SkippedLine>()
+        val substitutions = linkedMapOf<Long, Long>()
+        fun staple(ingredient: Ingredient, line: ScaledLine) {
+            val use = staples.getOrPut(ingredient.id) { StapleUse(ingredient) }
+            use.lineIds += line.source.line.id
+            use.optional = use.optional && line.source.optional
+        }
         for (dish in dishes) {
             val recipe = RecipeScaler.scale(kitchen, dish.recipeId, dish.portions) ?: continue
-            for (scaled in recipe.lines) {
+            val match = Matcher.match(kitchen, simulation, recipe, forMealId = mealId, chosen = edits.substitutions)
+            for ((index, scaled) in recipe.lines.withIndex()) {
                 val source = scaled.source
+                val id = source.line.id
+                val used = !source.optional || id in edits.usedOptional
+                val substitute = match.lines[index].status as? LineStatus.Substitute
+                if (substitute != null) {
+                    val parts = substitutePending(dish, scaled, substitute, used, edits)
+                    pending += parts
+                    substitute.parts.filter { it.level != null }.forEach { staple(it.ingredient, scaled) }
+                    val exactWithoutAmount = substitute.parts.any { it.level == null && it.amount == null }
+                    if (exactWithoutAmount) {
+                        val reason = (scaled.exactBase as? LineAmount.Unconverted)
+                            ?.let { SkipReason.Unconverted(it.unit) } ?: SkipReason.ToTaste
+                        skipped += SkippedLine(dish, scaled, reason, substitute.option)
+                    }
+                    if (used || parts.isEmpty()) substitutions[id] = substitute.option.substitution.id
+                    continue
+                }
                 if (source.ingredient.trackingMode == TrackingMode.LEVEL) {
-                    staples.getOrPut(source.ingredient.id) { mutableListOf() } += scaled
+                    staple(source.ingredient, scaled)
                     continue
                 }
                 when (val amount = scaled.exactBase) {
                     LineAmount.ToTaste -> skipped += SkippedLine(dish, scaled, SkipReason.ToTaste)
                     is LineAmount.Unconverted -> skipped += SkippedLine(dish, scaled, SkipReason.Unconverted(amount.unit))
-                    is LineAmount.Base -> {
-                        val id = source.line.id
-                        val used = !source.optional || id in edits.usedOptional
-                        val pending = Pending(
-                            dish = dish,
-                            scaled = scaled,
-                            recipeAmount = amount.amount,
-                            needed = edits.amounts[id] ?: amount.amount,
-                            edited = id in edits.amounts,
-                            used = used,
-                        )
-                        when {
-                            !source.optional -> required += pending
-                            used -> usedOptional += pending
-                            else -> unusedOptional += pending
-                        }
-                    }
+                    is LineAmount.Base -> pending += Pending(
+                        dish = dish,
+                        scaled = scaled,
+                        ingredient = source.ingredient,
+                        baseUnit = amount.baseUnit,
+                        recipeAmount = amount.amount,
+                        needed = edits.amounts[id] ?: amount.amount,
+                        edited = id in edits.amounts,
+                        used = used,
+                    )
                 }
             }
         }
         return ClassifiedLines(
-            required = required,
-            usedOptional = usedOptional,
-            unusedOptional = unusedOptional,
+            pending = pending,
             staples = staples.values.map { stapleLine(kitchen, it) },
             skipped = skipped,
+            substitutions = substitutions,
         )
     }
 
-    private fun stapleLine(kitchen: KitchenSnapshot, lines: List<ScaledLine>): StapleLine {
-        val ingredient = lines.first().source.ingredient
+    /**
+     * The exact parts with an amount of [substitute], which covers [scaled]. The
+     * Matcher scales parts to the line's shown amount; they deduct at its exact
+     * amount. An amount edit is the first part's; the others keep their ratio.
+     */
+    private fun substitutePending(
+        dish: CookDish,
+        scaled: ScaledLine,
+        substitute: LineStatus.Substitute,
+        used: Boolean,
+        edits: CookEdits,
+    ): List<Pending> {
+        val parts = substitute.parts.filter { it.level == null && it.amount != null }
+        if (parts.isEmpty()) return emptyList()
+        val shown = (scaled.base as? LineAmount.Base)?.amount
+        val exact = (scaled.exactBase as? LineAmount.Base)?.amount
+        val exactFactor = if (shown != null && exact != null && shown > EPSILON) exact / shown else 1.0
+        val id = scaled.source.line.id
+        val first = parts.first().amount!! * exactFactor
+        val edit = edits.amounts[id]
+        val editFactor = if (edit != null && first > EPSILON) edit / first else 1.0
+        return parts.map { part ->
+            val recipeAmount = part.amount!! * exactFactor
+            Pending(
+                dish = dish,
+                scaled = scaled,
+                ingredient = part.ingredient,
+                baseUnit = part.baseUnit!!,
+                recipeAmount = recipeAmount,
+                needed = recipeAmount * editFactor,
+                edited = edit != null,
+                used = used,
+                substitute = substitute.option,
+            )
+        }
+    }
+
+    private fun stapleLine(kitchen: KitchenSnapshot, use: StapleUse): StapleLine {
+        val ingredient = use.ingredient
         val batches = kitchen.batchesOf(ingredient.id).filter { it.level != null }.sortedBy { it.id }
         return StapleLine(
             ingredient = ingredient,
-            recipeLineIds = lines.map { it.source.line.id },
-            optional = lines.all { it.source.optional },
+            recipeLineIds = use.lineIds,
+            optional = use.optional,
             level = batches.mapNotNull { it.level }.minByOrNull { it.ordinal },
             batches = batches,
         )
@@ -187,7 +283,7 @@ object CookDeductionPlanner {
          * they are what the line would take, and the pool is left unchanged.
          */
         fun draw(pending: Pending, commit: Boolean): DeductionLine {
-            val ingredient = pending.scaled.source.ingredient
+            val ingredient = pending.ingredient
             val pool = slicesOf(ingredient.id)
             val slices = if (commit) pool else pool.map { Slice(it.batch, it.source, it.left) }
             val drawnNow = if (commit) drawn else LinkedHashMap(drawn)
@@ -213,14 +309,15 @@ object CookDeductionPlanner {
                 dish = pending.dish,
                 scaled = pending.scaled,
                 ingredient = ingredient,
-                baseUnit = (pending.scaled.exactBase as LineAmount.Base).baseUnit,
+                baseUnit = pending.baseUnit,
                 recipeAmount = pending.recipeAmount,
                 needed = pending.needed,
                 edited = pending.edited,
-                optional = pending.scaled.source.optional,
+                optional = pending.optional,
                 used = pending.used,
                 allocations = allocations,
                 short = if (left > EPSILON) left else 0.0,
+                substitute = pending.substitute,
             )
         }
 
