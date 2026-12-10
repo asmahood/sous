@@ -3,6 +3,7 @@ package com.asmahood.sous.engine.scaling
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.snapshot.KitchenBuilder
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.LineAmount
@@ -289,5 +290,26 @@ class RecipeScalerTest {
         shouldThrow<IllegalArgumentException> {
             RecipeLine.of(saved.line, saved.ingredient.copy(id = 9), emptyList())
         }
+    }
+
+    // ---- Seasoning (#14 AC5) ----
+
+    @Test
+    fun `a seasoning scales to the base's portions`() {
+        lateinit var main: Recipe
+        lateinit var rub: Recipe
+        val k = kitchen {
+            val chicken = ingredient("Chicken thighs")
+            val paprika = ingredient("Paprika")
+            main = recipe("Roast chicken", servings = 4) { line(chicken, 800.0, "g") }
+            rub = recipe("Smoky rub", type = RecipeType.SPICE_RUB, servings = 4) { line(paprika, 20.0, "g") }
+        }
+        val base = RecipeScaler.scale(k, main.id, 2).shouldNotBeNull()
+        val seasoning = RecipeScaler.scaleSeasoning(k, rub.id, base).shouldNotBeNull()
+        seasoning.recipe shouldBe rub
+        seasoning.portions shouldBe 2
+        seasoning.factor shouldBe 0.5
+        seasoning.lines.single().base.baseAmount() shouldBe (10.0 plusOrMinus 1e-9)
+        RecipeScaler.scaleSeasoning(k, 99, base).shouldBeNull()
     }
 }
