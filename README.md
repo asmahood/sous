@@ -35,6 +35,10 @@ Debug-only deep links (`sous://…`, listed in `SousNavHost`) exist in both debu
 adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags -p com.asmahood.sous.check
 ```
 
+## Changelog
+
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md). Each change adds a line under Unreleased.
+
 ## License
 
 [MIT](LICENSE)
