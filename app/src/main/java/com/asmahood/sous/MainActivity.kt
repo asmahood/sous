@@ -14,6 +14,7 @@ import androidx.core.splashscreen.SplashScreen
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.notifications.digest.opensDigest
+import com.asmahood.sous.notifications.nudge.opensPlanWeek
 import com.asmahood.sous.ui.navigation.SousNavHost
 import com.asmahood.sous.ui.theme.SousTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -29,15 +30,21 @@ class MainActivity : ComponentActivity() {
      */
     private var openDigest by mutableStateOf(false)
 
+    /** Like [openDigest], for a tap on the weekly nudge: Plan my week's setup opens (#53 AC2). */
+    private var openPlanWeek by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null && intent.opensDigest()) openDigest = true
+        // A relaunch from Recents replays the intent that first started the task: not a new tap.
+        val tapped = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        if (tapped && intent.opensDigest()) openDigest = true
+        if (tapped && intent.opensPlanWeek()) openPlanWeek = true
         holdSplashUntilFirstScreenIsReady(
             splash,
-            // A restored back stack or the digest opening on top: Today may never show first.
-            waitForToday = savedInstanceState == null && !openDigest,
+            // A restored back stack, or the digest or Plan my week opening on top: Today may never show first.
+            waitForToday = savedInstanceState == null && !openDigest && !openPlanWeek,
         )
         setContent {
             val startDestination by startViewModel.startDestination.collectAsStateWithLifecycle()
@@ -47,6 +54,8 @@ class MainActivity : ComponentActivity() {
                         startDestination = it,
                         openDigest = openDigest,
                         onDigestOpened = { openDigest = false },
+                        openPlanWeek = openPlanWeek,
+                        onPlanWeekOpened = { openPlanWeek = false },
                         onTodayReady = startViewModel::onTodayReady,
                     )
                 }
@@ -54,11 +63,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** The digest notification tapped while the app is open: the digest screen opens over the current one. */
+    /**
+     * The digest or weekly nudge notification tapped while the app is open: the digest screen or
+     * Plan my week opens over the current one.
+     */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.opensDigest()) openDigest = true
+        if (intent.opensPlanWeek()) openPlanWeek = true
     }
 
     /**

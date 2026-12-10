@@ -30,6 +30,15 @@
             android:name=".notifications.digest.DigestDebugReceiver"
             android:exported="true"
             tools:ignore="ExportedReceiver" />
+
+        <!--
+            Posts the weekly nudge now, even if it is off, already ran today or the week is planned:
+            adb shell am broadcast -n <package>/com.asmahood.sous.notifications.nudge.NudgeDebugReceiver
+        -->
+        <receiver
+            android:name=".notifications.nudge.NudgeDebugReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver" />
     </application>
 
 </manifest>

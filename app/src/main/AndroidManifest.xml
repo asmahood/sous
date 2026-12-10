@@ -34,7 +34,11 @@
             android:name=".notifications.digest.DigestAlarmReceiver"
             android:exported="false" />
 
-        <!-- Reschedules the digest after a reboot, an update, a clock or zone change, or an alarm permission change. -->
+        <receiver
+            android:name=".notifications.nudge.NudgeAlarmReceiver"
+            android:exported="false" />
+
+        <!-- Reschedules the digest and the weekly nudge after a reboot, an update, a clock or zone change, or an alarm permission change. -->
         <receiver
             android:name=".notifications.digest.DigestRescheduleReceiver"
             android:exported="true">
