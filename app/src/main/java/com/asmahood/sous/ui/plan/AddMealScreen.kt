@@ -487,6 +487,7 @@ private fun messageText(
         AddMealMessage.SlotTaken -> resources.getString(R.string.add_meal_msg_slot_taken)
         AddMealMessage.RecipeGone -> resources.getString(R.string.plan_msg_recipe_gone)
         AddMealMessage.MealGone -> resources.getString(R.string.plan_msg_meal_gone)
+        AddMealMessage.SaveFailed -> resources.getString(R.string.add_meal_msg_save_failed)
         is AddMealMessage.LeftoverSlotTaken -> resources.getString(R.string.add_meal_msg_leftover_taken, slot(message.slot))
         is AddMealMessage.BeforeCook -> resources.getString(R.string.add_meal_msg_before_cook, slot(message.slot))
         is AddMealMessage.PastUseBy -> resources.getString(

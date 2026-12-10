@@ -1336,6 +1336,7 @@
         <item quantity="other">Needs %d portions; not enough left</item>
     </plurals>
     <string name="add_meal_msg_slot_taken">This slot was filled meanwhile</string>
+    <string name="add_meal_msg_save_failed">Couldn’t save. Try again.</string>
     <string name="add_meal_msg_leftover_taken">%s was filled meanwhile</string>
     <string name="add_meal_msg_before_cook">%s is before the cook</string>
     <string name="add_meal_msg_past_use_by">The leftovers are only good until %1$s, not %2$s</string>

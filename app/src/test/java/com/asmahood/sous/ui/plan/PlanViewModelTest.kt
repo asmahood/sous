@@ -621,5 +621,17 @@ class PlanViewModelTest {
         assertNull(week.seasoningPicker)
         assertTrue(plan.calls.none { it.first() == "setSeasoning" })
     }
+
+    @Test
+    fun `a seasoning change that can't be saved closes the detail and says so`() = runWithState {
+        planRubbed()
+        plan.failing = setOf("setSeasoning")
+        viewModel.onSlotClick(ref(1, DINNER))
+
+        viewModel.onChooseSeasoning(311)
+
+        assertEquals(PlanMessage.MealGone, nextMessage())
+        assertNull(week.detail)
+    }
 }
 

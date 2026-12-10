@@ -493,5 +493,41 @@ class AddMealViewModelTest {
             events,
         )
     }
+
+    @Test
+    fun `a move that can't be saved goes back to the slots and says so`() = runWithState(porkChops) {
+        tooLateTonight()
+        plan.failing = setOf("moveMeal")
+        viewModel.onSave()
+        viewModel.onTooLateMove()
+
+        viewModel.onMoveTo(ref(1, DINNER))
+
+        assertEquals(listOf<AddMealEvent>(AddMealEvent.Message(AddMealMessage.SaveFailed)), events)
+        assertTrue(form.moveTargets!!.isNotEmpty())
+
+        // Not stuck: a second try goes through.
+        plan.failing = emptySet()
+        viewModel.onMoveTo(ref(1, DINNER))
+        assertEquals(AddMealEvent.Finished(MealAdded(listOf("Pork chops"), ref(1, DINNER), emptyList())), events.last())
+    }
+
+    @Test
+    fun `another marinade that can't be saved goes back to the picker and says so`() = runWithState(porkChops) {
+        tooLateTonight()
+        plan.failing = setOf("setSeasoning")
+        viewModel.onSave()
+        viewModel.onTooLateOtherMarinade()
+
+        viewModel.onChooseSeasoning(321)
+
+        assertEquals(listOf<AddMealEvent>(AddMealEvent.Message(AddMealMessage.SaveFailed)), events)
+        assertEquals(320L, form.seasoningPicker!!.selected)
+        assertNull(form.tooLate)
+
+        plan.failing = emptySet()
+        viewModel.onChooseSeasoning(321)
+        assertEquals(AddMealEvent.Finished(MealAdded(listOf("Pork chops"), tonight, emptyList())), events.last())
+    }
 }
 

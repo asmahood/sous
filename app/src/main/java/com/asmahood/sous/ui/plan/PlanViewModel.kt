@@ -345,7 +345,14 @@ class PlanViewModel @Inject constructor(
         seasoningPickerOpen.value = false
         val name = recipeId?.let { currentKitchen()?.snapshot?.recipe(it)?.name }.orEmpty()
         viewModelScope.launch {
-            when (val result = plan.setSeasoning(cook.mealId, recipeId)) {
+            val result = try {
+                plan.setSeasoning(cook.mealId, recipeId)
+            } catch (e: SQLiteException) {
+                close()
+                _messages.send(PlanMessage.MealGone)
+                return@launch
+            }
+            when (result) {
                 is SetSeasoningResult.Set -> {
                     result.tooLate?.let { tooLate.value = TooLateUi(name, it.marinateMinHours, cook.ref) }
                     if (result.clearedSlots.isNotEmpty()) _messages.send(PlanMessage.SeasoningChanged(result.clearedSlots))

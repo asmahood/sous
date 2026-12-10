@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.plan
 
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -213,7 +214,13 @@ class AddMealViewModel internal constructor(
         val input = tooLate.value?.takeIf { it.view == TooLateView.MOVE } ?: return
         tooLate.value = input.copy(view = TooLateView.WARNING, busy = true)
         viewModelScope.launch {
-            when (plan.moveMeal(input.mealId, to)) {
+            val result = try {
+                plan.moveMeal(input.mealId, to)
+            } catch (e: SQLiteException) {
+                saveFailed(input)
+                return@launch
+            }
+            when (result) {
                 is MoveMealResult.Moved -> {
                     cookSlot.value = to
                     tooLate.value = null
@@ -236,7 +243,13 @@ class AddMealViewModel internal constructor(
         val input = tooLate.value?.takeIf { it.view == TooLateView.PICKER } ?: return
         tooLate.value = input.copy(view = TooLateView.WARNING, busy = true)
         viewModelScope.launch {
-            when (val result = plan.setSeasoning(input.mealId, recipeId)) {
+            val result = try {
+                plan.setSeasoning(input.mealId, recipeId)
+            } catch (e: SQLiteException) {
+                saveFailed(input)
+                return@launch
+            }
+            when (result) {
                 is SetSeasoningResult.Set -> {
                     val late = result.tooLate
                     if (late != null) {
@@ -262,6 +275,12 @@ class AddMealViewModel internal constructor(
                 SetSeasoningResult.MealNotFound, SetSeasoningResult.NotPlanned -> mealGone()
             }
         }
+    }
+
+    /** A too-late choice couldn't be saved: back to where it was made ([input]), and say so. */
+    private suspend fun saveFailed(input: TooLateInput) {
+        tooLate.value = input.copy(busy = false)
+        _events.send(AddMealEvent.Message(AddMealMessage.SaveFailed))
     }
 
     private suspend fun mealGone() {
@@ -524,6 +543,9 @@ sealed interface AddMealMessage {
 
     /** The meal was removed meanwhile. */
     data object MealGone : AddMealMessage
+
+    /** A change couldn't be saved; nothing changed. */
+    data object SaveFailed : AddMealMessage
 
     data class LeftoverSlotTaken(val slot: SlotRef) : AddMealMessage
 
