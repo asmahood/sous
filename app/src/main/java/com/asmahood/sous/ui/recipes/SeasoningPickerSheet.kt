@@ -34,7 +34,9 @@ import androidx.compose.ui.unit.dp
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.pairing.SeasoningOption
 import com.asmahood.sous.ui.kitchen.label
 import kotlinx.coroutines.launch
 
@@ -167,3 +169,35 @@ private fun readinessText(option: SeasoningOptionView): String {
     }
     return option.madeAhead?.let { "${stringResource(R.string.recipe_seasoning_made_ahead, stringResource(it.label))} · $bucket" } ?: bucket
 }
+
+/**
+ * The picker for a base seasoned as [kind] with main [protein]: [suiting] its protein while
+ * [suitsOnly], else [all], with [selected] (the one chosen) always among the options.
+ */
+internal fun seasoningPickerView(
+    kind: Seasoning,
+    protein: Protein?,
+    suitsOnly: Boolean,
+    suiting: List<SeasoningOption>,
+    all: List<SeasoningOption>,
+    selected: Long?,
+): SeasoningPickerView {
+    val listed = if (suitsOnly) suiting else all
+    val extra = all.firstOrNull { it.recipe.id == selected }?.takeIf { s -> listed.none { it.recipe.id == s.recipe.id } }
+    return SeasoningPickerView(
+        kind = kind,
+        protein = protein,
+        suitsOnly = suitsOnly,
+        options = (listOfNotNull(extra) + listed).map { it.toView() },
+        selected = selected,
+    )
+}
+
+private fun SeasoningOption.toView(): SeasoningOptionView = SeasoningOptionView(
+    recipeId = recipe.id,
+    name = recipe.name,
+    rating = pairingRating,
+    bucket = match.bucket,
+    missingCount = match.missingCount,
+    madeAhead = match.madeAhead?.level,
+)

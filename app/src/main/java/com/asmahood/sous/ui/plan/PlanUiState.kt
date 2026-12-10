@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.plan.LeftoverAllocator
+import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import java.time.LocalDate
 
 sealed interface PlanUiState {
@@ -19,6 +20,8 @@ sealed interface PlanUiState {
     /**
      * [weeks] from [today] on; [canLoadMore] while more weeks can be loaded below them. [detail] is
      * the tapped slot's sheet, and [picker] the recipe picker open over it for a swap.
+     * [seasoningPicker] is the rub or marinade picker open over a planned meal's sheet (#38 AC2),
+     * and [tooLate] the warning that the marinade just chosen can't marinate long enough (#15 AC5).
      */
     data class Week(
         val today: LocalDate,
@@ -26,6 +29,8 @@ sealed interface PlanUiState {
         val canLoadMore: Boolean,
         val detail: SlotDetailUi? = null,
         val picker: RecipePickerUi? = null,
+        val seasoningPicker: SeasoningPickerView? = null,
+        val tooLate: TooLateUi? = null,
     ) : PlanUiState
 }
 
@@ -36,6 +41,9 @@ sealed interface PlanMessage {
     data class PortionsChanged(val portions: Int, val cleared: List<SlotRef>) : PlanMessage
 
     data class Swapped(val recipe: String, val cleared: List<SlotRef>) : PlanMessage
+
+    /** The meal's rub or marinade changed, and its leftovers no longer cover [cleared]. */
+    data class SeasoningChanged(val cleared: List<SlotRef>) : PlanMessage
 
     data class Removed(val cleared: List<SlotRef>) : PlanMessage
 
@@ -87,8 +95,8 @@ sealed interface PrepUi {
     /** The meal at [slot] draws [ingredients] from the freezer: ingredients and made-ahead batches. */
     data class Thaw(val ingredients: List<String>, val slot: SlotRef) : PrepUi
 
-    /** [recipe], cooked at [slot], must start marinating today. */
-    data class Marinate(val recipe: String, val slot: SlotRef) : PrepUi
+    /** [recipe], cooked at [slot], must start marinating in [marinade] today. */
+    data class Marinate(val recipe: String, val marinade: String, val slot: SlotRef) : PrepUi
 }
 
 /** Where a leftovers slot's meal was cooked. */
@@ -240,8 +248,12 @@ private fun prepByDay(today: LocalDate, kitchen: KitchenState): Map<LocalDate, L
         if (thaw.isNotEmpty()) add(slot.date.minusDays(1), PrepUi.Thaw(thaw, slot))
 
         val main = planned.dishes.firstOrNull { it.role == DishRole.MAIN }
-        val start = MarinadeTiming.forMeal(snapshot, planned.meal.id)?.startAt?.toLocalDate()
-        if (main != null && start != null && start.isBefore(slot.date)) add(start, PrepUi.Marinate(main.recipeName, slot))
+        val timing = MarinadeTiming.forMeal(snapshot, planned.meal.id)
+        val start = timing?.startAt?.toLocalDate()
+        val marinade = timing?.let { t -> planned.dishes.firstOrNull { it.recipeId == t.marinadeId }?.recipeName }
+        if (main != null && start != null && marinade != null && start.isBefore(slot.date)) {
+            add(start, PrepUi.Marinate(main.recipeName, marinade, slot))
+        }
     }
     return result
 }

@@ -105,14 +105,14 @@ class PlanScreenTest {
                     0,
                     prep = listOf(
                         PrepUi.Thaw(listOf("Chicken thighs", "Peas"), ref(1, DINNER)),
-                        PrepUi.Marinate("Bulgogi", ref(3, DINNER)),
+                        PrepUi.Marinate("Bulgogi", "Soy-pear marinade", ref(3, DINNER)),
                     ),
                 ),
             ),
         )
 
         composeRule.onNodeWithText("Thaw Chicken thighs and Peas for tomorrow’s dinner").assertIsDisplayed()
-        composeRule.onNodeWithText("Start marinating Bulgogi for Fri dinner").assertIsDisplayed()
+        composeRule.onNodeWithText("Start marinating Bulgogi in Soy-pear marinade for Fri dinner").assertIsDisplayed()
     }
 
     @Test

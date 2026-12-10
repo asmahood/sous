@@ -81,6 +81,8 @@ data class RecipeCard(
     val caveats: List<CardCaveat>,
     /** The substitutes it uses, in recipe order (#30 AC2). */
     val substitutes: List<CardSubstitute> = emptyList(),
+    /** The rub or marinade it was matched with (#29 AC6): "with Cajun rub"; null for none. */
+    val seasoning: String? = null,
 )
 
 /** "Use [use] instead of [insteadOf]": a substitute a card's recipe uses (#30 AC2). */
@@ -147,6 +149,7 @@ private fun ScoredRecipe.toCard(): RecipeCard {
                 }
             }
             .distinct(),
+        seasoning = match.seasoning?.recipe?.name,
     )
 }
 

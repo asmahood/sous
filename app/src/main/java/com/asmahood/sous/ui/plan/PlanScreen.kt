@@ -120,6 +120,12 @@ fun PlanScreen(
             },
             onAssignLeftovers = viewModel::onAssignLeftovers,
             onSetBuyOriginal = viewModel::onSetBuyOriginal,
+            onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
+            onChooseSeasoning = viewModel::onChooseSeasoning,
+            onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
+            onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
+            onDismissTooLate = viewModel::onDismissTooLate,
+            onTooLateOtherMarinade = viewModel::onTooLateOtherMarinade,
             onSuggest = { slot, recipeId ->
                 viewModel.onDismissDetail()
                 onAddMeal(slot, recipeId)
@@ -179,7 +185,7 @@ internal fun PlanScreen(
             is PlanUiState.Week -> WeekList(state, onSlotClick, onLoadMore, contentModifier)
         }
     }
-    week?.detail?.let { SlotDetailSheet(it, week.picker, week.today, actions) }
+    week?.detail?.let { SlotDetailSheet(it, week.picker, week.today, actions, week.seasoningPicker, week.tooLate) }
 }
 
 /** Loads more weeks when the last of the list comes within this many items of the screen. */
@@ -250,7 +256,7 @@ private fun DayCard(day: DayUi, today: LocalDate, onSlotClick: (SlotRef) -> Unit
 private fun PrepLine(prep: PrepUi, today: LocalDate) {
     val text = when (prep) {
         is PrepUi.Thaw -> stringResource(R.string.plan_prep_thaw, listText(prep.ingredients), slotRefLabel(prep.slot, today))
-        is PrepUi.Marinate -> stringResource(R.string.plan_prep_marinate, prep.recipe, slotRefLabel(prep.slot, today))
+        is PrepUi.Marinate -> stringResource(R.string.plan_prep_marinate, prep.recipe, prep.marinade, slotRefLabel(prep.slot, today))
     }
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),

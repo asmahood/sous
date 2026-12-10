@@ -210,8 +210,8 @@ class PlanWeekMappingTest {
         )
         val weeks = weeks(kitchen = plan.kitchen(recipes = recipes))
 
-        assertEquals(listOf(PrepUi.Marinate("Bulgogi", ref(3, DINNER))), weeks.day(2).prep)
-        assertEquals(listOf(PrepUi.Marinate("Tandoori", ref(5, LUNCH))), weeks.day(4).prep)
+        assertEquals(listOf(PrepUi.Marinate("Bulgogi", "Soy-pear marinade", ref(3, DINNER))), weeks.day(2).prep)
+        assertEquals(listOf(PrepUi.Marinate("Tandoori", "Yogurt marinade", ref(5, LUNCH))), weeks.day(4).prep)
         assertTrue(weeks.day(3).prep.isEmpty())
         assertTrue(weeks.day(5).prep.isEmpty())
     }
@@ -226,6 +226,6 @@ class PlanWeekMappingTest {
 
         val weeks = weeks(kitchen = plan.kitchen(recipes = listOf(base, marinade)))
 
-        assertEquals(listOf(PrepUi.Marinate("Bulgogi", ref(1, LUNCH))), weeks.day(0).prep)
+        assertEquals(listOf(PrepUi.Marinate("Bulgogi", "Soy-pear marinade", ref(1, LUNCH))), weeks.day(0).prep)
     }
 }

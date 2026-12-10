@@ -50,6 +50,8 @@ sealed interface TonightCard {
         val thaw: List<String>,
         /** The substitutes the plan uses for it (#30 AC2), in line order. */
         val substitutes: List<CardSubstitute> = emptyList(),
+        /** Its rub or marinade (#38): "with Cajun rub"; null for none. */
+        val seasoning: String? = null,
     ) : TonightCard
 
     /** [portions] of meal [mealId]'s leftovers are eaten here; it was cooked at [from]. */
@@ -97,6 +99,7 @@ private fun PlanEntry.toTonightCard(kitchen: KitchenState): TonightCard? {
                 missing = missing.map { it.name },
                 thaw = kitchen.thawNamesOf(mealId),
                 substitutes = plannedSubstitutes(kitchen, mealId),
+                seasoning = dishes.firstOrNull { it.role == DishRole.SEASONING }?.recipeName,
             )
         }
         SlotKind.LEFTOVERS -> {

@@ -49,7 +49,10 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.week.SkipReason
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
+import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
+import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import java.time.LocalDate
 
 /** What the slot detail can do; the screen wires these to the view model and navigation. */
@@ -77,12 +80,25 @@ internal data class SlotDetailActions(
     val onSuggest: (slot: SlotRef, recipeId: Long) -> Unit = { _, _ -> },
     /** Buys original [ingredientId] for the open meal instead of its substitute ([buy]), or goes back. */
     val onSetBuyOriginal: (ingredientId: Long, buy: Boolean) -> Unit = { _, _ -> },
+    /** The pairing row's Change: opens the seasoning picker. */
+    val onOpenSeasoningPicker: () -> Unit = {},
+    /** The seasoning picker's choice: a rub or marinade, or null for "None this time". */
+    val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
+    val onSuitsOnlyChange: (Boolean) -> Unit = {},
+    val onDismissSeasoningPicker: () -> Unit = {},
+    /** Keep it on the too-late warning, or its Another day once the Move dialog takes over. */
+    val onDismissTooLate: () -> Unit = {},
+    /** Another marinade on the too-late warning. */
+    val onTooLateOtherMarinade: () -> Unit = {},
 )
 
 /** The most portions the stepper offers. */
 private const val MAX_PORTIONS = 99
 
-/** The tapped slot's sheet (#35 AC7), or the recipe picker in it while a swap is picked. */
+/**
+ * The tapped slot's sheet (#35 AC7), or the recipe picker in it while a swap is picked. The
+ * [seasoningPicker] opens over it while set, and the [tooLate] warning on a planned meal.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SlotDetailSheet(
@@ -90,15 +106,31 @@ internal fun SlotDetailSheet(
     picker: RecipePickerUi?,
     today: LocalDate,
     actions: SlotDetailActions,
+    seasoningPicker: SeasoningPickerView? = null,
+    tooLate: TooLateUi? = null,
 ) {
     val sheetState = rememberModalBottomSheetState()
     ModalBottomSheet(onDismissRequest = actions.onDismiss, sheetState = sheetState) {
-        SheetContent(detail, picker, today, actions)
+        SheetContent(detail, picker, today, actions, tooLate)
+    }
+    seasoningPicker?.let {
+        SeasoningPickerSheet(
+            picker = it,
+            onChoose = actions.onChooseSeasoning,
+            onSuitsOnlyChange = actions.onSuitsOnlyChange,
+            onDismiss = actions.onDismissSeasoningPicker,
+        )
     }
 }
 
 @Composable
-private fun SheetContent(detail: SlotDetailUi, picker: RecipePickerUi?, today: LocalDate, actions: SlotDetailActions) {
+private fun SheetContent(
+    detail: SlotDetailUi,
+    picker: RecipePickerUi?,
+    today: LocalDate,
+    actions: SlotDetailActions,
+    tooLate: TooLateUi?,
+) {
     if (picker != null) {
         RecipePicker(picker, actions)
     } else {
@@ -119,7 +151,7 @@ private fun SheetContent(detail: SlotDetailUi, picker: RecipePickerUi?, today: L
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
             when (detail) {
-                is SlotDetailUi.Cook -> CookDetail(detail, today, actions)
+                is SlotDetailUi.Cook -> CookDetail(detail, today, actions, tooLate)
                 is SlotDetailUi.Leftovers -> LeftoversDetail(detail, today, actions)
                 is SlotDetailUi.Skip -> {
                     Headline(stringResource(R.string.plan_skipped))
@@ -223,7 +255,7 @@ private fun reasonText(reason: SuggestionReason): String = when (reason) {
 }
 
 @Composable
-private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, actions: SlotDetailActions) {
+private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, actions: SlotDetailActions, tooLate: TooLateUi?) {
     var dialog by rememberSaveable { mutableStateOf<CookDialog?>(null) }
     val name = dishesText(detail.dishes.map { it.name })
 
@@ -272,6 +304,7 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
     detail.dishes.forEach { dish ->
         DishRow(dish, plannedMealId = detail.mealId.takeUnless { detail.cooked }, actions)
     }
+    detail.pairing?.let { PairingRow(it, canChange = !detail.cooked, onChange = actions.onOpenSeasoningPicker) }
 
     if (detail.cooked) {
         Detail(stringResource(R.string.plan_detail_cooked), Modifier.padding(top = 8.dp))
@@ -325,6 +358,40 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
         }
         null -> Unit
     }
+    if (tooLate != null && dialog == null) {
+        TooLateDialog(
+            tooLate = tooLate,
+            today = today,
+            onMove = {
+                actions.onDismissTooLate()
+                dialog = CookDialog.MOVE
+            },
+            onOtherMarinade = actions.onTooLateOtherMarinade,
+            onKeep = actions.onDismissTooLate,
+        )
+    }
+}
+
+/** "Rub: Cajun rub" or "Marinade: None this time", with Change on a planned meal (#38 AC2). */
+@Composable
+private fun PairingRow(pairing: PairingUi, canChange: Boolean, onChange: () -> Unit) {
+    val rub = pairing.kind != Seasoning.MARINATED
+    val name = pairing.name ?: stringResource(R.string.recipe_seasoning_none_this_time)
+    ListItem(
+        headlineContent = { Text(stringResource(if (rub) R.string.plan_detail_rub else R.string.plan_detail_marinade, name)) },
+        trailingContent = if (canChange) {
+            {
+                val description = stringResource(if (rub) R.string.recipe_seasoning_change_rub else R.string.recipe_seasoning_change_marinade)
+                TextButton(onClick = onChange, modifier = Modifier.semantics { contentDescription = description }) {
+                    Text(stringResource(R.string.recipe_seasoning_change))
+                }
+            }
+        } else {
+            null
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.padding(horizontal = 8.dp),
+    )
 }
 
 private enum class CookDialog { PORTIONS, MOVE, SKIP, REMOVE }
@@ -579,6 +646,7 @@ internal fun messageText(message: PlanMessage, today: LocalDate): String {
         is PlanMessage.PortionsChanged ->
             withCleared(pluralStringResource(R.plurals.plan_msg_portions, message.portions, message.portions), message.cleared)
         is PlanMessage.Swapped -> withCleared(stringResource(R.string.plan_msg_swapped, message.recipe), message.cleared)
+        is PlanMessage.SeasoningChanged -> withCleared(stringResource(R.string.plan_msg_seasoning), message.cleared)
         is PlanMessage.Removed -> withCleared(stringResource(R.string.plan_msg_removed), message.cleared)
         is PlanMessage.MealSkipped -> withCleared(stringResource(R.string.plan_msg_meal_skipped), message.cleared)
         PlanMessage.SlotSkipped -> withCleared(stringResource(R.string.plan_msg_slot_skipped), emptyList())

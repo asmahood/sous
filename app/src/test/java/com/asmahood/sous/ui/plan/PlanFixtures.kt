@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.plan
 
+import android.database.sqlite.SQLiteException
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.toKitchenSettings
 import com.asmahood.sous.data.plan.AddMealResult
@@ -156,8 +157,12 @@ class FakePlanRepository : PlanRepository {
     var assignResult: (List<LeftoverAssignment>) -> AssignLeftoversResult = { AssignLeftoversResult.Assigned(emptyList()) }
     var leftoverOptions: (SlotRef) -> List<LeftoverOption> = { emptyList() }
 
+    /** Plan changes, by name, that throw as a failed write would; still recorded as calls. */
+    var failing: Set<String> = emptySet()
+
     private fun <T> call(name: String, vararg args: Any, result: () -> T): T {
         calls += listOf(name, *args)
+        if (name in failing) throw SQLiteException("$name failed")
         return result()
     }
 

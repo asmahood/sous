@@ -128,6 +128,14 @@ class TodayScreenTest {
     }
 
     @Test
+    fun `a card says which rub it was matched with`() {
+        val rubbed = card(1, "Pork chops", Bucket.READY).copy(seasoning = "Cajun rub")
+        show(loaded(TodaySection(Bucket.READY, listOf(rubbed), 1, expanded = false), *emptySections.drop(1).toTypedArray()))
+
+        composeRule.onNodeWithText("with Cajun rub").assertIsDisplayed()
+    }
+
+    @Test
     fun `the top bar's History action opens History`() {
         show(TodayUiState.NoRecipes)
 

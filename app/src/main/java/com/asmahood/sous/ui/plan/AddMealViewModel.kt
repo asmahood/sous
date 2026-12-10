@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.plan
 
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,13 +11,20 @@ import com.asmahood.sous.data.plan.AddMealResult
 import com.asmahood.sous.data.plan.AssignLeftoversResult
 import com.asmahood.sous.data.plan.LeftoverAssignment
 import com.asmahood.sous.data.plan.LeftoverOption
+import com.asmahood.sous.data.plan.MoveMealResult
 import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.pairing.MarinadeTiming
+import com.asmahood.sous.engine.pairing.SeasoningOption
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.ui.navigation.AddMeal
+import com.asmahood.sous.ui.recipes.seasoningPickerView
 import com.asmahood.sous.ui.today.startedNowWhileSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -27,8 +35,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -45,8 +57,14 @@ import kotlinx.coroutines.plus
  * disabled with the reason, and the portions not yet given to a slot counted. Leaving that step
  * keeps the meal and leaves its leftovers unassigned.
  *
+ * A marinade pre-selected for the meal that it's already too late to marinate long enough (#15
+ * AC5) is warned about before the leftovers: the meal can move to another slot where there's time,
+ * take another marinade from the seasoning picker (warned again if that one is late too), or keep
+ * it anyway.
+ *
  * Finishing hands [MealAdded] to the screen in [events]; refusals come as messages.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class AddMealViewModel internal constructor(
     private val route: AddMeal,
@@ -62,7 +80,9 @@ class AddMealViewModel internal constructor(
         @DefaultDispatcher dispatcher: CoroutineDispatcher,
     ) : this(savedStateHandle.toRoute<AddMeal>(), plan, kitchenState, dispatcher)
 
-    private val slot = route.slot
+    /** The meal's slot: the route's, until a too-late meal is moved. */
+    private val cookSlot = MutableStateFlow(route.slot)
+    private val slot: SlotRef get() = cookSlot.value
 
     private val form = MutableStateFlow(
         FormInput(
@@ -73,6 +93,7 @@ class AddMealViewModel internal constructor(
         ),
     )
     private val leftovers = MutableStateFlow<LeftoversInput?>(null)
+    private val tooLate = MutableStateFlow<TooLateInput?>(null)
     private val _events = Channel<AddMealEvent>(Channel.BUFFERED)
 
     /** Finishing, once, and messages for a snackbar. */
@@ -83,12 +104,31 @@ class AddMealViewModel internal constructor(
         if (main != null && route.portions == null) loadDefaultPortions(main)
     }
 
+    /** The seasoning picker's options while the too-late step has it open; null otherwise. */
+    private val pickerOptions: Flow<PickerOptions?> =
+        tooLate.map { input -> input?.takeIf { it.view == TooLateView.PICKER }?.let { PickerRequest(it.baseId, it.portions, it.mealId, it.suitsOnly) } }
+            .distinctUntilChanged()
+            .flatMapLatest { request ->
+                when {
+                    request == null -> flowOf(null)
+                    !request.suitsOnly -> kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false, request.mealId)
+                        .map { PickerOptions(false, it, it) }
+                    else -> combine(
+                        kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = true, request.mealId),
+                        kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false, request.mealId),
+                    ) { suiting, all -> PickerOptions(true, suiting, all) }
+                }
+            }
+
+    private val tooLateStep: Flow<Pair<TooLateInput?, PickerOptions?>> =
+        combine(tooLate, pickerOptions) { input, options -> input to options.takeIf { input?.view == TooLateView.PICKER } }
+
     val uiState: StateFlow<AddMealUiState> =
-        combine(kitchenState.state, form, leftovers) { kitchen, form, leftovers ->
+        combine(kitchenState.state, form, leftovers, cookSlot, tooLateStep) { kitchen, form, leftovers, _, (late, options) ->
             when {
                 kitchen == null -> AddMealUiState.Loading
                 leftovers != null -> leftoversState(leftovers, kitchen)
-                else -> formState(form, kitchen)
+                else -> formState(form, kitchen).withTooLate(late, options, kitchen)
             }
         }.stateIn(viewModelScope + dispatcher, startedNowWhileSubscribed(STOP_TIMEOUT_MILLIS), AddMealUiState.Loading)
 
@@ -127,12 +167,129 @@ class AddMealViewModel internal constructor(
         form.update { it.copy(saving = true) }
         viewModelScope.launch {
             when (val result = plan.addMeal(slot, main.id, sides.map { it.id }, portions)) {
-                is AddMealResult.Added -> added(result.mealId, listOf(main.name) + sides.map { it.name })
+                is AddMealResult.Added -> {
+                    val dishes = listOf(main.name) + sides.map { it.name }
+                    val late = result.tooLate
+                    if (late == null) {
+                        added(result.mealId, dishes)
+                    } else {
+                        tooLate.value = TooLateInput(
+                            mealId = result.mealId,
+                            dishes = dishes,
+                            baseId = main.id,
+                            portions = result.portions,
+                            selected = result.seasoningId,
+                            warning = TooLateUi(recipeName(late.marinadeId), late.marinateMinHours, slot),
+                        )
+                    }
+                }
                 is AddMealResult.SlotTaken -> refuse(AddMealMessage.SlotTaken)
                 AddMealResult.RecipeNotFound -> refuse(AddMealMessage.RecipeGone)
             }
         }
     }
+
+    // ---- Too late to marinate ----
+
+    /** Keep it: the marinade stays, and planning goes on to the leftovers. */
+    fun onTooLateKeep() {
+        val input = tooLate.value ?: return
+        tooLate.value = null
+        viewModelScope.launch { added(input.mealId, input.dishes) }
+    }
+
+    /** Another day: the slots the meal can move to with time to marinate. */
+    fun onTooLateMove() = tooLate.update { it?.copy(view = TooLateView.MOVE) }
+
+    /** Another marinade: the seasoning picker for the meal. */
+    fun onTooLateOtherMarinade() = tooLate.update { it?.copy(view = TooLateView.PICKER) }
+
+    /** Back from the picker or the slots to the warning. */
+    fun onDismissTooLateChoice() = tooLate.update { it?.copy(view = TooLateView.WARNING) }
+
+    fun onSuitsOnlyChange(only: Boolean) = tooLate.update { it?.copy(suitsOnly = only) }
+
+    /** Moves the meal to [to], then goes on to its leftovers from there. */
+    fun onMoveTo(to: SlotRef) {
+        val input = tooLate.value?.takeIf { it.view == TooLateView.MOVE } ?: return
+        tooLate.value = input.copy(view = TooLateView.WARNING, busy = true)
+        viewModelScope.launch {
+            val result = try {
+                plan.moveMeal(input.mealId, to)
+            } catch (e: SQLiteException) {
+                saveFailed(input)
+                return@launch
+            }
+            when (result) {
+                is MoveMealResult.Moved -> {
+                    cookSlot.value = to
+                    tooLate.value = null
+                    added(input.mealId, input.dishes)
+                }
+                is MoveMealResult.SlotTaken -> {
+                    tooLate.value = input.copy(view = TooLateView.MOVE)
+                    _events.send(AddMealEvent.Message(AddMealMessage.SlotTaken))
+                }
+                MoveMealResult.NotFound, MoveMealResult.NotPlanned -> mealGone()
+            }
+        }
+    }
+
+    /**
+     * The picker's choice: rub or marinade [recipeId], or "None this time" when null. Saved to the
+     * meal; if it's too late as well the warning shows again, else planning goes on.
+     */
+    fun onChooseSeasoning(recipeId: Long?) {
+        val input = tooLate.value?.takeIf { it.view == TooLateView.PICKER } ?: return
+        tooLate.value = input.copy(view = TooLateView.WARNING, busy = true)
+        viewModelScope.launch {
+            val result = try {
+                plan.setSeasoning(input.mealId, recipeId)
+            } catch (e: SQLiteException) {
+                saveFailed(input)
+                return@launch
+            }
+            when (result) {
+                is SetSeasoningResult.Set -> {
+                    val late = result.tooLate
+                    if (late != null) {
+                        tooLate.value = input.copy(
+                            view = TooLateView.WARNING,
+                            selected = recipeId,
+                            warning = TooLateUi(recipeName(late.marinadeId), late.marinateMinHours, slot),
+                        )
+                    } else {
+                        tooLate.value = null
+                        added(input.mealId, input.dishes)
+                    }
+                }
+                SetSeasoningResult.RecipeNotFound -> {
+                    tooLate.value = input.copy(view = TooLateView.WARNING)
+                    _events.send(AddMealEvent.Message(AddMealMessage.RecipeGone))
+                }
+                // The main is no longer rubbed or marinated: nothing to warn about.
+                SetSeasoningResult.NotApplicable -> {
+                    tooLate.value = null
+                    added(input.mealId, input.dishes)
+                }
+                SetSeasoningResult.MealNotFound, SetSeasoningResult.NotPlanned -> mealGone()
+            }
+        }
+    }
+
+    /** A too-late choice couldn't be saved: back to where it was made ([input]), and say so. */
+    private suspend fun saveFailed(input: TooLateInput) {
+        tooLate.value = input.copy(busy = false)
+        _events.send(AddMealEvent.Message(AddMealMessage.SaveFailed))
+    }
+
+    private suspend fun mealGone() {
+        tooLate.value = null
+        _events.send(AddMealEvent.Message(AddMealMessage.MealGone))
+        finish(null)
+    }
+
+    private fun recipeName(id: Long): String = kitchenState.state.value?.snapshot?.recipe(id)?.name.orEmpty()
 
     private suspend fun refuse(message: AddMealMessage) {
         form.update { it.copy(saving = false) }
@@ -265,6 +422,44 @@ class AddMealViewModel internal constructor(
         )
     }
 
+    /**
+     * The form with the too-late step over it: the warning, or the picker with its [options], or
+     * the slots to move to: empty, today or later within [MOVE_DAYS], and with time to marinate.
+     */
+    private fun AddMealUiState.Form.withTooLate(input: TooLateInput?, options: PickerOptions?, kitchen: KitchenState): AddMealUiState.Form {
+        if (input == null) return this
+        val snapshot = kitchen.snapshot
+        val base = snapshot.recipe(input.baseId)
+        val marinade = input.selected?.let { snapshot.recipe(it) }
+        return copy(
+            saving = true,
+            tooLate = input.warning.takeIf { input.view == TooLateView.WARNING && !input.busy },
+            seasoningPicker = if (input.view == TooLateView.PICKER && base != null && options != null) {
+                seasoningPickerView(
+                    base.seasoning,
+                    base.mainProtein?.takeIf { it != Protein.NONE },
+                    options.suitsOnly,
+                    options.suiting,
+                    options.all,
+                    input.selected,
+                )
+            } else {
+                null
+            },
+            moveTargets = if (input.view == TooLateView.MOVE) {
+                val taken = snapshot.planSlots.mapTo(HashSet()) { SlotRef(it.date, it.mealType) }
+                (0L until MOVE_DAYS).flatMap { d -> MealType.entries.map { SlotRef(kitchen.today.plusDays(d), it) } }
+                    .filter { it !in taken }
+                    .filter { ref ->
+                        marinade == null ||
+                            MarinadeTiming.of(snapshot.settings, snapshot.zone, ref.date, ref.mealType, marinade)?.tooLate(snapshot.now) != true
+                    }
+            } else {
+                null
+            },
+        )
+    }
+
     private fun leftoversState(input: LeftoversInput, kitchen: KitchenState) = AddMealUiState.Leftovers(
         slot = slot,
         today = kitchen.today,
@@ -300,7 +495,32 @@ class AddMealViewModel internal constructor(
         val saving: Boolean = false,
     )
 
+    /** Where the too-late step is: the warning, the seasoning picker, or the slots to move to. */
+    private enum class TooLateView { WARNING, PICKER, MOVE }
+
+    /**
+     * Meal [mealId] ([dishes]) with main [baseId] at [portions] was planned with marinade
+     * [selected], too late to marinate ([warning]). [busy] while a choice is being saved.
+     */
+    private data class TooLateInput(
+        val mealId: Long,
+        val dishes: List<String>,
+        val baseId: Long,
+        val portions: Int,
+        val selected: Long?,
+        val warning: TooLateUi,
+        val view: TooLateView = TooLateView.WARNING,
+        val suitsOnly: Boolean = true,
+        val busy: Boolean = false,
+    )
+
+    private data class PickerRequest(val baseId: Long, val portions: Int, val mealId: Long, val suitsOnly: Boolean)
+
+    private data class PickerOptions(val suitsOnly: Boolean, val suiting: List<SeasoningOption>, val all: List<SeasoningOption>)
+
     internal companion object {
+        /** How many days from today the too-late step offers slots to move to: the Plan tab's first weeks. */
+        const val MOVE_DAYS = 28L
         const val MAX_PORTIONS = 99
         private const val STOP_TIMEOUT_MILLIS = 5_000L
     }
@@ -323,6 +543,9 @@ sealed interface AddMealMessage {
 
     /** The meal was removed meanwhile. */
     data object MealGone : AddMealMessage
+
+    /** A change couldn't be saved; nothing changed. */
+    data object SaveFailed : AddMealMessage
 
     data class LeftoverSlotTaken(val slot: SlotRef) : AddMealMessage
 
