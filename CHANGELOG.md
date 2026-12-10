@@ -1,0 +1,100 @@
+# Changelog
+
+All notable changes to Sous are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-10
+
+The first release. Sous knows what's in your kitchen and what's about to go off, suggests what to cook, plans your week around batch cooking and leftovers, and builds the grocery list for whatever's missing.
+
+### Added
+
+**Kitchen & inventory**
+
+- A built-in catalog of over 400 common ingredients, each with a category, aliases and shelf lives for the pantry, fridge and freezer (from Health Canada where it covers an item, otherwise USDA FoodKeeper). It works offline.
+- Add your own ingredients, and edit any ingredient's category, unit, unit weights, shelf life per location, usual location and aliases. Built-in ingredients can be reset to their defaults.
+- Mark an ingredient as "keep stocked" with a minimum amount; dropping below it marks it Low.
+- Track food in the Pantry, Fridge and Freezer: exact amounts for things you count or weigh, and Full / Low / Out for staples like spices, flour and oil.
+- Use-by dates are estimated automatically and can be edited. Marking a jar or can as opened recalculates its use-by.
+- The Kitchen tab shows your food by location, with several batches of the same thing grouped under one row. Sort by category or use-by, search, and see Leftovers and Low badges at a glance.
+- Add a single item, or bulk add many at once by browsing the catalog by category, with a Starter staples shortcut.
+- For any item: change the amount, use some, use it all, set its level, throw it out with a reason, mark it opened, or see its history. Most changes can be undone straight away.
+- Move all or part of an item between locations. Its use-by is recalculated and the date it was frozen is recorded. You're warned before freezing food that's past its use-by, and thawed raw meat and seafood isn't offered for refreezing.
+- A Use soon list shows food nearing its use-by, earliest first, plus a Past use-by section, with quick actions to find recipes, freeze, use or throw out. Its count shows on Today and Kitchen.
+- Leftovers and made-ahead rubs and marinades show up in your kitchen like any other food.
+
+**Recipes**
+
+- Create recipes with a type (Main, Side, Spice rub or Marinade), servings, prep and cook time, ingredients, steps you can reorder, and a photo. Mains and sides also record how long leftovers keep and whether they freeze well.
+- Type ingredients naturally ("2 cloves garlic, minced"). Sous suggests the matching catalog ingredient, learns from your corrections, and asks once when it needs a unit equivalent ("1 cup ≈ ___ g").
+- Mark ingredients as optional or "to taste", so garnishes don't stop a recipe from being ready.
+- Tag recipes with cuisines, a main protein (suggested from the ingredients) or, for rubs and marinades, what they suit, plus your own tags. Rename or delete your own cuisines and tags from Settings.
+- Browse your library with readiness and rating on each card. Search by name or by one or more ingredients, filter by type, cuisine, protein, tag and total time, and sort.
+- Jump to "Recipes using this" from any kitchen item or the Use soon list.
+- Each recipe shows every ingredient as in stock, short, missing or reserved for a planned meal, and a Ready / Almost / Needs shopping summary.
+- Scale a recipe to any number of portions, with amounts shown in readable units.
+- Edit, duplicate and delete recipes.
+- See each recipe's cook history, and browse every cook on the History screen, filtered by recipe, cuisine or protein. A cook logged by mistake can be deleted, and within a day its ingredients can be put back.
+
+**Today**
+
+- What can I make: your recipes sorted into Ready, Almost (1–3 missing) and Needs shopping, for mains, sides or both.
+- Suggestions are ranked by food that's about to expire, fewest items to buy, variety, the time you have, and how well a recipe batch-cooks. Recipes you rated 👎 sink to the bottom.
+- Cards say when something needs thawing or a marinade won't be ready before dinner.
+- From a suggestion, open the recipe, cook it, add it to the plan, or add an Almost recipe's missing items to the grocery list in one tap.
+- A Tonight card for today's planned meal, a Leftovers card where you can eat a portion, and your Use soon count.
+- If a planned meal wasn't marked cooked, Sous asks whether you cooked it, want to move it, or want to remove it. Leftovers marked eaten automatically can be corrected.
+- Mark a meal as cooked: review the portions and amounts used, confirm optional ingredients and staple levels, and send leftovers to the fridge or freezer with a use-by. Undo if you tapped it by mistake.
+- After cooking, a card asks "How was it?" with 👍 / 😐 / 👎, with sides rated separately. Ratings shape future suggestions.
+
+**Plan**
+
+- See your week as lunch and dinner slots (Cook, Leftovers, Skip or Empty), with each cook linked to the meals its leftovers cover. Scroll on to later weeks.
+- Add a meal with sides, choose how many portions to cook, and accept the suggested leftover slots or pick your own. Move, skip or remove meals.
+- Empty slots offer leftovers that will still be good and suggestions that fit.
+- Add a recipe or suggestion to the plan from wherever you find it.
+- Ingredients for planned meals are set aside, so suggestions don't use Thursday's chicken, and you're warned before cooking with them.
+- At the end of each day, planned leftovers are counted as eaten.
+
+**Plan my week**
+
+- Choose which days to plan and which dinners you can cook on, and Sous proposes a meal for each, sized to cover the days until the next cook.
+- Proposals use expiring food first, avoid repeating a cuisine or protein on back-to-back cook days, and pre-assign leftovers.
+- Swap, lock or remove any meal, add a side, reassign leftovers, and regenerate everything you haven't locked.
+- A summary shows how many grocery items the plan needs and how much of your use-soon food it uses. Accept it to write it into your plan.
+
+**Grocery list & put away**
+
+- The list builds itself from what the next week's planned meals are short of, showing which meals need each item, plus staples running low and keep-stocked items below their minimum. It updates as the plan and kitchen change.
+- Items you remove stay off the list until you need more.
+- Add items from the catalog or as plain text (paper towels), edit or remove them, and add ingredients from recipes and kitchen items.
+- The list is grouped by category in your store's order, which you can rearrange.
+- Tick items into your cart while you shop, then Put away at home: amounts, locations and use-by dates are filled in for you. Sous suggests the freezer for food you won't use before it goes off, sets staples to Full, and lets you add anything extra you bought. Your kitchen updates and the list recalculates.
+
+**Daily digest**
+
+- One notification a day (5 pm by default), only when there's something to say: tonight's dinner, food to use soon, and anything to move from the freezer for tomorrow.
+- Tap it to open the digest, with quick actions to find recipes, freeze an item or mark it thawed.
+- Optional exact timing. If notifications are off, the digest shows on Today instead.
+
+**Settings & setup**
+
+- A short first-launch setup asks for your dinner portions, offers the daily digest, and leads into bulk add to stock your kitchen.
+- Settings for dinner and lunch portions, dinner time, the use-soon window, how long leftovers can be planned, max cook time on weeknights and weekends, which days count as the weekend, store section order, and the digest's time and timing.
+- Your data is backed up automatically to your Google account. Recipe photos aren't included.
+
+### Known limitations / coming in 1.1
+
+- Substitutes: using an in-stock substitute for a missing ingredient.
+- Rub and marinade pairing: choosing a rub or marinade for a main, scaling it with the main, and rating the pairing.
+- Reasons on suggestion cards explaining why a recipe is suggested.
+- The weekly plan nudge notification.
+- Marinade start reminders in the daily digest.
+- Cook notes.
+
+[Unreleased]: https://github.com/asmahood/sous/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/asmahood/sous/releases/tag/v1.0.0
