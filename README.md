@@ -37,7 +37,7 @@ adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags -p com.
 
 ## Changelog
 
-What changed in each release is in [CHANGELOG.md](CHANGELOG.md). Each change adds a line under Unreleased.
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md). Each change adds a line under Unreleased. How to publish a release is in [RELEASING.md](RELEASING.md).
 
 ## License
 
