@@ -415,7 +415,6 @@ private fun DeductLine(
             line.substituteNote?.let { note ->
                 Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (lineChoices != null && lineChoices.originalChosen) SubstituteAvailable(lineChoices, onSwitch)
             if (line.allocations.isEmpty() && line.short != null && used) {
                 Text(
                     stringResource(R.string.cook_none_in_stock),
@@ -458,6 +457,7 @@ private fun DeductLine(
                     }
                 }
             }
+            if (lineChoices != null && lineChoices.originalChosen) SubstituteAvailable(lineChoices, onSwitch)
         }
         trailing?.invoke()
     }
