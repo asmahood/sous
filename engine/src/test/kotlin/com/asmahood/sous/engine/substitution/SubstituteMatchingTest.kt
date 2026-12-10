@@ -397,6 +397,51 @@ class SubstituteMatchingTest {
         m.missingCount shouldBe 1
     }
 
+    @Test
+    fun `a required line's substitute comes before an optional line of the same ingredient, as in the plan`() {
+        // Salsa is covered by canned tomatoes (earliest use-by) or soy sauce; an optional line wants the tomatoes too.
+        fun chickenDinner(planned: Boolean) = kitchen {
+            val salsa = ingredient("Salsa")
+            val tomatoes = ingredient("Canned tomatoes")
+            val soy = ingredient("Soy sauce", baseUnit = BaseUnit.MILLILITRE)
+            stock(tomatoes, 200.0, useBy = today.plusDays(3))
+            stock(soy, 500.0, useBy = today.plusDays(30))
+            substitution(salsa, 100.0, "g", KitchenBuilder.Part(tomatoes, 100.0, "g"))
+            substitution(salsa, 100.0, "g", KitchenBuilder.Part(soy, 30.0, "ml"))
+            val recipe = recipe("Chicken dinner") {
+                line(salsa, 200.0, "g")
+                line(tomatoes, 200.0, "g", optional = true)
+            }
+            if (planned) planned(recipe, on = today, portions = 4)
+        }
+        val k = chickenDinner(planned = true)
+        val simulation = PlanSimulator.simulate(k)
+        simulation.coversOf(1).single().substituteIds shouldBe listOf(2L)
+        val forMeal = Matcher.match(k, simulation, recipeId = 1, portions = 4, forMealId = 1)!!
+        forMeal.substitute(0).parts.single().ingredient.name shouldBe "Canned tomatoes"
+        forMeal.lines[1].status shouldBe LineStatus.Missing
+        val unplanned = match(chickenDinner(planned = false))
+        unplanned.substitute(0).parts.single().ingredient.name shouldBe "Canned tomatoes"
+        unplanned.lines[1].status shouldBe LineStatus.Missing
+    }
+
+    @Test
+    fun `a substituted short line gives its stock back before optional lines take theirs`() {
+        val k = kitchen {
+            val a = alliums()
+            stock(a.shallot, 20.0)
+            stock(a.onion, 200.0)
+            substitution(a.shallot, 1.0, "each", KitchenBuilder.Part(a.onion, 0.5, "each"))
+            recipe("Salad") {
+                line(a.shallot, 60.0, "g")
+                line(a.shallot, 20.0, "g", optional = true)
+            }
+        }
+        val m = match(k)
+        m.substitute(0).parts.single().ingredient.name shouldBe "Onion"
+        m.lines[1].status shouldBe LineStatus.InStock(have = 20.0, needed = 20.0, BaseUnit.GRAM)
+    }
+
     // ---- Lines without an amount, staples, thawing, units ----
 
     @Test

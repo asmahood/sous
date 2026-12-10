@@ -34,7 +34,8 @@ import java.time.Duration
  *
  * Lines of the same ingredient share its stock, unfrozen first: required lines
  * in recipe order, then optional ones, so an optional line never takes stock a
- * required one needs. A line that has to draw on frozen stock needs thawing.
+ * required one (or its substitute) needs. A line that has to draw on frozen
+ * stock needs thawing.
  *
  * The bucket counts the distinct ingredients of required lines that are
  * Missing, Short or a staple that's OUT. Slightly short isn't missing.
@@ -42,10 +43,14 @@ import java.time.Duration
  * A required or optional line that counts as missing in itself (Missing,
  * Short, a staple that's OUT) can be covered by an in-stock substitute
  * ([SubstituteResolver], #30): it becomes [LineStatus.Substitute] and no
- * longer counts as missing. Substitutes are found after every line has taken
- * its own ingredient's stock, in the same line order, from the same pools, so
- * they never take stock a recipe line uses directly. A short line that's
- * substituted gives back the stock of its own ingredient it had taken. A
+ * longer counts as missing. Required lines are settled first: they all take
+ * their own ingredient's stock, then get their substitutes in the same line
+ * order, from the same pools; only then do optional lines take stock and get
+ * theirs (#255). So a substitute never takes stock a required line uses
+ * directly, and a required line's substitute comes before an optional line,
+ * as in the plan simulation, which never allocates optional lines: both pick
+ * the same substitute. A short line that's substituted gives back the stock of
+ * its own ingredient it had taken, before optional lines take theirs. A
  * line uses the substitute chosen for it, else the planned meal's saved
  * choice, else the one with the earliest use-by; choosing null keeps the
  * original. Hidden substitutions are never used.
@@ -125,34 +130,38 @@ object Matcher {
         val entries = recipe.lines.map { it to MatchedDish.BASE } +
             seasoning?.lines.orEmpty().map { it to MatchedDish.SEASONING }
         val madeAhead = seasoning?.let { MadeAhead.batchFor(kitchen, it.recipe.id, kitchen.today) }
-        val order = entries.indices.sortedBy { entries[it].first.source.optional }
         val matched = arrayOfNulls<LineMatch>(entries.size)
         val taken = arrayOfNulls<StockPool.Taken>(entries.size)
-        for (index in order) {
-            val (line, dish) = entries[index]
-            if (dish == MatchedDish.SEASONING && madeAhead != null) {
-                matched[index] = madeAheadLine(line, madeAhead)
-                taken[index] = StockPool.Taken.NOTHING
-                continue
-            }
-            val ingredient = line.source.ingredient
-            val (match, took) = matchLine(kitchen, line, pool(ingredient.id), reservations[ingredient.id].orEmpty())
-            matched[index] = match.copy(dish = dish)
-            taken[index] = took
-        }
         val choices = forMealId?.let { kitchen.substitutionsOf(it) }.orEmpty() + chosen
-        for (index in order) {
-            val match = matched[index]!!
-            if (!match.status.countsAsMissing) continue
-            val lineId = match.line.source.line.id
-            val choice = if (lineId !in choices) {
-                SubstituteChoice.Auto
-            } else {
-                choices[lineId]?.let { SubstituteChoice.Pick(it) } ?: SubstituteChoice.Original
+        // Required lines take their stock and get their substitutes before optional lines take any,
+        // as in the plan simulation, which never allocates optional lines.
+        val (optional, required) = entries.indices.partition { entries[it].first.source.optional }
+        for (group in listOf(required, optional)) {
+            for (index in group) {
+                val (line, dish) = entries[index]
+                if (dish == MatchedDish.SEASONING && madeAhead != null) {
+                    matched[index] = madeAheadLine(line, madeAhead)
+                    taken[index] = StockPool.Taken.NOTHING
+                    continue
+                }
+                val ingredient = line.source.ingredient
+                val (match, took) = matchLine(kitchen, line, pool(ingredient.id), reservations[ingredient.id].orEmpty())
+                matched[index] = match.copy(dish = dish)
+                taken[index] = took
             }
-            val substitute = SubstituteResolver.resolve(kitchen, match.line, match.status, pool, choice) ?: continue
-            pool(match.ingredient.id).release(taken[index]!!)
-            matched[index] = match.copy(status = substitute, needsThaw = substitute.parts.any { it.needsThaw })
+            for (index in group) {
+                val match = matched[index]!!
+                if (!match.status.countsAsMissing) continue
+                val lineId = match.line.source.line.id
+                val choice = if (lineId !in choices) {
+                    SubstituteChoice.Auto
+                } else {
+                    choices[lineId]?.let { SubstituteChoice.Pick(it) } ?: SubstituteChoice.Original
+                }
+                val substitute = SubstituteResolver.resolve(kitchen, match.line, match.status, pool, choice) ?: continue
+                pool(match.ingredient.id).release(taken[index]!!)
+                matched[index] = match.copy(status = substitute, needsThaw = substitute.parts.any { it.needsThaw })
+            }
         }
         val lines = matched.map { it!! }
         val missing = lines.filter { it.countsAsMissing }.map { it.ingredient }.distinctBy { it.id }

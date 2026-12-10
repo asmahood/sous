@@ -83,7 +83,7 @@ object PlanSimulator {
             val meal = MealRun(kitchen, planned, remaining)
             val lines = neededLines(kitchen, planned)
             val taken = lines.map { line -> line.amount?.let { meal.allocate(line.ingredientId, it) }.orEmpty() }
-            // As in the matcher, every line's status is settled before any substitute is found.
+            // As in the matcher, every required line takes its stock before any substitute is found.
             val got = taken.map { list -> list.sumOf { it.second } }
             val missing = lines.mapIndexed { index, line ->
                 // In the matcher, the meal's later lines haven't taken their stock yet.

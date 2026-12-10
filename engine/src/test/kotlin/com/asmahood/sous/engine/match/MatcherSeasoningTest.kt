@@ -202,6 +202,38 @@ class MatcherSeasoningTest {
     }
 
     @Test
+    fun `made-ahead rub lines take no stock from the base's substitutes or optional lines`() {
+        lateinit var chicken: Recipe
+        lateinit var rub: Recipe
+        lateinit var jar: InventoryItem
+        val k = kitchen {
+            val shallot = ingredient("Shallot")
+            val garlic = ingredient("Garlic")
+            val cumin = ingredient("Cumin")
+            stock(garlic, 30.0)
+            substitution(shallot, 30.0, "g", Part(garlic, 15.0, "g"))
+            chicken = recipe("Garlic chicken") {
+                line(shallot, 30.0, "g")
+                line(garlic, 15.0, "g", optional = true)
+            }
+            rub = rub {
+                line(garlic, 30.0, "g")
+                line(cumin, 10.0, "g", optional = true)
+            }
+            jar = prepared(rub)
+        }
+        val m = match(k, chicken, rub)
+        m.lines[0].status.shouldBeInstanceOf<LineStatus.Substitute>().parts.single().ingredient.name shouldBe "Garlic"
+        m.lines.drop(1).map { it.status } shouldBe listOf(
+            LineStatus.InStock(have = 15.0, needed = 15.0, BaseUnit.GRAM),
+            LineStatus.MadeAhead(jar, Level.FULL),
+            LineStatus.MadeAhead(jar, Level.FULL),
+        )
+        m.lines.map { it.optional } shouldBe listOf(false, true, false, true)
+        m.bucket shouldBe Bucket.READY
+    }
+
+    @Test
     fun `a made-ahead marinade still has to fit before dinner`() {
         lateinit var kebabs: Recipe
         lateinit var marinade: Recipe
