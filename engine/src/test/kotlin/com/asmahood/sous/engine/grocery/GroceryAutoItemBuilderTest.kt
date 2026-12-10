@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.FIXTURE_TODAY
+import com.asmahood.sous.engine.snapshot.KitchenBuilder
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.emptyKitchen
 import com.asmahood.sous.engine.snapshot.kitchen
@@ -383,6 +384,48 @@ class GroceryAutoItemBuilderTest {
         item.sources.shouldBeEmpty()
         item.shortfall shouldBe 0.0
         item.amount shouldBe 2.0
+    }
+
+    @Test
+    fun `covers default to the simulation's, with the shortfall they cover`() {
+        val k = kitchen {
+            val shallot = ingredient("Shallot")
+            val onion = ingredient("Onion")
+            stock(onion, 150.0)
+            substitution(shallot, 30.0, "g", KitchenBuilder.Part(onion, 75.0, "g"))
+            val vinaigrette = recipe("Vinaigrette", servings = 2) { line(shallot, 60.0, "g") }
+            planned(vinaigrette, on = today.plusDays(1)) // covered: takes all the onion
+            planned(vinaigrette, on = today.plusDays(2)) // not covered
+        }
+        val result = GroceryAutoItemBuilder.build(k)
+        val shallot = result.item("Shallot").shouldNotBeNull()
+        shallot.sources.map { it.mealId } shouldContainExactly listOf(2L)
+        shallot.amount shouldBe 60.0
+        result.item("Onion").shouldBeNull()
+        val substitution = result.substitutions.single()
+        substitution.mealId shouldBe 1
+        substitution.shortfall shouldBe 60.0
+        substitution.substitutes.map { it.name } shouldBe listOf("Onion")
+        substitution.boughtOriginal shouldBe false
+    }
+
+    @Test
+    fun `buy the original with the simulation's covers lists the original whether or not the simulation knew`() {
+        val k = kitchen {
+            val shallot = ingredient("Shallot")
+            val onion = ingredient("Onion")
+            stock(onion, 500.0)
+            substitution(shallot, 30.0, "g", KitchenBuilder.Part(onion, 75.0, "g"))
+            planned(recipe("Vinaigrette", servings = 2) { line(shallot, 60.0, "g") }, on = today.plusDays(1))
+        }
+        val buy = setOf(BuyOriginal(mealId = 1, ingredientId = 1))
+        val informed = GroceryAutoItemBuilder.build(k, PlanSimulator.simulate(k, buyOriginal = buy), buyOriginal = buy)
+        val uninformed = GroceryAutoItemBuilder.build(k, buyOriginal = buy)
+        for (result in listOf(informed, uninformed)) {
+            result.item("Shallot")!!.amount shouldBe 60.0
+            result.substitutions.single().boughtOriginal shouldBe true
+            result.substitutions.single().shortfall shouldBe 60.0
+        }
     }
 
     // ---- Display ----

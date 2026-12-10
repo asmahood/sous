@@ -11,12 +11,17 @@ import com.asmahood.sous.data.catalog.DeleteIngredientResult
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
+import com.asmahood.sous.data.substitution.DeleteSubstitutionResult
+import com.asmahood.sous.data.substitution.IngredientSubstitution
+import com.asmahood.sous.data.substitution.IngredientSubstitutions
+import com.asmahood.sous.data.substitution.SubstitutionRepository
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.ShelfLifeSource
+import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.catalog.SourceBadge
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,11 +43,15 @@ import com.asmahood.sous.ui.navigation.IngredientDetail as IngredientDetailRoute
 /**
  * Views and edits one catalog ingredient. Edits are kept in an [IngredientForm] and saved
  * only by [onSave]; later changes to the stored ingredient don't overwrite them.
+ *
+ * Its substitutions are listed too; deleting (with undo) and restoring them saves at once,
+ * apart from the form.
  */
 @HiltViewModel
 class IngredientDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: CatalogRepository,
+    private val substitutionRepository: SubstitutionRepository,
 ) : ViewModel() {
 
     private val ingredientId = savedStateHandle.toRoute<IngredientDetailRoute>().ingredientId
@@ -75,6 +84,30 @@ class IngredientDetailViewModel @Inject constructor(
     private val _events = Channel<DetailEvent>(Channel.BUFFERED)
     val events: Flow<DetailEvent> = _events.receiveAsFlow()
 
+    /** The stored substitutions; null until loaded. */
+    private val substitutions = MutableStateFlow<IngredientSubstitutions?>(null)
+
+    /** What the substitutions section is doing: a change running, and the delete offered for undo. */
+    private data class SubstitutionActivity(val busy: Boolean = false, val pendingUndo: PendingUndo? = null)
+
+    private val substitutionActivity = MutableStateFlow(SubstitutionActivity())
+
+    /** The result of the delete in [SubstitutionActivity.pendingUndo], for `undoDelete`. */
+    private var undoable: DeleteSubstitutionResult? = null
+    private var nextUndoToken = 0L
+
+    private val substitutionsSection: Flow<SubstitutionsSection?> =
+        combine(substitutions, substitutionActivity) { stored, activity ->
+            stored?.let {
+                SubstitutionsSection(
+                    rows = it.substitutions.map(IngredientSubstitution::toRow),
+                    hiddenSeeded = it.hiddenSeeded,
+                    isBusy = activity.busy,
+                    pendingUndo = activity.pendingUndo,
+                )
+            }
+        }
+
     init {
         viewModelScope.launch {
             repository.observeIngredient(ingredientId).collect { detail ->
@@ -86,19 +119,28 @@ class IngredientDetailViewModel @Inject constructor(
         viewModelScope.launch {
             repository.observeStock(ingredientId).collect { stock.value = it }
         }
+        viewModelScope.launch {
+            substitutionRepository.observeFor(ingredientId).collect { substitutions.value = it }
+        }
     }
 
     private val categories = repository.observeCatalog().map { groups ->
         groups.map { CategoryOption(it.category.id, it.category.name) }
     }
 
-    val uiState: StateFlow<IngredientDetailUiState> = combine(stored, editor, stock, categories) { stored, editor, stock, categories ->
+    val uiState: StateFlow<IngredientDetailUiState> = combine(
+        stored,
+        editor,
+        stock,
+        categories,
+        substitutionsSection,
+    ) { stored, editor, stock, categories, substitutions ->
         when {
             stored == null -> IngredientDetailUiState.Loading
             stored is Stored.Missing -> IngredientDetailUiState.NotFound
             // Edits that depend on stock (the tracking switch, saving it) wait until stock is known.
             editor == null || stock == null -> IngredientDetailUiState.Loading
-            else -> loaded((stored as Stored.Found).detail, editor, categories)
+            else -> loaded((stored as Stored.Found).detail, editor, categories).copy(substitutions = substitutions)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), IngredientDetailUiState.Loading)
 
@@ -452,10 +494,93 @@ class IngredientDetailViewModel @Inject constructor(
         }
     }
 
+    // ---- Substitutions ----------------------------------------------------------------------
+
+    /**
+     * Deletes substitution [id] (a seeded one is hidden instead) and offers it for undo,
+     * replacing any earlier offer.
+     */
+    fun onDeleteSubstitution(id: Long) {
+        if (substitutionActivity.value.busy) return
+        substitutionActivity.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            try {
+                when (val result = substitutionRepository.delete(id)) {
+                    is DeleteSubstitutionResult.Deleted, is DeleteSubstitutionResult.Hidden -> {
+                        undoable = result
+                        val undo = PendingUndo(++nextUndoToken, hidden = result is DeleteSubstitutionResult.Hidden)
+                        substitutionActivity.update { it.copy(pendingUndo = undo) }
+                    }
+                    // Already gone: the list updates by itself and there's nothing to undo.
+                    DeleteSubstitutionResult.NotFound -> Unit
+                }
+            } catch (e: SQLiteException) {
+                _events.send(DetailEvent.Message(DetailMessage.SubstitutionChangeFailed))
+            } finally {
+                substitutionActivity.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    /** Undo was tapped on the delete with [token]: put it back. Ignored if a newer delete replaced it. */
+    fun onUndoDeleteSubstitution(token: Long) {
+        val result = undoable
+        if (result == null || substitutionActivity.value.pendingUndo?.token != token) return
+        undoable = null
+        substitutionActivity.update { it.copy(busy = true, pendingUndo = null) }
+        viewModelScope.launch {
+            try {
+                if (!substitutionRepository.undoDelete(result)) {
+                    _events.send(DetailEvent.Message(DetailMessage.SubstitutionUndoFailed))
+                }
+            } catch (e: SQLiteException) {
+                _events.send(DetailEvent.Message(DetailMessage.SubstitutionUndoFailed))
+            } finally {
+                substitutionActivity.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    /** The undo snackbar for the delete with [token] went without Undo: the delete stays. */
+    fun onUndoSubstitutionDismissed(token: Long) {
+        if (substitutionActivity.value.pendingUndo?.token != token) return
+        undoable = null
+        substitutionActivity.update { it.copy(pendingUndo = null) }
+    }
+
+    /** Brings back the seeded substitutions the user deleted from this ingredient. */
+    fun onRestoreHiddenSubstitutions() {
+        if (substitutionActivity.value.busy) return
+        substitutionActivity.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            try {
+                val count = substitutionRepository.restoreHidden(ingredientId)
+                if (count > 0) _events.send(DetailEvent.Message(DetailMessage.SubstitutionsRestored(count)))
+            } catch (e: SQLiteException) {
+                _events.send(DetailEvent.Message(DetailMessage.SubstitutionChangeFailed))
+            } finally {
+                substitutionActivity.update { it.copy(busy = false) }
+            }
+        }
+    }
+
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
     }
 }
+
+private fun IngredientSubstitution.toRow() = SubstitutionRow(
+    id = id,
+    original = original,
+    parts = parts,
+    note = note,
+    twoWay = twoWay,
+    badge = when {
+        !seeded -> SubstitutionBadge.MINE
+        source == SubstitutionSource.SEED -> SubstitutionBadge.BUILT_IN
+        else -> SubstitutionBadge.EDITED
+    },
+)
 
 /**
  * Whether in-stock batches need new counts when [saved] becomes [mode] in [unit], by the

@@ -12,6 +12,10 @@ import com.asmahood.sous.data.catalog.RecipeRef
 import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
 import com.asmahood.sous.data.catalog.UnitEdit
+import com.asmahood.sous.data.substitution.DeleteSubstitutionResult
+import com.asmahood.sous.data.substitution.IngredientSubstitution
+import com.asmahood.sous.data.substitution.IngredientSubstitutions
+import com.asmahood.sous.data.substitution.NamedAmount
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
 import com.asmahood.sous.engine.model.Ingredient
@@ -23,6 +27,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.ShelfLifeSource
+import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
@@ -48,6 +53,7 @@ class IngredientDetailViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val repository = FakeCatalogRepository()
+    private val substitutions = FakeSubstitutionRepository()
     private lateinit var viewModel: IngredientDetailViewModel
     private val events = mutableListOf<DetailEvent>()
 
@@ -109,7 +115,7 @@ class IngredientDetailViewModelTest {
     }
 
     private fun open(id: Long) {
-        viewModel = IngredientDetailViewModel(SavedStateHandle(mapOf("ingredientId" to id)), repository)
+        viewModel = IngredientDetailViewModel(SavedStateHandle(mapOf("ingredientId" to id)), repository, substitutions)
     }
 
     /** Opens ingredient [id] and runs [block] with the state and events collected. */
@@ -867,6 +873,165 @@ class IngredientDetailViewModelTest {
         assertEquals(listOf<DetailEvent>(failed, failed), events)
         assertEquals("Chili crisp", state.name)
         assertFalse(state.isBusy)
+    }
+
+    // ---- Substitutions ------------------------------------------------------------------
+
+    private fun substitution(
+        id: Long,
+        part: String,
+        source: SubstitutionSource = SubstitutionSource.USER,
+        seeded: Boolean = false,
+        twoWay: Boolean = false,
+        reversed: Boolean = false,
+        note: String? = null,
+    ) = IngredientSubstitution(
+        id = id,
+        original = NamedAmount(thigh.id, "Chicken thigh", 1.0, "kg"),
+        parts = listOf(NamedAmount(id + 100, part, 1.0, "kg")),
+        note = note,
+        twoWay = twoWay,
+        source = source,
+        seeded = seeded,
+        reversed = reversed,
+    )
+
+    private fun showSubstitutions(vararg rows: IngredientSubstitution, hiddenSeeded: Int = 0) {
+        substitutions.lists.value = mapOf(thigh.id to IngredientSubstitutions(rows.toList(), hiddenSeeded))
+    }
+
+    private val section get() = state.substitutions!!
+
+    @Test
+    fun `lists the ingredient's substitutions with their badges`() = test {
+        showSubstitutions(
+            substitution(1, "Chicken breast", source = SubstitutionSource.SEED, seeded = true, note = "cook less"),
+            substitution(2, "Turkey thigh", source = SubstitutionSource.USER, seeded = true),
+            substitution(3, "Tofu", twoWay = true, reversed = true),
+            hiddenSeeded = 2,
+        )
+
+        assertEquals(
+            listOf(SubstitutionBadge.BUILT_IN, SubstitutionBadge.EDITED, SubstitutionBadge.MINE),
+            section.rows.map { it.badge },
+        )
+        val first = section.rows.first()
+        assertEquals(1L, first.id)
+        assertEquals("cook less", first.note)
+        assertEquals(listOf("Chicken breast"), first.parts.map { it.name })
+        assertTrue(section.rows.last().twoWay)
+        assertEquals(2, section.hiddenSeeded)
+        assertNull(section.pendingUndo)
+    }
+
+    @Test
+    fun `an ingredient with no substitutions has an empty section`() = test {
+        assertEquals(SubstitutionsSection(emptyList(), hiddenSeeded = 0), state.substitutions)
+    }
+
+    @Test
+    fun `deleting a substitution offers undo, which puts it back`() = test {
+        showSubstitutions(substitution(1, "Chicken breast"))
+
+        viewModel.onDeleteSubstitution(1)
+
+        assertEquals(listOf(1L), substitutions.deleted)
+        val undo = section.pendingUndo!!
+        assertFalse(undo.hidden)
+        assertFalse(state.isDirty)
+
+        viewModel.onUndoDeleteSubstitution(undo.token)
+
+        val undone = substitutions.undone.single() as DeleteSubstitutionResult.Deleted
+        assertEquals(1L, undone.substitution.id)
+        assertNull(section.pendingUndo)
+        assertFalse(section.isBusy)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun `deleting a seeded substitution hides it`() = test {
+        substitutions.seededIds += 1
+        showSubstitutions(substitution(1, "Chicken breast", source = SubstitutionSource.SEED, seeded = true))
+
+        viewModel.onDeleteSubstitution(1)
+        viewModel.onUndoDeleteSubstitution(section.pendingUndo!!.token)
+
+        assertEquals(listOf<DeleteSubstitutionResult>(DeleteSubstitutionResult.Hidden(1)), substitutions.undone)
+    }
+
+    @Test
+    fun `only the latest delete can be undone`() = test {
+        showSubstitutions(substitution(1, "Chicken breast"), substitution(2, "Tofu"))
+
+        viewModel.onDeleteSubstitution(1)
+        val first = section.pendingUndo!!.token
+        viewModel.onDeleteSubstitution(2)
+        val second = section.pendingUndo!!.token
+
+        viewModel.onUndoDeleteSubstitution(first)
+        assertTrue(substitutions.undone.isEmpty())
+
+        viewModel.onUndoDeleteSubstitution(second)
+        assertEquals(2L, (substitutions.undone.single() as DeleteSubstitutionResult.Deleted).substitution.id)
+    }
+
+    @Test
+    fun `dismissing the undo snackbar keeps the delete`() = test {
+        showSubstitutions(substitution(1, "Chicken breast"))
+        viewModel.onDeleteSubstitution(1)
+        val token = section.pendingUndo!!.token
+
+        viewModel.onUndoSubstitutionDismissed(token)
+        viewModel.onUndoDeleteSubstitution(token)
+
+        assertNull(section.pendingUndo)
+        assertTrue(substitutions.undone.isEmpty())
+    }
+
+    @Test
+    fun `an undo that fails says so`() = test {
+        substitutions.undoSucceeds = false
+        showSubstitutions(substitution(1, "Chicken breast"))
+
+        viewModel.onDeleteSubstitution(1)
+        viewModel.onUndoDeleteSubstitution(section.pendingUndo!!.token)
+
+        assertEquals(listOf<DetailEvent>(DetailEvent.Message(DetailMessage.SubstitutionUndoFailed)), events)
+    }
+
+    @Test
+    fun `a failed delete says so and offers no undo`() = test {
+        substitutions.failDelete = true
+        showSubstitutions(substitution(1, "Chicken breast"))
+
+        viewModel.onDeleteSubstitution(1)
+
+        assertEquals(listOf<DetailEvent>(DetailEvent.Message(DetailMessage.SubstitutionChangeFailed)), events)
+        assertNull(section.pendingUndo)
+        assertFalse(section.isBusy)
+    }
+
+    @Test
+    fun `restoring hidden substitutions says how many came back`() = test {
+        substitutions.restoreCount = 2
+        showSubstitutions(hiddenSeeded = 2)
+
+        viewModel.onRestoreHiddenSubstitutions()
+
+        assertEquals(listOf(thigh.id), substitutions.restored)
+        assertEquals(listOf<DetailEvent>(DetailEvent.Message(DetailMessage.SubstitutionsRestored(2))), events)
+    }
+
+    @Test
+    fun `substitution changes leave unsaved form edits alone`() = test {
+        showSubstitutions(substitution(1, "Chicken breast"))
+        viewModel.onUsualLocationChange(Location.FREEZER)
+
+        viewModel.onDeleteSubstitution(1)
+
+        assertTrue(state.isDirty)
+        assertEquals(Location.FREEZER, form.usualLocation)
     }
 
     private companion object {
