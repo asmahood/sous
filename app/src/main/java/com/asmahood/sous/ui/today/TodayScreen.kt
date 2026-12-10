@@ -226,6 +226,7 @@ fun TodayScreen(
             onNotNow = { digestViewModel.onPromptAnswered(granted = false) },
             onOpen = onOpenDigest,
             onDismiss = digestViewModel::onDismissCard,
+            onOpenRecipe = onOpenRecipe,
         ),
         modifier = modifier,
     )
