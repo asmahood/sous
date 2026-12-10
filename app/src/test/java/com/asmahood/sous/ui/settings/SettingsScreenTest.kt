@@ -50,6 +50,7 @@ class SettingsScreenTest {
                         onMaxCookWeekendChange = { calls += "weekend($it)" },
                         onToggleWeekendDay = { calls += "toggle($it)" },
                         onOpenCatalog = { calls += "catalog" },
+                        onOpenCuisinesAndTags = { calls += "cuisinesAndTags" },
                         onOpenStoreOrder = { calls += "storeOrder" },
                     ),
                 )
@@ -172,13 +173,14 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun `link rows open the catalog and store section order`() {
+    fun `link rows open the catalog, cuisines and tags, and store section order`() {
         show()
 
         text(R.string.settings_catalog).performScrollTo().performClick()
+        text(R.string.settings_cuisines_tags).performScrollTo().performClick()
         text(R.string.settings_store_order).performScrollTo().performClick()
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
 
-        assertEquals(listOf("catalog", "storeOrder", "back"), calls)
+        assertEquals(listOf("catalog", "cuisinesAndTags", "storeOrder", "back"), calls)
     }
 }

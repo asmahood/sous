@@ -1300,6 +1300,8 @@
     <string name="settings_max_leftover_days">Max leftover days</string>
     <string name="settings_max_leftover_days_hint">How long after cooking leftovers can be planned</string>
     <string name="settings_catalog">Ingredient catalog</string>
+    <string name="settings_cuisines_tags">Cuisines &amp; tags</string>
+    <string name="settings_cuisines_tags_hint">Rename or delete your own cuisines and tags</string>
     <string name="settings_store_order">Store section order</string>
     <string name="settings_store_order_hint">The order of the grocery list</string>
     <string name="settings_max_cook_weeknights">Max cook time, weeknights</string>

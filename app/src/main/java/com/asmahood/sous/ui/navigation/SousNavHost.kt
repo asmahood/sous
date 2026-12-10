@@ -460,10 +460,11 @@ fun SousNavHost(
                 SettingsScreen(
                     onBack = dropUnlessResumed { navController.popBackStack() },
                     onOpenCatalog = dropUnlessResumed { navController.navigate(Catalog) },
+                    onOpenCuisinesAndTags = dropUnlessResumed { navController.navigate(CuisinesAndTags) },
                     onOpenStoreOrder = dropUnlessResumed { navController.navigate(GroceryCategoryOrder) },
                 )
             }
-            // Settings will link here (#118); until then, debug builds open it by deep link.
+            // Reached from Settings; debug builds also open it by deep link for device checks.
             composable<CuisinesAndTags>(deepLinks = debugDeepLinks<CuisinesAndTags>(CUISINES_AND_TAGS_DEEP_LINK)) {
                 CuisinesAndTagsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
