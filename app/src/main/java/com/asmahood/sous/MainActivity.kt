@@ -2,8 +2,7 @@ package com.asmahood.sous
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
-import android.view.ViewTreeObserver
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -11,6 +10,8 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.splashscreen.SplashScreen
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.notifications.digest.opensDigest
 import com.asmahood.sous.ui.navigation.SousNavHost
@@ -29,10 +30,15 @@ class MainActivity : ComponentActivity() {
     private var openDigest by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        holdFirstFrameUntilStartIsKnown()
         if (savedInstanceState == null && intent.opensDigest()) openDigest = true
+        holdSplashUntilFirstScreenIsReady(
+            splash,
+            // A restored back stack or the digest opening on top: Today may never show first.
+            waitForToday = savedInstanceState == null && !openDigest,
+        )
         setContent {
             val startDestination by startViewModel.startDestination.collectAsStateWithLifecycle()
             SousTheme {
@@ -41,6 +47,7 @@ class MainActivity : ComponentActivity() {
                         startDestination = it,
                         openDigest = openDigest,
                         onDigestOpened = { openDigest = false },
+                        onTodayReady = startViewModel::onTodayReady,
                     )
                 }
             }
@@ -55,20 +62,19 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Keeps the system splash up until [StartViewModel] has decided between the welcome and Today,
-     * so neither flashes first. A pre-draw listener that returns false skips the frame and asks
-     * again on the next one.
+     * Keeps the splash up until the first screen has something to show: [StartViewModel] has
+     * decided between the welcome and Today, and, for Today, its load gate has opened (see
+     * [SplashGate]), so neither the wrong screen nor Today's spinner flashes first.
      */
-    private fun holdFirstFrameUntilStartIsKnown() {
-        val content = findViewById<View>(android.R.id.content)
-        content.viewTreeObserver.addOnPreDrawListener(
-            object : ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    if (startViewModel.startDestination.value == null) return false
-                    content.viewTreeObserver.removeOnPreDrawListener(this)
-                    return true
-                }
-            },
-        )
+    private fun holdSplashUntilFirstScreenIsReady(splash: SplashScreen, waitForToday: Boolean) {
+        val createdAt = SystemClock.uptimeMillis()
+        splash.setKeepOnScreenCondition {
+            SplashGate.keepOnScreen(
+                start = startViewModel.startDestination.value,
+                todayReady = startViewModel.todayReady,
+                waitForToday = waitForToday,
+                elapsedMs = SystemClock.uptimeMillis() - createdAt,
+            )
+        }
     }
 }

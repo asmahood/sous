@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The toque for Android 13+ themed icons; the launcher replaces the colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Drawn at 90% around the centre so the whole hat sits inside the 66dp safe zone. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="51.5"
+        android:scaleX="0.9"
+        android:scaleY="0.9"
+        android:translateY="4.5">
+        <!-- Body; the three pleats are holes, so the monochrome layer keeps them too. -->
+        <path
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd"
+            android:pathData="M41,46 L67,46 L67,68 L41,68 Z M46.35,52 L47.65,52 L48.45,68 L47.15,68 Z M53.35,52 L54.65,52 L54.65,68 L53.35,68 Z M60.35,52 L61.65,52 L60.85,68 L59.55,68 Z" />
+        <!-- Puff: three lobes and the fill between them. -->
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M33,44 a9,9 0 1 0 18,0 a9,9 0 1 0 -18,0 Z M57,44 a9,9 0 1 0 18,0 a9,9 0 1 0 -18,0 Z M41.5,37.5 a12.5,12.5 0 1 0 25.0,0 a12.5,12.5 0 1 0 -25.0,0 Z M42,40 L42,50 L66,50 L66,40 Z" />
+        <!-- Headband. -->
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M41.5,70 h25 a1.5,1.5 0 0 1 1.5,1.5 v4.5 a1.5,1.5 0 0 1 -1.5,1.5 h-25 a1.5,1.5 0 0 1 -1.5,-1.5 v-4.5 a1.5,1.5 0 0 1 1.5,-1.5 Z" />
+    </group>
+</vector>

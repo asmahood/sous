@@ -2,4 +2,13 @@
 <resources>
     <!-- Mirrors surfaceLight / surfaceDark in ui/theme/Color.kt. -->
     <color name="sous_surface">#FFFAF8FF</color>
+
+    <!--
+        The launcher icon's background gradient and the splash icon's disc: the brand indigo,
+        around primaryLight. Debug builds override all three (app/build.gradle.kts) so Sous Dev
+        and Sous Check are easy to tell apart from the release app.
+    -->
+    <color name="ic_launcher_bg_top">#FF5B6CA4</color>
+    <color name="ic_launcher_bg_bottom">#FF334478</color>
+    <color name="ic_launcher_bg">#FF4B5C92</color>
 </resources>
