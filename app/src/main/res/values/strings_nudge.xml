@@ -5,4 +5,6 @@
     <string name="nudge_channel_description">Once a week: a reminder to plan the week ahead, unless it’s already planned.</string>
     <string name="nudge_title">Plan your week</string>
     <string name="nudge_text">Pick the week’s meals before you shop.</string>
+    <string name="nudge_prompt_title">Weekly plan reminder</string>
+    <string name="nudge_prompt_body">Each %1$s at %2$s, Sous can remind you to plan the week before you shop.</string>
 </resources>

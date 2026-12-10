@@ -8,8 +8,10 @@ import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.data.setup.SetupRepository
 import com.asmahood.sous.notifications.digest.DigestNotifications
 import com.asmahood.sous.notifications.digest.DigestStateStore
+import com.asmahood.sous.notifications.nudge.NudgeNotifications
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
+import java.time.DayOfWeek
 import java.time.LocalTime
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
@@ -26,8 +28,9 @@ import kotlinx.coroutines.launch
 enum class SetupStep { PORTIONS, DIGEST, KITCHEN }
 
 /**
- * First-launch setup: dinner portions, the daily digest (with the notification permission), then
- * stocking the kitchen with bulk add, which completes setup when it saves.
+ * First-launch setup: dinner portions, the daily digest and the weekly nudge (with the
+ * notification permission), then stocking the kitchen with bulk add, which completes setup when it
+ * saves. The nudge is offered but off until turned on (#53 AC4).
  *
  * Each step's values are saved on Next; Skip setup saves the current step's edits too (untouched
  * values keep their defaults), then completes setup.
@@ -38,6 +41,7 @@ class SetupViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val digestState: DigestStateStore,
     private val notifications: DigestNotifications,
+    private val nudgeNotifications: NudgeNotifications,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SetupUiState())
@@ -66,6 +70,9 @@ class SetupViewModel @Inject constructor(
                     portions = current.dinnerPortions,
                     digestEnabled = current.digestEnabled,
                     digestTime = current.digestTime,
+                    nudgeEnabled = current.weeklyNudgeEnabled,
+                    nudgeDay = current.weeklyNudgeDay,
+                    nudgeTime = current.weeklyNudgeTime,
                 )
             }
         }
@@ -77,9 +84,16 @@ class SetupViewModel @Inject constructor(
 
     fun setDigestTime(time: LocalTime) = edit { it.copy(digestTime = time) }
 
+    fun setNudgeEnabled(enabled: Boolean) = edit { it.copy(nudgeEnabled = enabled) }
+
+    fun setNudgeDay(day: DayOfWeek) = edit { it.copy(nudgeDay = day) }
+
+    fun setNudgeTime(time: LocalTime) = edit { it.copy(nudgeTime = time) }
+
     /**
-     * Saves this step and moves on. Leaving the digest step with the digest on asks once for the
-     * notification permission when notifications can't be posted yet ([askNotifications]).
+     * Saves this step and moves on. Leaving the digest step with the digest or the nudge on asks
+     * once for the notification permission when what's on can't notify yet ([askNotifications]);
+     * the one prompt covers both.
      */
     fun next() {
         val current = _state.value
@@ -87,12 +101,11 @@ class SetupViewModel @Inject constructor(
         when (current.step) {
             SetupStep.PORTIONS -> saveThen(current) { it.copy(step = SetupStep.DIGEST) }
             SetupStep.DIGEST -> viewModelScope.launch {
-                val ask = current.digestEnabled && !current.notificationsDeclined && !notifications.canPost() &&
-                    !answeredBefore()
-                if (ask) {
+                val blocked = !current.notificationsDeclined && !canNotify(current)
+                if (blocked && !answeredBefore()) {
                     _state.update { it.copy(isAsking = true) }
                     _askNotifications.trySend(Unit)
-                } else if (current.digestEnabled && !current.notificationsDeclined && !notifications.canPost()) {
+                } else if (blocked) {
                     // Asked before (an earlier, unfinished setup): say so here rather than ask again.
                     _state.update { it.copy(notificationsDeclined = true) }
                 } else {
@@ -105,8 +118,8 @@ class SetupViewModel @Inject constructor(
 
     /**
      * The notification permission was answered. Either way it counts as asked, so Today doesn't
-     * ask again. Granted moves on; declined stays to explain the Today card, and the user can turn
-     * the digest off before going on.
+     * ask again. Granted moves on; declined stays to explain what that means for the digest and
+     * the nudge, and the user can turn them off before going on.
      */
     fun onNotificationsAnswered(granted: Boolean) {
         viewModelScope.launch {
@@ -118,7 +131,7 @@ class SetupViewModel @Inject constructor(
         }
         _state.update { it.copy(isAsking = false) }
         val current = _state.value
-        if (granted || notifications.canPost()) {
+        if (granted || canNotify(current)) {
             saveThen(current) { it.copy(step = SetupStep.KITCHEN, notificationsDeclined = false) }
         } else {
             _state.update { it.copy(notificationsDeclined = true) }
@@ -158,6 +171,10 @@ class SetupViewModel @Inject constructor(
         if (_state.value.canAct) _state.update(change)
     }
 
+    /** Whether everything turned on in [state] can notify; true when nothing is on. */
+    private fun canNotify(state: SetupUiState): Boolean =
+        (!state.digestEnabled || notifications.canPost()) && (!state.nudgeEnabled || nudgeNotifications.canPost())
+
     private suspend fun answeredBefore(): Boolean = try {
         digestState.state.first().promptAnswered
     } catch (e: IOException) {
@@ -184,10 +201,16 @@ class SetupViewModel @Inject constructor(
         if (current.portions != before.dinnerPortions) settings.setDinnerPortions(current.portions)
         if (current.digestEnabled != before.digestEnabled) settings.setDigestEnabled(current.digestEnabled)
         if (current.digestTime != before.digestTime) settings.setDigestTime(current.digestTime)
+        if (current.nudgeEnabled != before.weeklyNudgeEnabled) settings.setWeeklyNudgeEnabled(current.nudgeEnabled)
+        if (current.nudgeDay != before.weeklyNudgeDay) settings.setWeeklyNudgeDay(current.nudgeDay)
+        if (current.nudgeTime != before.weeklyNudgeTime) settings.setWeeklyNudgeTime(current.nudgeTime)
         saved = before.copy(
             dinnerPortions = current.portions,
             digestEnabled = current.digestEnabled,
             digestTime = current.digestTime,
+            weeklyNudgeEnabled = current.nudgeEnabled,
+            weeklyNudgeDay = current.nudgeDay,
+            weeklyNudgeTime = current.nudgeTime,
         )
     }
 
@@ -206,7 +229,14 @@ data class SetupUiState(
     val portions: Int = Settings.DEFAULT_DINNER_PORTIONS,
     val digestEnabled: Boolean = true,
     val digestTime: LocalTime = LocalTime.of(17, 0),
-    /** Notifications were asked for and declined: the digest will show as a card on Today. */
+    /** The weekly "plan your week" nudge: offered, off until turned on (#53 AC4). */
+    val nudgeEnabled: Boolean = false,
+    val nudgeDay: DayOfWeek = DayOfWeek.SUNDAY,
+    val nudgeTime: LocalTime = LocalTime.of(10, 0),
+    /**
+     * Notifications were asked for and declined: the digest will show as a card on Today, and the
+     * nudge won't show.
+     */
     val notificationsDeclined: Boolean = false,
     val isSaving: Boolean = false,
     /** The notification permission is being asked for. */

@@ -148,6 +148,21 @@
     </plurals>
     <string name="ingredient_msg_substitution_undo_failed">Couldn’t put it back. An ingredient it uses may have been deleted.</string>
     <string name="ingredient_msg_substitution_change_failed">Couldn’t change substitutions. Nothing was changed.</string>
+    <string name="title_add_substitution">Add substitution</string>
+    <string name="title_edit_substitution">Edit substitution</string>
+    <string name="substitution_form_replaces">Replaces</string>
+    <string name="substitution_form_with">With</string>
+    <string name="substitution_form_add_part">Add ingredient</string>
+    <string name="substitution_form_remove_part">Remove %1$s</string>
+    <string name="substitution_form_note">Note (optional)</string>
+    <string name="substitution_form_note_hint">e.g. baking only</string>
+    <string name="substitution_form_two_way_help">Off: only these replace it. On: it can replace them too.</string>
+    <string name="substitution_form_two_way_unavailable">Only for a substitution with one ingredient</string>
+    <string name="substitution_form_seed_warning">This substitution came with Sous. Saving your changes makes it yours, so app updates won’t change it.</string>
+    <string name="substitution_form_amount_error">Enter an amount above zero</string>
+    <string name="substitution_form_no_parts">Add at least one ingredient</string>
+    <string name="substitution_form_discard_text">Your changes to this substitution won’t be saved.</string>
+    <string name="substitution_form_msg_save_failed">Couldn’t save the substitution. An ingredient it uses may have been deleted.</string>
     <string name="action_ok">OK</string>
     <string name="ingredient_discard_title">Discard changes?</string>
     <string name="ingredient_discard_body">Your changes to %1$s won’t be saved.</string>
@@ -1354,6 +1369,11 @@
     <string name="settings_exact_timing">Exact timing</string>
     <string name="settings_exact_timing_on_hint">Arrives right at the digest time</string>
     <string name="settings_exact_timing_off_hint">May arrive up to ~15 min late</string>
+    <string name="settings_nudge">Weekly plan reminder</string>
+    <string name="settings_nudge_hint">Once a week, a reminder to plan the week ahead (skipped if it’s already planned)</string>
+    <string name="settings_nudge_blocked">Notifications are off for Sous, so the reminder can’t show</string>
+    <string name="settings_nudge_day">Reminder day</string>
+    <string name="settings_nudge_time">Reminder time</string>
     <string name="settings_step_fewer">Decrease %s</string>
     <string name="settings_step_more">Increase %s</string>
     <string name="settings_step_value">%1$s: %2$s</string>

@@ -3,8 +3,10 @@ package com.asmahood.sous.engine.plan
 import com.asmahood.sous.engine.grocery.BuyOriginal
 import com.asmahood.sous.engine.grocery.SubstituteCover
 import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.match.MadeAhead
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.match.StockPool
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
@@ -42,6 +44,12 @@ import java.time.LocalDate
  * Not allocated: "to taste" and unconverted lines, optional lines, and
  * level-tracked staples (checked by level only, never reserved). Leftovers and
  * prepared items are not ingredient stock.
+ *
+ * A planned rub or marinade (a SEASONING dish) is scaled to the meal's
+ * portions like any dish, unless it has a made-ahead batch still good on the
+ * meal's date ([MadeAhead], #14 AC6): then the batch stands in for it, and its
+ * lines are neither allocated nor short. Prepared items are level-tracked, so
+ * the batch itself isn't reserved.
  */
 object PlanSimulator {
 
@@ -121,6 +129,9 @@ object PlanSimulator {
     private fun neededLines(kitchen: KitchenSnapshot, planned: PlannedMeal): List<NeededLine> =
         planned.dishes.flatMap { dish ->
             val recipe = dish.recipeId?.let { kitchen.recipe(it) } ?: return@flatMap emptyList()
+            if (dish.role == DishRole.SEASONING && MadeAhead.batchFor(kitchen, recipe.id, planned.slot.date) != null) {
+                return@flatMap emptyList()
+            }
             val factor = planned.meal.portions.toDouble() / recipe.servings
             kitchen.linesOf(recipe.id).mapNotNull { line ->
                 val amount = line.amount as? LineAmount.Base ?: return@mapNotNull null

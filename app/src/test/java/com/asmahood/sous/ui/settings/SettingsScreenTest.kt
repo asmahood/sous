@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -42,12 +44,12 @@ class SettingsScreenTest {
     private fun show(
         settings: Settings = Settings(dinnerPortions = 4),
         access: NotificationAccess = NotificationAccess(),
-        askingNotifications: Boolean = false,
+        askingFor: NotificationPrompt? = null,
     ) {
         composeRule.setContent {
             SousTheme {
                 SettingsContent(
-                    state = SettingsUiState.Loaded(settings, access, askingNotifications),
+                    state = SettingsUiState.Loaded(settings, access, askingFor),
                     actions = SettingsActions(
                         onBack = { calls += "back" },
                         onStep = { setting, delta -> calls += "step($setting,$delta)" },
@@ -64,6 +66,9 @@ class SettingsScreenTest {
                         onAllowNotifications = { calls += "allow" },
                         onNotificationPromptDismiss = { calls += "notNow" },
                         onOpenNotificationSettings = { calls += "notificationSettings" },
+                        onNudgeEnabledChange = { calls += "nudge($it)" },
+                        onNudgeDayChange = { calls += "nudgeDay($it)" },
+                        onNudgeTimeChange = { calls += "nudgeTime($it)" },
                     ),
                 )
             }
@@ -95,9 +100,68 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun `the weekly nudge isn't offered`() {
+    fun `the weekly nudge is offered off, with its day and time disabled`() {
         show()
-        composeRule.onNodeWithText("nudge", substring = true, ignoreCase = true).assertDoesNotExist()
+
+        text(R.string.settings_nudge).performScrollTo().assertIsOff()
+        text(R.string.settings_nudge_hint).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sunday").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("10:00 AM").performScrollTo().assertIsDisplayed()
+        text(R.string.settings_nudge_day).performScrollTo().performClick()
+        text(R.string.settings_nudge_time).performScrollTo().performClick()
+
+        text(R.string.action_cancel).assertDoesNotExist()
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun `the nudge switch toggles it`() {
+        show()
+        text(R.string.settings_nudge).performScrollTo().performClick()
+        assertEquals(listOf("nudge(true)"), calls)
+    }
+
+    @Test
+    fun `with the nudge on, its day opens a day picker that saves the choice`() {
+        show(Settings(weeklyNudgeEnabled = true))
+
+        text(R.string.settings_nudge).performScrollTo().assertIsOn()
+        text(R.string.settings_nudge_day).performScrollTo().performClick()
+        composeRule.onNode(hasText("Sunday") and isSelectable()).assertIsSelected()
+        composeRule.onNode(hasText("Saturday") and isSelectable()).assertIsNotSelected().performClick()
+
+        assertEquals(listOf("nudgeDay(SATURDAY)"), calls)
+        text(R.string.action_cancel).assertDoesNotExist()
+    }
+
+    @Test
+    fun `with the nudge on, its time opens a time picker that saves on OK`() {
+        show(Settings(weeklyNudgeEnabled = true, weeklyNudgeTime = LocalTime.of(9, 30)))
+
+        text(R.string.settings_nudge_time).performScrollTo().performClick()
+        text(R.string.action_ok).performClick()
+
+        assertEquals(listOf("nudgeTime(09:30)"), calls)
+    }
+
+    @Test
+    fun `a blocked nudge says it can't show and links to notification settings`() {
+        show(Settings(weeklyNudgeEnabled = true), NotificationAccess(nudgeCanPost = false))
+
+        text(R.string.settings_nudge_blocked).performScrollTo().assertIsDisplayed()
+        text(R.string.settings_notification_settings).performScrollTo().performClick()
+
+        assertEquals(listOf("notificationSettings"), calls)
+    }
+
+    @Test
+    fun `the nudge's explanation names its day and time`() {
+        show(Settings(weeklyNudgeEnabled = true), NotificationAccess(nudgeCanPost = false), askingFor = NotificationPrompt.NUDGE)
+
+        text(R.string.nudge_prompt_body, "Sunday", "10:00 AM").assertIsDisplayed()
+        text(R.string.digest_prompt_allow).performClick()
+
+        assertEquals(listOf("allow"), calls)
     }
 
     @Test
@@ -271,7 +335,7 @@ class SettingsScreenTest {
 
     @Test
     fun `the explanation asks for notifications or not now`() {
-        show(Settings(digestTime = LocalTime.of(17, 0)), NotificationAccess(canPost = false), askingNotifications = true)
+        show(Settings(digestTime = LocalTime.of(17, 0)), NotificationAccess(canPost = false), askingFor = NotificationPrompt.DIGEST)
 
         text(R.string.digest_prompt_body, "5:00 PM").assertIsDisplayed()
         text(R.string.digest_prompt_allow).performClick()

@@ -7,7 +7,9 @@ import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 /** What one [DigestRunner.run] did. */
 enum class DigestRunResult {
@@ -56,7 +58,8 @@ class DigestRunner @Inject constructor(
             notifications.post(digest.lines())
             return DigestRunResult.POSTED
         } finally {
-            scheduler.reschedule()
+            // Even when the run timed out: a one-shot alarm not set again means no digest tomorrow.
+            withContext(NonCancellable) { scheduler.reschedule() }
         }
     }
 }

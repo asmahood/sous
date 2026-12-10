@@ -28,9 +28,26 @@ class FakeSubstitutionRepository : SubstitutionRepository {
     override fun observeFor(ingredientId: Long): Flow<IngredientSubstitutions> =
         lists.map { it[ingredientId] ?: IngredientSubstitutions(emptyList(), 0) }
 
-    override suspend fun create(draft: SubstitutionDraft): Long = error("not used")
+    val created = mutableListOf<SubstitutionDraft>()
+    val updated = mutableListOf<Pair<Long, SubstitutionDraft>>()
 
-    override suspend fun update(id: Long, draft: SubstitutionDraft): SaveSubstitutionResult = error("not used")
+    /** What [update] returns. */
+    var updateResult: SaveSubstitutionResult = SaveSubstitutionResult.Saved
+
+    /** Thrown by [create] and [update] when set. */
+    var saveFailure: Exception? = null
+
+    override suspend fun create(draft: SubstitutionDraft): Long {
+        saveFailure?.let { throw it }
+        created += draft
+        return 100L + created.size
+    }
+
+    override suspend fun update(id: Long, draft: SubstitutionDraft): SaveSubstitutionResult {
+        saveFailure?.let { throw it }
+        updated += id to draft
+        return updateResult
+    }
 
     override suspend fun delete(id: Long): DeleteSubstitutionResult {
         if (failDelete) throw SQLiteException("disk full")

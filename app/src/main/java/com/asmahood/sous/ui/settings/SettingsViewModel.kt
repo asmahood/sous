@@ -7,6 +7,7 @@ import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.notifications.digest.DigestNotifications
 import com.asmahood.sous.notifications.digest.DigestScheduler
 import com.asmahood.sous.notifications.digest.DigestStateStore
+import com.asmahood.sous.notifications.nudge.NudgeNotifications
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -29,21 +30,35 @@ sealed interface SettingsUiState {
     data class Loaded(
         val settings: Settings,
         val notifications: NotificationAccess = NotificationAccess(),
-        /** The digest was just turned on without notifications: explain it and ask for the permission. */
-        val askingNotifications: Boolean = false,
+        /**
+         * The digest or the weekly nudge was just turned on without notifications: explain it and
+         * ask for the permission. Null while not asking.
+         */
+        val askingFor: NotificationPrompt? = null,
     ) : SettingsUiState
 }
 
-/** What the system lets the digest do, read again each time the screen resumes. */
+/** What was turned on and needs notifications, so the explanation speaks of it. */
+enum class NotificationPrompt { DIGEST, NUDGE }
+
+/** Whether the notification explanation is showing. */
+val SettingsUiState.Loaded.askingNotifications: Boolean get() = askingFor != null
+
+/** What the system lets the digest and the nudge do, read again each time the screen resumes. */
 data class NotificationAccess(
     /** A digest notification would be shown: permission granted, app and "Daily digest" channel on. */
     val canPost: Boolean = true,
     /** The Alarms & reminders permission is granted, so exact timing can be used. */
     val canScheduleExact: Boolean = true,
+    /** The weekly nudge would be shown: permission granted, app and "Weekly plan reminder" channel on. */
+    val nudgeCanPost: Boolean = true,
 )
 
 /** The digest is on but can't notify, so it shows on Today instead (#52 AC7). */
 val SettingsUiState.Loaded.digestBlocked: Boolean get() = settings.digestEnabled && !notifications.canPost
+
+/** The weekly nudge is on but can't notify, so it won't show. */
+val SettingsUiState.Loaded.nudgeBlocked: Boolean get() = settings.weeklyNudgeEnabled && !notifications.nudgeCanPost
 
 /** Exact timing as it works: saved on and the Alarms & reminders permission granted. */
 val SettingsUiState.Loaded.exactTiming: Boolean get() = settings.digestExactTiming && notifications.canScheduleExact
@@ -78,14 +93,17 @@ class SettingsViewModel @Inject constructor(
     private val notifications: DigestNotifications,
     private val scheduler: DigestScheduler,
     private val digestState: DigestStateStore,
+    private val nudgeNotifications: NudgeNotifications,
 ) : ViewModel() {
 
     private val access = MutableStateFlow(readAccess())
-    private val askingNotifications = MutableStateFlow(false)
+    private val asking = MutableStateFlow<NotificationPrompt?>(null)
 
     val uiState: StateFlow<SettingsUiState> =
-        combine(repository.settings, access, askingNotifications) { settings, access, asking ->
-            SettingsUiState.Loaded(settings, access, asking && !access.canPost)
+        combine(repository.settings, access, asking) { settings, access, asking ->
+            // Asking stops once what asked can post, however that came about.
+            val stillAsking = asking?.takeUnless { access.canPostFor(it) }
+            SettingsUiState.Loaded(settings, access, stillAsking)
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), SettingsUiState.Loading)
 
@@ -126,29 +144,28 @@ class SettingsViewModel @Inject constructor(
      */
     fun onDigestEnabledChange(enabled: Boolean) {
         update { repository.setDigestEnabled(enabled) }
-        access.value = readAccess()
-        askingNotifications.value = enabled && !access.value.canPost
+        askIfBlocked(enabled, NotificationPrompt.DIGEST)
     }
 
     /** Allow notifications on the explanation: it closes while the screen asks for the permission. */
     fun onNotificationPromptAllow() {
-        askingNotifications.value = false
+        asking.value = null
     }
 
     /**
-     * The system notification permission dialog was answered. The digest stays on either way.
-     * Whether it can post is read again rather than taken from the answer: the permission alone
-     * isn't enough while the app's notifications or the "Daily digest" channel are off.
+     * The system notification permission dialog was answered. The digest or nudge stays on either
+     * way. Whether each can post is read again rather than taken from the answer: the permission
+     * alone isn't enough while the app's notifications or that feature's channel are off.
      */
     fun onNotificationPermissionResult() {
-        askingNotifications.value = false
-        access.update { it.copy(canPost = notifications.canPost()) }
+        asking.value = null
+        access.update { it.copy(canPost = notifications.canPost(), nudgeCanPost = nudgeNotifications.canPost()) }
         markPromptAnswered()
     }
 
-    /** Not now on the explanation: the digest stays on and shows on Today. */
+    /** Not now on the explanation: the digest stays on and shows on Today; the nudge stays on, unseen. */
     fun onNotificationPromptDismiss() {
-        askingNotifications.value = false
+        asking.value = null
         markPromptAnswered()
     }
 
@@ -172,12 +189,39 @@ class SettingsViewModel @Inject constructor(
         if (access.value.canScheduleExact) update { repository.setDigestExactTiming(true) }
     }
 
+    /**
+     * Turns the weekly nudge on or off (#53 AC4). Saving is all it takes: the nudge reschedules
+     * itself. On, when it can't notify, explains it and asks for the permission, as the digest does.
+     */
+    fun onNudgeEnabledChange(enabled: Boolean) {
+        update { repository.setWeeklyNudgeEnabled(enabled) }
+        askIfBlocked(enabled, NotificationPrompt.NUDGE)
+    }
+
+    fun onNudgeDayChange(day: DayOfWeek) = update { repository.setWeeklyNudgeDay(day) }
+
+    fun onNudgeTimeChange(time: LocalTime) = update { repository.setWeeklyNudgeTime(time) }
+
     /** Re-reads what the system allows: it may have changed in system settings. */
     fun onResume() {
         access.value = readAccess()
     }
 
-    private fun readAccess() = NotificationAccess(canPost = notifications.canPost(), canScheduleExact = scheduler.canScheduleExact())
+    private fun readAccess() = NotificationAccess(
+        canPost = notifications.canPost(),
+        canScheduleExact = scheduler.canScheduleExact(),
+        nudgeCanPost = nudgeNotifications.canPost(),
+    )
+
+    private fun askIfBlocked(enabled: Boolean, prompt: NotificationPrompt) {
+        access.value = readAccess()
+        asking.value = prompt.takeIf { enabled && !access.value.canPostFor(it) }
+    }
+
+    private fun NotificationAccess.canPostFor(prompt: NotificationPrompt) = when (prompt) {
+        NotificationPrompt.DIGEST -> canPost
+        NotificationPrompt.NUDGE -> nudgeCanPost
+    }
 
     // The prompt is answered here as it is on Today, so Today doesn't ask again.
     private fun markPromptAnswered() {

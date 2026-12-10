@@ -16,11 +16,16 @@ class FakeNudgeStateStore : NudgeStateStore {
 /** [NudgeNotifications] that counts what it posts; [allowed] is whether it can. */
 class FakeNudgeNotifications(var allowed: Boolean = true) : NudgeNotifications {
     var posted = 0
+    var cancelled = 0
 
     override fun canPost(): Boolean = allowed
 
     override fun post() {
         if (allowed) posted++
+    }
+
+    override fun cancel() {
+        cancelled++
     }
 }
 
