@@ -169,6 +169,24 @@ class SousNavHostTest {
     }
 
     @Test
+    fun `Settings opens from Today without the bottom bar, links to store order, and back returns to Today`() {
+        composeRule.onNodeWithContentDescription(string(R.string.settings_title)).performClick()
+
+        composeRule.onNode(title(R.string.settings_title)).assertIsDisplayed()
+        TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+
+        composeRule.onNodeWithText(string(R.string.settings_store_order)).performScrollTo().performClick()
+        composeRule.onNode(title(R.string.grocery_action_reorder_categories)).assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        composeRule.onNode(title(R.string.settings_title)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+
+        composeRule.onNode(title(R.string.tab_today)).assertIsDisplayed()
+        composeRule.onNode(tab(TopLevelTab.TODAY)).assertIsSelected()
+    }
+
+    @Test
     fun `each tab keeps its own back stack`() {
         composeRule.onNode(tab(TopLevelTab.RECIPES)).performClick()
         composeRule.onNodeWithContentDescription(string(R.string.action_open_catalog)).performClick()

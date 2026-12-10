@@ -48,6 +48,7 @@ import com.asmahood.sous.ui.cook.MarkCookedScreen
 import com.asmahood.sous.ui.digest.DigestScreen
 import com.asmahood.sous.ui.grocery.GroceryAddItemScreen
 import com.asmahood.sous.ui.grocery.GroceryAddItemViewModel
+import com.asmahood.sous.ui.grocery.GroceryCategoryOrderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.grocery.PutAwayUndoEffect
 import com.asmahood.sous.ui.history.HistoryScreen
@@ -68,6 +69,7 @@ import com.asmahood.sous.ui.recipes.RecipeFormScreen
 import com.asmahood.sous.ui.recipes.RecipeFormViewModel
 import com.asmahood.sous.ui.recipes.RecipesScreen
 import com.asmahood.sous.ui.setup.SetupScreen
+import com.asmahood.sous.ui.settings.SettingsScreen
 import com.asmahood.sous.ui.tags.CuisinesAndTagsScreen
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.TodayScreen
@@ -161,6 +163,7 @@ fun SousNavHost(
                         },
                         onOpenHistory = dropUnlessResumed { navController.navigate(History()) },
                         onOpenDigest = dropUnlessResumed { navController.navigate(Digest) { launchSingleTop = true } },
+                        onOpenSettings = dropUnlessResumed { navController.navigate(Settings) },
                         onCookedIt = { id, portions ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 navController.openMarkCooked(id, portions)
@@ -252,6 +255,7 @@ fun SousNavHost(
                     PutAwayUndoEffect(grocerySnackbarHostState)
                     GroceryScreen(
                         onAddItem = dropUnlessResumed { navController.navigate(GroceryAddItem) },
+                        onReorderCategories = dropUnlessResumed { navController.navigate(GroceryCategoryOrder) },
                         onPutAway = dropUnlessResumed { navController.navigate(PutAway) },
                         snackbarHostState = grocerySnackbarHostState,
                     )
@@ -397,6 +401,9 @@ fun SousNavHost(
                     navController.currentBackStackEntry?.putBulkAdded(count)
                 },
             )
+            composable<GroceryCategoryOrder> {
+                GroceryCategoryOrderScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            }
             composable<ItemDetail> { entry ->
                 ItemDetailScreen(
                     onBack = dropUnlessResumed { navController.popBackStack() },
@@ -467,7 +474,14 @@ fun SousNavHost(
             composable<Digest>(deepLinks = debugDeepLinks<Digest>(DIGEST_DEEP_LINK)) {
                 DigestScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
-            // Settings will link here; until it exists, debug builds open it by deep link.
+            composable<Settings>(deepLinks = debugDeepLinks<Settings>(SETTINGS_DEEP_LINK)) {
+                SettingsScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onOpenCatalog = dropUnlessResumed { navController.navigate(Catalog) },
+                    onOpenStoreOrder = dropUnlessResumed { navController.navigate(GroceryCategoryOrder) },
+                )
+            }
+            // Settings will link here (#118); until then, debug builds open it by deep link.
             composable<CuisinesAndTags>(deepLinks = debugDeepLinks<CuisinesAndTags>(CUISINES_AND_TAGS_DEEP_LINK)) {
                 CuisinesAndTagsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
@@ -489,6 +503,9 @@ private fun SousBottomBar(currentDestination: NavDestination?, onSelect: (TopLev
         }
     }
 }
+
+/** Opens Settings in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://settings`. */
+internal const val SETTINGS_DEEP_LINK = "sous://settings"
 
 /** Opens Cuisines & tags in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags`. */
 internal const val CUISINES_AND_TAGS_DEEP_LINK = "sous://cuisines-tags"

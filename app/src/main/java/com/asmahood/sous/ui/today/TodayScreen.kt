@@ -89,6 +89,7 @@ fun TodayScreen(
     onOpenItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onOpenHistory: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     /** A suggestion's Cooked it: the Mark as cooked review of recipe [Long] at dinner portions [Int]. */
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     /** The Tonight card's Cooked it: the Mark as cooked review of planned meal [Long]. */
@@ -196,6 +197,7 @@ fun TodayScreen(
         onOpenRecipe = onOpenRecipe,
         onNewRecipe = onNewRecipe,
         onOpenHistory = onOpenHistory,
+        onOpenSettings = onOpenSettings,
         onCookedIt = onCookedIt,
         onAddToPlan = onAddToPlan,
         onAddMissingToList = viewModel::onAddMissingToList,
@@ -264,6 +266,8 @@ internal fun TodayScreen(
     ratingBusy: Boolean = false,
     /** The top bar's History action (#173). */
     onOpenHistory: () -> Unit = {},
+    /** The top bar's Settings action (#54). */
+    onOpenSettings: () -> Unit = {},
     /** A suggestion's Cooked it: recipe id and the portions it was matched at. */
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     /** A suggestion's Add to plan: the recipe's id. */
@@ -316,6 +320,9 @@ internal fun TodayScreen(
                 actions = {
                     IconButton(onClick = onOpenHistory) {
                         Icon(painterResource(R.drawable.ic_history), contentDescription = stringResource(R.string.history_title))
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings_title))
                     }
                 },
                 scrollBehavior = scrollBehavior,

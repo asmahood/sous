@@ -1237,6 +1237,10 @@
     <!-- Grocery list -->
     <string name="grocery_action_add_item">Add item</string>
     <string name="grocery_action_reorder_categories">Reorder categories</string>
+    <string name="grocery_category_order_hint">Drag the categories into the order you walk your store. The grocery list follows it.</string>
+    <string name="grocery_category_order_reset">Reset to default</string>
+    <string name="grocery_category_move_up">Move up</string>
+    <string name="grocery_category_move_down">Move down</string>
     <string name="grocery_action_more">More options</string>
     <string name="grocery_action_more_for">More options for %s</string>
     <string name="grocery_action_put_away">Put away</string>
@@ -1281,4 +1285,34 @@
     <string name="grocery_edit_yours">Added by you</string>
     <string name="grocery_edit_for_recipe">For %s</string>
     <string name="grocery_edit_failed">Couldn’t save the changes. Try again.</string>
+
+    <!-- Settings (#54) -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_meals">Meals</string>
+    <string name="settings_section_kitchen">Kitchen &amp; shopping</string>
+    <string name="settings_section_planning">Planning</string>
+    <string name="settings_dinner_portions">Dinner portions</string>
+    <string name="settings_dinner_portions_hint">Your household, for dinners and suggestions</string>
+    <string name="settings_lunch_portions">Lunch portions</string>
+    <string name="settings_dinner_time">Dinner time</string>
+    <string name="settings_use_soon_window">Use-soon window</string>
+    <string name="settings_use_soon_window_hint">Items due within this many days show in Use soon</string>
+    <string name="settings_max_leftover_days">Max leftover days</string>
+    <string name="settings_max_leftover_days_hint">How long after cooking leftovers can be planned</string>
+    <string name="settings_catalog">Ingredient catalog</string>
+    <string name="settings_store_order">Store section order</string>
+    <string name="settings_store_order_hint">The order of the grocery list</string>
+    <string name="settings_max_cook_weeknights">Max cook time, weeknights</string>
+    <string name="settings_max_cook_weekends">Max cook time, weekends</string>
+    <string name="settings_no_limit">No limit</string>
+    <string name="settings_minutes">%d min</string>
+    <string name="settings_weekend_days">Weekend days</string>
+    <string name="settings_weekend_days_hint">These days use the weekend cook time</string>
+    <string name="settings_step_fewer">Decrease %s</string>
+    <string name="settings_step_more">Increase %s</string>
+    <string name="settings_step_value">%1$s: %2$s</string>
+    <plurals name="settings_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
 </resources>

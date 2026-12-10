@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.grocery
 
+import com.asmahood.sous.data.grocery.GroceryCategoryOrder
 import com.asmahood.sous.data.grocery.GroceryRepository
 import com.asmahood.sous.engine.grocery.GroceryAmount
 import com.asmahood.sous.engine.grocery.GroceryAutoItem
@@ -21,7 +22,8 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 
 val NOW: Instant = Instant.parse("2026-12-09T12:00:00Z")
 
@@ -156,13 +158,25 @@ class FakeGroceryRepository : GroceryRepository {
         calls += "buyOriginal($mealId,$ingredientId,$buyOriginal)"
     }
 
-    override fun observeCategoryOrder(): Flow<List<Category>> = emptyFlow()
+    /** The catalog's categories, in any order; null until loaded. */
+    val categories = MutableStateFlow<List<Category>?>(null)
+
+    /** The saved order; empty is the catalog's order. Saves land here when [holdSaves] is off. */
+    val savedOrder = MutableStateFlow<List<Long>>(emptyList())
+
+    /** When on, saves are recorded in [calls] but don't reach [observeCategoryOrder] yet. */
+    var holdSaves = false
+
+    override fun observeCategoryOrder(): Flow<List<Category>> =
+        combine(categories.filterNotNull(), savedOrder) { all, saved -> GroceryCategoryOrder.apply(all, saved) }
 
     override suspend fun setCategoryOrder(categoryIds: List<Long>) {
         calls += "setOrder($categoryIds)"
+        if (!holdSaves) savedOrder.value = categoryIds
     }
 
     override suspend fun resetCategoryOrder() {
         calls += "resetOrder"
+        savedOrder.value = emptyList()
     }
 }

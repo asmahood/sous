@@ -77,6 +77,9 @@ import kotlinx.serialization.Serializable
 /** The grocery list's Add item: search the catalog or add a plain text item (#26 AC1-AC2). */
 @Serializable data object GroceryAddItem
 
+/** Reorder the grocery categories into store order (#27 AC2). */
+@Serializable data object GroceryCategoryOrder
+
 @Serializable data class ItemDetail(val itemId: Long)
 
 /** The ingredient catalog. */
