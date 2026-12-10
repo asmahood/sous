@@ -246,6 +246,22 @@ class CookSubstituteDeductionTest {
         plan.lines.all { it.edited } shouldBe true
     }
 
+    @Test
+    fun `an amount edit on a substitute whose first part is nothing sets that part alone`() {
+        val k = kitchen {
+            val buttermilk = ingredient("Buttermilk", baseUnit = BaseUnit.MILLILITRE)
+            val salt = ingredient("Salt", baseUnit = BaseUnit.GRAM)
+            val milk = ingredient("Milk", baseUnit = BaseUnit.MILLILITRE)
+            stock(salt, 100.0)
+            stock(milk, 1000.0)
+            substitution(buttermilk, 240.0, "ml", Part(salt, 0.0, "g"), Part(milk, 240.0, "ml"))
+            recipe("Pancakes") { line(buttermilk, 240.0, "ml") }
+        }
+        val plan = planOf(k, edits = CookEdits(amounts = mapOf(1L to 2.0)))
+        plan.lines.map { it.needed } shouldContainExactly listOf(2.0, 240.0)
+        plan.lines.all { it.edited } shouldBe true
+    }
+
     // ---- Optional lines ----
 
     @Test

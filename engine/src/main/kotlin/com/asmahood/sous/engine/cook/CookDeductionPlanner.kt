@@ -235,16 +235,22 @@ object CookDeductionPlanner {
         val id = scaled.source.line.id
         val first = parts.first().amount!! * exactFactor
         val edit = edits.amounts[id]
-        val editFactor = if (edit != null && first > EPSILON) edit / first else 1.0
-        return parts.map { part ->
+        return parts.mapIndexed { index, part ->
             val recipeAmount = part.amount!! * exactFactor
+            val needed = when {
+                edit == null -> recipeAmount
+                first > EPSILON -> recipeAmount * edit / first
+                // A first part of nothing has no ratio to scale by: the edit is its amount alone.
+                index == 0 -> edit
+                else -> recipeAmount
+            }
             Pending(
                 dish = dish,
                 scaled = scaled,
                 ingredient = part.ingredient,
                 baseUnit = part.baseUnit!!,
                 recipeAmount = recipeAmount,
-                needed = recipeAmount * editFactor,
+                needed = needed,
                 edited = edit != null,
                 used = used,
                 substitute = substitute.option,
