@@ -7,8 +7,11 @@ import com.asmahood.sous.data.db.entity.CuisineEntity
 import com.asmahood.sous.data.db.entity.IngredientAliasEntity
 import com.asmahood.sous.data.db.entity.IngredientEntity
 import com.asmahood.sous.data.db.entity.IngredientUnitEntity
+import com.asmahood.sous.data.db.entity.SubstitutionEntity
+import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.NutritionSource
+import com.asmahood.sous.engine.model.SubstitutionSource
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
@@ -38,6 +41,12 @@ import kotlinx.coroutines.sync.withLock
  *   custom one the user added first stays custom).
  * - Seeded ingredients that a later seed drops are left in place.
  * - Search rows are rebuilt for every ingredient the merge wrote.
+ * - Substitutions match by `seed_key`. New ones are inserted; unedited ones
+ *   (source SEED, not hidden) take the seed's values and parts, keeping their
+ *   id so meals that chose them still point at them. Ones the user edited
+ *   (source USER) or hid are never touched. One whose ingredient or any part's
+ *   ingredient isn't in the database is skipped. Ones a later seed drops are
+ *   left in place.
  */
 @Singleton
 class SeedMerger @Inject constructor(
@@ -61,6 +70,7 @@ class SeedMerger @Inject constructor(
         val categories = seed.categories()
         val ingredients = seed.ingredients()
         val cuisines = seed.cuisines()
+        val substitutions = seed.substitutions()
         database.withTransaction {
             val categoryIds = mergeCategories(dao, categories)
             val touched = mergeIngredients(dao, ingredients, categoryIds)
@@ -70,6 +80,7 @@ class SeedMerger @Inject constructor(
                     .map { CuisineEntity(name = it, isSeeded = true) },
             )
             database.ingredientSearchDao().rebuild(touched)
+            mergeSubstitutions(dao, substitutions)
         }
         // Not in the transaction, but re-running the merge is harmless.
         settings.setAppliedSeedVersion(seedVersion)
@@ -183,6 +194,47 @@ class SeedMerger @Inject constructor(
         val result = wanted.associate { (existing, _) -> existing.id to existing.name }.toMutableMap()
         moving.forEach { (existing, name) -> result[existing.id] = name }
         return result
+    }
+
+    /** Runs after the ingredients, so seed_keys map to the merged ingredient ids. */
+    private suspend fun mergeSubstitutions(dao: SeedMergeDao, substitutions: List<SeedSubstitution>) {
+        val ingredientIds = dao.ingredients().filter { it.seedKey != null }.associate { it.seedKey!! to it.id }
+        val existing = dao.seededSubstitutions().associateBy { it.seedKey!! }
+        for (item in substitutions) {
+            val ingredientId = ingredientIds[item.ingredientSeedKey] ?: continue
+            val partIds = item.parts.map { ingredientIds[it.ingredientSeedKey] }
+            if (partIds.any { it == null }) continue
+            val current = existing[item.seedKey]
+            val fromSeed = SubstitutionEntity(
+                ingredientId = ingredientId,
+                originalAmount = item.originalAmount,
+                originalUnit = item.originalUnit,
+                twoWay = item.twoWay,
+                note = item.note,
+                source = SubstitutionSource.SEED,
+                seedKey = item.seedKey,
+                hidden = false,
+            )
+            val id = when {
+                current == null -> dao.insertSubstitution(fromSeed)
+                current.source == SubstitutionSource.SEED && !current.hidden -> {
+                    dao.updateSubstitution(fromSeed.copy(id = current.id))
+                    dao.deleteSubstitutionParts(current.id)
+                    current.id
+                }
+                else -> continue
+            }
+            dao.insertSubstitutionParts(
+                item.parts.zip(partIds) { part, partId ->
+                    SubstitutionPartEntity(
+                        substitutionId = id,
+                        ingredientId = partId!!,
+                        amount = part.amount,
+                        unit = part.unit,
+                    )
+                },
+            )
+        }
     }
 
     private fun categoryIdFor(item: SeedIngredient, categoryIds: Map<String, Long>): Long =

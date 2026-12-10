@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.Tag
 import com.asmahood.sous.engine.model.TrackingMode
@@ -192,6 +193,27 @@ class RecipeFormEditTest {
         val rub = editing(saved.copy(type = RecipeType.SPICE_RUB, mainProtein = null, leftoversKeepDays = null, suits = setOf(Protein.PORK)))
         assertEquals(setOf(Protein.PORK), rub.uiState.form.suits)
         assertEquals("3", rub.uiState.form.leftoversKeepDays)
+    }
+
+    @Test
+    fun `a main loads its seasoning and a marinade its hours`() = runTest {
+        val main = editing(saved.copy(seasoning = Seasoning.RUBBED))
+        assertEquals(Seasoning.RUBBED, main.uiState.form.seasoning)
+        assertFalse(main.uiState.isDirty)
+
+        val marinade = editing(
+            saved.copy(type = RecipeType.MARINADE, mainProtein = null, leftoversKeepDays = null, marinateMinHours = 4.0, marinateMaxHours = 1.5),
+        )
+        assertEquals("4", marinade.uiState.form.marinateMinHours)
+        assertEquals("1.5", marinade.uiState.form.marinateMaxHours)
+        assertFalse(marinade.uiState.isDirty)
+        marinade.onMarinateMaxHoursChange("")
+        assertTrue(marinade.uiState.isDirty)
+        marinade.save()
+        advanceUntilIdle()
+        val (_, draft) = repository.updatedDrafts.single()
+        assertEquals(4.0, draft.marinateMinHours)
+        assertNull(draft.marinateMaxHours)
     }
 
     @Test

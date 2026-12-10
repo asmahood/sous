@@ -17,6 +17,7 @@ import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.Tag
 import com.asmahood.sous.engine.model.TrackingMode
@@ -948,6 +949,113 @@ class RecipeFormViewModelTest {
         assertTrue(Protein.NONE in RecipeFormFields.MAIN_PROTEINS)
         assertFalse(Protein.NONE in RecipeFormFields.SUITS)
         assertTrue(Protein.VEGETABLES in RecipeFormFields.SUITS)
+    }
+
+    // ---- Seasoning and marinating time ------------------------------------------------------
+
+    @Test
+    fun `a main or side sends its seasoning, other types send none but keep it`() = runTest {
+        val vm = viewModel()
+        assertTrue(vm.uiState.form.hasSeasoning)
+        assertEquals(Seasoning.NONE, vm.uiState.form.seasoning)
+        vm.onSeasoningChange(Seasoning.MARINATED)
+        assertTrue(vm.uiState.isDirty)
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(Seasoning.MARINATED, repository.createdDrafts.last().seasoning)
+
+        vm.onTypeChange(RecipeType.SPICE_RUB)
+        assertFalse(vm.uiState.form.hasSeasoning)
+        assertEquals(Seasoning.NONE, vm.uiState.form.toDraft(Protein.NONE).seasoning)
+        vm.onTypeChange(RecipeType.SIDE)
+        assertEquals(Seasoning.MARINATED, vm.uiState.form.toDraft(Protein.NONE).seasoning)
+    }
+
+    @Test
+    fun `a marinade sends its hours, other types send none but keep them`() = runTest {
+        val vm = viewModel()
+        assertFalse(vm.uiState.form.hasMarinateHours)
+        vm.onTypeChange(RecipeType.MARINADE)
+        assertTrue(vm.uiState.form.hasMarinateHours)
+        vm.onMarinateMinHoursChange("4")
+        vm.onMarinateMaxHoursChange("24")
+        vm.save()
+        advanceUntilIdle()
+        val draft = repository.createdDrafts.single()
+        assertEquals(4.0, draft.marinateMinHours)
+        assertEquals(24.0, draft.marinateMaxHours)
+        assertEquals(Seasoning.NONE, draft.seasoning)
+
+        vm.onTypeChange(RecipeType.MAIN)
+        assertNull(vm.uiState.form.toDraft(Protein.NONE).marinateMinHours)
+        vm.onTypeChange(RecipeType.MARINADE)
+        assertEquals("4", vm.uiState.form.marinateMinHours)
+    }
+
+    @Test
+    fun `blank hours send no lead time, and a comma reads as a decimal point`() = runTest {
+        val vm = viewModel()
+        vm.onTypeChange(RecipeType.MARINADE)
+        assertNull(vm.uiState.form.toDraft(Protein.NONE).marinateMinHours)
+        vm.onMarinateMinHoursChange("0,5")
+        assertEquals(0.5, vm.uiState.form.toDraft(Protein.NONE).marinateMinHours)
+        assertNull(vm.uiState.form.toDraft(Protein.NONE).marinateMaxHours)
+    }
+
+    @Test
+    fun `hours fields keep digits and one decimal separator, at most five characters`() {
+        val vm = viewModel()
+        vm.onMarinateMinHoursChange("1.5 h")
+        assertEquals("1.5", vm.uiState.form.marinateMinHours)
+        vm.onMarinateMinHoursChange("1.2.3")
+        assertEquals("1.23", vm.uiState.form.marinateMinHours)
+        vm.onMarinateMaxHoursChange("123456")
+        assertEquals("12345", vm.uiState.form.marinateMaxHours)
+        vm.onMarinateMaxHoursChange("-2,5")
+        assertEquals("2,5", vm.uiState.form.marinateMaxHours)
+    }
+
+    @Test
+    fun `hours are shown whole when they are whole`() {
+        assertEquals("4", RecipeFormFields.formatHours(4.0))
+        assertEquals("1.5", RecipeFormFields.formatHours(1.5))
+        assertEquals("", RecipeFormFields.formatHours(null))
+    }
+
+    @Test
+    fun `out-of-range hours are highlighted until edited, and editing the minimum clears both`() = runTest {
+        val vm = viewModel()
+        vm.onTypeChange(RecipeType.MARINADE)
+        repository.nextSaveResult = {
+            SaveRecipeResult.Invalid(
+                missing = setOf(RecipeField.NAME),
+                outOfRange = setOf(RecipeField.MARINATE_MIN_HOURS, RecipeField.MARINATE_MAX_HOURS),
+            )
+        }
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(setOf(RecipeField.MARINATE_MIN_HOURS, RecipeField.MARINATE_MAX_HOURS), vm.uiState.outOfRange)
+
+        vm.onMarinateMaxHoursChange("3")
+        assertEquals(setOf(RecipeField.MARINATE_MIN_HOURS), vm.uiState.outOfRange)
+
+        vm.save()
+        advanceUntilIdle()
+        vm.onMarinateMinHoursChange("2")
+        assertEquals(emptySet<RecipeField>(), vm.uiState.outOfRange)
+        assertEquals(setOf(RecipeField.NAME), vm.uiState.missing)
+    }
+
+    @Test
+    fun `a missing minimum clears once the minimum is edited`() = runTest {
+        val vm = viewModel()
+        vm.onTypeChange(RecipeType.MARINADE)
+        repository.nextSaveResult = { SaveRecipeResult.Invalid(missing = setOf(RecipeField.MARINATE_MIN_HOURS)) }
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(setOf(RecipeField.MARINATE_MIN_HOURS), vm.uiState.missing)
+        vm.onMarinateMinHoursChange("4")
+        assertEquals(emptySet<RecipeField>(), vm.uiState.missing)
     }
 
     // ---- Cuisines and tags -----------------------------------------------------------------

@@ -19,7 +19,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements-dev.txt
 .venv/bin/pytest tools/
 ```
 
-The tests build the seed from `seed/` and check the result: required fields, shelf-life rules, Health Canada overrides, alias and seed_key uniqueness, unit factors, CNF links and nutrients, search, reproducibility, and that the committed database is up to date. `test_room_schema.py` compares `seed_schema.sql` with Room's exported schema under `app/schemas/` and fails on any drift in the catalog tables.
+The tests build the seed from `seed/` and check the result: required fields, shelf-life rules, Health Canada overrides, alias and seed_key uniqueness, unit factors, CNF links and nutrients, substitutions and their units, search, reproducibility, and that the committed database is up to date. `test_room_schema.py` compares `seed_schema.sql` with Room's exported schema under `app/schemas/` and fails on any drift in the catalog tables.
 
 ## How the database is built
 
@@ -30,6 +30,7 @@ Source formats are described in [`seed/README.md`](../seed/README.md). The table
 - **Never expires.** All shelf lives are left NULL, and estimates aren't allowed. The ingredient still needs a `foodkeeper_id` (FoodKeeper covers salt, sugar, honey and so on).
 - **Nutrition.** `ingredient_nutrition` holds the 12 Nutrition Facts nutrients per 100 g from the linked CNF food. `sat_trans_fat_g` is saturated + trans: NULL if saturated fat isn't reported, and unreported trans fat counts as 0. NULL means CNF doesn't report that nutrient. Intentionally unlinked ingredients get no row. `cnf_food` holds the whole CNF list for linking custom ingredients later.
 - **Ids.** Ingredient ids follow `seed_key` order, so adding an ingredient renumbers the ones after it. They are local to the seed file. The app must match seeded rows by `seed_key`, never by id, and must rebuild its own search rows instead of copying `ingredient_fts`.
+- **Substitutions.** `substitution` has one row per row of `substitutions.csv` (`source = SEED`, `hidden = 0`) and `substitution_part` one per part, both pointing at seed-local ingredient ids. Substitution ids follow `seed_key` order. Units are stored normalised (lowercase); the build fails if an amount can't be converted to its ingredient's base unit, using the same rules as the app's unit converter. The app merges them by `seed_key`: it updates unedited ones and never touches ones the user edited (`source = USER`) or hid.
 - **Search.** `ingredient_fts` (FTS4, unicode61) has one row per ingredient with `rowid` = ingredient id, the name, and its aliases joined with ", ".
 
 ### Enum values
@@ -44,6 +45,7 @@ Enum columns store these Kotlin enum constant names:
 | `shelf_life_source` | `HEALTH_CANADA`, `FOODKEEPER`, `SOUS_ESTIMATE` (our own estimate, see `seed/shelf-life-estimates.csv`; the app adds `CUSTOM` for user edits) |
 | `protein` | `CHICKEN`, `TURKEY`, `BEEF`, `PORK`, `LAMB`, `FISH`, `SEAFOOD`, `TOFU`, `LEGUMES`, `EGGS`, `VEGETABLES` |
 | `ingredient_nutrition.source` | `SEED` (the app adds `USER`) |
+| `substitution.source` | `SEED` (the app adds `USER` and `AI`) |
 
 ## Updating the downloaded sources
 

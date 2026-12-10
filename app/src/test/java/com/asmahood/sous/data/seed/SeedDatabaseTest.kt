@@ -29,6 +29,21 @@ class SeedDatabaseTest {
             .category("Meat & Poultry")
             .ingredient("green-onion", "Green onion", aliases = listOf("scallion"), units = mapOf("bunch" to 100.0))
             .ingredient("chicken-thigh", "Chicken thigh", "Meat & Poultry", protein = "CHICKEN", caloriesKcal = 180.0)
+            .ingredient("chives", "Chives")
+            .substitution(
+                "green-onion-chives",
+                "green-onion",
+                amount = 1.0,
+                unit = "stalk",
+                twoWay = true,
+                note = "Milder",
+                parts = listOf(Triple("chives", 15.0, "g")),
+            )
+            .substitution(
+                "chives-onion-thigh",
+                "chives",
+                parts = listOf(Triple("green-onion", 1.0, "stalk"), Triple("chicken-thigh", 2.0, "g")),
+            )
             .cnfFood(2394, "Onion, green, raw")
             .cnfFood(841, "Chicken, thigh, raw")
             .writeTo(File(tmp.root, "seed.db"))
@@ -61,6 +76,30 @@ class SeedDatabaseTest {
     }
 
     @Test
+    fun `reads substitutions with their parts by seed key`() {
+        val substitutions = seed().substitutions()
+
+        assertEquals(listOf("chives-onion-thigh", "green-onion-chives"), substitutions.map { it.seedKey })
+        assertEquals(
+            SeedSubstitution(
+                seedKey = "green-onion-chives",
+                ingredientSeedKey = "green-onion",
+                originalAmount = 1.0,
+                originalUnit = "stalk",
+                twoWay = true,
+                note = "Milder",
+                parts = listOf(SeedSubstitutionPart("chives", 15.0, "g")),
+            ),
+            substitutions[1],
+        )
+        assertEquals(
+            listOf(SeedSubstitutionPart("chicken-thigh", 2.0, "g"), SeedSubstitutionPart("green-onion", 1.0, "stalk")),
+            substitutions[0].parts,
+        )
+        assertNull(substitutions[0].note)
+    }
+
+    @Test
     fun `lists CNF foods by food code`() {
         val foods = seed().cnfFoods()
 
@@ -86,6 +125,9 @@ class SeedDatabaseTest {
             assertEquals(expected.size, db.ingredientDao().observeAll().first().size)
             assertEquals(seed.version(), settings.settings.first().appliedSeedVersion)
             assertEquals(seed.cuisines().size, db.cuisineDao().observeAll().first().size)
+            val substitutions = seed.substitutions()
+            assertTrue(substitutions.isNotEmpty())
+            assertEquals(substitutions.size, db.seedMergeDao().seededSubstitutions().size)
         } finally {
             db.close()
         }

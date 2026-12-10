@@ -32,6 +32,16 @@ CREATE TABLE IF NOT EXISTS `ingredient_nutrition` (`ingredient_id` INTEGER NOT N
 CREATE TABLE IF NOT EXISTS `cuisine` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `is_seeded` INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS `index_cuisine_name` ON `cuisine` (`name`);
 
+-- Substitutions: `original_amount` `original_unit` of the ingredient can be
+-- replaced by its parts. The seed's rows have source = 'SEED' and hidden = 0.
+CREATE TABLE IF NOT EXISTS `substitution` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `ingredient_id` INTEGER NOT NULL, `original_amount` REAL NOT NULL, `original_unit` TEXT NOT NULL, `two_way` INTEGER NOT NULL, `note` TEXT, `source` TEXT NOT NULL, `seed_key` TEXT, `hidden` INTEGER NOT NULL, FOREIGN KEY(`ingredient_id`) REFERENCES `ingredient`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS `index_substitution_ingredient_id` ON `substitution` (`ingredient_id`);
+CREATE UNIQUE INDEX IF NOT EXISTS `index_substitution_seed_key` ON `substitution` (`seed_key`);
+
+CREATE TABLE IF NOT EXISTS `substitution_part` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `substitution_id` INTEGER NOT NULL, `ingredient_id` INTEGER NOT NULL, `amount` REAL NOT NULL, `unit` TEXT NOT NULL, FOREIGN KEY(`substitution_id`) REFERENCES `substitution`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(`ingredient_id`) REFERENCES `ingredient`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT);
+CREATE INDEX IF NOT EXISTS `index_substitution_part_substitution_id` ON `substitution_part` (`substitution_id`);
+CREATE INDEX IF NOT EXISTS `index_substitution_part_ingredient_id` ON `substitution_part` (`ingredient_id`);
+
 -- Ingredient search: one row per ingredient, rowid = ingredient.id.
 -- `aliases` holds the ingredient's aliases joined with ", ".
 CREATE VIRTUAL TABLE IF NOT EXISTS `ingredient_fts` USING FTS4(`name` TEXT NOT NULL, `aliases` TEXT NOT NULL, tokenize=unicode61);

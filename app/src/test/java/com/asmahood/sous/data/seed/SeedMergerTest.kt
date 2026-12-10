@@ -7,6 +7,7 @@ import com.asmahood.sous.data.db.entity.CuisineEntity
 import com.asmahood.sous.data.db.entity.IngredientAliasEntity
 import com.asmahood.sous.data.db.entity.IngredientEntity
 import com.asmahood.sous.data.db.entity.IngredientUnitEntity
+import com.asmahood.sous.data.db.entity.SubstitutionEntity
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
 import com.asmahood.sous.data.db.mapper.toModel
@@ -14,6 +15,7 @@ import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.ShelfLifeSource
+import com.asmahood.sous.engine.model.SubstitutionSource
 import java.io.File
 import java.time.Clock
 import kotlinx.coroutines.flow.first
@@ -398,6 +400,204 @@ class SeedMergerTest {
         assertEquals(emptyList<String>(), aliases(bySeedKey("b").id))
         assertEquals(listOf(bySeedKey("a").id), search("scallion"))
     }
+
+    // ---- substitutions -----------------------------------------------------
+
+    /** Version 1 of a seed with substitutions: milk and lemon replace buttermilk; honey and syrup swap. */
+    private fun withSubstitutions(version: Int, note: String? = null) = TestSeed(version)
+        .category("Dairy")
+        .ingredient("buttermilk", "Buttermilk", "Dairy")
+        .ingredient("milk", "Milk", "Dairy")
+        .ingredient("lemon", "Lemon", "Dairy")
+        .ingredient("honey", "Honey", "Dairy")
+        .ingredient("maple-syrup", "Maple syrup", "Dairy")
+        .substitution(
+            "buttermilk-milk-lemon",
+            "buttermilk",
+            parts = listOf(Triple("milk", 1.0, "cup"), Triple("lemon", 1.0, "tbsp")),
+            note = note,
+        )
+        .substitution("honey-maple-syrup", "honey", parts = listOf(Triple("maple-syrup", 1.0, "cup")), twoWay = true)
+
+    @Test
+    fun `first run imports seeded substitutions with their parts`() = runTest {
+        merger(withSubstitutions(1, note = "Let it stand")).mergeIfNeeded()
+
+        val buttermilk = substitution("buttermilk-milk-lemon")
+        assertEquals(bySeedKey("buttermilk").id, buttermilk.ingredientId)
+        assertEquals(1.0, buttermilk.originalAmount, 0.0)
+        assertEquals("cup", buttermilk.originalUnit)
+        assertEquals("Let it stand", buttermilk.note)
+        assertEquals(SubstitutionSource.SEED, buttermilk.source)
+        assertFalse(buttermilk.hidden)
+        assertFalse(buttermilk.twoWay)
+        assertEquals(
+            listOf(Triple("lemon", 1.0, "tbsp"), Triple("milk", 1.0, "cup")),
+            parts(buttermilk.id),
+        )
+        assertTrue(substitution("honey-maple-syrup").twoWay)
+    }
+
+    @Test
+    fun `a new version updates an unedited substitution in place and inserts new ones`() = runTest {
+        merger(withSubstitutions(1)).mergeIfNeeded()
+        val before = substitution("buttermilk-milk-lemon")
+
+        // "apple" sorts first, so every seed-local ingredient id shifts.
+        merger(
+            withSubstitutions(2, note = "Stir and wait")
+                .ingredient("apple", "Apple", "Dairy")
+                .substitution("milk-buttermilk", "milk", parts = listOf(Triple("buttermilk", 1.0, "cup"))),
+        ).mergeIfNeeded()
+
+        val after = substitution("buttermilk-milk-lemon")
+        assertEquals(before.copy(note = "Stir and wait"), after)
+        assertEquals(listOf(Triple("lemon", 1.0, "tbsp"), Triple("milk", 1.0, "cup")), parts(after.id))
+        val added = substitution("milk-buttermilk")
+        assertEquals(bySeedKey("milk").id, added.ingredientId)
+        assertEquals(listOf(Triple("buttermilk", 1.0, "cup")), parts(added.id))
+    }
+
+    @Test
+    fun `changed parts replace the old ones`() = runTest {
+        merger(withSubstitutions(1)).mergeIfNeeded()
+        val id = substitution("buttermilk-milk-lemon").id
+
+        merger(
+            TestSeed(2).category("Dairy")
+                .ingredient("buttermilk", "Buttermilk", "Dairy")
+                .ingredient("milk", "Milk", "Dairy")
+                .ingredient("vinegar", "Vinegar", "Dairy")
+                .substitution(
+                    "buttermilk-milk-lemon",
+                    "buttermilk",
+                    amount = 250.0,
+                    unit = "ml",
+                    parts = listOf(Triple("milk", 235.0, "ml"), Triple("vinegar", 15.0, "ml")),
+                ),
+        ).mergeIfNeeded()
+
+        val after = substitution("buttermilk-milk-lemon")
+        assertEquals(id, after.id)
+        assertEquals(250.0, after.originalAmount, 0.0)
+        assertEquals("ml", after.originalUnit)
+        assertEquals(listOf(Triple("milk", 235.0, "ml"), Triple("vinegar", 15.0, "ml")), parts(id))
+    }
+
+    @Test
+    fun `a substitution the user edited or hid is untouched`() = runTest {
+        merger(withSubstitutions(1)).mergeIfNeeded()
+        val dao = db.seedMergeDao()
+        val edited = substitution("buttermilk-milk-lemon").copy(note = "mine", source = SubstitutionSource.USER)
+        dao.updateSubstitution(edited)
+        val hidden = substitution("honey-maple-syrup").copy(hidden = true)
+        dao.updateSubstitution(hidden)
+
+        merger(
+            TestSeed(2).category("Dairy")
+                .ingredient("buttermilk", "Buttermilk", "Dairy")
+                .ingredient("milk", "Milk", "Dairy")
+                .ingredient("lemon", "Lemon", "Dairy")
+                .ingredient("honey", "Honey", "Dairy")
+                .ingredient("maple-syrup", "Maple syrup", "Dairy")
+                .substitution("buttermilk-milk-lemon", "buttermilk", parts = listOf(Triple("milk", 2.0, "cup")), note = "seed")
+                .substitution("honey-maple-syrup", "honey", parts = listOf(Triple("maple-syrup", 2.0, "cup")), note = "seed"),
+        ).mergeIfNeeded()
+
+        assertEquals(edited, substitution("buttermilk-milk-lemon"))
+        assertEquals(listOf(Triple("lemon", 1.0, "tbsp"), Triple("milk", 1.0, "cup")), parts(edited.id))
+        assertEquals(hidden, substitution("honey-maple-syrup"))
+        assertEquals(listOf(Triple("maple-syrup", 1.0, "cup")), parts(hidden.id))
+    }
+
+    @Test
+    fun `a substitution a later seed drops is left in place`() = runTest {
+        merger(withSubstitutions(1)).mergeIfNeeded()
+
+        merger(
+            TestSeed(2).category("Dairy")
+                .ingredient("buttermilk", "Buttermilk", "Dairy")
+                .ingredient("milk", "Milk", "Dairy")
+                .ingredient("lemon", "Lemon", "Dairy")
+                .ingredient("honey", "Honey", "Dairy")
+                .ingredient("maple-syrup", "Maple syrup", "Dairy"),
+        ).mergeIfNeeded()
+
+        assertEquals(2, db.seedMergeDao().seededSubstitutions().size)
+        assertEquals(2, parts(substitution("buttermilk-milk-lemon").id).size)
+    }
+
+    @Test
+    fun `a substitution whose ingredient isn't in the database is skipped`() = runTest {
+        // The user edited "lemon", so it keeps the name "Lemon" and the seed's new "zest", named
+        // "Lemon", is skipped; a substitution using it can't be merged.
+        merger(withSubstitutions(1)).mergeIfNeeded()
+        db.seedMergeDao().updateIngredient(bySeedKey("lemon").copy(userModified = true))
+
+        merger(
+            TestSeed(2).category("Dairy")
+                .ingredient("buttermilk", "Buttermilk", "Dairy")
+                .ingredient("milk", "Milk", "Dairy")
+                .ingredient("lemon", "Lemon wedge", "Dairy")
+                .ingredient("zest", "Lemon", "Dairy")
+                .ingredient("honey", "Honey", "Dairy")
+                .ingredient("maple-syrup", "Maple syrup", "Dairy")
+                .substitution("milk-zest", "milk", parts = listOf(Triple("zest", 1.0, "tsp")))
+                .substitution("zest-milk", "zest", parts = listOf(Triple("milk", 1.0, "tsp"))),
+        ).mergeIfNeeded()
+
+        assertNull(db.ingredientDao().observeBySeedKey("zest").first())
+
+        assertEquals(
+            listOf("buttermilk-milk-lemon", "honey-maple-syrup"),
+            db.seedMergeDao().seededSubstitutions().map { it.seedKey }.sortedBy { it },
+        )
+    }
+
+    @Test
+    fun `substitutions the user created are untouched`() = runTest {
+        merger(withSubstitutions(1)).mergeIfNeeded()
+        val mine = SubstitutionEntity(
+            ingredientId = bySeedKey("milk").id,
+            originalAmount = 1.0,
+            originalUnit = "cup",
+            twoWay = false,
+            note = "mine",
+            source = SubstitutionSource.USER,
+            seedKey = null,
+            hidden = false,
+        )
+        val id = db.seedMergeDao().insertSubstitution(mine)
+
+        merger(withSubstitutions(2)).mergeIfNeeded()
+
+        assertEquals(1, count("SELECT COUNT(*) FROM substitution WHERE seed_key IS NULL AND id = $id AND note = 'mine'"))
+        assertEquals(3, count("SELECT COUNT(*) FROM substitution"))
+    }
+
+    @Test
+    fun `merging the same substitutions twice changes nothing`() = runTest {
+        merger(withSubstitutions(1)).mergeIfNeeded()
+        val before = db.seedMergeDao().seededSubstitutions().sortedBy { it.id }
+        val partsBefore = before.map { parts(it.id) }
+
+        merger(withSubstitutions(2)).mergeIfNeeded()
+
+        val after = db.seedMergeDao().seededSubstitutions().sortedBy { it.id }
+        assertEquals(before, after)
+        assertEquals(partsBefore, after.map { parts(it.id) })
+    }
+
+    private suspend fun substitution(seedKey: String): SubstitutionEntity =
+        db.seedMergeDao().seededSubstitutions().single { it.seedKey == seedKey }
+
+    /** (ingredient seed_key, amount, unit) per part, by seed_key. */
+    private fun parts(substitutionId: Long): List<Triple<String, Double, String>> =
+        db.openHelper.readableDatabase.query(
+            "SELECT i.seed_key, p.amount, p.unit FROM substitution_part p JOIN ingredient i ON i.id = p.ingredient_id " +
+                "WHERE p.substitution_id = ? ORDER BY i.seed_key",
+            arrayOf(substitutionId),
+        ).use { c -> buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getDouble(1), c.getString(2))) } }
 
     // ---- helpers -----------------------------------------------------------
 

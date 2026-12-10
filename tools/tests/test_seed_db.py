@@ -312,6 +312,62 @@ def test_cuisines(db):
     assert "Italian" in names
 
 
+# -- substitutions ---------------------------------------------------------------
+
+@pytest.fixture(scope="session")
+def substitutions(db):
+    return db.execute("SELECT * FROM substitution ORDER BY id").fetchall()
+
+
+def test_substitutions_seeded(substitutions):
+    assert len(substitutions) >= 40
+    assert {(s["source"], s["hidden"]) for s in substitutions} == {("SEED", 0)}
+    keys = [s["seed_key"] for s in substitutions]
+    assert keys == sorted(keys) and len(set(keys)) == len(keys)
+    assert all(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", k) for k in keys)
+
+
+def test_every_substitution_has_valid_parts(db, substitutions):
+    for sub in substitutions:
+        parts = db.execute(
+            "SELECT ingredient_id, amount FROM substitution_part WHERE substitution_id = ?", (sub["id"],)
+        ).fetchall()
+        assert parts, sub["seed_key"]
+        ingredient_ids = [p["ingredient_id"] for p in parts]
+        assert sub["ingredient_id"] not in ingredient_ids, sub["seed_key"]
+        assert len(set(ingredient_ids)) == len(ingredient_ids), sub["seed_key"]
+        assert all(p["amount"] > 0 for p in parts) and sub["original_amount"] > 0
+        if sub["two_way"]:
+            assert len(parts) == 1, sub["seed_key"]
+
+
+def test_substitution_amounts_convert_to_base_units(db):
+    seed = bs.load_seed(SEED_DIR)
+    by_id = {
+        row["id"]: seed.ingredients[row["seed_key"]]
+        for row in db.execute("SELECT id, seed_key FROM ingredient")
+    }
+    rows = db.execute(
+        "SELECT ingredient_id, original_unit AS unit FROM substitution "
+        "UNION ALL SELECT ingredient_id, unit FROM substitution_part"
+    ).fetchall()
+    for row in rows:
+        assert bs.converts_to_base(row["unit"], by_id[row["ingredient_id"]], seed.units), tuple(row)
+
+
+def test_substitution_golden_value(db):
+    sub = db.execute(
+        "SELECT s.*, i.seed_key AS original FROM substitution s JOIN ingredient i ON i.id = s.ingredient_id "
+        "WHERE s.seed_key = 'buttermilk-milk-vinegar'"
+    ).fetchone()
+    assert (sub["original"], sub["original_amount"], sub["original_unit"], sub["two_way"]) == ("buttermilk", 1, "cup", 0)
+    parts = db.execute(
+        "SELECT i.seed_key, p.amount, p.unit FROM substitution_part p JOIN ingredient i ON i.id = p.ingredient_id "
+        "WHERE p.substitution_id = ? ORDER BY i.seed_key", (sub["id"],)
+    ).fetchall()
+    assert [tuple(p) for p in parts] == [("milk", 1, "cup"), ("white-vinegar", 1, "tbsp")]
+
+
 # -- source validation -----------------------------------------------------------
 
 def copy_seed(tmp_path: Path) -> Path:
@@ -349,12 +405,32 @@ def append_line(path: Path, line: str) -> None:
         ("shelf-life-estimates.csv", "egg,FREEZER,1 month,but Health Canada", "says not to keep 'egg' in FREEZER"),
         ("shelf-life-estimates.csv", "salt,PANTRY,1 year,salt", "never expires"),
         ("cuisines.csv", "italian", "duplicate cuisine"),
+        ("substitutions.csv", "Bad Key,butter,1,cup,,", "seed_key"),
+        ("substitutions.csv", "butter-margarine,butter,1,cup,,", "duplicate seed_key"),
+        ("substitutions.csv", "nope-sub,nope,1,cup,,", "unknown ingredient 'nope'"),
+        ("substitutions.csv", "milk-sub,milk,0,cup,,", "greater than 0"),
+        ("substitutions.csv", "milk-sub,milk,1,,,", "unit is empty"),
+        ("substitutions.csv", "milk-sub,milk,1,slice,,", "'slice' of 'milk' can't be converted"),
+        ("substitutions.csv", "milk-sub,milk,1,cup,maybe,", "expected yes/no"),
+        ("substitution_parts.csv", "nope-sub,milk,1,cup", "unknown substitution 'nope-sub'"),
+        ("substitution_parts.csv", "butter-margarine,nope,1,g", "unknown ingredient 'nope'"),
+        ("substitution_parts.csv", "butter-margarine,butter,1,g", "is the ingredient 'butter-margarine' replaces"),
+        ("substitution_parts.csv", "butter-margarine,margarine,5,g", "already has a part for 'margarine'"),
+        ("substitution_parts.csv", "butter-margarine,ghee,5,g", "two-way needs one"),
+        ("substitution_parts.csv", "garlic-garlic-powder,basil,1,sprig", "'sprig' of 'basil' can't be converted"),
     ],
 )
 def test_bad_sources_fail_the_build(tmp_path, file, line, message):
     seed = copy_seed(tmp_path)
     append_line(seed / file, line)
     with pytest.raises(SeedError, match=re.escape(message)):
+        bs.load_seed(seed)
+
+
+def test_substitution_without_parts_fails(tmp_path):
+    seed = copy_seed(tmp_path)
+    append_line(seed / "substitutions.csv", "milk-sub,milk,1,cup,,")
+    with pytest.raises(SeedError, match="'milk-sub' has no parts"):
         bs.load_seed(seed)
 
 
