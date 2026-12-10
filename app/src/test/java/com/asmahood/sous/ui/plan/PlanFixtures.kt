@@ -12,6 +12,7 @@ import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.data.plan.SetSeasoningResult
+import com.asmahood.sous.data.plan.SetSlotPortionsResult
 import com.asmahood.sous.data.plan.SetSubstitutionResult
 import com.asmahood.sous.data.plan.SkipResult
 import com.asmahood.sous.data.plan.SlotRef
@@ -141,6 +142,7 @@ class FakePlanRepository : PlanRepository {
     var unassignResult = true
     var setSubstitutionResult: SetSubstitutionResult = SetSubstitutionResult.Set
     var setSeasoningResult: SetSeasoningResult = SetSeasoningResult.Set()
+    var setSlotPortionsResult: SetSlotPortionsResult = SetSlotPortionsResult.Set()
     var defaultPortions: (MealType, Long) -> Int? = { _, _ -> null }
     var addResult: AddMealResult = AddMealResult.Added(1, 4)
     var fill: LeftoverFill? = LeftoverFill(emptyList(), 0)
@@ -172,6 +174,8 @@ class FakePlanRepository : PlanRepository {
         call("setSubstitution", mealId, recipeIngredientId, choice) { setSubstitutionResult }
     override suspend fun setSeasoning(mealId: Long, recipeId: Long?): SetSeasoningResult =
         call("setSeasoning", mealId, recipeId ?: "none") { setSeasoningResult }
+    override suspend fun setSlotPortions(slot: SlotRef, portions: Int?): SetSlotPortionsResult =
+        call("setSlotPortions", slot, portions ?: "default") { setSlotPortionsResult }
     override suspend fun suggestLeftoverFill(mealId: Long): LeftoverFill? = fill
     override suspend fun assignLeftovers(mealId: Long, slots: List<LeftoverAssignment>): AssignLeftoversResult =
         call("assignLeftovers", mealId, slots) { assignResult(slots) }

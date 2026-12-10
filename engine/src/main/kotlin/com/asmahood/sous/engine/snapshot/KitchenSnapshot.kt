@@ -17,6 +17,7 @@ import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeSuits
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.model.SlotPortions
 import com.asmahood.sous.engine.model.Substitution
 import com.asmahood.sous.engine.model.SubstitutionPart
 import com.asmahood.sous.engine.substitution.SubstituteChoice
@@ -59,6 +60,8 @@ data class KitchenSnapshot(
     val mealSubstitutions: List<MealSubstitution> = emptyList(),
     /** The proteins each rub or marinade suits (1.1). */
     val recipeSuits: List<RecipeSuits> = emptyList(),
+    /** Portions overrides of empty slots (1.1); a filled slot's are on its [PlanSlot]. */
+    val slotPortionOverrides: List<SlotPortions> = emptyList(),
 ) {
 
     // ---- Time ----
@@ -68,12 +71,21 @@ data class KitchenSnapshot(
     /** The local time of day, for "tonight" caveats against [KitchenSettings.dinnerTime]. */
     val currentTime: LocalTime by lazy { now.atZone(zone).toLocalTime() }
 
+    private val overridesByDateAndType: Map<Pair<LocalDate, MealType>, Int> by lazy {
+        slotPortionOverrides.associate { (it.date to it.mealType) to it.portions }
+    }
+
     /**
-     * Portions for the [mealType] on [date]: the slot's own portions if it sets
-     * them, else the default for the meal type.
+     * Portions for the [mealType] on [date]: a filled slot's own portions if it
+     * sets them, else an empty slot's override, else the default for the meal
+     * type.
      */
-    fun portionsFor(date: LocalDate, mealType: MealType): Int =
-        slotsByDateAndType[date to mealType]?.portions ?: settings.defaultPortions(mealType)
+    fun portionsFor(date: LocalDate, mealType: MealType): Int {
+        val slot = slotsByDateAndType[date to mealType]
+        return slot?.portions
+            ?: (if (slot == null) overridesByDateAndType[date to mealType] else null)
+            ?: settings.defaultPortions(mealType)
+    }
 
     // ---- Catalog ----
 

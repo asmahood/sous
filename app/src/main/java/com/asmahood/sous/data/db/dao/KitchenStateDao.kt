@@ -11,6 +11,7 @@ import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
+import com.asmahood.sous.data.db.entity.PlanSlotPortionsEntity
 import com.asmahood.sous.data.db.entity.RecipeCuisineEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
@@ -40,6 +41,8 @@ data class KitchenRows(
     val mealSubstitutions: List<MealSubstitutionEntity>,
     /** "Buy the original instead" choices: needs no substitute may cover. */
     val buyOriginal: List<GroceryBuyOriginalEntity>,
+    /** Portions overrides of slots from today on that are still empty. */
+    val slotPortions: List<PlanSlotPortionsEntity> = emptyList(),
 )
 
 /**
@@ -53,6 +56,9 @@ data class KitchenRows(
  * Substitutions are the visible ones with their parts (hidden ones never cover
  * a line), meal substitutions are those of the meals read, and every "buy the
  * original instead" choice is read so the plan simulation can honour it.
+ *
+ * Slot portions overrides are those of empty slots from today on: a filled slot's portions are on
+ * its plan slot row.
  */
 @Dao
 abstract class KitchenStateDao {
@@ -74,6 +80,7 @@ abstract class KitchenStateDao {
         substitutionParts = substitutionParts(),
         mealSubstitutions = mealSubstitutions(),
         buyOriginal = buyOriginal(),
+        slotPortions = slotPortions(today),
     )
 
     @Query("SELECT * FROM ingredient ORDER BY id")
@@ -133,6 +140,19 @@ abstract class KitchenStateDao {
     @Query("SELECT * FROM grocery_buy_original ORDER BY meal_id, ingredient_id")
     protected abstract suspend fun buyOriginal(): List<GroceryBuyOriginalEntity>
 
+    @Query(
+        """
+        SELECT * FROM plan_slot_portions
+        WHERE date >= :today
+          AND NOT EXISTS (
+              SELECT 1 FROM plan_slot
+              WHERE plan_slot.date = plan_slot_portions.date AND plan_slot.meal_type = plan_slot_portions.meal_type
+          )
+        ORDER BY date, meal_type
+        """,
+    )
+    protected abstract suspend fun slotPortions(today: LocalDate): List<PlanSlotPortionsEntity>
+
     companion object {
         /** The tables [load] reads: a write to any of them changes the kitchen state. */
         val TABLES = arrayOf(
@@ -150,6 +170,7 @@ abstract class KitchenStateDao {
             "substitution_part",
             "meal_substitution",
             "grocery_buy_original",
+            "plan_slot_portions",
         )
 
         /** A meal the snapshot needs: cooked, or planned with a cook slot (missed ones too). */

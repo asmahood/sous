@@ -77,6 +77,20 @@ data class PlanSlotEntity(
     @ColumnInfo(name = "consumed_at") val consumedAt: Instant?,
 )
 
+/**
+ * The portions an empty slot eats when someone overrides them (#39): guests, or someone away. A
+ * filled slot keeps its portions on its [PlanSlotEntity] instead; filling the slot moves this
+ * value onto the new row and emptying it moves the row's value back here. No foreign key: an
+ * empty slot has no row to point at.
+ */
+@Entity(tableName = "plan_slot_portions", primaryKeys = ["date", "meal_type"])
+data class PlanSlotPortionsEntity(
+    val date: LocalDate,
+    @ColumnInfo(name = "meal_type") val mealType: MealType,
+    /** > 0. */
+    val portions: Int,
+)
+
 /** Used from release 1.1; created now so 1.1 needs no migration. */
 @Entity(
     tableName = "meal_substitution",
