@@ -9,7 +9,13 @@ import com.asmahood.sous.data.grocery.FakeGroceryAdds
 import com.asmahood.sous.data.grocery.GroceryAdds
 import com.asmahood.sous.data.grocery.OfflineGroceryAdds
 import com.asmahood.sous.data.kitchen.KitchenFixture
+import com.asmahood.sous.data.kitchen.KitchenFixture.Line
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.plan.OfflinePlanRepository
+import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.SetSubstitutionResult
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.substitution.SubstituteChoice
 import com.asmahood.sous.data.recipe.DeleteRecipeResult
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.recipeRepository
@@ -63,6 +69,7 @@ class RecipeDetailViewModelTest {
     private val tags = OfflineTagRepository(f.db)
     private val groceryAdds = OfflineGroceryAdds(f.db, f.clock)
     private val recipes: RecipeRepository = recipeRepository(f.db, f.clock)
+    private val plans: PlanRepository by lazy { OfflinePlanRepository(f.db, f.clock, f.settings, f.repository) }
 
     /** "Chicken dinner", serves 2: chicken 800 g (600 g in stock), 2 cloves garlic, salt to taste, salsa 100 ml, a can of tomatoes (optional). */
     private var recipeId = 0L
@@ -103,7 +110,9 @@ class RecipeDetailViewModelTest {
         repository: RecipeRepository = recipes,
         saved: Map<String, Any?> = emptyMap(),
         adds: GroceryAdds = groceryAdds,
-    ) = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to id) + saved), repository, f.repository, tags, adds)
+        planRepository: PlanRepository = plans,
+        handle: SavedStateHandle = SavedStateHandle(mapOf("recipeId" to id) + saved),
+    ) = RecipeDetailViewModel(handle, repository, f.repository, tags, adds, planRepository)
 
     /** Runs [block] while the state is collected, as the screen would. */
     private fun withState(vm: RecipeDetailViewModel, block: suspend CoroutineScope.() -> Unit) = runBlocking {
@@ -372,10 +381,10 @@ class RecipeDetailViewModelTest {
     fun `the chosen portions follow each tap without waiting for the lines to be matched at them`() {
         // The match only ever answers at the recipe's own 2 servings, as if it never caught up.
         val stalled = object : KitchenStateRepository by f.repository {
-            override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?): Flow<RecipeMatch?> =
-                if (portions == 2) f.repository.observeMatch(recipeId, portions, forMealId) else emptyFlow()
+            override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?, chosen: Map<Long, Long?>): Flow<RecipeMatch?> =
+                if (portions == 2) f.repository.observeMatch(recipeId, portions, forMealId, chosen) else emptyFlow()
         }
-        val vm = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, stalled, tags, groceryAdds)
+        val vm = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, stalled, tags, groceryAdds, plans)
         withState(vm) {
             vm.awaitLoaded()
 
@@ -648,6 +657,145 @@ class RecipeDetailViewModelTest {
             assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.ADD_TO_LIST), withTimeout(5.seconds) { vm.events.first() })
             assertNull(vm.groceryAdd.offer)
             assertFalse(vm.groceryAdd.busy)
+        }
+    }
+
+    // ---- Substitutes (#30 AC2, AC3) ----------------------------------------------------------------
+
+    /**
+     * Salsa by a can of tomatoes, with a note. 5 cans in stock, use by in 5 days: enough for the
+     * optional tomatoes line too, which takes its stock before substitutes are found.
+     */
+    private var byTomatoes = 0L
+
+    /** Salsa by soy sauce, 1 tbsp per 50 ml (a staple, FULL): no use-by, so it comes second. */
+    private var bySoy = 0L
+
+    /** The salsa line's id (100 ml, none in stock). */
+    private var salsaLine = 0L
+
+    private fun substitutes() = runBlocking {
+        val i = f.inventory
+        byTomatoes = f.substitution(i.salsa, 100.0, "ml", Line(i.cannedTomatoes, 1.0, "each"), note = "Blend them first")
+        bySoy = f.substitution(i.salsa, 50.0, "ml", Line(i.soySauce, 1.0, "tbsp"))
+        f.batch(i.cannedTomatoes, 5.0, useBy = f.today.plusDays(5), location = Location.PANTRY)
+        f.level(i.soySauce, Level.FULL)
+        salsaLine = f.db.recipeDao().getIngredients(recipeId)[3].id
+    }
+
+    private val tomatoes = SubstituteOptionView(0, "canned tomatoes", "1 can canned tomatoes", "Blend them first")
+
+    private fun RecipeDetailView.salsa() = lines[3]
+
+    @Test
+    fun `a missing line covered by a substitute says which, with its amount and note, and stops counting as missing`() {
+        substitutes()
+        val vm = viewModel()
+        withState(vm) {
+            val recipe = vm.awaitLoaded { it.salsa().status is LineStatusView.Substitute }.recipe
+            val salsa = recipe.salsa()
+
+            assertEquals(LineStatusView.Substitute(tomatoes.copy(substitutionId = byTomatoes)), salsa.status)
+            assertEquals(salsaLine, salsa.lineId)
+            // Only the short chicken is missing now.
+            assertEquals(1, recipe.missingCount)
+            val choices = salsa.substitute!!
+            assertFalse(choices.originalChosen)
+            assertEquals("salsa", choices.original)
+            assertEquals(LineStatusView.Missing, choices.originalStatus)
+            assertEquals(listOf(byTomatoes, bySoy), choices.options.map { it.substitutionId })
+            assertEquals(byTomatoes, choices.selected)
+            // The other one scaled to the line's 100 ml.
+            assertEquals(SubstituteOptionView(bySoy, "soy sauce", "2 tbsp soy sauce", null), choices.options[1])
+        }
+    }
+
+    @Test
+    fun `off the plan, switching keeps the choice here, the original is offered back, and it survives a restore`() {
+        substitutes()
+        val handle = SavedStateHandle(mapOf("recipeId" to recipeId))
+        val vm = viewModel(handle = handle)
+        withState(vm) {
+            vm.awaitLoaded { it.salsa().status is LineStatusView.Substitute }
+
+            vm.onSwitchSubstitute(salsaLine, bySoy)
+            val soy = vm.awaitLoaded { (it.salsa().status as? LineStatusView.Substitute)?.option?.substitutionId == bySoy }.recipe
+            assertEquals(listOf(bySoy, byTomatoes), soy.salsa().substitute!!.options.map { it.substitutionId })
+            assertEquals(1, soy.missingCount)
+
+            vm.onSwitchSubstitute(salsaLine, null)
+            val original = vm.awaitLoaded { it.salsa().status == LineStatusView.Missing && it.salsa().substitute != null }.recipe
+            assertEquals(2, original.missingCount)
+            assertNotEquals(Bucket.READY, original.bucket)
+            val offered = original.salsa().substitute!!
+            assertTrue(offered.originalChosen)
+            assertNull(offered.selected)
+            assertEquals(byTomatoes, offered.options.first().substitutionId)
+
+            vm.onUseSubstitute(salsaLine)
+            vm.awaitLoaded { (it.salsa().status as? LineStatusView.Substitute)?.option?.substitutionId == byTomatoes }
+            vm.onSwitchSubstitute(salsaLine, bySoy)
+            vm.awaitLoaded { (it.salsa().status as? LineStatusView.Substitute)?.option?.substitutionId == bySoy }
+        }
+        // Nothing is saved to a meal.
+        assertTrue(runBlocking { f.db.mealSubstitutionDao().getForMeal(1L) }.isEmpty())
+
+        // Restored from the saved state (rotation, process death), the choice is still there.
+        val restored = viewModel(handle = SavedStateHandle(mapOf("recipeId" to recipeId, RecipeDetailViewModel.CHOSEN_KEY to handle.get<LongArray>(RecipeDetailViewModel.CHOSEN_KEY))))
+        withState(restored) {
+            restored.awaitLoaded { (it.salsa().status as? LineStatusView.Substitute)?.option?.substitutionId == bySoy }
+        }
+    }
+
+    @Test
+    fun `opened from a planned meal, switching is saved to the meal and the view follows it`() {
+        substitutes()
+        val mealId = f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
+        val vm = viewModel(saved = mapOf("mealId" to mealId))
+        withState(vm) {
+            vm.awaitLoaded { (it.salsa().status as? LineStatusView.Substitute)?.option?.substitutionId == byTomatoes }
+
+            vm.onSwitchSubstitute(salsaLine, bySoy)
+            vm.awaitLoaded { (it.salsa().status as? LineStatusView.Substitute)?.option?.substitutionId == bySoy }
+            f.awaitState { it.snapshot.substituteChoiceOf(mealId, salsaLine) == SubstituteChoice.Pick(bySoy) }
+
+            vm.onSwitchSubstitute(salsaLine, null)
+            val original = vm.awaitLoaded { it.salsa().status == LineStatusView.Missing && it.salsa().substitute?.originalChosen == true }
+            assertEquals(2, original.recipe.missingCount)
+            assertEquals(SubstituteChoice.Original, f.awaitState().snapshot.substituteChoiceOf(mealId, salsaLine))
+
+            vm.onUseSubstitute(salsaLine)
+            vm.awaitLoaded { (it.salsa().status as? LineStatusView.Substitute)?.option?.substitutionId == byTomatoes }
+            f.awaitState { it.snapshot.substituteChoiceOf(mealId, salsaLine) == SubstituteChoice.Auto }
+        }
+    }
+
+    @Test
+    fun `a switch the plan refuses says so`() {
+        substitutes()
+        val mealId = f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
+        val refusing = object : PlanRepository by plans {
+            override suspend fun setSubstitution(mealId: Long, recipeIngredientId: Long, choice: SubstituteChoice) =
+                SetSubstitutionResult.NotApplicable
+        }
+        val vm = viewModel(saved = mapOf("mealId" to mealId), planRepository = refusing)
+        withState(vm) {
+            vm.awaitLoaded { it.salsa().status is LineStatusView.Substitute }
+            vm.onSwitchSubstitute(salsaLine, bySoy)
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.SUBSTITUTE), withTimeout(5.seconds) { vm.events.first() })
+        }
+    }
+
+    @Test
+    fun `a substitute counts only when every part is in stock`() {
+        substitutes()
+        val i = f.inventory
+        // Garlic for salsa needs 1 clove and 50 g chicken per 100 ml; the chicken all goes to the chicken line.
+        val both = runBlocking { f.substitution(i.salsa, 100.0, "ml", Line(i.garlic, 1.0, "clove"), Line(i.chicken, 50.0, "g")) }
+        val vm = viewModel()
+        withState(vm) {
+            val salsa = vm.awaitLoaded { it.salsa().status is LineStatusView.Substitute }.recipe.salsa()
+            assertFalse(both in salsa.substitute!!.options.map { it.substitutionId })
         }
     }
 }

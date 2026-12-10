@@ -79,10 +79,10 @@ class OfflineKitchenStateRepository @Inject constructor(
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT.inWholeMilliseconds), null)
 
-    override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?): Flow<RecipeMatch?> {
+    override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?, chosen: Map<Long, Long?>): Flow<RecipeMatch?> {
         require(portions >= 1) { "portions must be at least 1, was $portions" }
         return state.filterNotNull()
-            .map { Matcher.match(it.snapshot, it.simulation, recipeId, portions, forMealId) }
+            .map { Matcher.match(it.snapshot, it.simulation, recipeId, portions, forMealId, chosen) }
             .distinctUntilChanged()
             .flowOn(dispatcher)
     }

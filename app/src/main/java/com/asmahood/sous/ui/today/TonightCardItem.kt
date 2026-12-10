@@ -93,6 +93,7 @@ internal fun TonightCardItem(
                         color = if (card.bucket == Bucket.NEEDS_SHOPPING) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
+                SubstituteLine(card.substitutes, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 if (card.thaw.isNotEmpty()) CaveatLine(CardCaveat.Thaw(card.thaw))
             }
             Row(
