@@ -19,4 +19,13 @@
     <string name="digest_card_dismiss">Dismiss</string>
 
     <string name="digest_screen_empty">Nothing to report today.</string>
+    <string name="digest_screen_empty_body">Tonight’s dinner, food to use soon and anything to thaw for tomorrow show up here.</string>
+    <string name="digest_section_tonight">Tonight</string>
+    <string name="digest_section_use_soon">Use soon</string>
+    <string name="digest_section_thaw">Thaw for tomorrow</string>
+    <string name="digest_action_recipes">Recipes using this</string>
+    <string name="digest_action_freeze">Move to freezer</string>
+    <string name="digest_action_thawed">Thawed</string>
+    <string name="digest_thaw_for_dinner">For tomorrow’s dinner: %1$s</string>
+    <string name="digest_thaw_for_lunch">For tomorrow’s lunch: %1$s</string>
 </resources>
