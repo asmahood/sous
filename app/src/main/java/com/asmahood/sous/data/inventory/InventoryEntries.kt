@@ -107,12 +107,16 @@ data class CategoryRef(val id: Long, val name: String, val sortOrder: Int)
  * items. [lowOnStock] is whether the ingredient is below its keep-stocked minimum (see [isLowOnStock]).
  * [preparedType] is the recipe type of a prepared item ([RecipeType.SPICE_RUB] or
  * [RecipeType.MARINADE]); null for other kinds and once the recipe has been deleted.
+ * [thawedAt] is when it last came out of the freezer (null when never) and [refreeze] whether it may
+ * go back in.
  */
 data class InventoryItemDetail(
     val item: InventoryItem,
     val ingredient: Ingredient?,
     val lowOnStock: Boolean = false,
     val preparedType: RecipeType? = null,
+    val thawedAt: Instant? = null,
+    val refreeze: Refreeze = Refreeze.OK,
 )
 
 /**

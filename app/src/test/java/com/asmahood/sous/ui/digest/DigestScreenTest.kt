@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.data.inventory.Refreeze
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
@@ -109,6 +110,23 @@ class DigestScreenTest {
         scrollTo(hasText(string(R.string.digest_section_thaw)) and isHeading()).assertIsDisplayed()
         scrollTo(hasText("Freezer · 500 g")).assertIsDisplayed()
         scrollTo(hasText(string(R.string.digest_thaw_for_dinner, "Teriyaki salmon"))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `thawed raw meat has no Move to freezer and says why, other thawed items keep it with a note`() {
+        show(
+            DigestUiState.Loaded(
+                today,
+                useSoon = listOf(
+                    useSoon(1, "Chicken").copy(refreeze = Refreeze.NOT_ADVISED),
+                    useSoon(2, "Bread").copy(refreeze = Refreeze.THAWED_EARLIER),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("Fridge · ${string(R.string.thawed_dont_refreeze)}").assertIsDisplayed()
+        composeRule.onNodeWithText("Fridge · ${string(R.string.thawed_earlier)}").assertIsDisplayed()
+        composeRule.onAllNodes(hasText(string(R.string.digest_action_freeze))).assertCountEquals(1)
     }
 
     @Test

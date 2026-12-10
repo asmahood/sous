@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.digest
 
+import com.asmahood.sous.data.inventory.Refreeze
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.ui.kitchen.AdjustDone
@@ -50,9 +51,11 @@ data class DigestUseSoonRow(
     val useBy: UseByDisplay,
     /** The catalog ingredient, for Recipes using this; null for leftovers and prepared items. */
     val ingredientId: Long?,
+    /** Whether it came out of the freezer, and may go back in (#216). */
+    val refreeze: Refreeze = Refreeze.OK,
 ) {
-    /** Move to freezer is offered unless it is already there. */
-    val canFreeze: Boolean get() = location != Location.FREEZER
+    /** Move to freezer is offered unless it is already there, or is thawed raw meat, poultry or seafood. */
+    val canFreeze: Boolean get() = location != Location.FREEZER && refreeze != Refreeze.NOT_ADVISED
 }
 
 /**

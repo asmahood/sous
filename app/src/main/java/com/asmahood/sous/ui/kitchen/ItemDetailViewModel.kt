@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.kitchen
 
+import com.asmahood.sous.data.inventory.Refreeze
 import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -207,8 +208,10 @@ class ItemDetailViewModel @Inject constructor(
                     dialog = openDialog.takeIf { adjust is AdjustOptions.Exact },
                     throwOut = throwOut.takeIf { adjust?.canThrowOut == true },
                     move = move?.takeIf { adjust?.canMove == true && it.to != detail.item.location }?.let { dialog ->
-                        val to = dialog.to
+                        // Thawed raw meat, poultry or seafood isn't offered the freezer.
+                        val to = dialog.to?.takeIf { it in detail.moveTargets() }
                         dialog.copy(
+                            to = to,
                             // A level item always moves whole.
                             whole = dialog.whole || adjust is AdjustOptions.AtLevel,
                             needsUseBy = dialog.needsUseBy || (to != null && detail.moveNeedsUseBy(to, LocalDate.now(clock))),
@@ -458,10 +461,10 @@ class ItemDetailViewModel @Inject constructor(
         savedStateHandle[KEY_MOVE_OPEN] = true
     }
 
-    /** Picks where it goes; the item's own location can't be picked. */
+    /** Picks where it goes; the item's own location can't be picked, nor the freezer when refreezing it isn't advised. */
     fun onMoveLocationChange(to: Location) {
         val loaded = uiState.value as? ItemDetailUiState.Loaded ?: return
-        if (to == loaded.item.location) return
+        if (to !in loaded.item.moveTargets) return
         savedStateHandle[KEY_MOVE_TO] = to.name
     }
 
@@ -680,6 +683,9 @@ internal fun InventoryItemDetail.adjustOptions(units: List<IngredientUnit>): Adj
  * it out: an ingredient with no shelf life there, a leftover going to the pantry, or a prepared
  * item with no estimate there ([PreparedShelfLife]).
  */
+/** Where Move can take it; see [moveTargets]. */
+internal fun InventoryItemDetail.moveTargets(): List<Location> = moveTargets(item.location, refreeze)
+
 internal fun InventoryItemDetail.moveNeedsUseBy(to: Location, today: LocalDate): Boolean {
     if (item.kind == InventoryKind.LEFTOVER) return to == Location.PANTRY
     if (item.kind == InventoryKind.PREPARED) return PreparedShelfLife.days(preparedType, to) == null
@@ -732,6 +738,8 @@ internal fun InventoryItemDetail.toView(today: LocalDate, useSoonWindowDays: Int
         addedOn = item.addedAt.atZone(zone).toLocalDate(),
         openedOn = item.openedAt?.atZone(zone)?.toLocalDate(),
         frozenOn = item.frozenAt?.takeIf { item.location == Location.FREEZER }?.atZone(zone)?.toLocalDate(),
+        thawedOn = thawedAt?.takeIf { refreeze != Refreeze.OK }?.atZone(zone)?.toLocalDate(),
+        refreeze = refreeze,
         useBy = item.useBy,
         useByDisplay = if (level == Level.OUT) null else useByDisplay(item.useBy, today, useSoonWindowDays),
         useByUserSet = item.useByUserSet,

@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.usesoon
 
+import com.asmahood.sous.data.inventory.Refreeze
 import android.content.Context
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -186,6 +187,22 @@ class UseSoonScreenTest {
         show(loaded(next = listOf(row(1, "Peas", 1, location = Location.FREEZER))))
 
         composeRule.onNodeWithText(string(R.string.use_soon_action_freeze)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `thawed raw meat has no freeze action and says why`() {
+        show(loaded(next = listOf(row(1, "Chicken", 1).copy(refreeze = Refreeze.NOT_ADVISED))))
+
+        composeRule.onNodeWithText(string(R.string.thawed_dont_refreeze), substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.use_soon_action_freeze)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `other thawed items keep the freeze action with a note`() {
+        show(loaded(next = listOf(row(1, "Bread", 1).copy(refreeze = Refreeze.THAWED_EARLIER))))
+
+        composeRule.onNodeWithText(string(R.string.thawed_earlier), substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.use_soon_action_freeze)).assertIsDisplayed()
     }
 
     @Test

@@ -71,6 +71,14 @@ class OfflineInventoryRepository @Inject constructor(
     }
 
     override fun observeItem(itemId: Long): Flow<InventoryItemDetail?> =
+        combine(observeItemOnly(itemId), itemDao.observeRefreezeFacts(itemId).distinctUntilChanged()) { detail, facts ->
+            detail?.let {
+                val thawedAt = facts?.thawedAt
+                it.copy(thawedAt = thawedAt, refreeze = Refreeze.of(it.item.kind, facts?.categoryName, it.item.location, thawedAt))
+            }
+        }.distinctUntilChanged()
+
+    private fun observeItemOnly(itemId: Long): Flow<InventoryItemDetail?> =
         itemDao.observeById(itemId).distinctUntilChanged().flatMapLatest { item ->
             val ingredientId = item?.ingredientId
             when {
@@ -107,6 +115,11 @@ class OfflineInventoryRepository @Inject constructor(
             pastUseBy = byStatus[UseByStatus.EXPIRED].orEmpty().sortedWith(USE_SOON_ORDER),
         )
     }.distinctUntilChanged()
+
+    override fun observeRefreeze(): Flow<Map<Long, Refreeze>> =
+        itemDao.observeInStock(location = null, matchExpressions = emptyList()).map { rows ->
+            rows.associate { it.item.id to it.refreeze() }.filterValues { it != Refreeze.OK }
+        }.distinctUntilChanged()
 
     override fun observeUseSoonCount(today: LocalDate): Flow<UseSoonCount> =
         observeUseSoon(today).map { UseSoonCount(it.useSoon.size, it.pastUseBy.size) }.distinctUntilChanged()
@@ -723,8 +736,11 @@ class OfflineInventoryRepository @Inject constructor(
             useBy = useBy,
             useByUserSet = item.useByUserSet,
             openedAt = item.openedAt,
+            refreeze = refreeze(),
         )
     }
+
+    private fun InventoryListRow.refreeze(): Refreeze = Refreeze.of(item.kind, categoryName, item.location, thawedAt)
 
     /** One ingredient's rows at one location. */
     private fun List<InventoryListRow>.toIngredientEntry(): InventoryEntry.Ingredient {

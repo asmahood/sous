@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.kitchen
 
+import com.asmahood.sous.data.inventory.Refreeze
 import com.asmahood.sous.ui.recipes.GroceryAddMessage
 import com.asmahood.sous.data.grocery.FakeGroceryAdds
 import android.database.sqlite.SQLiteException
@@ -1248,6 +1249,35 @@ class ItemDetailViewModelTest {
         assertEquals(today.minusDays(1), loaded.frozenOn)
         show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE))
         assertNull(loaded.frozenOn)
+    }
+
+    @Test
+    fun `thawed raw meat can't be moved back to the freezer`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE).copy(thawedAt = now.minusSeconds(86_400), refreeze = Refreeze.NOT_ADVISED))
+
+        assertEquals(today.minusDays(1), loaded.thawedOn)
+        assertEquals(listOf(Location.PANTRY), loaded.moveTargets)
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        assertNull(loadedState.move?.to)
+    }
+
+    @Test
+    fun `other thawed items can go back to the freezer`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE).copy(thawedAt = now, refreeze = Refreeze.THAWED_EARLIER))
+
+        assertEquals(today, loaded.thawedOn)
+        assertEquals(listOf(Location.PANTRY, Location.FREEZER), loaded.moveTargets)
+        viewModel.onMove()
+        viewModel.onMoveLocationChange(Location.FREEZER)
+        assertEquals(Location.FREEZER, loadedState.move?.to)
+    }
+
+    @Test
+    fun `never thawed has no thawed date`() = runWithState {
+        show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE))
+        assertNull(loaded.thawedOn)
+        assertEquals(listOf(Location.PANTRY, Location.FREEZER), loaded.moveTargets)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.digest
 
+import com.asmahood.sous.data.inventory.Refreeze
 import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.inventory.MoveResult
@@ -234,6 +235,23 @@ class DigestViewModelTest {
         viewModel.onFreeze(2)
 
         assertTrue(inventory.moves.isEmpty())
+    }
+
+    @Test
+    fun `thawed raw meat isn't offered the freezer, other thawed items show a note`() = runWithState {
+        useSoonAndThawKitchen()
+        show()
+        inventory.refreeze.value = mapOf(1L to Refreeze.NOT_ADVISED)
+
+        val spinach = state.useSoon.single { it.itemId == 1L }
+        assertEquals(Refreeze.NOT_ADVISED, spinach.refreeze)
+        assertFalse(spinach.canFreeze)
+        viewModel.onFreeze(1)
+        assertTrue(inventory.moves.isEmpty())
+
+        inventory.refreeze.value = mapOf(1L to Refreeze.THAWED_EARLIER)
+        assertEquals(Refreeze.THAWED_EARLIER, state.useSoon.single { it.itemId == 1L }.refreeze)
+        assertTrue(state.useSoon.single { it.itemId == 1L }.canFreeze)
     }
 
     @Test

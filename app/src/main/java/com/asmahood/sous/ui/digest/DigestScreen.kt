@@ -58,6 +58,7 @@ import com.asmahood.sous.ui.kitchen.MadeAheadBadge
 import com.asmahood.sous.ui.kitchen.UseByDatePickerDialog
 import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.kitchen.UseByLine
+import com.asmahood.sous.ui.kitchen.thawedNote
 import com.asmahood.sous.ui.kitchen.toUndoable
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
@@ -250,7 +251,7 @@ private fun UseSoonCard(row: DigestUseSoonRow, busy: Boolean, actions: DigestAct
                 if (row.isPrepared) MadeAheadBadge()
             }
             Text(
-                text = locationLabel(row.location),
+                text = listOfNotNull(locationLabel(row.location), thawedNote(row.refreeze)).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

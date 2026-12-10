@@ -5,6 +5,7 @@ import androidx.room.Embedded
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.TrackingMode
+import java.time.Instant
 
 /**
  * An inventory item with what the inventory list shows about its ingredient and category.
@@ -22,4 +23,12 @@ data class InventoryListRow(
     @ColumnInfo(name = "ingredient_keep_stocked_min") val keepStockedMin: Double?,
     /** The sum of every batch of the ingredient at any location, in base units; null for leftovers. */
     @ColumnInfo(name = "ingredient_total") val ingredientTotal: Double?,
+    /** When the item last moved out of the freezer; null when never. */
+    @ColumnInfo(name = "thawed_at") val thawedAt: Instant?,
+)
+
+/** An item's category name (null for leftovers and prepared items) and when it last moved out of the freezer. */
+data class RefreezeFacts(
+    @ColumnInfo(name = "category_name") val categoryName: String?,
+    @ColumnInfo(name = "thawed_at") val thawedAt: Instant?,
 )

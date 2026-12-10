@@ -62,6 +62,7 @@ import com.asmahood.sous.ui.kitchen.UseByDatePickerDialog
 import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.kitchen.UseByLine
 import com.asmahood.sous.ui.kitchen.label
+import com.asmahood.sous.ui.kitchen.thawedNote
 import com.asmahood.sous.ui.kitchen.toUndoable
 import com.asmahood.sous.ui.kitchen.useByDateText
 import com.asmahood.sous.ui.theme.SousTheme
@@ -271,7 +272,7 @@ private fun UseSoonCard(row: UseSoonRow, past: Boolean, busy: Boolean, actions: 
                 if (row.isPrepared) MadeAheadBadge()
             }
             Text(
-                text = listOf(locationLabel(row.location), amountText(row)).joinToString(" · "),
+                text = listOfNotNull(locationLabel(row.location), amountText(row), thawedNote(row.refreeze)).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

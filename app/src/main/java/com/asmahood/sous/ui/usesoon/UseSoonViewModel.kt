@@ -347,4 +347,5 @@ internal fun UseSoonItem.toRow(today: LocalDate, status: UseByStatus): UseSoonRo
     useBy = UseByDisplay(status, checkNotNull(UseByLabel.of(useBy, today))),
     ingredientId = ingredientId,
     portionsLeft = (quantity as? UseSoonQuantity.Portions)?.portions,
+    refreeze = refreeze,
 )
