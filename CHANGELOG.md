@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - What can I make now matches rubbed and marinated mains together with their rub or marinade.
 - A planned meal's sheet lists the substitutes it uses ("Use onion instead of shallot"), with Buy shallot instead to put the original on the grocery list, and Use onion to go back. The grocery list shows the same choice on a meal's line ("(instead of onion)").
 - A rubbed or marinated recipe shows its rub or marinade, with Change to pick another or None this time. The picker shows how each pairing was rated and how ready you are with it, and lists only those that suit the recipe's protein until you turn that off. The rub's ingredients, scaled to your portions, are listed in their own group and count toward the recipe's readiness and Add missing to list. A made-ahead batch is used in their place when you have one, and a marinade says how long to marinate. For a planned meal the choice is saved to the meal, and Cooked it records the rub or marinade with the recipe.
+- Rate a rub or marinade with the dish it seasoned: the rating card asks "How was Roast chicken + Cajun rub?", one tap rates the dish and the pairing alike, and Rate separately gives the pairing its own row. A rub's or marinade's page lists the dishes it has been paired with, how often, and how the latest pairing went.
 
 ### Fixed
 

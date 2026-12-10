@@ -649,7 +649,7 @@ class TodayViewModelTest {
     }
 
     @Test
-    fun `the subject names the rub, and the sides wait to be expanded`() = runWithState {
+    fun `the subject names the rub, which is rated as the pairing, and the sides wait to be expanded`() = runWithState {
         ratings.unratedMeals.emit(listOf(roast))
 
         assertEquals(
@@ -658,6 +658,7 @@ class TodayViewModelTest {
                 subject = "Roast chicken + Cajun rub",
                 main = RatingDish(80, "Roast chicken"),
                 sides = listOf(RatingDish(82, "Roast potatoes"), RatingDish(83, "Green beans")),
+                pairing = RatingDish(81, "Roast chicken + Cajun rub"),
             ),
             viewModel.rating.value,
         )

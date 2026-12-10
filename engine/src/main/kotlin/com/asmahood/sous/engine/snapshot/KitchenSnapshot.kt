@@ -12,6 +12,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeIngredient
@@ -345,6 +346,38 @@ data class KitchenSnapshot(
      * base was never cooked as a main.
      */
     fun pairingsOf(baseId: Long): List<BasePairing> = pairingsByBase[baseId].orEmpty()
+
+    /** One cooked meal of a seasoning with its [base] dish, for [pairingsWith]. */
+    private data class SeasoningCook(val seasoningId: Long, val base: MealDish, val date: LocalDate, val rating: Rating?)
+
+    private val pairingsBySeasoning: Map<Long, List<SeasoningPairing>> by lazy {
+        cookSessions.flatMap { session ->
+            val base = session.dishes.firstOrNull { it.role == DishRole.MAIN }
+                ?: session.dishes.firstOrNull { it.role == DishRole.SIDE }
+                ?: return@flatMap emptyList()
+            session.dishes.filter { it.role == DishRole.SEASONING && it.recipeId != null }
+                .distinctBy { it.recipeId }
+                .map { SeasoningCook(it.recipeId!!, base, session.date, it.rating) }
+        }.groupBy { it.seasoningId }.mapValues { (_, cooks) ->
+            // Newest first, as cookSessions. A deleted base is told apart by the name it was cooked under.
+            cooks.groupBy { it.base.recipeId?.toString() ?: "deleted:${it.base.recipeName}" }.values.map { pair ->
+                SeasoningPairing(
+                    baseId = pair.first().base.recipeId,
+                    baseName = pair.first().base.recipeName,
+                    timesPaired = pair.size,
+                    lastPairedOn = pair.first().date,
+                    latestRating = pair.firstNotNullOfOrNull { it.rating },
+                )
+            }
+        }
+    }
+
+    /**
+     * The bases rub or marinade [seasoningId] was cooked with (#242), most recently paired first:
+     * per cooked meal with it as a SEASONING dish, its base is the main, else the first side. Each
+     * base once, with how often, when last and its latest pairing rating. Empty if never cooked.
+     */
+    fun pairingsWith(seasoningId: Long): List<SeasoningPairing> = pairingsBySeasoning[seasoningId].orEmpty()
 
     /**
      * Each cooked meal's substitutions, by dish (main, then sides, then seasonings, each in dish

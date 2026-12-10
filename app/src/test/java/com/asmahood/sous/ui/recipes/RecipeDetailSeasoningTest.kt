@@ -354,4 +354,44 @@ class RecipeDetailSeasoningTest {
             collector.cancel()
         }
     }
+
+    // ---- Pairing history (#242) ----
+
+    /** A cooked meal of [base] with [rub] (rated [pairing]) on [date]; returns its id. */
+    private fun cookedWith(base: Long, baseName: String, rub: Long, date: java.time.LocalDate, pairing: Rating?): Long =
+        f.db.runInTransaction<Long> {
+            val mealId = f.meals.meal(MealStatus.COOKED)
+            f.meals.dish(mealId, base, baseName, DishRole.MAIN)
+            f.meals.dish(mealId, rub, "Cajun rub", DishRole.SEASONING, pairing)
+            f.meals.slot(mealId, date)
+            mealId
+        }
+
+    @Test
+    fun `a rub's history lists the bases it was paired with and their latest pairing rating`() {
+        cookedWith(f.garlicChicken, "Garlic chicken", f.cajunRub, f.today.minusDays(9), Rating.UP)
+        cookedWith(f.garlicChicken, "Garlic chicken", f.cajunRub, f.today.minusDays(6), null)
+        cookedWith(f.chickenStew, "Chicken stew", f.cajunRub, f.today.minusDays(2), Rating.DOWN)
+        val vm = viewModel(SavedStateHandle(mapOf("recipeId" to f.cajunRub)))
+        withState(vm) {
+            val history = vm.awaitLoaded { it.recipe.cookHistory.timesCooked == 3 }.recipe.cookHistory
+
+            assertEquals(
+                listOf(PairingView("Chicken stew", 1, Rating.DOWN), PairingView("Garlic chicken", 2, Rating.UP)),
+                history.pairings,
+            )
+            assertEquals("each cook carries its pairing rating", listOf(Rating.DOWN, null, Rating.UP), history.entries.map { it.rating })
+        }
+    }
+
+    @Test
+    fun `a base's own history has no pairings`() {
+        cookedWith(f.garlicChicken, "Garlic chicken", f.cajunRub, f.today.minusDays(2), Rating.UP)
+        val vm = viewModel()
+        withState(vm) {
+            val history = vm.awaitLoaded { it.recipe.cookHistory.timesCooked == 1 }.recipe.cookHistory
+            assertTrue(history.pairings.isEmpty())
+            assertEquals(listOf("Cajun rub"), history.entries.single().pairedWith)
+        }
+    }
 }

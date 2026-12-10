@@ -188,17 +188,40 @@ class RatingRepositoryTest {
     }
 
     @Test
-    fun `a seasoning or another meal's dish can't be rated and nothing changes`() = runBlocking {
+    fun `the seasoning dish is rated as the pairing with the main and alone`() = runBlocking {
+        val mealId = cooked(earlier, f.garlicChicken to DishRole.MAIN, f.cajunRub to DishRole.SEASONING)
+        val prompt = repository.unratedMeals.first().single()
+        assertEquals(f.cajunRub, prompt.seasoning?.recipeId)
+        val (main, rub) = dishes(mealId).map { it.id }
+
+        assertEquals(RateResult.Saved, repository.rate(mealId, mapOf(main to Rating.UP, rub to Rating.MEH)))
+        val (mainRow, rubRow) = dishes(mealId)
+        assertEquals(Rating.UP, mainRow.rating)
+        assertEquals(Rating.MEH, rubRow.rating)
+        assertEquals(f.clock.now, rubRow.ratedAt)
+        assertTrue(cookDao.getMeal(mealId)!!.ratingDismissed)
+
+        repository.rate(mealId, mapOf(rub to null))
+        assertNull(dishes(mealId)[1].rating)
+        assertNull(dishes(mealId)[1].ratedAt)
+        assertEquals("the main keeps its rating", Rating.UP, dishes(mealId)[0].rating)
+    }
+
+    @Test
+    fun `a meal without a seasoning has no pairing to rate`() = runBlocking {
+        cooked(earlier, f.garlicChicken to DishRole.MAIN, f.garlicBread to DishRole.SIDE)
+        assertNull(repository.unratedMeals.first().single().seasoning)
+    }
+
+    @Test
+    fun `another meal's dish can't be rated and nothing changes`() = runBlocking {
         val mealId = cooked(earlier, f.garlicChicken to DishRole.MAIN, f.cajunRub to DishRole.SEASONING)
         val other = cooked(earlier, f.chickenStew to DishRole.MAIN)
-        val (main, rub) = dishes(mealId).map { it.id }
+        val main = dishes(mealId).first().id
         val otherDish = dishes(other).single().id
 
         assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { repository.rate(mealId, mapOf(main to Rating.UP, rub to Rating.UP)) }
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { repository.rate(mealId, mapOf(otherDish to Rating.UP)) }
+            runBlocking { repository.rate(mealId, mapOf(main to Rating.UP, otherDish to Rating.UP)) }
         }
 
         assertTrue(dishes(mealId).all { it.rating == null })

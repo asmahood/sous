@@ -408,6 +408,12 @@
     </plurals>
     <!-- %s lists the meal's other dishes ("Garlic rub, Rice"). -->
     <string name="recipe_detail_cook_paired">With %s</string>
+    <string name="recipe_detail_paired_with">Paired with</string>
+    <string name="recipe_detail_cooks">Cooks</string>
+    <plurals name="recipe_detail_times_paired">
+        <item quantity="one">once</item>
+        <item quantity="other">%d times</item>
+    </plurals>
     <!-- %d is the number of cooks. -->
     <string name="recipe_detail_show_all_cooks">Show all (%d)</string>
     <string name="recipe_detail_show_fewer_cooks">Show fewer</string>
@@ -641,6 +647,8 @@
     <string name="today_rating_down">Not good: %s</string>
     <string name="today_rating_rate_sides">Rate sides</string>
     <string name="today_rating_hide_sides">Hide sides</string>
+    <string name="today_rating_rate_each">Rate separately</string>
+    <string name="today_rating_hide_each">Hide</string>
     <string name="today_rating_save">Save</string>
     <string name="today_rating_msg_dismissed">Rate it later from History</string>
     <string name="kitchen_no_matches_title">Nothing matches “%s”</string>

@@ -6,6 +6,7 @@ import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.rating.UnratedMeal
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.match.TonightCaveat
@@ -187,7 +188,8 @@ data class RatingDish(val dishId: Long, val name: String)
 
 /**
  * The rating card (#44 AC1, AC3): "How was [subject]?" for the newest cooked meal not yet rated
- * or dismissed. [main] is rated with one tap; [sides] only when the card is expanded.
+ * or dismissed. [main] is rated with one tap, and with it the [pairing] if there is one; [sides]
+ * only when the card is expanded.
  */
 data class RatingCard(
     val mealId: Long,
@@ -197,7 +199,16 @@ data class RatingCard(
     val main: RatingDish,
     /** The other sides, rated only when the card is expanded. */
     val sides: List<RatingDish>,
-)
+    /**
+     * The pairing rating (#242): the rub or marinade's dish, named for the pair ("Roast chicken +
+     * Cajun rub"). Null when the meal has no seasoning.
+     */
+    val pairing: RatingDish? = null,
+) {
+    /** The ratings one tap saves: the main's, and the pairing's alike since the question names the pair. */
+    fun oneTap(rating: Rating): Map<Long, Rating> =
+        listOfNotNull(main, pairing).associate { it.dishId to rating }
+}
 
 /** The rating card for this meal; null when it has nothing to rate. */
 internal fun UnratedMeal.toRatingCard(): RatingCard? {
@@ -209,6 +220,7 @@ internal fun UnratedMeal.toRatingCard(): RatingCard? {
         subject = (listOf(first.name) + seasonings).joinToString(" + "),
         main = first,
         sides = sideDishes - first,
+        pairing = seasoning?.let { RatingDish(it.dishId, "${first.name} + ${it.recipeName}") },
     )
 }
 

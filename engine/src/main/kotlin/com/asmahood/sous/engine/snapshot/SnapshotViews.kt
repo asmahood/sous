@@ -159,6 +159,20 @@ data class BasePairing(
     val rating: Rating?,
 )
 
+/**
+ * The base a rub or marinade was paired with, for its history (#242): [baseName] (the main, else
+ * the first side, by the name it was last cooked under), recipe [baseId] (null once deleted),
+ * [timesPaired] cooked meals together, the last on [lastPairedOn], and the pairing rating of the
+ * newest rated one, [latestRating] (null if never rated).
+ */
+data class SeasoningPairing(
+    val baseId: Long?,
+    val baseName: String,
+    val timesPaired: Int,
+    val lastPairedOn: LocalDate,
+    val latestRating: Rating?,
+)
+
 /** A recipe's cook history. */
 data class RecipeHistory(
     val timesCooked: Int,
