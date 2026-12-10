@@ -2,7 +2,7 @@
 <!-- The daily digest: its notification, the Today prompt and card, and the digest screen. -->
 <resources>
     <string name="digest_channel_name">Daily digest</string>
-    <string name="digest_channel_description">Once a day: tonight’s dinner, what to use soon and what to thaw for tomorrow.</string>
+    <string name="digest_channel_description">Once a day: tonight’s dinner, what to use soon, what to thaw for tomorrow and when to start a marinade.</string>
     <string name="digest_title">Daily digest</string>
 
     <string name="digest_line_tonight">Tonight: %1$s</string>
@@ -10,6 +10,19 @@
     <string name="digest_line_use_soon">Use soon: %1$s</string>
     <string name="digest_line_thaw">Thaw for tomorrow: %1$s</string>
     <string name="digest_names_more">%1$s, +%2$d</string>
+    <!-- "Start Teriyaki marinade tonight for tomorrow’s Salmon": the marinade, when to start it, the meal it’s for. -->
+    <string name="digest_line_marinade">Start %1$s %2$s for %3$s</string>
+    <string name="digest_marinade_now">now</string>
+    <string name="digest_marinade_tonight">tonight</string>
+    <string name="digest_marinade_at">at %1$s</string>
+    <string name="digest_marinade_tomorrow_at">tomorrow at %1$s</string>
+    <string name="digest_marinade_for_tonight">tonight’s %1$s</string>
+    <string name="digest_marinade_for_today">today’s %1$s</string>
+    <string name="digest_marinade_for_tomorrow">tomorrow’s %1$s</string>
+    <!-- %1$s is a weekday: "Saturday’s Salmon". -->
+    <string name="digest_marinade_for_day">%1$s’s %2$s</string>
+    <string name="digest_meal_dinner">dinner</string>
+    <string name="digest_meal_lunch">lunch</string>
 
     <string name="digest_prompt_title">Daily digest</string>
     <string name="digest_prompt_body">Each day at %1$s, Sous can tell you what’s for dinner, what to use soon and what to thaw for tomorrow.</string>
@@ -19,7 +32,7 @@
     <string name="digest_card_dismiss">Dismiss</string>
 
     <string name="digest_screen_empty">Nothing to report today.</string>
-    <string name="digest_screen_empty_body">Tonight’s dinner, food to use soon and anything to thaw for tomorrow show up here.</string>
+    <string name="digest_screen_empty_body">Tonight’s dinner, food to use soon, anything to thaw for tomorrow and marinades to start show up here.</string>
     <string name="digest_section_tonight">Tonight</string>
     <string name="digest_section_use_soon">Use soon</string>
     <string name="digest_section_thaw">Thaw for tomorrow</string>
@@ -28,4 +41,16 @@
     <string name="digest_action_thawed">Thawed</string>
     <string name="digest_thaw_for_dinner">For tomorrow’s dinner: %1$s</string>
     <string name="digest_thaw_for_lunch">For tomorrow’s lunch: %1$s</string>
+    <string name="digest_section_marinades">Marinades</string>
+    <string name="digest_marinade_start_now">Start now, it’s past %1$s</string>
+    <string name="digest_marinade_start_tonight">Start tonight by %1$s</string>
+    <string name="digest_marinade_start_today">Start by %1$s</string>
+    <string name="digest_marinade_start_tomorrow">Start tomorrow by %1$s</string>
+    <string name="digest_marinade_not_before">not before %1$s</string>
+    <string name="digest_marinade_hours_min">Marinate at least %1$s h</string>
+    <string name="digest_marinade_hours_range">Marinate %1$s–%2$s h</string>
+    <string name="digest_marinade_for_tonight_dinner">For tonight’s dinner: %1$s</string>
+    <string name="digest_marinade_for_today_lunch">For today’s lunch: %1$s</string>
+    <string name="digest_marinade_for_day_dinner">For %1$s’s dinner: %2$s</string>
+    <string name="digest_marinade_for_day_lunch">For %1$s’s lunch: %2$s</string>
 </resources>

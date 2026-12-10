@@ -23,6 +23,10 @@ import com.asmahood.sous.ui.kitchen.FakeInventoryRepository.Move
 import com.asmahood.sous.ui.kitchen.UndoProblem
 import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
+import com.asmahood.sous.notifications.digest.MarinadeStart
+import com.asmahood.sous.notifications.digest.MealDay
+import com.asmahood.sous.notifications.digest.marinadeDigestKitchen
+import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -102,6 +106,44 @@ class DigestViewModelTest {
 
         assertEquals(DigestTonightRow(mealId = 7, dishes = listOf("Tray bake chicken", "Rice"), leftovers = false, recipeId = 4), state.tonight)
         assertFalse(state.isEmpty)
+    }
+
+    @Test
+    fun `a marinade to start is a row opening its recipe, after the rest`() = runWithState {
+        kitchenState.state.value = marinadeDigestKitchen()
+
+        assertEquals(
+            listOf(
+                DigestMarinadeRow(
+                    recipeId = 8,
+                    mealId = 7,
+                    name = "Teriyaki marinade",
+                    start = MarinadeStart(MarinadeStart.Day.TONIGHT, LocalTime.of(21, 0)),
+                    notBefore = null,
+                    minHours = "21",
+                    maxHours = null,
+                    mealDay = MealDay.Tomorrow,
+                    mealType = MealType.DINNER,
+                    dish = "Salmon",
+                ),
+            ),
+            state.marinades,
+        )
+        assertFalse(state.isEmpty)
+    }
+
+    @Test
+    fun `a marinade with a maximum says not before while that's still ahead`() = runWithState {
+        kitchenState.state.value = marinadeDigestKitchen(minHours = 20.5, maxHours = 26.0)
+        val row = state.marinades.single()
+        assertEquals(LocalTime.of(21, 30), row.start.at)
+        assertEquals("20.5", row.minHours)
+        assertEquals("26", row.maxHours)
+        // Dinner tomorrow at 6 pm, 26 h before: 4 pm today, after the kitchen's noon.
+        assertEquals(LocalTime.of(16, 0), row.notBefore)
+
+        kitchenState.state.value = marinadeDigestKitchen(minHours = 21.0, maxHours = 32.0)
+        assertNull(state.marinades.single().notBefore)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.digest
 
+import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,11 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
+import com.asmahood.sous.notifications.digest.MarinadeStart
+import com.asmahood.sous.notifications.digest.MealDay
 import com.asmahood.sous.notifications.digest.dishesText
+import com.asmahood.sous.notifications.digest.timeText
+import com.asmahood.sous.notifications.digest.weekdayText
 import com.asmahood.sous.ui.components.Badge
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.ingredient.locationLabel
@@ -66,8 +71,9 @@ import kotlinx.coroutines.launch
 
 /**
  * The digest screen the notification and the Today digest card open (#52 AC6): tonight's dinner,
- * what to use soon and what to thaw for tomorrow, as the kitchen is now, with quick actions.
- * [onOpenRecipe] opens tonight's recipe (with the planned meal's id for a cooking night);
+ * what to use soon, what to thaw for tomorrow and marinades to start, as the kitchen is now, with
+ * quick actions. [onOpenRecipe] opens tonight's recipe (with the planned meal's id for a cooking
+ * night) or a marinade's recipe;
  * [onOpenRecipes] shows the recipes using an ingredient, given its id.
  */
 @Composable
@@ -176,6 +182,10 @@ internal fun DigestScreen(
                         if (state.thaw.isNotEmpty()) {
                             sectionHeader("header-thaw", stringResource = R.string.digest_section_thaw)
                             items(state.thaw, key = { "thaw-${it.itemId}" }) { row -> ThawCard(row, state.busy, actions) }
+                        }
+                        if (state.marinades.isNotEmpty()) {
+                            sectionHeader("header-marinades", stringResource = R.string.digest_section_marinades)
+                            items(state.marinades, key = { "marinade-${it.mealId}-${it.recipeId}" }) { row -> MarinadeCard(row, actions) }
                         }
                     }
                 }
@@ -305,6 +315,68 @@ private fun ThawCard(row: DigestThawRow, busy: Boolean, actions: DigestActions) 
 }
 
 @Composable
+private fun MarinadeCard(row: DigestMarinadeRow, actions: DigestActions) {
+    val resources = LocalResources.current
+    val open = { actions.onOpenRecipe(row.recipeId, null) }
+    OutlinedCard(onClick = open, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+            Text(
+                text = row.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = marinadeStartText(resources, row),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (row.start.day == MarinadeStart.Day.NOW) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = row.maxHours?.let { stringResource(R.string.digest_marinade_hours_range, row.minHours, it) }
+                    ?: stringResource(R.string.digest_marinade_hours_min, row.minHours),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(text = marinadeMealText(resources, row), style = MaterialTheme.typography.bodyMedium)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = open) { Text(stringResource(R.string.today_tonight_open_recipe)) }
+            }
+        }
+    }
+}
+
+/** "Start tonight by 9:00 PM · not before 6:00 PM", "Start now, it's past 3:00 PM". */
+private fun marinadeStartText(resources: Resources, row: DigestMarinadeRow): String {
+    val time = timeText(resources, row.start.at)
+    val start = resources.getString(
+        when (row.start.day) {
+            MarinadeStart.Day.NOW -> R.string.digest_marinade_start_now
+            MarinadeStart.Day.TONIGHT -> R.string.digest_marinade_start_tonight
+            MarinadeStart.Day.TODAY -> R.string.digest_marinade_start_today
+            MarinadeStart.Day.TOMORROW -> R.string.digest_marinade_start_tomorrow
+        },
+        time,
+    )
+    val notBefore = row.notBefore?.let { resources.getString(R.string.digest_marinade_not_before, timeText(resources, it)) }
+    return listOfNotNull(start, notBefore).joinToString(" · ")
+}
+
+/** "For tomorrow's dinner: Salmon", "For tonight's dinner: Salmon", "For Saturday's lunch: Salmon". */
+private fun marinadeMealText(resources: Resources, row: DigestMarinadeRow): String {
+    val lunch = row.mealType == MealType.LUNCH
+    val dish = row.dish ?: row.name
+    return when (val day = row.mealDay) {
+        MealDay.Today -> resources.getString(if (lunch) R.string.digest_marinade_for_today_lunch else R.string.digest_marinade_for_tonight_dinner, dish)
+        MealDay.Tomorrow -> resources.getString(if (lunch) R.string.digest_thaw_for_lunch else R.string.digest_thaw_for_dinner, dish)
+        is MealDay.Later -> resources.getString(
+            if (lunch) R.string.digest_marinade_for_day_lunch else R.string.digest_marinade_for_day_dinner,
+            weekdayText(resources, day.date),
+            dish,
+        )
+    }
+}
+
+@Composable
 private fun thawAmountText(row: DigestThawRow): String? {
     val portions = row.portions
     return when {
@@ -390,6 +462,20 @@ private val previewState = DigestUiState.Loaded(
             forMeals = listOf(DigestThawMeal(MealType.DINNER, "Teriyaki salmon")),
             moveAmount = 300.0,
             moveUnit = "g",
+        ),
+    ),
+    marinades = listOf(
+        DigestMarinadeRow(
+            recipeId = 4,
+            mealId = 2,
+            name = "Teriyaki marinade",
+            start = MarinadeStart(MarinadeStart.Day.TONIGHT, java.time.LocalTime.of(21, 0)),
+            notBefore = java.time.LocalTime.of(18, 0),
+            minHours = "21",
+            maxHours = "24",
+            mealDay = MealDay.Tomorrow,
+            mealType = MealType.DINNER,
+            dish = "Teriyaki salmon",
         ),
     ),
 )

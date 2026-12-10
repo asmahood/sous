@@ -21,9 +21,13 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.shelflife.UseByStatus
+import com.asmahood.sous.notifications.digest.MarinadeStart
+import com.asmahood.sous.notifications.digest.MealDay
+import com.asmahood.sous.notifications.digest.timeText
 import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
+import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -127,6 +131,58 @@ class DigestScreenTest {
         composeRule.onNodeWithText("Fridge · ${string(R.string.thawed_dont_refreeze)}").assertIsDisplayed()
         composeRule.onNodeWithText("Fridge · ${string(R.string.thawed_earlier)}").assertIsDisplayed()
         composeRule.onAllNodes(hasText(string(R.string.digest_action_freeze))).assertCountEquals(1)
+    }
+
+    private val marinade = DigestMarinadeRow(
+        recipeId = 8,
+        mealId = 7,
+        name = "Teriyaki marinade",
+        start = MarinadeStart(MarinadeStart.Day.TONIGHT, LocalTime.of(21, 0)),
+        notBefore = LocalTime.of(18, 0),
+        minHours = "21",
+        maxHours = "24",
+        mealDay = MealDay.Tomorrow,
+        mealType = MealType.DINNER,
+        dish = "Salmon",
+    )
+
+    private fun time(hour: Int) = timeText(context.resources, LocalTime.of(hour, 0))
+
+    @Test
+    fun `a marinade lists when to start, for how long and for which meal, and opens its recipe`() {
+        show(DigestUiState.Loaded(today, marinades = listOf(marinade)))
+
+        composeRule.onNode(hasText(string(R.string.digest_section_marinades)) and isHeading()).assertIsDisplayed()
+        composeRule.onNodeWithText("Teriyaki marinade").assertIsDisplayed()
+        composeRule.onNodeWithText("Start tonight by ${time(21)} · not before ${time(18)}").assertIsDisplayed()
+        composeRule.onNodeWithText("Marinate 21–24 h").assertIsDisplayed()
+        composeRule.onNodeWithText("For tomorrow’s dinner: Salmon").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.today_tonight_open_recipe)).performClick()
+
+        assertEquals(listOf("recipe 8 null"), calls)
+    }
+
+    @Test
+    fun `a late marinade says start now, for tonight`() {
+        val late = marinade.copy(
+            start = MarinadeStart(MarinadeStart.Day.NOW, LocalTime.of(15, 0)),
+            notBefore = null,
+            maxHours = null,
+            mealDay = MealDay.Today,
+        )
+        show(DigestUiState.Loaded(today, marinades = listOf(late)))
+
+        composeRule.onNodeWithText("Start now, it’s past ${time(15)}").assertIsDisplayed()
+        composeRule.onNodeWithText("Marinate at least 21 h").assertIsDisplayed()
+        composeRule.onNodeWithText("For tonight’s dinner: Salmon").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a marinade for a later lunch names its weekday`() {
+        // 2026-12-10 is a Thursday.
+        show(DigestUiState.Loaded(today, marinades = listOf(marinade.copy(mealDay = MealDay.Later(LocalDate.of(2026, 12, 10)), mealType = MealType.LUNCH))))
+
+        composeRule.onNodeWithText("For Thursday’s lunch: Salmon").assertIsDisplayed()
     }
 
     @Test

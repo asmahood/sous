@@ -54,8 +54,10 @@ class DigestRunner @Inject constructor(
             val kitchen = kitchenState.computeNow()
             store.setLastRunDate(today)
             val digest = DigestBuilder.build(kitchen.snapshot, kitchen.simulation) ?: return DigestRunResult.NOTHING
+            // A digest whose items have nothing to say (a meal of seasonings only) posts nothing.
+            val lines = digest.lines().ifEmpty { return DigestRunResult.NOTHING }
             if (!notifications.canPost()) return DigestRunResult.BLOCKED
-            notifications.post(digest.lines())
+            notifications.post(lines)
             return DigestRunResult.POSTED
         } finally {
             // Even when the run timed out: a one-shot alarm not set again means no digest tomorrow.

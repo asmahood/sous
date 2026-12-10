@@ -5,6 +5,7 @@ import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -45,6 +46,30 @@ class DigestRunnerTest {
     @Test
     fun `nothing to report posts nothing`() = runTest {
         kitchen.state.value = emptyDigestKitchen()
+
+        assertEquals(DigestRunResult.NOTHING, runner.run())
+
+        assertTrue(notifications.posted.isEmpty())
+        assertEquals(1, scheduler.reschedules)
+    }
+
+    @Test
+    fun `a digest of just a marinade is posted`() = runTest {
+        kitchen.state.value = marinadeDigestKitchen()
+
+        assertEquals(DigestRunResult.POSTED, runner.run())
+
+        val line = notifications.posted.single().single() as DigestLine.Marinade
+        assertEquals(8L, line.recipeId)
+        assertEquals("Teriyaki marinade", line.name)
+        assertEquals(MarinadeStart(MarinadeStart.Day.TONIGHT, LocalTime.of(21, 0)), line.start)
+        assertEquals(MealDay.Tomorrow, line.mealDay)
+        assertEquals("Salmon", line.dish)
+    }
+
+    @Test
+    fun `a digest with no line to say posts nothing`() = runTest {
+        kitchen.state.value = seasoningOnlyDigestKitchen()
 
         assertEquals(DigestRunResult.NOTHING, runner.run())
 
