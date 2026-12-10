@@ -33,6 +33,7 @@ import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.SubstituteOption
 import com.asmahood.sous.engine.snapshot.RecipeCook
 import com.asmahood.sous.engine.snapshot.RecipeHistory
+import com.asmahood.sous.engine.snapshot.SeasoningPairing
 import com.asmahood.sous.engine.substitution.SubstituteChoice
 import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.Plurals
@@ -253,7 +254,14 @@ class RecipeDetailViewModel @Inject constructor(
     private val history: Flow<HistoryAt> =
         states.map {
             val snapshot = it.snapshot
-            HistoryAt(snapshot.historyOf(recipeId), snapshot.cooksOf(recipeId), it.today, snapshot.zone, snapshot.settings.dinnerPortions)
+            HistoryAt(
+                snapshot.historyOf(recipeId),
+                snapshot.cooksOf(recipeId),
+                snapshot.pairingsWith(recipeId),
+                it.today,
+                snapshot.zone,
+                snapshot.settings.dinnerPortions,
+            )
         }.distinctUntilChanged()
 
     private val labels: Flow<Pair<List<String>, List<String>>> =
@@ -535,6 +543,7 @@ class RecipeDetailViewModel @Inject constructor(
     private data class HistoryAt(
         val history: RecipeHistory,
         val cooks: List<RecipeCook>,
+        val pairings: List<SeasoningPairing>,
         val today: LocalDate,
         val zone: ZoneId,
         val householdPortions: Int,
@@ -574,6 +583,7 @@ class RecipeDetailViewModel @Inject constructor(
             cookHistory = CookHistoryView(
                 timesCooked = history.timesCooked,
                 entries = at.cooks.map { CookEntryView(it.mealId, it.date, it.mealType, it.portions, it.rating, it.pairedWith, usedSubstitutes(it.substitutions)) },
+                pairings = at.pairings.map { PairingView(it.baseName, it.timesPaired, it.latestRating) },
             ),
             notes = extras.notes.map { NoteView(it.text, it.createdAt.atZone(at.zone).toLocalDate()) },
             lines = match.lines.mapIndexed { index, line ->

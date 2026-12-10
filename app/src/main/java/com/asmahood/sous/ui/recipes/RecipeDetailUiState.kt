@@ -147,8 +147,15 @@ sealed interface CaveatView {
 /** The latest cook: [date], and the rating of the latest rated cook if there is one. */
 data class LastCooked(val date: LocalDate, val rating: Rating?)
 
-/** The recipe's cook history: [timesCooked] and each cook, newest first; empty if never cooked. */
-data class CookHistoryView(val timesCooked: Int, val entries: List<CookEntryView>) {
+/**
+ * The recipe's cook history: [timesCooked] and each cook, newest first; empty if never cooked. A
+ * rub or marinade also lists the bases it was [pairings] with (#242).
+ */
+data class CookHistoryView(
+    val timesCooked: Int,
+    val entries: List<CookEntryView>,
+    val pairings: List<PairingView> = emptyList(),
+) {
     companion object {
         val NONE = CookHistoryView(0, emptyList())
     }
@@ -169,6 +176,12 @@ data class CookEntryView(
     /** The substitutes the cook used ("Used onion for shallot"), in line order. */
     val substitutions: List<UsedSubstituteView> = emptyList(),
 )
+
+/**
+ * A base a rub or marinade was paired with: [baseName], [timesPaired] times, with the [rating] of
+ * its newest rated pairing (null if never rated). Most recently paired first.
+ */
+data class PairingView(val baseName: String, val timesPaired: Int, val rating: Rating?)
 
 data class NoteView(val text: String, val date: LocalDate)
 

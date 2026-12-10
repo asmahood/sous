@@ -510,6 +510,24 @@ private fun LazyListScope.cookHistory(
             style = MaterialTheme.typography.bodyMedium,
         )
     }
+    if (history.pairings.isNotEmpty()) {
+        item(key = "pairedWith") {
+            Text(
+                stringResource(R.string.recipe_detail_paired_with),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp).semantics { heading() },
+            )
+        }
+        // By position: a deleted base and a live one can share a name.
+        itemsIndexed(history.pairings, key = { index, _ -> "pairing$index" }) { _, pairing -> PairingRow(pairing) }
+        item(key = "cooksHeading") {
+            Text(
+                stringResource(R.string.recipe_detail_cooks),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp).semantics { heading() },
+            )
+        }
+    }
     val shown = if (showAll) history.entries else history.entries.take(COOKS_SHOWN)
     items(shown, key = { "cook${it.mealId}" }) { CookEntry(it) }
     item(key = "cookHistoryActions") {
@@ -526,6 +544,28 @@ private fun LazyListScope.cookHistory(
                 }
             }
             TextButton(onClick = onOpenHistory) { Text(stringResource(R.string.recipe_detail_see_all_in_history)) }
+        }
+    }
+}
+
+/** A base a rub or marinade was paired with: "Roast chicken · 3 times", its latest pairing rating at the end. */
+@Composable
+private fun PairingRow(pairing: PairingView) {
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            listOf(
+                pairing.baseName,
+                pluralStringResource(R.plurals.recipe_detail_times_paired, pairing.timesPaired, pairing.timesPaired),
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        pairing.rating?.let { rating ->
+            Text(
+                stringResource(rating.label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }

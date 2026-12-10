@@ -43,8 +43,9 @@ import com.asmahood.sous.ui.theme.SousTheme
 
 /**
  * The Today tab's rating card (#44 AC1, AC3, AC4): "How was Chili?" with 👍 / 😐 / 👎. One tap
- * rates the main ([onRate] with just its rating). A meal with sides can expand to choose a rating
- * for each dish and save them together. ✕ dismisses it ([onDismiss]). Everything waits while
+ * rates the main ([onRate] with just its rating), and a rubbed or marinated meal's pairing alike
+ * (#242: "How was Roast chicken + Cajun rub?"). A meal with sides or a pairing can expand to choose
+ * a rating for each (main, pairing, then sides) and save them together. ✕ dismisses it ([onDismiss]). Everything waits while
  * [busy]. Whether it's expanded, and the choices, are kept per meal.
  */
 @Composable
@@ -57,6 +58,7 @@ fun RatingCard(
 ) {
     var expanded by rememberSaveable(card.mealId) { mutableStateOf(false) }
     var choices by rememberSaveable(card.mealId, stateSaver = ChoicesSaver) { mutableStateOf(emptyMap<Long, Rating>()) }
+    val expandable = card.sides.isNotEmpty() || card.pairing != null
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -80,7 +82,7 @@ fun RatingCard(
             }
         }
         Column(
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (card.sides.isEmpty()) 16.dp else 4.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (expandable) 4.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!expanded) {
@@ -88,7 +90,7 @@ fun RatingCard(
                     Rating.entries.forEach { rating ->
                         val description = stringResource(rating.description, card.main.name)
                         OutlinedButton(
-                            onClick = { onRate(mapOf(card.main.dishId to rating)) },
+                            onClick = { onRate(card.oneTap(rating)) },
                             enabled = !busy,
                             // The default outline barely shows on the card's container.
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -97,7 +99,7 @@ fun RatingCard(
                     }
                 }
             } else {
-                (listOf(card.main) + card.sides).forEach { dish ->
+                (listOfNotNull(card.main, card.pairing) + card.sides).forEach { dish ->
                     DishChoice(
                         dish = dish,
                         selected = choices[dish.dishId],
@@ -106,7 +108,7 @@ fun RatingCard(
                     )
                 }
             }
-            if (card.sides.isNotEmpty()) {
+            if (expandable) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { expanded = !expanded }) {
                         Icon(
@@ -115,7 +117,14 @@ fun RatingCard(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            stringResource(if (expanded) R.string.today_rating_hide_sides else R.string.today_rating_rate_sides),
+                            stringResource(
+                                when {
+                                    card.pairing == null && expanded -> R.string.today_rating_hide_sides
+                                    card.pairing == null -> R.string.today_rating_rate_sides
+                                    expanded -> R.string.today_rating_hide_each
+                                    else -> R.string.today_rating_rate_each
+                                },
+                            ),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }
@@ -193,6 +202,7 @@ internal val previewRatingCard = RatingCard(
     subject = "Roast chicken + Cajun rub",
     main = RatingDish(1, "Roast chicken"),
     sides = listOf(RatingDish(2, "Roast potatoes"), RatingDish(3, "Green beans")),
+    pairing = RatingDish(4, "Roast chicken + Cajun rub"),
 )
 
 @PreviewLightDark
@@ -200,7 +210,7 @@ internal val previewRatingCard = RatingCard(
 private fun RatingCardPreview() {
     SousTheme {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RatingCard(previewRatingCard.copy(subject = "Chili", main = RatingDish(1, "Chili"), sides = emptyList()), {}, {}, busy = false)
+            RatingCard(previewRatingCard.copy(subject = "Chili", main = RatingDish(1, "Chili"), sides = emptyList(), pairing = null), {}, {}, busy = false)
             RatingCard(previewRatingCard, {}, {}, busy = false)
         }
     }

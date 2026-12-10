@@ -15,9 +15,9 @@ data class RateableDish(
 )
 
 /**
- * A cooked meal waiting for a rating, with every dish in id order. SEASONING dishes (a rub or
- * marinade) are listed so the prompt can name them ("Roast chicken + Cajun rub") but can't be
- * rated here: that is the pairing rating (1.1).
+ * A cooked meal waiting for a rating, with every dish in id order. A SEASONING dish (a rub or
+ * marinade) names the prompt ("Roast chicken + Cajun rub") and its rating is the pairing rating:
+ * how the rub went with this base (#242).
  */
 data class UnratedMeal(val mealId: Long, val cookedAt: Instant?, val dishes: List<RateableDish>) {
     /** The main, rated by default. */
@@ -25,6 +25,9 @@ data class UnratedMeal(val mealId: Long, val cookedAt: Instant?, val dishes: Lis
 
     /** The sides, each rated only if the user expands the prompt. */
     val sides: List<RateableDish> get() = dishes.filter { it.role == DishRole.SIDE }
+
+    /** The rub or marinade whose rating is the pairing's: the first SEASONING dish, as the engine reads it. */
+    val seasoning: RateableDish? get() = dishes.firstOrNull { it.role == DishRole.SEASONING }
 }
 
 sealed interface RateResult {
@@ -59,9 +62,10 @@ interface RatingRepository {
      * clear it. Dishes not in [ratings] keep theirs. A changed rating gets rated-at now; the same
      * rating again changes nothing; a cleared one loses its rated-at too. Rating also closes the
      * meal's prompt (rating dismissed), so clearing every rating later doesn't reopen it.
-     * Passing just the main is the default; sides are optional.
+     * Passing just the main is the default; sides are optional. A SEASONING dish's rating is the
+     * pairing rating, of the rub or marinade with this meal's base.
      *
-     * @throws IllegalArgumentException if a dish id isn't one of the meal's main or side dishes
+     * @throws IllegalArgumentException if a dish id isn't one of the meal's dishes
      */
     suspend fun rate(mealId: Long, ratings: Map<Long, Rating?>): RateResult
 

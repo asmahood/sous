@@ -290,6 +290,34 @@ class RecipeDetailScreenTest {
     }
 
     @Test
+    fun `a rub lists the bases it was paired with, with their latest pairing rating`() {
+        show(
+            recipe.copy(
+                type = RecipeType.SPICE_RUB,
+                cookHistory = CookHistoryView(
+                    timesCooked = 3,
+                    entries = listOf(CookEntryView(3, LocalDate.of(2026, 12, 3), MealType.DINNER, 2, Rating.DOWN, listOf("Pork chops"))),
+                    pairings = listOf(PairingView("Pork chops", 1, Rating.DOWN), PairingView("Roast chicken", 2, null)),
+                ),
+            ),
+        )
+
+        listOf(string(R.string.recipe_detail_paired_with), "Pork chops · once", "Roast chicken · 2 times", string(R.string.recipe_detail_cooks), "With Pork chops")
+            .forEach { text ->
+                scrollTo(text)
+                composeRule.onNodeWithText(text).assertIsDisplayed()
+            }
+    }
+
+    @Test
+    fun `a recipe without pairings has no Paired with`() {
+        val entries = listOf(CookEntryView(1, today.minusDays(1), null, 2, null, emptyList()))
+        show(recipe.copy(cookHistory = CookHistoryView(1, entries)))
+        scrollTo(string(R.string.recipe_detail_see_all_in_history))
+        composeRule.onNodeWithText(string(R.string.recipe_detail_paired_with)).assertDoesNotExist()
+    }
+
+    @Test
     fun `a recipe never cooked has no See all in History`() {
         show(recipe)
         scrollTo(string(R.string.recipe_detail_not_cooked))

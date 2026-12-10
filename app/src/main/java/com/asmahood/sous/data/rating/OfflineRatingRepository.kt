@@ -4,7 +4,6 @@ import androidx.room.withTransaction
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.relation.MealWithDishes
-import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Rating
 import java.time.Clock
@@ -28,10 +27,7 @@ class OfflineRatingRepository @Inject constructor(
     override suspend fun rate(mealId: Long, ratings: Map<Long, Rating?>): RateResult = db.withTransaction {
         val meal = cookedMeal(mealId) ?: return@withTransaction missing(mealId)
         val dishes = dao.getDishes(mealId).associateBy { it.id }
-        ratings.keys.forEach { id ->
-            val dish = requireNotNull(dishes[id]) { "dish $id is not a dish of meal $mealId" }
-            require(dish.role in RATEABLE) { "dish $id is a ${dish.role} dish, which isn't rated here" }
-        }
+        ratings.keys.forEach { id -> requireNotNull(dishes[id]) { "dish $id is not a dish of meal $mealId" } }
         val now = clock.instant()
         val changed = ratings.mapNotNull { (id, rating) ->
             val dish = dishes.getValue(id)
@@ -64,8 +60,4 @@ class OfflineRatingRepository @Inject constructor(
         cookedAt = meal.cookedAt,
         dishes = dishes.sortedBy { it.id }.map { RateableDish(it.id, it.recipeId, it.recipeName, it.role) },
     )
-
-    private companion object {
-        val RATEABLE = setOf(DishRole.MAIN, DishRole.SIDE)
-    }
 }

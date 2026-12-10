@@ -469,6 +469,53 @@ class TodayScreenTest {
         ratingButton(R.string.today_rating_down, "Roast potatoes").assertIsSelected()
     }
 
+    private val rubbedCard = RatingCard(
+        mealId = 9,
+        subject = "Pork chops + Jerk rub",
+        main = RatingDish(90, "Pork chops"),
+        sides = emptyList(),
+        pairing = RatingDish(91, "Pork chops + Jerk rub"),
+    )
+
+    @Test
+    fun `one tap rates a rubbed main and its pairing alike`() {
+        show(loaded(*emptySections.toTypedArray()), rating = rubbedCard)
+
+        text(R.string.today_rating_title, "Pork chops + Jerk rub").assertIsDisplayed()
+        ratingButton(R.string.today_rating_up, "Pork chops").performClick()
+
+        assertEquals(listOf(9L to mapOf(90L to Rating.UP, 91L to Rating.UP)), rated)
+    }
+
+    @Test
+    fun `rate separately gives the pairing its own row, saved with the main`() {
+        show(loaded(*emptySections.toTypedArray()), rating = rubbedCard)
+
+        text(R.string.today_rating_rate_sides).assertDoesNotExist()
+        text(R.string.today_rating_rate_each).performClick()
+        ratingButton(R.string.today_rating_up, "Pork chops").performClick()
+        ratingButton(R.string.today_rating_down, "Pork chops + Jerk rub").performClick()
+        text(R.string.today_rating_save).performClick()
+
+        assertEquals(listOf(9L to mapOf(90L to Rating.UP, 91L to Rating.DOWN)), rated)
+        text(R.string.today_rating_hide_each).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the pairing row sits between the main and the sides, and is optional`() {
+        show(loaded(*emptySections.toTypedArray()), rating = roastCard.copy(pairing = RatingDish(81, "Roast chicken + Cajun rub")))
+
+        text(R.string.today_rating_rate_each).performClick()
+        val main = composeRule.onNodeWithText("Roast chicken").getUnclippedBoundsInRoot().top
+        val pairing = composeRule.onNodeWithText("Roast chicken + Cajun rub").getUnclippedBoundsInRoot().top
+        val side = composeRule.onNodeWithText("Roast potatoes").getUnclippedBoundsInRoot().top
+        assert(main < pairing && pairing < side) { "Rows should be main, pairing, sides" }
+        ratingButton(R.string.today_rating_meh, "Roast chicken").performClick()
+        text(R.string.today_rating_save).performClick()
+
+        assertEquals(listOf(8L to mapOf(80L to Rating.MEH)), rated)
+    }
+
     @Test
     fun `the card waits while a rating is saved`() {
         show(loaded(*emptySections.toTypedArray()), rating = chiliCard, ratingBusy = true)
