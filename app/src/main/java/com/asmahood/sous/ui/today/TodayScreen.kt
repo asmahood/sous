@@ -178,7 +178,8 @@ fun TodayScreen(
         onDismissed = viewModel.groceryAdd::onDismissed,
     )
     TodayScreen(
-        state = state,
+        // The digest card is in the load gate too: it mustn't land above a list already shown (#161).
+        state = if (digest == null) TodayUiState.Loading else state,
         useSoon = useSoon,
         onOpenUseSoon = onOpenUseSoon,
         leftovers = leftovers,
@@ -211,7 +212,7 @@ fun TodayScreen(
             onNotEaten = viewModel::onNotEaten,
         ),
         digest = TodayDigestUi(
-            digest = digest,
+            digest = digest ?: TodayDigest.Hidden,
             onAllow = { askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) },
             onNotNow = { digestViewModel.onPromptAnswered(granted = false) },
             onOpen = onOpenDigest,

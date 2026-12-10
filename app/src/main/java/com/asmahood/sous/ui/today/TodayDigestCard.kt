@@ -118,18 +118,23 @@ class DigestCardViewModel @Inject constructor(
                 }
             }
 
-    val state: StateFlow<TodayDigest> =
+    /**
+     * The prompt, the card or nothing; null until known (the card waits for the kitchen state).
+     * Today waits for it too, so the card doesn't appear above a list already shown (#161).
+     */
+    val state: StateFlow<TodayDigest?> =
         combine(settingsRepository.settings, store.state, canPost, day, kitchenState.state) { settings, digestState, canPost, (today, afterTime), kitchen ->
             when {
                 !settings.setupCompleted || !settings.digestEnabled -> TodayDigest.Hidden
                 canPost -> TodayDigest.Hidden
                 !digestState.promptAnswered -> TodayDigest.Prompt(settings.digestTime)
                 !afterTime || digestState.cardDismissedDate == today -> TodayDigest.Hidden
-                else -> kitchen?.digestLines()?.takeIf { it.isNotEmpty() }?.let { TodayDigest.Card(it) } ?: TodayDigest.Hidden
+                kitchen == null -> null
+                else -> kitchen.digestLines().takeIf { it.isNotEmpty() }?.let { TodayDigest.Card(it) } ?: TodayDigest.Hidden
             }
         }
             .flowOn(dispatcher)
-            .stateIn(viewModelScope + dispatcher, SharingStarted.WhileSubscribed(5_000), TodayDigest.Hidden)
+            .stateIn(viewModelScope + dispatcher, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Re-reads whether notifications can be posted: they may have been turned on or off in system settings. */
     fun onResume() {

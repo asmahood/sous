@@ -127,6 +127,20 @@ class DigestCardViewModelTest {
     }
 
     @Test
+    fun `the card isn't known until the kitchen state is, so Today can wait for it`() {
+        store.state.value = DigestState(promptAnswered = true)
+        kitchen.state.value = null
+        runSubscribed {
+            assertEquals(null, viewModel.state.value)
+
+            kitchen.state.value = digestKitchen()
+            runCurrent()
+
+            assertEquals(digestCard, viewModel.state.value)
+        }
+    }
+
+    @Test
     fun `nothing to report shows no card`() {
         store.state.value = DigestState(promptAnswered = true)
         kitchen.state.value = emptyDigestKitchen()
