@@ -115,6 +115,19 @@ class TodayScreenTest {
     private val emptySections = Bucket.entries.map { TodaySection(it, emptyList(), 0, expanded = false) }
 
     @Test
+    fun `a card says which substitutes it uses`() {
+        val substituted = card(1, "Shallot pasta", Bucket.READY).copy(
+            substitutes = listOf(CardSubstitute("onion", "shallot"), CardSubstitute("milk + lemon juice", "buttermilk")),
+        )
+        show(loaded(TodaySection(Bucket.READY, listOf(substituted), 1, expanded = false), *emptySections.drop(1).toTypedArray()))
+
+        composeRule.onNodeWithText(
+            context.getString(R.string.today_substitute, "onion", "shallot") + " · " +
+                context.getString(R.string.today_substitute, "milk + lemon juice", "buttermilk"),
+        ).assertIsDisplayed()
+    }
+
+    @Test
     fun `the top bar's History action opens History`() {
         show(TodayUiState.NoRecipes)
 

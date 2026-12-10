@@ -468,6 +468,13 @@
     <string name="recipe_status_optional">Optional · %1$s</string>
     <string name="recipe_status_thaw">In the freezer: thaw first</string>
     <string name="recipe_status_reserved">%1$s reserved for %2$s</string>
+    <string name="recipe_status_substitute">Use %1$s instead</string>
+    <string name="recipe_substitute_switch">Switch</string>
+    <string name="recipe_substitute_sheet_title">Substitute for %1$s</string>
+    <string name="recipe_substitute_original">Use the original (%1$s)</string>
+    <string name="recipe_substitute_available">Substitute available: %1$s</string>
+    <string name="recipe_substitute_use">Use it</string>
+    <string name="recipe_substitute_failed">Couldn’t change the substitute. Try again.</string>
     <string name="recipe_day_today">today</string>
     <string name="recipe_day_tomorrow">tomorrow</string>
     <string name="recipe_action_duplicate">Duplicate</string>
@@ -902,6 +909,7 @@
     <string name="today_show_fewer">Show fewer</string>
     <!-- %s lists the missing ingredients ("lemon, parsley"). -->
     <string name="today_missing">Missing: %s</string>
+    <string name="today_substitute">Use %1$s instead of %2$s</string>
     <string name="today_cooked_it_card">Cooked it: %s</string>
     <plurals name="today_to_buy">
         <item quantity="one">%d to buy</item>

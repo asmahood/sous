@@ -113,6 +113,8 @@ data class NoteView(val text: String, val date: LocalDate)
 
 /** One ingredient line and how it stands. */
 data class DetailLine(
+    /** The recipe line's id, for choosing its substitute. */
+    val lineId: Long,
     /**
      * The line as shown: as typed ("500 g chicken thighs, diced") at the recipe's own servings;
      * see [detailLineText] for other portions.
@@ -126,6 +128,39 @@ data class DetailLine(
     val needsThaw: Boolean,
     /** What's set aside for planned meals, in cooking order. */
     val reserved: List<ReservedView>,
+    /**
+     * The substitutes the line can switch between (#30 AC3): set when a substitute covers it
+     * ([LineStatusView.Substitute]), or when it uses the original by choice and a substitute is in
+     * stock ([SubstituteChoices.originalChosen]); null otherwise.
+     */
+    val substitute: SubstituteChoices? = null,
+)
+
+/**
+ * What a line's substitute sheet offers: each substitute in stock ([options], the one in use first,
+ * then the others best first) and the [original] ingredient, which stands as [originalStatus]
+ * without a substitute. [originalChosen] when the line uses the original by choice.
+ */
+data class SubstituteChoices(
+    val original: String,
+    val originalStatus: LineStatusView,
+    val options: List<SubstituteOptionView>,
+    val originalChosen: Boolean,
+) {
+    /** The substitute in use; null when the original is. */
+    val selected: Long? get() = if (originalChosen) null else options.firstOrNull()?.substitutionId
+}
+
+/**
+ * One substitute: substitution [substitutionId] replaces the line with [names] ("milk + lemon
+ * juice"), [amounts] at the line's amount ("1 cup milk + 1 tbsp lemon juice"; null when the line has
+ * no amount), and its [note].
+ */
+data class SubstituteOptionView(
+    val substitutionId: Long,
+    val names: String,
+    val amounts: String?,
+    val note: String?,
 )
 
 /** A line's stock status, amounts formatted in the ingredient's base unit. */
@@ -145,13 +180,16 @@ sealed interface LineStatusView {
 
     /** In stock, but the amount isn't checked: "to taste", or a unit with no conversion. */
     data class Present(val toTaste: Boolean) : LineStatusView
+
+    /** Covered by [option] in stock (#30 AC2): "Use onion instead · 1 onion". */
+    data class Substitute(val option: SubstituteOptionView) : LineStatusView
 }
 
 /** [amount] reserved for the [mealType] planned on [date]. */
 data class ReservedView(val amount: String, val date: LocalDate, val mealType: MealType)
 
 /** The detail screen's actions that can fail in the database, for saying which one did. */
-enum class RecipeMenuAction { DUPLICATE, DELETE, ADD_TO_LIST }
+enum class RecipeMenuAction { DUPLICATE, DELETE, ADD_TO_LIST, SUBSTITUTE }
 
 /** One-off results of the detail screen's actions. */
 sealed interface RecipeDetailEvent {

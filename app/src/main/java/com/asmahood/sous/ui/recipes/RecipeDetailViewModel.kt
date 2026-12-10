@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.asmahood.sous.data.grocery.GroceryAdds
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.SetSubstitutionResult
 import com.asmahood.sous.data.recipe.RecipeExtras
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.tag.TagRepository
@@ -14,13 +16,22 @@ import com.asmahood.sous.engine.match.LineMatch
 import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.match.PresenceCheck
 import com.asmahood.sous.engine.match.RecipeMatch
+import com.asmahood.sous.engine.match.SubstitutePart
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.recipes.IngredientLineParser
 import com.asmahood.sous.engine.scaling.ScaledLine
+import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.engine.snapshot.LineAmount
+import com.asmahood.sous.engine.snapshot.SubstituteOption
 import com.asmahood.sous.engine.snapshot.RecipeCook
 import com.asmahood.sous.engine.snapshot.RecipeHistory
+import com.asmahood.sous.engine.substitution.SubstituteChoice
+import com.asmahood.sous.engine.units.ConversionResult
+import com.asmahood.sous.engine.units.Plurals
+import com.asmahood.sous.engine.units.UnitConverter
+import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.navigation.RecipeDetail
 import com.asmahood.sous.ui.plan.MealAdded
@@ -61,6 +72,13 @@ import kotlinx.coroutines.launch
  * at the chosen portions, on the grocery list as manual items for the recipe; a line's own button
  * (#26 AC4) puts that whole line there. Adding again replaces the recipe's item for the ingredient
  * rather than adding another, and the snackbar offers Undo ([groceryAdd]).
+ *
+ * A line an in-stock substitute covers says so, with the substitute's amounts and note (#30 AC2),
+ * and can switch to another substitute in stock or back to the original (#30 AC3). Opened from a
+ * planned meal, the switch is saved to the meal ([PlanRepository.setSubstitution]), so the plan,
+ * the grocery list and the cook review follow it; otherwise it is kept here, like the portions, and
+ * passed to the match. A line using the original by choice offers the substitute back when one is in
+ * stock: that is found by matching once more with those lines picking a substitute.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -70,6 +88,7 @@ class RecipeDetailViewModel @Inject constructor(
     kitchen: KitchenStateRepository,
     tags: TagRepository,
     private val groceryAdds: GroceryAdds,
+    private val plans: PlanRepository,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<RecipeDetail>()
@@ -80,6 +99,10 @@ class RecipeDetailViewModel @Inject constructor(
 
     /** The portions to match at; null for the recipe's own servings. */
     private val portions: StateFlow<Int?> = savedStateHandle.getStateFlow(PORTIONS_KEY, null)
+
+    /** The substitutes chosen here, off the plan: recipe line id to substitution id, null for the original. */
+    private val chosen: Flow<Map<Long, Long?>> =
+        savedStateHandle.getStateFlow<LongArray?>(CHOSEN_KEY, null).map { decodeChosen(it) }.distinctUntilChanged()
 
     private val busy = MutableStateFlow(false)
     private val confirmDelete = MutableStateFlow<ConfirmDelete?>(null)
@@ -98,6 +121,10 @@ class RecipeDetailViewModel @Inject constructor(
     @Volatile
     private var shownMatch: RecipeMatch? = null
 
+    /** Whether the shown match is for a planned meal, whose substitutes are saved to it. */
+    @Volatile
+    private var shownPlanned: Boolean = false
+
     private val states = kitchen.state.filterNotNull()
 
     /**
@@ -115,9 +142,34 @@ class RecipeDetailViewModel @Inject constructor(
     private val chosenPortions: Flow<Int?> =
         combine(defaultPortions, portions) { default, chosen -> default?.let { chosen ?: it } }.distinctUntilChanged()
 
-    /** The recipe matched at [chosenPortions], in the planned meal's context if any; null until the kitchen state has the recipe. */
-    private val match: Flow<RecipeMatch?> =
-        chosenPortions.flatMapLatest { p -> if (p == null) flowOf(null) else kitchen.observeMatch(recipeId, p, mealId) }
+    /** Whether [mealId] is a meal still planned, whose substitute choices are saved to it. */
+    private val planned: Flow<Boolean> =
+        states.map { state -> mealId != null && state.snapshot.plannedCookMeals().any { it.meal.id == mealId } }.distinctUntilChanged()
+
+    /** What to match: the portions, and the substitutes chosen here unless they're saved to a planned meal. */
+    private val request: Flow<MatchRequest?> =
+        combine(chosenPortions, chosen, planned) { p, c, isPlanned -> p?.let { MatchRequest(it, if (isPlanned) emptyMap() else c, isPlanned) } }
+            .distinctUntilChanged()
+
+    /** The recipe matched as [request] asks, in the planned meal's context if any; null until the kitchen state has the recipe. */
+    private val match: Flow<Matched?> =
+        request.flatMapLatest { r ->
+            if (r == null) flowOf(null) else kitchen.observeMatch(recipeId, r.portions, mealId, r.chosen).map { m -> m?.let { Matched(it, r) } }
+        }
+
+    /**
+     * The match again with each line that uses the original by choice picking a substitute (the
+     * first defined for it, else the best in stock), to tell which of them have one in stock; null
+     * when no line uses the original by choice.
+     */
+    private val probe: Flow<RecipeMatch?> =
+        combine(match, states) { m, state -> m?.let { probeRequest(it, state.snapshot) } }
+            .distinctUntilChanged()
+            .flatMapLatest { r -> if (r == null) flowOf(null) else kitchen.observeMatch(recipeId, r.portions, mealId, r.chosen) }
+
+    /** The match, the probe and the snapshot it was read from, together. */
+    private val shown: Flow<Shown?> =
+        combine(match, probe, states) { m, p, state -> m?.let { Shown(it, p, state.snapshot) } }
 
     private val history: Flow<HistoryAt> =
         states.map {
@@ -137,7 +189,7 @@ class RecipeDetailViewModel @Inject constructor(
     private val actions: Flow<Triple<Boolean, ConfirmDelete?, Int?>> = combine(busy, confirmDelete, chosenPortions, ::Triple)
 
     val uiState: StateFlow<RecipeDetailUiState> =
-        combine(recipes.observeRecipeExtras(recipeId), match, history, labels, actions) { extras, m, h, (cuisines, tagNames), (isBusy, dialog, chosen) ->
+        combine(recipes.observeRecipeExtras(recipeId), shown, history, labels, actions) { extras, m, h, (cuisines, tagNames), (isBusy, dialog, chosen) ->
             when {
                 // The database is the truth for whether it exists; the kitchen state can lag a moment behind.
                 extras == null -> RecipeDetailUiState.Gone
@@ -146,7 +198,7 @@ class RecipeDetailViewModel @Inject constructor(
                     recipe = toView(m, extras, h, cuisines, tagNames),
                     busy = isBusy,
                     confirmDelete = dialog,
-                    portions = chosen ?: m.recipe.portions,
+                    portions = chosen ?: m.matched.match.recipe.portions,
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipeDetailUiState.Loading)
@@ -191,6 +243,41 @@ class RecipeDetailViewModel @Inject constructor(
         groceryAdd.add({ GroceryAddMessage.Added(line.ingredient.name) }) { groceryAdds.addForRecipe(recipeId, name, listOf(need)) }
     }
 
+    /**
+     * The substitute sheet's choice for line [lineId]: substitution [substitutionId], or the
+     * original when null (#30 AC3).
+     */
+    fun onSwitchSubstitute(lineId: Long, substitutionId: Long?) {
+        choose(lineId, substitutionId?.let { SubstituteChoice.Pick(it) } ?: SubstituteChoice.Original)
+    }
+
+    /** A line using the original by choice goes back to the substitute in stock with the earliest use-by. */
+    fun onUseSubstitute(lineId: Long) {
+        choose(lineId, SubstituteChoice.Auto)
+    }
+
+    private fun choose(lineId: Long, choice: SubstituteChoice) {
+        val meal = mealId
+        if (meal != null && shownPlanned) {
+            viewModelScope.launch {
+                val result = try {
+                    plans.setSubstitution(meal, lineId, choice)
+                } catch (e: SQLiteException) {
+                    null
+                }
+                if (result != SetSubstitutionResult.Set) _events.send(RecipeDetailEvent.Failed(RecipeMenuAction.SUBSTITUTE))
+            }
+            return
+        }
+        val current = decodeChosen(savedStateHandle.get<LongArray>(CHOSEN_KEY))
+        val next = when (choice) {
+            SubstituteChoice.Auto -> current - lineId
+            SubstituteChoice.Original -> current + (lineId to null)
+            is SubstituteChoice.Pick -> current + (lineId to choice.substitutionId)
+        }
+        savedStateHandle[CHOSEN_KEY] = encodeChosen(next)
+    }
+
     /** Add to plan planned [added] (Add meal returned here): says so in a snackbar. */
     fun onMealAdded(added: MealAdded) {
         viewModelScope.launch { _events.send(RecipeDetailEvent.Planned(added)) }
@@ -230,6 +317,29 @@ class RecipeDetailViewModel @Inject constructor(
         }
     }
 
+    /** Match at [portions] with substitutes [chosen] per line; [planned] when for a planned meal. */
+    private data class MatchRequest(val portions: Int, val chosen: Map<Long, Long?>, val planned: Boolean = false)
+
+    private data class Matched(val match: RecipeMatch, val request: MatchRequest)
+
+    private data class Shown(val matched: Matched, val probe: RecipeMatch?, val snapshot: KitchenSnapshot)
+
+    /** The recipe lines that use the original by choice: the meal's saved choices, then those made here. */
+    private fun originalsChosen(matched: Matched, snapshot: KitchenSnapshot): Set<Long> =
+        (mealId?.let { snapshot.substitutionsOf(it) }.orEmpty() + matched.request.chosen).filterValues { it == null }.keys
+
+    /** The probe's request for [matched], or null when no line uses the original by choice. */
+    private fun probeRequest(matched: Matched, snapshot: KitchenSnapshot): MatchRequest? {
+        val originals = originalsChosen(matched, snapshot)
+        val picks = matched.match.lines
+            .filter { it.status.countsAsMissing && it.line.source.line.id in originals }
+            .mapNotNull { line ->
+                snapshot.substitutesFor(line.ingredient.id).firstOrNull()?.let { line.line.source.line.id to it.substitution.id }
+            }
+        if (picks.isEmpty()) return null
+        return MatchRequest(matched.match.recipe.portions, matched.request.chosen + picks)
+    }
+
     private data class HistoryAt(
         val history: RecipeHistory,
         val cooks: List<RecipeCook>,
@@ -239,13 +349,16 @@ class RecipeDetailViewModel @Inject constructor(
     )
 
     private fun toView(
-        match: RecipeMatch,
+        shown: Shown,
         extras: RecipeExtras,
         at: HistoryAt,
         cuisines: List<String>,
         tagNames: List<String>,
     ): RecipeDetailView {
+        val match = shown.matched.match
+        val originals = originalsChosen(shown.matched, shown.snapshot)
         shownMatch = match
+        shownPlanned = shown.matched.request.planned
         val recipe = match.recipe.recipe
         val history = at.history
         return RecipeDetailView(
@@ -271,7 +384,10 @@ class RecipeDetailViewModel @Inject constructor(
                 entries = at.cooks.map { CookEntryView(it.mealId, it.date, it.mealType, it.portions, it.rating, it.pairedWith) },
             ),
             notes = extras.notes.map { NoteView(it.text, it.createdAt.atZone(at.zone).toLocalDate()) },
-            lines = match.lines.map { it.toView(match.recipe.factor) },
+            lines = match.lines.mapIndexed { index, line ->
+                val onOriginal = line.line.source.line.id in originals
+                line.toView(match.recipe.factor, shown.snapshot, shown.probe?.lines?.getOrNull(index)?.takeIf { onOriginal })
+            },
             steps = extras.steps,
             today = at.today,
         )
@@ -286,6 +402,20 @@ class RecipeDetailViewModel @Inject constructor(
         /** Where the chosen portions are kept across rotation and process death. */
         const val PORTIONS_KEY = "portions"
 
+        /** Where the substitutes chosen off the plan are kept, as pairs of line id and substitution id (0: the original). */
+        const val CHOSEN_KEY = "chosenSubstitutes"
+
+        fun encodeChosen(chosen: Map<Long, Long?>): LongArray =
+            chosen.entries.flatMap { (line, substitution) -> listOf(line, substitution ?: ORIGINAL) }.toLongArray()
+
+        fun decodeChosen(encoded: LongArray?): Map<Long, Long?> =
+            encoded?.toList()?.chunked(2)?.filter { it.size == 2 }?.associate { (line, substitution) ->
+                line to substitution.takeIf { it != ORIGINAL }
+            }.orEmpty()
+
+        /** Room ids start at 1, so 0 stands for "use the original". */
+        private const val ORIGINAL = 0L
+
     }
 }
 
@@ -294,17 +424,92 @@ private fun TonightCaveat.toView(): CaveatView = when (this) {
     is TonightCaveat.MarinadeWontFit -> CaveatView.MarinadeWontFit(marinateMinHours, hoursUntilDinner)
 }
 
-internal fun LineMatch.toView(factor: Double): DetailLine {
+/**
+ * The line as shown, with [snapshot] to word its substitutes. [probe] is the same line matched with
+ * a substitute picked, when this one uses the original by choice.
+ */
+internal fun LineMatch.toView(factor: Double, snapshot: KitchenSnapshot? = null, probe: LineMatch? = null): DetailLine {
     val ingredient = ingredient
+    val status = status
+    val substitute = when {
+        status is LineStatus.Substitute -> SubstituteChoices(
+            original = ingredient.name.inSentence(),
+            originalStatus = status.original.toView(ingredient),
+            options = listOf(status.toOptionView()) + status.alternatives.map { it.toOptionView(line, snapshot) },
+            originalChosen = false,
+        )
+        probe != null && probe.status is LineStatus.Substitute && status.countsAsMissing -> {
+            val found = probe.status as LineStatus.Substitute
+            SubstituteChoices(
+                original = ingredient.name.inSentence(),
+                originalStatus = status.toView(ingredient),
+                options = listOf(found.toOptionView()) + found.alternatives.map { it.toOptionView(line, snapshot) },
+                originalChosen = true,
+            )
+        }
+        else -> null
+    }
     return DetailLine(
+        lineId = line.source.line.id,
         text = detailLineText(line, factor),
         ingredientName = ingredient.name,
         status = status.toView(ingredient),
         optional = optional,
         needsThaw = needsThaw,
         reserved = reserved.map { ReservedView(ingredient.amount(it.amount), it.date, it.mealType) },
+        substitute = substitute,
     )
 }
+
+/** The substitute in use, with its parts at the line's amount. */
+private fun LineStatus.Substitute.toOptionView(): SubstituteOptionView = SubstituteOptionView(
+    substitutionId = option.substitution.id,
+    names = parts.joinToString(" + ") { it.ingredient.name.inSentence() },
+    amounts = parts.takeIf { list -> list.all { it.writtenAmount != null } }?.joinToString(" + ") { it.amountText() },
+    note = note,
+)
+
+private fun SubstitutePart.amountText(): String = partAmount(writtenAmount!!, unit, ingredient)
+
+/**
+ * Another substitute in stock for [line], its parts scaled by the line's amount over the
+ * substitution's own (as the engine scales them); no amounts when the line has none or a unit won't
+ * convert.
+ */
+private fun SubstituteOption.toOptionView(line: ScaledLine, snapshot: KitchenSnapshot?): SubstituteOptionView {
+    val ingredients = parts.map { snapshot?.ingredient(it.ingredientId) }
+    val ratio = snapshot?.let { ratio(line, it) }
+    return SubstituteOptionView(
+        substitutionId = substitution.id,
+        names = ingredients.joinToString(" + ") { it?.name?.inSentence().orEmpty() },
+        amounts = ratio?.takeIf { ingredients.all { it != null } }?.let { r ->
+            parts.zip(ingredients).joinToString(" + ") { (part, ingredient) -> partAmount(part.amount * r, part.unit, ingredient!!) }
+        },
+        note = substitution.note,
+    )
+}
+
+private fun SubstituteOption.ratio(line: ScaledLine, snapshot: KitchenSnapshot): Double? {
+    val needed = (line.base as? LineAmount.Base)?.amount ?: return null
+    val ingredient = line.source.ingredient
+    val per = when (val result = UnitConverter.toBase(amount, unit, ingredient, snapshot.unitsOf(ingredient.id))) {
+        is ConversionResult.Converted -> result.amount
+        is ConversionResult.NeedsConversion -> return null
+    }
+    return if (per > 0.0) needed / per else null
+}
+
+/** "1 cup milk", "2 cans tomatoes", "1 onion": [amount] [unit] of [ingredient]. */
+private fun partAmount(amount: Double, unit: String, ingredient: Ingredient): String {
+    val name = ingredient.name.inSentence()
+    if (unit != UnitConverter.PLAIN_COUNT_UNIT) return "${UnitFormatter.format(amount, unit)} $name"
+    val each = ingredient.eachUnitName?.let { Plurals.forCount(it, amount) }
+    return "${UnitFormatter.format(amount, each)} $name"
+}
+
+/** A catalog name as it reads mid-sentence: "Onion" → "onion"; "BBQ sauce" stays. */
+internal fun String.inSentence(): String =
+    if (length > 1 && this[1].isUpperCase()) this else replaceFirstChar { it.lowercaseChar() }
 
 private fun LineStatus.toView(ingredient: Ingredient): LineStatusView = when (this) {
     is LineStatus.InStock -> LineStatusView.InStock
@@ -313,8 +518,7 @@ private fun LineStatus.toView(ingredient: Ingredient): LineStatusView = when (th
     LineStatus.Missing -> LineStatusView.Missing
     is LineStatus.Staple -> LineStatusView.Staple(level)
     is LineStatus.Present -> LineStatusView.Present(toTaste = reason == PresenceCheck.TO_TASTE)
-    // Covered by a substitute; shown as in stock until the recipe view names the substitute.
-    is LineStatus.Substitute -> LineStatusView.InStock
+    is LineStatus.Substitute -> LineStatusView.Substitute(toOptionView())
     // A rub or marinade line covered by its made-ahead batch, at the batch's level.
     is LineStatus.MadeAhead -> LineStatusView.Staple(level)
 }

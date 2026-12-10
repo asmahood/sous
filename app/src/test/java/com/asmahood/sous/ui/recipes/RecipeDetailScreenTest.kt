@@ -75,7 +75,7 @@ class RecipeDetailScreenTest {
     )
 
     private fun line(text: String, status: LineStatusView, optional: Boolean = false) =
-        DetailLine(text, "Catalog name", status, optional, needsThaw = false, reserved = emptyList())
+        DetailLine(1, text, "Catalog name", status, optional, needsThaw = false, reserved = emptyList())
 
     private fun show(state: RecipeDetailUiState) {
         composeRule.setContent {
@@ -95,6 +95,8 @@ class RecipeDetailScreenTest {
                         onAddToPlan = { calls += "addToPlan($it)" },
                         onAddMissingToList = { calls += "addMissing" },
                         onAddLineToList = { calls += "addLine($it)" },
+                        onSwitchSubstitute = { line, substitution -> calls += "switch($line, $substitution)" },
+                        onUseSubstitute = { calls += "useSubstitute($it)" },
                     ),
                 )
             }
@@ -187,7 +189,7 @@ class RecipeDetailScreenTest {
                 lines = listOf(
                     line("1 bunch parsley (optional)", LineStatusView.Missing, optional = true),
                     DetailLine(
-                        "800 g chicken thighs, skin on", "Chicken thigh", LineStatusView.InStock, false, needsThaw = true,
+                        2, "800 g chicken thighs, skin on", "Chicken thigh", LineStatusView.InStock, false, needsThaw = true,
                         reserved = listOf(
                             ReservedView("300 g", today.plusDays(3), MealType.DINNER),
                             ReservedView("200 g", today.plusDays(1), MealType.DINNER),
@@ -508,5 +510,49 @@ class RecipeDetailScreenTest {
         composeRule.onAllNodesWithContentDescription(string(R.string.recipe_line_add_to_list, "Catalog name"))[1].performClick()
 
         assertEquals(listOf("addLine(1)"), calls)
+    }
+
+    // ---- Substitutes (#30 AC2, AC3) ----
+
+    private val onion = SubstituteOptionView(21, "onion", "1 onion", "Milder; use a little less")
+    private val leek = SubstituteOptionView(22, "leek", "½ leek", null)
+
+    private fun substituted(choices: SubstituteChoices, status: LineStatusView) =
+        DetailLine(5, "2 shallots, chopped", "Shallot", status, false, needsThaw = false, reserved = emptyList(), substitute = choices)
+
+    @Test
+    fun `a substituted line says what to use instead, with its amount and note, and Switch picks another or the original`() {
+        val choices = SubstituteChoices("shallot", LineStatusView.Missing, listOf(onion, leek), originalChosen = false)
+        show(recipe.copy(lines = listOf(substituted(choices, LineStatusView.Substitute(onion)))))
+
+        scrollTo("2 shallots")
+        composeRule.onNodeWithText("${string(R.string.recipe_status_substitute, "onion")} · 1 onion").assertIsDisplayed()
+        composeRule.onNodeWithText("Milder; use a little less").assertIsDisplayed()
+
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_switch)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_sheet_title, "shallot")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_original, "shallot")).assertIsDisplayed()
+        composeRule.onNodeWithText("½ leek").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_status_substitute, "leek")).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("switch(5, 22)"), calls)
+
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_switch)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_original, "shallot")).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("switch(5, 22)", "switch(5, null)"), calls)
+    }
+
+    @Test
+    fun `a line on the original by choice offers the substitute back`() {
+        val choices = SubstituteChoices("shallot", LineStatusView.Missing, listOf(onion), originalChosen = true)
+        show(recipe.copy(lines = listOf(substituted(choices, LineStatusView.Missing))))
+
+        scrollTo(string(R.string.recipe_substitute_available, "onion"))
+        composeRule.onNodeWithText(string(R.string.recipe_status_missing)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_available, "onion")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_switch)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_substitute_use)).performClick()
+        assertEquals(listOf("useSubstitute(5)"), calls)
     }
 }

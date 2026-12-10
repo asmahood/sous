@@ -20,11 +20,18 @@ interface KitchenStateRepository {
      * Recipe [recipeId] matched at [portions] against the current state (recipe
      * detail scaling); emits again whenever the state changes, null if there is
      * no such recipe. For planned meal [forMealId] (the recipe opened from its
-     * slot), what that meal has reserved counts as available.
+     * slot), what that meal has reserved counts as available. [chosen] maps a recipe line's id to
+     * the substitution to use for it, or to null for the original (#30 AC3); a line not in it uses
+     * the meal's saved choice, else the best substitute in stock.
      *
      * @throws IllegalArgumentException if [portions] is less than 1.
      */
-    fun observeMatch(recipeId: Long, portions: Int, forMealId: Long? = null): Flow<RecipeMatch?>
+    fun observeMatch(
+        recipeId: Long,
+        portions: Int,
+        forMealId: Long? = null,
+        chosen: Map<Long, Long?> = emptyMap(),
+    ): Flow<RecipeMatch?>
 
     /**
      * The kitchen computed now, from what is stored now, for work that runs without a screen (the
