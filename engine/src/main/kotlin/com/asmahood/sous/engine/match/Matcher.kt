@@ -71,7 +71,7 @@ object Matcher {
 
     /**
      * The snapshot's recipe [recipeId] at [portions], for planned meal [forMealId] if set, with the
-     * substitutes [chosen] per recipe line; null if there is no such recipe.
+     * substitutes [chosen] per recipe line id; null if there is no such recipe.
      */
     fun match(
         kitchen: KitchenSnapshot,
@@ -85,8 +85,9 @@ object Matcher {
 
     /**
      * [recipe], already scaled, against the unreserved stock in [simulation], plus what planned
-     * meal [forMealId] has reserved if set. [chosen] maps a recipe ingredient id to the
-     * substitution to use for it, or to null to use the original; a line not in it uses
+     * meal [forMealId] has reserved if set. [chosen] maps a recipe line's id
+     * ([com.asmahood.sous.engine.model.RecipeIngredient.id], not its ingredient's id) to the
+     * substitution to use for that line, or to null to use the original; a line not in it uses
      * [forMealId]'s saved choice, else the best substitute in stock.
      */
     fun match(
