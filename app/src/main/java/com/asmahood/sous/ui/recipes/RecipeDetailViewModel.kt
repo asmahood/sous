@@ -8,18 +8,24 @@ import androidx.navigation.toRoute
 import com.asmahood.sous.data.grocery.GroceryAdds
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.plan.SetSubstitutionResult
 import com.asmahood.sous.data.recipe.RecipeExtras
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.engine.match.LineMatch
 import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.match.MatchedDish
 import com.asmahood.sous.engine.match.PresenceCheck
 import com.asmahood.sous.engine.match.RecipeMatch
 import com.asmahood.sous.engine.match.SubstitutePart
 import com.asmahood.sous.engine.match.TonightCaveat
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.pairing.SeasoningOption
 import com.asmahood.sous.engine.recipes.IngredientLineParser
 import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
@@ -80,13 +86,22 @@ import kotlinx.coroutines.launch
  * the grocery list and the cook review follow it; otherwise it is kept here, like the portions, and
  * passed to the match. A line using the original by choice offers the substitute back when one is in
  * stock: that is found by matching once more with those lines picking a substitute.
+ *
+ * A rubbed or marinated recipe has a seasoning slot (#14 AC3): the rub or marinade matched with it,
+ * its lines scaled to the base's portions and in the same bucket and Add missing to list (#14 AC5,
+ * #13 AC6), its made-ahead batch standing in for them (#14 AC6), and for a marinade how long to
+ * marinate (#15 AC2). Opened from a planned meal it is the meal's SEASONING dish, and the picker's
+ * choice is saved to the meal ([PlanRepository.setSeasoning]); otherwise it is the choice made here,
+ * kept like the portions, else the one [com.asmahood.sous.engine.pairing.SeasoningPicker.defaultPick]
+ * pre-selects. The picker offers only those that suit the base's protein until that is turned off
+ * (#14 AC2), ordered by pairing rating then readiness (#14 AC4).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class RecipeDetailViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val recipes: RecipeRepository,
-    kitchen: KitchenStateRepository,
+    private val kitchen: KitchenStateRepository,
     tags: TagRepository,
     private val groceryAdds: GroceryAdds,
     private val plans: PlanRepository,
@@ -104,6 +119,15 @@ class RecipeDetailViewModel @Inject constructor(
     /** The substitutes chosen here, off the plan: recipe line id to substitution id, null for the original. */
     private val chosen: Flow<Map<Long, Long?>> =
         savedStateHandle.getStateFlow<LongArray?>(CHOSEN_KEY, null).map { decodeChosen(it) }.distinctUntilChanged()
+
+    /** The rub or marinade chosen here, off the plan: its id, [NONE_THIS_TIME], or null for the default. */
+    private val seasoningChoice: StateFlow<Long?> = savedStateHandle.getStateFlow(SEASONING_KEY, null)
+
+    /** The picker offers only rubs or marinades that suit the base's protein (#14 AC2). */
+    private val suitsOnly: StateFlow<Boolean> = savedStateHandle.getStateFlow(SUITS_ONLY_KEY, true)
+
+    /** Whether the seasoning picker is open; its options are matched only meanwhile. */
+    private val pickerOpen: StateFlow<Boolean> = savedStateHandle.getStateFlow(PICKER_OPEN_KEY, false)
 
     private val busy = MutableStateFlow(false)
     private val confirmDelete = MutableStateFlow<ConfirmDelete?>(null)
@@ -147,15 +171,69 @@ class RecipeDetailViewModel @Inject constructor(
     private val planned: Flow<Boolean> =
         states.map { state -> mealId != null && state.snapshot.plannedCookMeals().any { it.meal.id == mealId } }.distinctUntilChanged()
 
-    /** What to match: the portions, and the substitutes chosen here unless they're saved to a planned meal. */
+    /**
+     * Where the seasoning comes from: not at all (the recipe isn't rubbed or marinated), the planned
+     * meal's SEASONING dish, or this view.
+     */
+    private val seasoningSource: Flow<SeasoningSource> =
+        states.map { state ->
+            val snapshot = state.snapshot
+            val kind = snapshot.recipe(recipeId)?.seasoning ?: Seasoning.NONE
+            when {
+                kind == Seasoning.NONE -> SeasoningSource.NotSeasoned
+                mealId != null && snapshot.plannedCookMeals().any { it.meal.id == mealId } -> SeasoningSource.Planned(
+                    snapshot.dishesOf(mealId)
+                        .firstOrNull { it.role == DishRole.SEASONING && it.recipeId != null }
+                        ?.recipeId
+                        ?.takeIf { snapshot.recipe(it)?.type == kind.seasoningType },
+                )
+                else -> SeasoningSource.Here(kind.seasoningType)
+            }
+        }.distinctUntilChanged()
+
+    /**
+     * The rub or marinade to match at [portions]: the planned meal's, else the one chosen here if it
+     * still exists, else the default pick; null for none.
+     */
+    private fun seasoningAt(portions: Int): Flow<Long?> =
+        combine(seasoningSource, seasoningChoice, states) { source, choice, state ->
+            when (source) {
+                SeasoningSource.NotSeasoned -> Pick.Fixed(null)
+                is SeasoningSource.Planned -> Pick.Fixed(source.recipeId)
+                is SeasoningSource.Here -> when {
+                    choice == NONE_THIS_TIME -> Pick.Fixed(null)
+                    choice != null && state.snapshot.recipe(choice)?.type == source.type -> Pick.Fixed(choice)
+                    else -> Pick.Default
+                }
+            }
+        }.distinctUntilChanged().flatMapLatest { pick ->
+            when (pick) {
+                is Pick.Fixed -> flowOf(pick.recipeId)
+                Pick.Default -> kitchen.observeDefaultSeasoning(recipeId, portions, mealId)
+            }
+        }
+
+    /** What to match: the portions, the substitutes chosen here unless they're saved to a planned meal, and the seasoning. */
     private val request: Flow<MatchRequest?> =
-        combine(chosenPortions, chosen, planned) { p, c, isPlanned -> p?.let { MatchRequest(it, if (isPlanned) emptyMap() else c, isPlanned) } }
+        combine(chosenPortions, chosen, planned) { p, c, isPlanned -> Triple(p, c, isPlanned) }
+            .distinctUntilChanged()
+            .flatMapLatest { (p, c, isPlanned) ->
+                if (p == null) {
+                    flowOf(null)
+                } else {
+                    seasoningAt(p).map { seasoning -> MatchRequest(p, if (isPlanned) emptyMap() else c, isPlanned, seasoning) }
+                }
+            }
             .distinctUntilChanged()
 
     /** The recipe matched as [request] asks, in the planned meal's context if any; null until the kitchen state has the recipe. */
     private val match: Flow<Matched?> =
         request.flatMapLatest { r ->
-            if (r == null) flowOf(null) else kitchen.observeMatch(recipeId, r.portions, mealId, r.chosen).map { m -> m?.let { Matched(it, r) } }
+            if (r == null) {
+                flowOf(null)
+            } else {
+                kitchen.observeMatch(recipeId, r.portions, mealId, r.chosen, r.seasoningId).map { m -> m?.let { Matched(it, r) } }
+            }
         }
 
     /**
@@ -166,7 +244,7 @@ class RecipeDetailViewModel @Inject constructor(
     private val probe: Flow<RecipeMatch?> =
         combine(match, states) { m, state -> m?.let { probeRequest(it, state.snapshot) } }
             .distinctUntilChanged()
-            .flatMapLatest { r -> if (r == null) flowOf(null) else kitchen.observeMatch(recipeId, r.portions, mealId, r.chosen) }
+            .flatMapLatest { r -> if (r == null) flowOf(null) else kitchen.observeMatch(recipeId, r.portions, mealId, r.chosen, r.seasoningId) }
 
     /** The match, the probe and the snapshot it was read from, together. */
     private val shown: Flow<Shown?> =
@@ -184,24 +262,48 @@ class RecipeDetailViewModel @Inject constructor(
         }
 
     /**
-     * Busy, the Delete confirmation and the chosen portions. The portions skip the match, which runs
-     * off the main thread, so the control and Cooked it follow a tap at once (#190).
+     * The picker's options while it's open, at the portions matched and in the planned meal's context:
+     * those that suit the base's protein unless [suitsOnly] is off, plus all of them to find the one
+     * chosen when the filter hides it. Null while it's closed.
      */
-    private val actions: Flow<Triple<Boolean, ConfirmDelete?, Int?>> = combine(busy, confirmDelete, chosenPortions, ::Triple)
+    private val pickerOptions: Flow<PickerOptions?> =
+        combine(pickerOpen, suitsOnly, chosenPortions) { open, only, p -> Triple(open, only, p) }
+            .distinctUntilChanged()
+            .flatMapLatest { (open, only, p) ->
+                when {
+                    !open || p == null -> flowOf(null)
+                    !only -> kitchen.observeSeasoningOptions(recipeId, p, suitsOnly = false, mealId).map { PickerOptions(false, it, it) }
+                    else -> combine(
+                        kitchen.observeSeasoningOptions(recipeId, p, suitsOnly = true, mealId),
+                        kitchen.observeSeasoningOptions(recipeId, p, suitsOnly = false, mealId),
+                    ) { suiting, all -> PickerOptions(true, suiting, all) }
+                }
+            }
+
+    /**
+     * Busy, the Delete confirmation, the chosen portions and the picker's options. The portions skip
+     * the match, which runs off the main thread, so the control and Cooked it follow a tap at once (#190).
+     */
+    private val actions: Flow<Actions> = combine(busy, confirmDelete, chosenPortions, pickerOptions, ::Actions)
 
     val uiState: StateFlow<RecipeDetailUiState> =
-        combine(recipes.observeRecipeExtras(recipeId), shown, history, labels, actions) { extras, m, h, (cuisines, tagNames), (isBusy, dialog, chosen) ->
+        combine(recipes.observeRecipeExtras(recipeId), shown, history, labels, actions) { extras, m, h, (cuisines, tagNames), a ->
             when {
                 // The database is the truth for whether it exists; the kitchen state can lag a moment behind.
                 extras == null -> RecipeDetailUiState.Gone
                 m == null -> RecipeDetailUiState.Loading
-                else -> RecipeDetailUiState.Loaded(
-                    recipe = toView(m, extras, h, cuisines, tagNames),
-                    busy = isBusy,
-                    confirmDelete = dialog,
-                    portions = chosen ?: m.matched.match.recipe.portions,
-                    substitutes = m.matched.request.chosen,
-                )
+                else -> {
+                    val view = toView(m, extras, h, cuisines, tagNames)
+                    RecipeDetailUiState.Loaded(
+                        recipe = view,
+                        busy = a.busy,
+                        confirmDelete = a.confirmDelete,
+                        portions = a.portions ?: m.matched.match.recipe.portions,
+                        substitutes = m.matched.request.chosen,
+                        seasoningId = m.matched.match.seasoning?.recipe?.id,
+                        picker = view.seasoning?.let { slot -> a.picker?.toView(slot, m.matched.match.seasoning?.recipe?.id) },
+                    )
+                }
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipeDetailUiState.Loading)
 
@@ -280,6 +382,47 @@ class RecipeDetailViewModel @Inject constructor(
         savedStateHandle[CHOSEN_KEY] = encodeChosen(next)
     }
 
+    /** The seasoning slot's Change: opens the picker. */
+    fun onOpenSeasoningPicker() {
+        savedStateHandle[PICKER_OPEN_KEY] = true
+    }
+
+    fun onDismissSeasoningPicker() {
+        savedStateHandle[PICKER_OPEN_KEY] = false
+    }
+
+    /** The picker's "Only rubs that suit chicken" switch (#14 AC2). */
+    fun onSuitsOnlyChange(only: Boolean) {
+        savedStateHandle[SUITS_ONLY_KEY] = only
+    }
+
+    /**
+     * The picker's choice: rub or marinade [seasoningId], or "None this time" when null (#14 AC3).
+     * Opened from a planned meal it is saved to the meal; otherwise it is kept here.
+     */
+    fun onChooseSeasoning(seasoningId: Long?) {
+        savedStateHandle[PICKER_OPEN_KEY] = false
+        val meal = mealId
+        if (meal != null && shownPlanned) {
+            viewModelScope.launch {
+                val result = try {
+                    plans.setSeasoning(meal, seasoningId)
+                } catch (e: SQLiteException) {
+                    null
+                }
+                if (result is SetSeasoningResult.Set) {
+                    if (result.clearedSlots.isNotEmpty() || result.tooLate != null) {
+                        _events.send(RecipeDetailEvent.SeasoningSet(result.clearedSlots, result.tooLate?.marinateMinHours))
+                    }
+                } else {
+                    _events.send(RecipeDetailEvent.Failed(RecipeMenuAction.SEASONING))
+                }
+            }
+            return
+        }
+        savedStateHandle[SEASONING_KEY] = seasoningId ?: NONE_THIS_TIME
+    }
+
     /** Add to plan planned [added] (Add meal returned here): says so in a snackbar. */
     fun onMealAdded(added: MealAdded) {
         viewModelScope.launch { _events.send(RecipeDetailEvent.Planned(added)) }
@@ -319,8 +462,55 @@ class RecipeDetailViewModel @Inject constructor(
         }
     }
 
-    /** Match at [portions] with substitutes [chosen] per line; [planned] when for a planned meal. */
-    private data class MatchRequest(val portions: Int, val chosen: Map<Long, Long?>, val planned: Boolean = false)
+    /**
+     * Match at [portions] with substitutes [chosen] per line and rub or marinade [seasoningId];
+     * [planned] when for a planned meal.
+     */
+    private data class MatchRequest(
+        val portions: Int,
+        val chosen: Map<Long, Long?>,
+        val planned: Boolean = false,
+        val seasoningId: Long? = null,
+    )
+
+    private sealed interface SeasoningSource {
+        data object NotSeasoned : SeasoningSource
+
+        /** The planned meal's rub or marinade, null for none. */
+        data class Planned(val recipeId: Long?) : SeasoningSource
+
+        /** Chosen on this view, among recipes of [type]. */
+        data class Here(val type: RecipeType) : SeasoningSource
+    }
+
+    private sealed interface Pick {
+        data class Fixed(val recipeId: Long?) : Pick
+
+        data object Default : Pick
+    }
+
+    /** The picker's options: [suiting] the base's protein when [suitsOnly], and [all] of them. */
+    private data class PickerOptions(val suitsOnly: Boolean, val suiting: List<SeasoningOption>, val all: List<SeasoningOption>)
+
+    private data class Actions(
+        val busy: Boolean,
+        val confirmDelete: ConfirmDelete?,
+        val portions: Int?,
+        val picker: PickerOptions?,
+    )
+
+    /** The picker as shown for [slot], with [selected] (the one matched) always among the options. */
+    private fun PickerOptions.toView(slot: SeasoningSlotView, selected: Long?): SeasoningPickerView {
+        val listed = if (suitsOnly) suiting else all
+        val extra = all.firstOrNull { it.recipe.id == selected }?.takeIf { s -> listed.none { it.recipe.id == s.recipe.id } }
+        return SeasoningPickerView(
+            kind = slot.kind,
+            protein = slot.protein,
+            suitsOnly = suitsOnly,
+            options = (listOfNotNull(extra) + listed).map { it.toView() },
+            selected = selected,
+        )
+    }
 
     private data class Matched(val match: RecipeMatch, val request: MatchRequest)
 
@@ -339,7 +529,7 @@ class RecipeDetailViewModel @Inject constructor(
                 snapshot.substitutesFor(line.ingredient.id).firstOrNull()?.let { line.line.source.line.id to it.substitution.id }
             }
         if (picks.isEmpty()) return null
-        return MatchRequest(matched.match.recipe.portions, matched.request.chosen + picks)
+        return MatchRequest(matched.match.recipe.portions, matched.request.chosen + picks, seasoningId = matched.request.seasoningId)
     }
 
     private data class HistoryAt(
@@ -388,15 +578,48 @@ class RecipeDetailViewModel @Inject constructor(
             notes = extras.notes.map { NoteView(it.text, it.createdAt.atZone(at.zone).toLocalDate()) },
             lines = match.lines.mapIndexed { index, line ->
                 val onOriginal = line.line.source.line.id in originals
-                line.toView(match.recipe.factor, shown.snapshot, shown.probe?.lines?.getOrNull(index)?.takeIf { onOriginal })
+                val factor = if (line.dish == MatchedDish.SEASONING) match.seasoning?.factor ?: 1.0 else match.recipe.factor
+                line.toView(factor, shown.snapshot, shown.probe?.lines?.getOrNull(index)?.takeIf { onOriginal })
             },
+            seasoning = seasoningSlot(match),
             steps = extras.steps,
             today = at.today,
         )
     }
 
+    /** The seasoning slot for [match]; null when the recipe isn't rubbed or marinated. */
+    private fun seasoningSlot(match: RecipeMatch): SeasoningSlotView? {
+        val base = match.recipe.recipe
+        if (base.seasoning == Seasoning.NONE) return null
+        val seasoning = match.seasoning?.recipe
+        val marinate = seasoning
+            ?.takeIf { it.type == RecipeType.MARINADE }
+            ?.marinateMinHours
+            ?.takeIf { it.isFinite() && it > 0 }
+            ?.let { min -> MarinateView(min, seasoning.marinateMaxHours?.takeIf { it.isFinite() && it >= min }) }
+        return SeasoningSlotView(
+            kind = base.seasoning,
+            protein = base.mainProtein?.takeIf { it != Protein.NONE },
+            name = seasoning?.name,
+            madeAhead = match.madeAhead?.level,
+            marinate = marinate,
+        )
+    }
+
     internal companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        /** Where the rub or marinade chosen off the plan is kept: its id, or [NONE_THIS_TIME]. */
+        const val SEASONING_KEY = "seasoning"
+
+        /** Where the picker's suits-only switch is kept. */
+        const val SUITS_ONLY_KEY = "seasoningSuitsOnly"
+
+        /** Where whether the picker is open is kept. */
+        const val PICKER_OPEN_KEY = "seasoningPickerOpen"
+
+        /** Room ids start at 1, so 0 stands for "None this time". */
+        const val NONE_THIS_TIME = 0L
 
         /** The most portions the control goes up to. */
         const val MAX_PORTIONS = 99
@@ -420,6 +643,19 @@ class RecipeDetailViewModel @Inject constructor(
 
     }
 }
+
+/** The rub or marinade recipes a base seasoned this way is matched with. */
+private val Seasoning.seasoningType: RecipeType
+    get() = if (this == Seasoning.MARINATED) RecipeType.MARINADE else RecipeType.SPICE_RUB
+
+private fun SeasoningOption.toView(): SeasoningOptionView = SeasoningOptionView(
+    recipeId = recipe.id,
+    name = recipe.name,
+    rating = pairingRating,
+    bucket = match.bucket,
+    missingCount = match.missingCount,
+    madeAhead = match.madeAhead?.level,
+)
 
 private fun TonightCaveat.toView(): CaveatView = when (this) {
     is TonightCaveat.Thaw -> CaveatView.Thaw(ingredients.map { it.name } + listOfNotNull(madeAhead?.name))
@@ -460,6 +696,7 @@ internal fun LineMatch.toView(factor: Double, snapshot: KitchenSnapshot? = null,
         needsThaw = needsThaw,
         reserved = reserved.map { ReservedView(ingredient.amount(it.amount), it.date, it.mealType) },
         substitute = substitute,
+        dish = dish,
     )
 }
 
@@ -530,8 +767,7 @@ private fun LineStatus.toView(ingredient: Ingredient): LineStatusView = when (th
     is LineStatus.Staple -> LineStatusView.Staple(level)
     is LineStatus.Present -> LineStatusView.Present(toTaste = reason == PresenceCheck.TO_TASTE)
     is LineStatus.Substitute -> LineStatusView.Substitute(toOptionView())
-    // A rub or marinade line covered by its made-ahead batch, at the batch's level.
-    is LineStatus.MadeAhead -> LineStatusView.Staple(level)
+    is LineStatus.MadeAhead -> LineStatusView.MadeAhead(level)
 }
 
 /**

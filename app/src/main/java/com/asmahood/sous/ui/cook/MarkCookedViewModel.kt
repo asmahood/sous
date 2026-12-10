@@ -85,7 +85,8 @@ private data class Transient(
  * A line a substitute covers says so and deducts the substitute; it can switch to another substitute
  * in stock or back to the original (#30 AC3), and a line on the original by choice can switch to a
  * substitute in stock. The review starts with the meal's saved choices, or for a recipe off the plan
- * those made on its recipe view ([MarkCookedRoute.substitutes]). A stale plan is planned again from the current kitchen for the
+ * those made on its recipe view ([MarkCookedRoute.substitutes]). A recipe off the plan is cooked with
+ * the rub or marinade chosen on its view ([MarkCookedRoute.seasoningId]), when it still is one. A stale plan is planned again from the current kitchen for the
  * user to check; a taken slot offers the other meal type.
  */
 @HiltViewModel
@@ -316,9 +317,12 @@ class MarkCookedViewModel @Inject constructor(
             )
         }
         val recipe = route.recipeId?.let { snapshot.recipe(it) } ?: return null
+        val seasoning = route.seasoningId
+            ?.let { snapshot.recipe(it) }
+            ?.takeIf { it.id != recipe.id && it.type in SEASONING_TYPES && recipe.type in MEAL_TYPES }
         return CookTarget(
-            title = recipe.name,
-            recipeIds = listOf(recipe.id),
+            title = listOfNotNull(recipe, seasoning).joinToString(" & ") { it.name },
+            recipeIds = listOfNotNull(recipe.id, seasoning?.id),
             mealId = null,
             portions = recipe.servings,
             mealType = null,
@@ -413,5 +417,6 @@ class MarkCookedViewModel @Inject constructor(
         private const val STOP_TIMEOUT_MILLIS = 5_000L
         private const val AMOUNT_EPSILON = 1e-6
         private val MEAL_TYPES = setOf(RecipeType.MAIN, RecipeType.SIDE)
+        private val SEASONING_TYPES = setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE)
     }
 }

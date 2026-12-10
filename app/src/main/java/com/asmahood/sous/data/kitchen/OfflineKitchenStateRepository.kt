@@ -9,6 +9,8 @@ import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.match.RecipeMatch
+import com.asmahood.sous.engine.pairing.SeasoningOption
+import com.asmahood.sous.engine.pairing.SeasoningPicker
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
@@ -79,10 +81,32 @@ class OfflineKitchenStateRepository @Inject constructor(
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT.inWholeMilliseconds), null)
 
-    override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?, chosen: Map<Long, Long?>): Flow<RecipeMatch?> {
+    override fun observeMatch(
+        recipeId: Long,
+        portions: Int,
+        forMealId: Long?,
+        chosen: Map<Long, Long?>,
+        seasoningId: Long?,
+    ): Flow<RecipeMatch?> {
         require(portions >= 1) { "portions must be at least 1, was $portions" }
         return state.filterNotNull()
-            .map { Matcher.match(it.snapshot, it.simulation, recipeId, portions, forMealId, chosen) }
+            .map { Matcher.match(it.snapshot, it.simulation, recipeId, portions, forMealId, chosen, seasoningId) }
+            .distinctUntilChanged()
+            .flowOn(dispatcher)
+    }
+
+    override fun observeSeasoningOptions(baseId: Long, portions: Int, suitsOnly: Boolean, forMealId: Long?): Flow<List<SeasoningOption>> {
+        require(portions >= 1) { "portions must be at least 1, was $portions" }
+        return state.filterNotNull()
+            .map { SeasoningPicker.options(it.snapshot, it.simulation, baseId, portions, suitsOnly, forMealId) }
+            .distinctUntilChanged()
+            .flowOn(dispatcher)
+    }
+
+    override fun observeDefaultSeasoning(baseId: Long, portions: Int, forMealId: Long?): Flow<Long?> {
+        require(portions >= 1) { "portions must be at least 1, was $portions" }
+        return state.filterNotNull()
+            .map { SeasoningPicker.defaultPick(it.snapshot, it.simulation, baseId, portions, forMealId = forMealId)?.recipe?.id }
             .distinctUntilChanged()
             .flowOn(dispatcher)
     }

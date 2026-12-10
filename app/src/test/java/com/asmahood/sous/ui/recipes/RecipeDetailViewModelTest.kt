@@ -383,8 +383,8 @@ class RecipeDetailViewModelTest {
     fun `the chosen portions follow each tap without waiting for the lines to be matched at them`() {
         // The match only ever answers at the recipe's own 2 servings, as if it never caught up.
         val stalled = object : KitchenStateRepository by f.repository {
-            override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?, chosen: Map<Long, Long?>): Flow<RecipeMatch?> =
-                if (portions == 2) f.repository.observeMatch(recipeId, portions, forMealId, chosen) else emptyFlow()
+            override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?, chosen: Map<Long, Long?>, seasoningId: Long?): Flow<RecipeMatch?> =
+                if (portions == 2) f.repository.observeMatch(recipeId, portions, forMealId, chosen, seasoningId) else emptyFlow()
         }
         val vm = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, stalled, tags, groceryAdds, plans)
         withState(vm) {

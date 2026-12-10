@@ -9,7 +9,12 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasText
@@ -17,11 +22,13 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.MatchedDish
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.history.UsedSubstituteView
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
@@ -92,12 +99,15 @@ class RecipeDetailScreenTest {
                         onDismissDialog = { calls += "dismiss" },
                         onPortionsChange = { calls += "portions($it)" },
                         onOpenHistory = { calls += "history($it)" },
-                        onCookedIt = { id, portions, _ -> calls += "cookedIt($id, $portions)" },
+                        onCookedIt = { id, portions, _, _ -> calls += "cookedIt($id, $portions)" },
                         onAddToPlan = { calls += "addToPlan($it)" },
                         onAddMissingToList = { calls += "addMissing" },
                         onAddLineToList = { calls += "addLine($it)" },
                         onSwitchSubstitute = { line, substitution -> calls += "switch($line, $substitution)" },
                         onUseSubstitute = { calls += "useSubstitute($it)" },
+                        onOpenSeasoningPicker = { calls += "openPicker" },
+                        onSuitsOnlyChange = { calls += "suitsOnly($it)" },
+                        onChooseSeasoning = { calls += "chooseSeasoning($it)" },
                     ),
                 )
             }
@@ -559,5 +569,110 @@ class RecipeDetailScreenTest {
         composeRule.onNodeWithText(string(R.string.recipe_substitute_switch)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.recipe_substitute_use)).performClick()
         assertEquals(listOf("useSubstitute(5)"), calls)
+    }
+
+    // ---- Seasoning (#14) ----
+
+    private val rubbed = recipe.copy(
+        lines = listOf(
+            DetailLine(1, "800 g chicken thighs", "Chicken", LineStatusView.InStock, false, false, emptyList()),
+            DetailLine(2, "1 tbsp paprika", "Paprika", LineStatusView.MadeAhead(Level.LOW), false, false, emptyList(), dish = MatchedDish.SEASONING),
+        ),
+        seasoning = SeasoningSlotView(Seasoning.RUBBED, Protein.CHICKEN, "Smoky rub", madeAhead = Level.LOW),
+    )
+
+    @Test
+    fun `the seasoning slot names the rub, its batch, and lists its lines in their own group`() {
+        show(rubbed)
+
+        scrollTo(string(R.string.recipe_seasoning_slot_rub))
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_slot_rub)).assertIsDisplayed()
+        composeRule.onAllNodesWithText("Smoky rub").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText(string(R.string.recipe_seasoning_made_ahead, "Low")).onFirst().assertIsDisplayed()
+        // The rub's group, titled with its name, and its line covered by the batch.
+        scrollTo("1 tbsp paprika")
+        composeRule.onAllNodesWithText("Smoky rub").onLast().assertIsDisplayed()
+        composeRule.onAllNodesWithText(string(R.string.recipe_status_made_ahead, "Low")).onLast().assertIsDisplayed()
+        scrollTo(string(R.string.recipe_seasoning_slot_rub))
+
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_seasoning_change_rub)).performClick()
+        assertEquals(listOf("openPicker"), calls)
+    }
+
+    @Test
+    fun `a rub not chosen this time says None this time`() {
+        show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.RUBBED, null, null)))
+        scrollTo(string(R.string.recipe_seasoning_none_this_time))
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_none_this_time)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a marinade says how long to marinate`() {
+        show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.MARINATED, null, "Yogurt", marinate = MarinateView(4.0, 24.0))))
+        scrollTo(string(R.string.recipe_seasoning_marinate_min_max, "4", "24"))
+
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_slot_marinade)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_marinate_min_max, "4", "24")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a marinade with no maximum says only the minimum`() {
+        show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.MARINATED, null, "Yogurt", marinate = MarinateView(2.5, null))))
+        scrollTo(string(R.string.recipe_seasoning_marinate_min, "2.5"))
+
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_marinate_min, "2.5")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the picker lists the rubs with rating and readiness, the filter, and None this time`() {
+        val picker = SeasoningPickerView(
+            kind = Seasoning.RUBBED,
+            protein = Protein.CHICKEN,
+            suitsOnly = true,
+            options = listOf(
+                SeasoningOptionView(11, "Lemon rub", Rating.UP, Bucket.READY, 0),
+                SeasoningOptionView(12, "Smoky rub", null, Bucket.ALMOST, 2, madeAhead = Level.FULL),
+            ),
+            selected = 12,
+        )
+        show(RecipeDetailUiState.Loaded(rubbed, picker = picker))
+
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_picker_rub)).assertIsDisplayed()
+        composeRule.onNode(isToggleable() and hasText(string(R.string.recipe_seasoning_suits_only_rub, "chicken"))).assertIsOn()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_rated_up)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_untried)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_ready)).assertIsDisplayed()
+        composeRule.onNodeWithText("Made-ahead batch · Full · With it: missing 2").assertIsDisplayed()
+
+        composeRule.onNode(isToggleable() and hasText(string(R.string.recipe_seasoning_suits_only_rub, "chicken"))).performClick()
+        composeRule.onNodeWithText("Lemon rub").performClick()
+        composeRule.waitUntil(5_000) { "chooseSeasoning(11)" in calls }
+        assertEquals(listOf("suitsOnly(false)", "chooseSeasoning(11)"), calls)
+    }
+
+    @Test
+    fun `the picker's None this time chooses no rub`() {
+        val picker = SeasoningPickerView(Seasoning.RUBBED, null, true, emptyList(), selected = 12)
+        show(RecipeDetailUiState.Loaded(rubbed, picker = picker))
+
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_none_rub)).assertIsDisplayed()
+        composeRule.onNode(isToggleable()).assertDoesNotExist()
+        composeRule.onAllNodesWithText(string(R.string.recipe_seasoning_none_this_time)).onLast().performClick()
+        composeRule.waitUntil(5_000) { "chooseSeasoning(null)" in calls }
+    }
+
+    @Test
+    fun `Cooked it passes the rub along`() {
+        var cooked: Long? = null
+        composeRule.setContent {
+            SousTheme {
+                RecipeDetailScreen(
+                    state = RecipeDetailUiState.Loaded(rubbed, seasoningId = 12),
+                    actions = RecipeDetailActions(onCookedIt = { _, _, _, seasoning -> cooked = seasoning }),
+                )
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.recipe_action_cooked_it)).performClick()
+        assertEquals(12L, cooked)
     }
 }

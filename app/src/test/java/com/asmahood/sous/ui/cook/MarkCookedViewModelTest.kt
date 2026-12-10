@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.cook
 
+import com.asmahood.sous.engine.cook.CookDish
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.cook.CookUndoStore
 import com.asmahood.sous.data.cook.Leftovers
@@ -71,6 +72,7 @@ class MarkCookedViewModelTest {
                     route.portions?.let { "portions" to it },
                     route.mealId?.let { "mealId" to it },
                     route.substitutes?.let { "substitutes" to it },
+                    route.seasoningId?.let { "seasoningId" to it },
                 ).toMap(),
             ),
             kitchen,
@@ -255,6 +257,26 @@ class MarkCookedViewModelTest {
         again.onStapleLevelChange(SALT, Level.LOW)
         again.onStapleLevelChange(SALT, null)
         assertNull(again.loaded.staples.single().chosen)
+    }
+
+    // ---- Seasoning (#14) ----
+
+    @Test
+    fun `a recipe cooked with the rub chosen on its view cooks both, the rub at the base's portions`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = RUB))
+        assertEquals("Stew & Cajun rub", viewModel.loaded.title)
+        assertTrue(viewModel.loaded.portions.showLeftovers)
+
+        viewModel.onConfirm()
+        val plan = cooks.requests.single().plan
+        assertEquals(listOf(CookDish(STEW, 4), CookDish(RUB, 4)), plan.dishes)
+        assertNull(plan.mealId)
+    }
+
+    @Test
+    fun `a seasoning that isn't a rub or marinade, or is gone, is left out`() = runTest(mainDispatcherRule.dispatcher) {
+        assertEquals("Stew", viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = SOUP)).loaded.title)
+        assertEquals("Stew", viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = 999L)).loaded.title)
     }
 
     // ---- Results ----

@@ -1,0 +1,357 @@
+package com.asmahood.sous.ui.recipes
+
+import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.db.entity.InventoryItemEntity
+import com.asmahood.sous.data.db.entity.RecipeEntity
+import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
+import com.asmahood.sous.data.grocery.FakeGroceryAdds
+import com.asmahood.sous.data.kitchen.KitchenFixture
+import com.asmahood.sous.data.kitchen.KitchenFixture.Line
+import com.asmahood.sous.data.plan.AddMealResult
+import com.asmahood.sous.data.plan.OfflinePlanRepository
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.recipe.RecipeRepository
+import com.asmahood.sous.data.recipe.recipeRepository
+import com.asmahood.sous.data.tag.OfflineTagRepository
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.MatchedDish
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.InventoryKind
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.testing.MainDispatcherRule
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * The seasoning slot on the recipe view (#14 AC2-AC6, #15 AC2, #13 AC6), over a real database and
+ * the real kitchen state.
+ *
+ * Garlic chicken (ready on its own: chicken, garlic, salt) is rubbed; the Cajun rub needs salt and
+ * oil, and there's no oil.
+ */
+@RunWith(RobolectricTestRunner::class)
+class RecipeDetailSeasoningTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val f = KitchenFixture()
+    private val tags = OfflineTagRepository(f.db)
+    private val groceryAdds = FakeGroceryAdds()
+    private val recipes: RecipeRepository = recipeRepository(f.db, f.clock)
+    private val plans by lazy { OfflinePlanRepository(f.db, f.clock, f.settings, f.repository) }
+    private val tomorrowDinner get() = SlotRef(f.today.plusDays(1), MealType.DINNER)
+
+    @Before
+    fun setUp(): Unit = runBlocking {
+        f.seed()
+        f.setSettings { it.copy(dinnerPortions = 2, lunchPortions = 1) }
+        edit(f.garlicChicken) { it.copy(seasoning = Seasoning.RUBBED) }
+        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.RUBBED }
+    }
+
+    @After
+    fun tearDown() = f.close()
+
+    private suspend fun edit(recipeId: Long, change: (RecipeEntity) -> RecipeEntity) {
+        f.db.recipeDao().update(change(f.db.planDao().getRecipes(listOf(recipeId)).single()))
+    }
+
+    /** A rub of salt only, so the chicken is ready with it. */
+    private suspend fun saltRub(name: String = "Salt rub"): Long {
+        val id = f.recipe(name, RecipeType.SPICE_RUB)
+        f.lines(id, Line(f.inventory.salt, null))
+        f.awaitState { it.snapshot.recipe(id) != null }
+        return id
+    }
+
+    /** Plans [main] for tomorrow's dinner and waits until the kitchen state has the meal. */
+    private suspend fun planned(main: Long): Long {
+        val mealId = (plans.addMeal(tomorrowDinner, main) as AddMealResult.Added).mealId
+        f.awaitState { state -> state.snapshot.plannedCookMeals().any { it.meal.id == mealId } }
+        return mealId
+    }
+
+    private suspend fun seasonings(mealId: Long): List<Long?> =
+        f.db.planDao().getDishes(mealId).filter { it.role == DishRole.SEASONING }.map { it.recipeId }
+
+    private fun viewModel(handle: SavedStateHandle = SavedStateHandle(mapOf("recipeId" to f.garlicChicken))) =
+        RecipeDetailViewModel(handle, recipes, f.repository, tags, groceryAdds, plans)
+
+    private fun withState(vm: RecipeDetailViewModel, block: suspend CoroutineScope.() -> Unit) = runBlocking {
+        val collector = launch(Dispatchers.Default) { vm.uiState.collect {} }
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    private suspend fun RecipeDetailViewModel.awaitLoaded(predicate: (RecipeDetailUiState.Loaded) -> Boolean = { true }): RecipeDetailUiState.Loaded =
+        withTimeout(5.seconds) { uiState.first { it is RecipeDetailUiState.Loaded && predicate(it) } } as RecipeDetailUiState.Loaded
+
+    private val RecipeDetailUiState.Loaded.seasoningLines get() = recipe.lines.filter { it.dish == MatchedDish.SEASONING }
+
+    // ---- The slot ----
+
+    @Test
+    fun `a recipe that isn't rubbed or marinated has no slot`() {
+        val vm = viewModel(SavedStateHandle(mapOf("recipeId" to f.chickenStew)))
+        withState(vm) {
+            val loaded = vm.awaitLoaded()
+            assertNull(loaded.recipe.seasoning)
+            assertNull(loaded.seasoningId)
+            assertTrue(loaded.seasoningLines.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a rubbed recipe starts with the pre-selected rub, its lines in their own group and in the bucket`() {
+        val vm = viewModel()
+        withState(vm) {
+            val loaded = vm.awaitLoaded { it.seasoningId != null }
+            val slot = loaded.recipe.seasoning!!
+            assertEquals(Seasoning.RUBBED, slot.kind)
+            assertEquals("Cajun rub", slot.name)
+            assertEquals(f.cajunRub, loaded.seasoningId)
+            // The base's three lines, then the rub's two.
+            assertEquals(listOf(MatchedDish.BASE, MatchedDish.BASE, MatchedDish.BASE, MatchedDish.SEASONING, MatchedDish.SEASONING), loaded.recipe.lines.map { it.dish })
+            assertEquals(LineStatusView.Staple(Level.OUT), loaded.seasoningLines[1].status)
+            // The chicken is ready alone; with the rub, the oil is missing.
+            assertEquals(Bucket.ALMOST, loaded.recipe.bucket)
+            assertEquals(1, loaded.recipe.missingCount)
+        }
+    }
+
+    @Test
+    fun `None this time drops the rub, and the choice is kept`() {
+        val handle = SavedStateHandle(mapOf("recipeId" to f.garlicChicken))
+        val vm = viewModel(handle)
+        withState(vm) {
+            vm.awaitLoaded { it.seasoningId != null }
+
+            vm.onChooseSeasoning(null)
+
+            val loaded = vm.awaitLoaded { it.seasoningId == null }
+            assertNull(loaded.recipe.seasoning!!.name)
+            assertTrue(loaded.seasoningLines.isEmpty())
+            assertEquals(Bucket.READY, loaded.recipe.bucket)
+        }
+        // Rotation or process death: the same saved state.
+        val again = viewModel(handle)
+        withState(again) {
+            val loaded = again.awaitLoaded()
+            assertNull(loaded.seasoningId)
+            assertNull(loaded.recipe.seasoning!!.name)
+        }
+    }
+
+    @Test
+    fun `choosing another rub matches with it instead`() {
+        val salt = runBlocking { saltRub() }
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded { it.seasoningId != null }
+
+            vm.onChooseSeasoning(salt)
+
+            val loaded = vm.awaitLoaded { it.seasoningId == salt }
+            assertEquals("Salt rub", loaded.recipe.seasoning!!.name)
+            assertEquals(1, loaded.seasoningLines.size)
+            assertEquals(Bucket.READY, loaded.recipe.bucket)
+        }
+    }
+
+    @Test
+    fun `the rub scales with the base's portions`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded { it.seasoningId != null }
+            vm.onPortionsChange(4)
+            val loaded = vm.awaitLoaded { it.recipe.portions == 4 && it.seasoningId != null }
+            assertEquals(f.cajunRub, loaded.seasoningId)
+            assertEquals(2, loaded.seasoningLines.size)
+        }
+    }
+
+    @Test
+    fun `Add missing to list includes the rub's missing ingredients`() {
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded { it.seasoningId != null }
+
+            vm.onAddMissingToList()
+
+            withTimeout(5.seconds) { while (groceryAdds.recipeAdds.isEmpty()) delay(10) }
+            assertEquals(listOf(f.inventory.oil), groceryAdds.recipeAdds.single().needs.map { it.ingredientId })
+        }
+    }
+
+    @Test
+    fun `a made-ahead batch stands in for the rub's ingredients`() {
+        runBlocking {
+            f.db.inventoryItemDao().insert(
+                InventoryItemEntity(
+                    kind = InventoryKind.PREPARED,
+                    ingredientId = null,
+                    mealId = null,
+                    recipeId = f.cajunRub,
+                    name = "Cajun rub",
+                    location = Location.PANTRY,
+                    amount = null,
+                    level = Level.LOW,
+                    useBy = f.today.plusDays(30),
+                    useByUserSet = false,
+                    addedAt = f.clock.now,
+                    openedAt = null,
+                    frozenAt = null,
+                ),
+            )
+        }
+        val vm = viewModel()
+        withState(vm) {
+            val loaded = vm.awaitLoaded { it.recipe.seasoning?.madeAhead != null }
+            assertEquals(Level.LOW, loaded.recipe.seasoning!!.madeAhead)
+            assertEquals(listOf(LineStatusView.MadeAhead(Level.LOW), LineStatusView.MadeAhead(Level.LOW)), loaded.seasoningLines.map { it.status })
+            assertEquals(Bucket.READY, loaded.recipe.bucket)
+        }
+    }
+
+    @Test
+    fun `a marinade says how long to marinate`() {
+        runBlocking {
+            edit(f.garlicChicken) { it.copy(seasoning = Seasoning.MARINATED) }
+            val id = f.recipe("Yogurt marinade", RecipeType.MARINADE)
+            f.lines(id, Line(f.inventory.salt, null))
+            edit(id) { it.copy(marinateMinHours = 4.0, marinateMaxHours = 24.0) }
+            f.awaitState { it.snapshot.recipe(id)?.marinateMinHours == 4.0 && it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.MARINATED }
+        }
+        val vm = viewModel()
+        withState(vm) {
+            val slot = vm.awaitLoaded { it.recipe.seasoning?.marinate != null }.recipe.seasoning!!
+            assertEquals(Seasoning.MARINATED, slot.kind)
+            assertEquals("Yogurt marinade", slot.name)
+            assertEquals(MarinateView(4.0, 24.0), slot.marinate)
+        }
+    }
+
+    // ---- The picker ----
+
+    @Test
+    fun `the picker offers rubs that suit the protein until the filter is off, rated up first`() {
+        val beefRub = runBlocking {
+            edit(f.garlicChicken) { it.copy(mainProtein = Protein.CHICKEN) }
+            val beef = saltRub("Beef rub")
+            f.db.recipeDao().insertSuits(listOf(RecipeSuitsEntity(beef, Protein.BEEF)))
+            val lemon = saltRub("Lemon rub")
+            f.db.recipeDao().insertSuits(listOf(RecipeSuitsEntity(lemon, Protein.CHICKEN)))
+            // Lemon rub was loved with it last time.
+            val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today.minusDays(3))
+            f.meals.dish(cooked, lemon, "Lemon rub", DishRole.SEASONING, Rating.UP)
+            f.awaitState { state -> state.snapshot.pairingsOf(f.garlicChicken).any { it.rating == Rating.UP } && state.snapshot.suitsOf(beef).isNotEmpty() }
+            beef
+        }
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+            assertNull(vm.awaitLoaded().picker)
+
+            vm.onOpenSeasoningPicker()
+
+            val picker = vm.awaitLoaded { it.picker != null }.picker!!
+            assertTrue(picker.suitsOnly)
+            assertEquals(Protein.CHICKEN, picker.protein)
+            // Loved first, then untried; the beef rub doesn't suit chicken. Cajun rub has no Suits: it goes with anything.
+            assertEquals(listOf("Lemon rub", "Cajun rub"), picker.options.map { it.name })
+            assertEquals(listOf(Rating.UP, null), picker.options.map { it.rating })
+
+            vm.onSuitsOnlyChange(false)
+
+            val all = vm.awaitLoaded { it.picker?.suitsOnly == false }.picker!!
+            assertTrue(all.options.any { it.recipeId == beefRub })
+
+            // Chosen while the filter is off, the beef rub stays listed when it's back on.
+            vm.onChooseSeasoning(beefRub)
+            vm.awaitLoaded { it.seasoningId == beefRub && it.picker == null }
+            vm.onSuitsOnlyChange(true)
+            vm.onOpenSeasoningPicker()
+            val back = vm.awaitLoaded { it.picker?.suitsOnly == true }.picker!!
+            assertEquals(beefRub, back.selected)
+            assertEquals("Beef rub", back.options.first().name)
+        }
+    }
+
+    // ---- A planned meal ----
+
+    @Test
+    fun `opened from a planned meal it shows the meal's rub, and a change is saved to the meal`() {
+        val salt = runBlocking { saltRub() }
+        val mealId = runBlocking { planned(f.garlicChicken) }
+        // The salt rub is ready, so planning pre-selected it.
+        assertEquals(listOf<Long?>(salt), runBlocking { seasonings(mealId) })
+        val vm = viewModel(SavedStateHandle(mapOf("recipeId" to f.garlicChicken, "mealId" to mealId)))
+        withState(vm) {
+            vm.awaitLoaded { it.seasoningId == salt }
+
+            vm.onChooseSeasoning(f.cajunRub)
+            vm.awaitLoaded { it.seasoningId == f.cajunRub }
+            assertEquals(listOf<Long?>(f.cajunRub), seasonings(mealId))
+
+            vm.onChooseSeasoning(null)
+            val none = vm.awaitLoaded { it.seasoningId == null }
+            assertNull(none.recipe.seasoning!!.name)
+            assertTrue(seasonings(mealId).isEmpty())
+        }
+    }
+
+    @Test
+    fun `a planned marinade chosen too late says so`() {
+        val overnight = runBlocking {
+            edit(f.garlicChicken) { it.copy(seasoning = Seasoning.MARINATED) }
+            f.awaitState { it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.MARINATED }
+            val mealId = planned(f.garlicChicken)
+            val id = f.recipe("Overnight marinade", RecipeType.MARINADE)
+            f.lines(id, Line(f.inventory.salt, null))
+            // Tomorrow's dinner is 30 h away.
+            edit(id) { it.copy(marinateMinHours = 31.0) }
+            f.awaitState { it.snapshot.recipe(id)?.marinateMinHours == 31.0 }
+            mealId to id
+        }
+        val (mealId, marinade) = overnight
+        val vm = viewModel(SavedStateHandle(mapOf("recipeId" to f.garlicChicken, "mealId" to mealId)))
+        val events = mutableListOf<RecipeDetailEvent>()
+        withState(vm) {
+            val collector = launch(Dispatchers.Default) { vm.events.collect { events += it } }
+            vm.awaitLoaded()
+
+            vm.onChooseSeasoning(marinade)
+
+            vm.awaitLoaded { it.seasoningId == marinade }
+            withTimeout(5.seconds) { while (events.isEmpty()) delay(10) }
+            assertEquals(RecipeDetailEvent.SeasoningSet(emptyList(), 31.0), events.single())
+            collector.cancel()
+        }
+    }
+}
