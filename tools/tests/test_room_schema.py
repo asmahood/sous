@@ -75,7 +75,7 @@ def assert_catalog_matches(room):
     shared = sorted(tables(room) & tables(seed))
     expected_catalog = {
         "category", "ingredient", "ingredient_alias", "ingredient_unit",
-        "ingredient_nutrition", "cuisine", "ingredient_fts",
+        "ingredient_nutrition", "cuisine", "ingredient_fts", "substitution", "substitution_part",
     }
     missing = expected_catalog - set(shared)
     assert not missing, f"Room schema has no entity for {sorted(missing)}"

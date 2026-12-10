@@ -223,6 +223,8 @@ UNIT_COLUMNS = ("seed_key", "unit", "factor")
 CNF_LINK_COLUMNS = ("seed_key", "cnf_food_code", "serving_grams", "note")
 ESTIMATE_COLUMNS = ("seed_key", "location", "duration", "reason")
 CUISINE_COLUMNS = ("name",)
+SUBSTITUTION_COLUMNS = ("seed_key", "ingredient", "amount", "unit", "two_way", "note")
+SUBSTITUTION_PART_COLUMNS = ("substitution", "ingredient", "amount", "unit")
 
 
 def load_categories(path: Path) -> dict[str, Category]:
@@ -452,6 +454,120 @@ def load_cuisines(path: Path) -> list[str]:
             raise SeedError(f"{where}: duplicate cuisine {name!r}")
         seen[name.lower()] = name
     return sorted(seen.values(), key=str.lower)
+
+
+# Global units and their dimension and base factor, as the app's GlobalUnit
+# defines them (Canadian metric cup).
+GLOBAL_UNITS = {
+    "mg": ("GRAM", 0.001), "g": ("GRAM", 1.0), "kg": ("GRAM", 1000.0),
+    "oz": ("GRAM", 28.349523125), "lb": ("GRAM", 453.59237),
+    "ml": ("MILLILITRE", 1.0), "l": ("MILLILITRE", 1000.0),
+    "tsp": ("MILLILITRE", 5.0), "tbsp": ("MILLILITRE", 15.0), "cup": ("MILLILITRE", 250.0),
+}
+PLAIN_COUNT_UNIT = "each"
+SUBSTITUTION_SOURCE_SEED = "SEED"
+
+
+def converts_to_base(
+    unit: str, ingredient: IngredientSource, units: dict[tuple[str, str], float],
+) -> bool:
+    """Whether the app's UnitConverter can turn `unit` of `ingredient` into its base unit.
+
+    Mirrors its rules: a global unit of the base unit's dimension; for an
+    EACH ingredient its each unit or "each"; one of the ingredient's own
+    units; or a global unit bridged through an own unit of the same dimension
+    (cup of flour through flour's ml density).
+    """
+    dimension = GLOBAL_UNITS.get(unit, (None,))[0]
+    if dimension == ingredient.base_unit:
+        return True
+    if ingredient.base_unit == "EACH" and unit in (PLAIN_COUNT_UNIT, ingredient.each_unit_name):
+        return True
+    own = [u for (key, u) in units if key == ingredient.seed_key]
+    if unit in own:
+        return True
+    return dimension is not None and any(GLOBAL_UNITS.get(u, (None,))[0] == dimension for u in own)
+
+
+@dataclass(frozen=True)
+class SubstitutionPart:
+    ingredient: str
+    amount: float
+    unit: str
+
+
+@dataclass(frozen=True)
+class Substitution:
+    seed_key: str
+    ingredient: str
+    amount: float
+    unit: str
+    two_way: bool
+    note: str | None
+    parts: tuple[SubstitutionPart, ...]
+
+
+def _substitution_amount(
+    row: dict[str, str], where: str, ingredients: dict[str, IngredientSource],
+    units: dict[tuple[str, str], float],
+) -> tuple[str, float, str]:
+    """The (ingredient seed_key, amount, unit) of a substitution or part row."""
+    key = row["ingredient"]
+    ingredient = ingredients.get(key)
+    if ingredient is None:
+        raise SeedError(f"{where}: unknown ingredient {key!r}")
+    amount = parse_positive_number(row["amount"], f"{where} amount")
+    unit = normalise_term(row["unit"])
+    if not unit:
+        raise SeedError(f"{where}: unit is empty (use 'each' for a count)")
+    if not converts_to_base(unit, ingredient, units):
+        raise SeedError(
+            f"{where}: {unit!r} of {key!r} can't be converted to its base unit "
+            "(use a unit of its base unit's dimension, or one from units.csv)"
+        )
+    return key, amount, unit
+
+
+def load_substitutions(
+    path: Path, parts_path: Path, ingredients: dict[str, IngredientSource],
+    units: dict[tuple[str, str], float],
+) -> dict[str, Substitution]:
+    heads: dict[str, tuple[str, dict[str, object]]] = {}
+    for where, row in read_csv(path, SUBSTITUTION_COLUMNS):
+        key = row["seed_key"]
+        if not SEED_KEY_RE.match(key):
+            raise SeedError(f"{where}: seed_key {key!r} must be lowercase words joined by '-'")
+        if key in heads:
+            raise SeedError(f"{where}: duplicate seed_key {key!r}")
+        ingredient, amount, unit = _substitution_amount(row, where, ingredients, units)
+        heads[key] = (where, {
+            "ingredient": ingredient, "amount": amount, "unit": unit,
+            "two_way": parse_bool(row["two_way"], where),
+            "note": " ".join(row["note"].split()) or None,
+        })
+
+    parts: dict[str, list[SubstitutionPart]] = {key: [] for key in heads}
+    for where, row in read_csv(parts_path, SUBSTITUTION_PART_COLUMNS):
+        key = row["substitution"]
+        if key not in heads:
+            raise SeedError(f"{where}: unknown substitution {key!r}")
+        ingredient, amount, unit = _substitution_amount(row, where, ingredients, units)
+        if ingredient == heads[key][1]["ingredient"]:
+            raise SeedError(f"{where}: {ingredient!r} is the ingredient {key!r} replaces")
+        if any(p.ingredient == ingredient for p in parts[key]):
+            raise SeedError(f"{where}: {key!r} already has a part for {ingredient!r}")
+        parts[key].append(SubstitutionPart(ingredient, amount, unit))
+
+    substitutions: dict[str, Substitution] = {}
+    for key, (where, head) in heads.items():
+        if not parts[key]:
+            raise SeedError(f"{where}: {key!r} has no parts in {parts_path.name}")
+        if head["two_way"] and len(parts[key]) > 1:
+            raise SeedError(f"{where}: {key!r} works both ways but has {len(parts[key])} parts (two-way needs one)")
+        substitutions[key] = Substitution(
+            seed_key=key, parts=tuple(sorted(parts[key], key=lambda p: p.ingredient)), **head,
+        )
+    return substitutions
 
 
 def load_seed_version(path: Path) -> int:
@@ -735,6 +851,7 @@ class Seed:
     cnf_links: dict[str, CnfLink]
     cnf_foods: dict[int, CnfFood]
     cuisines: list[str]
+    substitutions: dict[str, Substitution]
 
 
 def load_seed(seed_dir: Path) -> Seed:
@@ -752,16 +869,20 @@ def load_seed(seed_dir: Path) -> Seed:
     for key, link in cnf_links.items():
         if link.food_code is not None and link.food_code not in cnf_foods:
             raise SeedError(f"cnf-links.csv: {key!r} links CNF food code {link.food_code}, which isn't in the CNF files")
+    units = load_units(seed_dir / "units.csv", ingredients)
     return Seed(
         version=load_seed_version(seed_dir / "VERSION"),
         categories=categories,
         ingredients=ingredients,
         shelf_lives=shelf_lives,
         aliases=load_aliases(seed_dir / "aliases.csv", ingredients),
-        units=load_units(seed_dir / "units.csv", ingredients),
+        units=units,
         cnf_links=cnf_links,
         cnf_foods=cnf_foods,
         cuisines=load_cuisines(seed_dir / "cuisines.csv"),
+        substitutions=load_substitutions(
+            seed_dir / "substitutions.csv", seed_dir / "substitution_parts.csv", ingredients, units,
+        ),
     )
 
 
@@ -834,6 +955,24 @@ def write_database(seed: Seed, path: Path) -> None:
 
         for cuisine_id, name in enumerate(seed.cuisines, start=1):
             con.execute("INSERT INTO cuisine (id, name, is_seeded) VALUES (?, ?, 1)", (cuisine_id, name))
+
+        # Ids follow seed_key order, like ingredients; parts follow their ingredient's seed_key.
+        part_id = 0
+        for sid, key in enumerate(sorted(seed.substitutions), start=1):
+            sub = seed.substitutions[key]
+            con.execute(
+                "INSERT INTO substitution (id, ingredient_id, original_amount, original_unit, two_way, note, "
+                "source, seed_key, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                (sid, ingredient_ids[sub.ingredient], sub.amount, sub.unit, int(sub.two_way), sub.note,
+                 SUBSTITUTION_SOURCE_SEED, key),
+            )
+            for part in sub.parts:
+                part_id += 1
+                con.execute(
+                    "INSERT INTO substitution_part (id, substitution_id, ingredient_id, amount, unit) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (part_id, sid, ingredient_ids[part.ingredient], part.amount, part.unit),
+                )
 
         aliases_by_key: dict[str, list[str]] = {}
         for alias, key in seed.aliases.items():

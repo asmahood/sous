@@ -17,6 +17,8 @@ The hand-written files are UTF-8 CSVs with a header row. Row order doesn't matte
 | `units.csv` | `seed_key, unit, factor` | Ingredient-specific units. `factor` is base units per 1 unit: `chicken-breast,breast,250` (g), `garlic,clove,1/10` (bulbs), `all-purpose-flour,ml,0.53` (g). It must be > 0. |
 | `cnf-links.csv` | `seed_key, cnf_food_code, serving_grams, note` | Every ingredient needs a row. Give a CNF food code (`FoodCode`, not `FoodID`), or leave the code blank and say why in `note` to mark it intentionally unlinked. `serving_grams` is an optional typical serving. |
 | `cuisines.csv` | `name` | Seeded cuisines. |
+| `substitutions.csv` | `seed_key, ingredient, amount, unit, two_way, note` | One row per substitution: `amount` `unit` of `ingredient` (a seed_key) can be replaced by the substitution's parts. `seed_key` is its own stable key (`buttermilk-milk-vinegar`), with the same rules as ingredient keys. `two_way` is `yes` or blank; a two-way substitution must have exactly one part. `note` is optional ("baking only", "mix with 1/2 cup water"). |
+| `substitution_parts.csv` | `substitution, ingredient, amount, unit` | One row per replacement ingredient. `substitution` is the substitution's seed_key. Every substitution needs at least one part; a part can't be the ingredient it replaces, or appear twice in one substitution. |
 | `external/foodkeeper.json` | USDA FSIS FoodKeeper JSON export | Downloaded data (public domain / CC0); untrusted. See [Sources](#sources). |
 | `external/cnf/*.csv` | Canadian Nutrient File 2015 CSVs (`FOOD NAME`, `NUTRIENT NAME`, `NUTRIENT AMOUNT`), cp1252 | Downloaded data (Open Government Licence – Canada); untrusted. All 5,690 foods, trimmed to the nutrients the build uses with `tools/trim_cnf.py`. |
 
@@ -30,6 +32,8 @@ The hand-written files are UTF-8 CSVs with a header row. Row order doesn't matte
 - **Protein.** The main-protein category used for variety rotation (not nutrition). Set for meat, poultry, fish, shellfish, eggs, tofu and tempeh, legumes, and vegetables that can carry a dish (potatoes, squash, cauliflower, broccoli, mushrooms, eggplant, peas, corn, beans).
 - **Units.** Countable produce and products carry a `g` factor from a typical medium item (USDA sizes). Dry goods and spices carry an `ml` density (grams per millilitre) so cup and spoon amounts convert. Canned goods use Canadian can and carton sizes (796 ml tomatoes, 540 ml beans, 400 ml coconut milk, 900 ml broth).
 - **CNF links.** Each ingredient links the closest raw, as-purchased CNF food. Where the match is approximate (basmati linked to long-grain white rice), `note` says so. Ingredients with no reasonable match (spice blends, paneer, oat beverage) are unlinked, with the reason in `note`.
+
+- **Substitutions.** Hand-compiled from standard cookbook equivalents (there is no open dataset), using only catalog ingredients. Amounts use the Canadian metric cup (250 ml). Every amount must convert to its ingredient's base unit the way the app converts recipe amounts (a unit of the base unit's dimension, `each` or the each unit for counted ingredients, or a unit from `units.csv`, including volumes through an `ml` density), so the app can always work out how much of each part to use. Fresh herbs have no density, so their amounts are in grams with the usual spoon measure in `note`. Anything the substitution needs that isn't an ingredient (water) goes in `note`.
 
 ## Sources
 

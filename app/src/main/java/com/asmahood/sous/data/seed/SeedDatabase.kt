@@ -52,6 +52,40 @@ class SeedDatabase(private val seedFile: () -> File) {
         db.rawQuery("SELECT name FROM cuisine ORDER BY name", null).use { c -> c.map { it.getString(0) } }
     }
 
+    /**
+     * Every substitution with its parts, in `seed_key` order. Ingredients are
+     * given by `seed_key`, since the seed's ids are local to the file.
+     */
+    fun substitutions(): List<SeedSubstitution> = read { db ->
+        val parts = db.rawQuery(
+            "SELECT p.substitution_id, i.seed_key, p.amount, p.unit FROM substitution_part p " +
+                "JOIN ingredient i ON i.id = p.ingredient_id ORDER BY p.substitution_id, i.seed_key",
+            null,
+        ).use { c ->
+            c.map {
+                it.long("substitution_id") to
+                    SeedSubstitutionPart(it.string("seed_key"), it.double("amount"), it.string("unit"))
+            }
+        }.groupBy({ it.first }, { it.second })
+        db.rawQuery(
+            "SELECT s.*, i.seed_key AS ingredient_seed_key FROM substitution s " +
+                "JOIN ingredient i ON i.id = s.ingredient_id ORDER BY s.seed_key",
+            null,
+        ).use { c ->
+            c.map {
+                SeedSubstitution(
+                    seedKey = it.string("seed_key"),
+                    ingredientSeedKey = it.string("ingredient_seed_key"),
+                    originalAmount = it.double("original_amount"),
+                    originalUnit = it.string("original_unit"),
+                    twoWay = it.int("two_way") != 0,
+                    note = it.stringOrNull("note"),
+                    parts = parts[it.long("id")].orEmpty(),
+                )
+            }
+        }
+    }
+
     /** The whole Canadian Nutrient File food list, for linking custom ingredients. */
     fun cnfFoods(): List<CnfFood> = read { db ->
         db.rawQuery("SELECT * FROM cnf_food ORDER BY food_code", null).use { c ->
@@ -131,6 +165,22 @@ data class SeedIngredient(
 }
 
 data class SeedUnit(val unit: String, val factor: Double)
+
+/**
+ * A seeded substitution: [originalAmount] [originalUnit] of the ingredient
+ * with [ingredientSeedKey] can be replaced by [parts].
+ */
+data class SeedSubstitution(
+    val seedKey: String,
+    val ingredientSeedKey: String,
+    val originalAmount: Double,
+    val originalUnit: String,
+    val twoWay: Boolean,
+    val note: String?,
+    val parts: List<SeedSubstitutionPart>,
+)
+
+data class SeedSubstitutionPart(val ingredientSeedKey: String, val amount: Double, val unit: String)
 
 /** A Canadian Nutrient File food: nutrients per 100 g, `null` where CNF doesn't report one. */
 data class CnfFood(

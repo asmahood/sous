@@ -1,0 +1,58 @@
+seed_key,ingredient,amount,unit,two_way,note
+buttermilk-milk-vinegar,buttermilk,1,cup,,Stir the vinegar into the milk and let it stand 5 minutes
+buttermilk-yogurt-milk,buttermilk,1,cup,,
+buttermilk-kefir,buttermilk,1,cup,,
+sour-cream-greek-yogurt,sour-cream,1,cup,yes,
+mayonnaise-greek-yogurt,mayonnaise,1,cup,,In dips and dressings
+whipping-cream-milk-butter,whipping-cream,1,cup,,Melt the butter; for cooking and baking only (it won't whip)
+half-and-half-milk-cream,half-and-half,1,cup,,
+milk-evaporated-milk,milk,1,cup,,Mix with 1/2 cup water
+butter-margarine,butter,100,g,yes,Use block margarine for baking
+butter-unsalted-butter,butter,100,g,yes,Adjust the salt
+butter-ghee,butter,100,g,yes,For cooking and frying
+ricotta-cottage-cheese,ricotta,1,cup,yes,Blend or drain cottage cheese for a smoother texture
+mascarpone-cream-cheese,mascarpone,250,g,,Soften the cream cheese with a splash of whipping cream
+cake-flour-all-purpose-flour,cake-flour,1,cup,,Sift together
+bread-flour-all-purpose-flour,bread-flour,1,cup,,Bread will be a little less chewy
+brown-sugar-sugar-molasses,brown-sugar,1,cup,,Mix until evenly coloured
+cornstarch-flour,cornstarch,1,tbsp,,For thickening sauces and gravies
+honey-maple-syrup,honey,1,cup,yes,
+corn-syrup-sugar,corn-syrup,1,cup,,Dissolve the sugar in 1/4 cup hot water
+egg-flaxseed,egg,1,egg,,Mix with 3 tbsp water and let it thicken for 5 minutes; baking only
+baking-chocolate-cocoa-butter,baking-chocolate,1,oz,,For unsweetened chocolate
+breadcrumbs-panko,breadcrumbs,1,cup,yes,Panko is coarser and crunchier
+garlic-garlic-powder,garlic,1,clove,,
+onion-onion-powder,onion,1,onion,,Adds flavour but not texture
+shallot-onion,shallot,3,shallot,,
+red-onion-onion,red-onion,1,onion,yes,
+green-onion-chives,green-onion,1,stalk,yes,Chives are milder
+ginger-ground-ginger,ginger,6,g,,About 1 tbsp grated fresh ginger
+basil-dried-basil,basil,2.5,g,yes,About 1 tbsp chopped fresh basil
+parsley-dried-parsley,parsley,4,g,yes,About 1 tbsp chopped fresh parsley
+dill-dried-dill,dill,1,g,yes,About 1 tbsp chopped fresh dill
+thyme-dried-thyme,thyme,2.5,g,yes,About 1 tbsp fresh thyme leaves
+rosemary-dried-rosemary,rosemary,1.5,g,yes,About 1 tbsp chopped fresh rosemary
+italian-seasoning-dried-herbs,italian-seasoning,1,tsp,,
+allspice-cinnamon-nutmeg-cloves,allspice,1,tsp,,
+smoked-paprika-paprika,smoked-paprika,1,tsp,,Loses the smoky flavour
+red-pepper-flakes-cayenne,red-pepper-flakes,1/2,tsp,yes,
+salt-kosher-salt,salt,1,tsp,yes,Brands vary: Diamond Crystal needs about 2 tsp
+dijon-mustard-dry-mustard,dijon-mustard,1,tbsp,,Mix with 2 tsp water
+chicken-broth-vegetable-broth,chicken-broth,1,cup,yes,
+chicken-broth-bouillon,chicken-broth,1,cup,,Dissolve in 1 cup boiling water
+beef-broth-bouillon,beef-broth,1,cup,,Dissolve in 1 cup boiling water
+vegetable-broth-bouillon,vegetable-broth,1,cup,,Dissolve in 1 cup boiling water
+white-wine-chicken-broth,white-wine,1/2,cup,,In cooking; add a splash of white wine vinegar for acidity
+red-wine-beef-broth,red-wine,1/2,cup,,In cooking; add a splash of red wine vinegar for acidity
+tomato-sauce-tomato-paste,tomato-sauce,1,cup,,Mix with 1/2 cup water
+rice-vinegar-apple-cider-vinegar,rice-vinegar,1,tbsp,yes,
+red-wine-vinegar-white-wine-vinegar,red-wine-vinegar,1,tbsp,yes,
+vegetable-oil-canola-oil,vegetable-oil,1,cup,yes,
+lemon-lime,lemon,1,lemon,yes,For juice and zest
+pancetta-bacon,pancetta,100,g,yes,Bacon is smoked; pancetta isn't
+ground-beef-ground-turkey,ground-beef,450,g,yes,Turkey is leaner; add a little oil when browning
+spinach-kale,spinach,100,g,yes,In cooked dishes; kale needs longer to cook
+arugula-spinach,arugula,100,g,yes,Arugula is more peppery
+basmati-rice-jasmine-rice,basmati-rice,100,g,yes,
+spaghetti-linguine,spaghetti,100,g,yes,
+walnuts-pecans,walnuts,100,g,yes,
