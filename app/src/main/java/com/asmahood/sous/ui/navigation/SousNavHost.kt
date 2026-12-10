@@ -471,8 +471,20 @@ fun SousNavHost(
                 IngredientDetailScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
             // Opened by the digest notification and the Today digest card; debug builds also by deep link.
-            composable<Digest>(deepLinks = debugDeepLinks<Digest>(DIGEST_DEEP_LINK)) {
-                DigestScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            composable<Digest>(deepLinks = debugDeepLinks<Digest>(DIGEST_DEEP_LINK)) { entry ->
+                DigestScreen(
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                    onOpenRecipe = { id, mealId ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(RecipeDetail(id, mealId))
+                        }
+                    },
+                    onOpenRecipes = { ingredientId ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.openRecipesUsing(ingredientId)
+                        }
+                    },
+                )
             }
             composable<Settings>(deepLinks = debugDeepLinks<Settings>(SETTINGS_DEEP_LINK)) {
                 SettingsScreen(

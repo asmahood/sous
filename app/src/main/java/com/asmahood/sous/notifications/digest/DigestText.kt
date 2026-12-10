@@ -55,7 +55,7 @@ fun DigestLine.text(resources: Resources): String = when (this) {
 }
 
 /** "Chili", "Chili with rice", "Chili with rice and slaw", as the Tonight card names a meal. */
-private fun dishesText(resources: Resources, dishes: List<String>): String = when (dishes.size) {
+internal fun dishesText(resources: Resources, dishes: List<String>): String = when (dishes.size) {
     1 -> dishes.single()
     else -> {
         val sides = dishes.drop(1)
