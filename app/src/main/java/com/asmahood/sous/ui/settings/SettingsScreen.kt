@@ -88,6 +88,9 @@ internal data class SettingsActions(
     val onNotificationPromptDismiss: () -> Unit = {},
     /** The system notification settings for Sous. */
     val onOpenNotificationSettings: () -> Unit = {},
+    val onNudgeEnabledChange: (Boolean) -> Unit = {},
+    val onNudgeDayChange: (DayOfWeek) -> Unit = {},
+    val onNudgeTimeChange: (LocalTime) -> Unit = {},
 )
 
 /** Settings (#54 AC1), opened from Today's top bar. Changes save as they're made. */
@@ -144,13 +147,16 @@ fun SettingsScreen(
                 askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
             },
             onNotificationPromptDismiss = viewModel::onNotificationPromptDismiss,
+            onNudgeEnabledChange = viewModel::onNudgeEnabledChange,
+            onNudgeDayChange = viewModel::onNudgeDayChange,
+            onNudgeTimeChange = viewModel::onNudgeTimeChange,
             onOpenNotificationSettings = {
                 val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
                 try {
                     context.startActivity(intent)
                 } catch (e: ActivityNotFoundException) {
-                    // No settings app to open: the hint still says where the digest shows.
+                    // No settings app to open: the hints still say what notifications being off means.
                 }
             },
         ),
@@ -314,14 +320,18 @@ private fun WeekendDays(selected: Set<DayOfWeek>, onToggle: (DayOfWeek) -> Unit)
     }
 }
 
+/** Which notification picker is open, if any. */
+private enum class NotificationPick { DIGEST_TIME, NUDGE_DAY, NUDGE_TIME }
+
 /**
- * The daily digest (#52): on/off, its time and exact timing. While notifications are blocked the
- * digest shows on Today, and a link leads to the system settings that unblock them.
+ * The daily digest (#52): on/off, its time and exact timing; then the weekly nudge (#53): on/off,
+ * its day and time. While notifications are blocked the digest shows on Today and the nudge can't
+ * show, and a link leads to the system settings that unblock them.
  */
 @Composable
 private fun NotificationsSection(state: SettingsUiState.Loaded, actions: SettingsActions) {
     val settings = state.settings
-    var pickingTime by rememberSaveable { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf<NotificationPick?>(null) }
     SettingsSection(stringResource(R.string.settings_section_notifications)) {
         SwitchRow(
             label = stringResource(R.string.settings_digest),
@@ -329,7 +339,7 @@ private fun NotificationsSection(state: SettingsUiState.Loaded, actions: Setting
             onCheckedChange = actions.onDigestEnabledChange,
             supporting = stringResource(if (state.digestBlocked) R.string.settings_digest_blocked else R.string.settings_digest_hint),
         )
-        if (state.digestBlocked) {
+        if (state.digestBlocked || state.nudgeBlocked) {
             LinkRow(
                 label = stringResource(R.string.settings_notification_settings),
                 supporting = stringResource(R.string.settings_notification_settings_hint),
@@ -339,7 +349,7 @@ private fun NotificationsSection(state: SettingsUiState.Loaded, actions: Setting
         ValueRow(
             label = stringResource(R.string.settings_digest_time),
             value = formatTime(settings.digestTime),
-            onClick = { pickingTime = true },
+            onClick = { picking = NotificationPick.DIGEST_TIME },
             enabled = settings.digestEnabled,
         )
         SwitchRow(
@@ -351,32 +361,84 @@ private fun NotificationsSection(state: SettingsUiState.Loaded, actions: Setting
             ),
             enabled = settings.digestEnabled,
         )
+        SwitchRow(
+            label = stringResource(R.string.settings_nudge),
+            checked = settings.weeklyNudgeEnabled,
+            onCheckedChange = actions.onNudgeEnabledChange,
+            supporting = stringResource(if (state.nudgeBlocked) R.string.settings_nudge_blocked else R.string.settings_nudge_hint),
+        )
+        ValueRow(
+            label = stringResource(R.string.settings_nudge_day),
+            value = dayName(settings.weeklyNudgeDay),
+            onClick = { picking = NotificationPick.NUDGE_DAY },
+            enabled = settings.weeklyNudgeEnabled,
+        )
+        ValueRow(
+            label = stringResource(R.string.settings_nudge_time),
+            value = formatTime(settings.weeklyNudgeTime),
+            onClick = { picking = NotificationPick.NUDGE_TIME },
+            enabled = settings.weeklyNudgeEnabled,
+        )
     }
-    if (pickingTime) {
-        TimeDialog(
+    when (picking) {
+        NotificationPick.DIGEST_TIME -> TimeDialog(
             title = stringResource(R.string.settings_digest_time),
             initial = settings.digestTime,
-            onDismiss = { pickingTime = false },
+            onDismiss = { picking = null },
             onConfirm = {
-                pickingTime = false
+                picking = null
                 actions.onDigestTimeChange(it)
             },
         )
+        NotificationPick.NUDGE_DAY -> DayDialog(
+            title = stringResource(R.string.settings_nudge_day),
+            current = settings.weeklyNudgeDay,
+            onDismiss = { picking = null },
+            onChoose = {
+                picking = null
+                actions.onNudgeDayChange(it)
+            },
+        )
+        NotificationPick.NUDGE_TIME -> TimeDialog(
+            title = stringResource(R.string.settings_nudge_time),
+            initial = settings.weeklyNudgeTime,
+            onDismiss = { picking = null },
+            onConfirm = {
+                picking = null
+                actions.onNudgeTimeChange(it)
+            },
+        )
+        null -> Unit
     }
-    if (state.askingNotifications) {
-        NotificationPromptDialog(settings.digestTime, actions.onAllowNotifications, actions.onNotificationPromptDismiss)
+    when (state.askingFor) {
+        NotificationPrompt.DIGEST -> NotificationPromptDialog(
+            title = stringResource(R.string.digest_prompt_title),
+            body = stringResource(R.string.digest_prompt_body, formatTime(settings.digestTime)),
+            onAllow = actions.onAllowNotifications,
+            onNotNow = actions.onNotificationPromptDismiss,
+        )
+        NotificationPrompt.NUDGE -> NotificationPromptDialog(
+            title = stringResource(R.string.nudge_prompt_title),
+            body = stringResource(R.string.nudge_prompt_body, dayName(settings.weeklyNudgeDay), formatTime(settings.weeklyNudgeTime)),
+            onAllow = actions.onAllowNotifications,
+            onNotNow = actions.onNotificationPromptDismiss,
+        )
+        null -> Unit
     }
 }
 
 // ---- Dialogs ----
 
-/** Explains the digest before the system notification permission dialog, in Today's words (#52 AC7). */
+/**
+ * Explains the digest (in Today's words, #52 AC7) or the weekly nudge before the system
+ * notification permission dialog.
+ */
 @Composable
-private fun NotificationPromptDialog(time: LocalTime, onAllow: () -> Unit, onNotNow: () -> Unit) {
+private fun NotificationPromptDialog(title: String, body: String, onAllow: () -> Unit, onNotNow: () -> Unit) {
     AlertDialog(
         onDismissRequest = onNotNow,
-        title = { Text(stringResource(R.string.digest_prompt_title)) },
-        text = { Text(stringResource(R.string.digest_prompt_body, formatTime(time))) },
+        title = { Text(title) },
+        text = { Text(body) },
         confirmButton = { TextButton(onClick = onAllow) { Text(stringResource(R.string.digest_prompt_allow)) } },
         dismissButton = { TextButton(onClick = onNotNow) { Text(stringResource(R.string.digest_prompt_not_now)) } },
     )
@@ -402,6 +464,33 @@ private fun CookTimeDialog(title: String, current: Int?, onDismiss: () -> Unit, 
                     ) {
                         RadioButton(selected = minutes == current, onClick = null)
                         Text(cookTime(minutes), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/** Picks a day of the week, Monday first; choosing saves. Setup uses it for the weekly nudge too. */
+@Composable
+internal fun DayDialog(title: String, current: DayOfWeek, onDismiss: () -> Unit, onChoose: (DayOfWeek) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+                DayOfWeek.entries.forEach { day ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .selectable(selected = day == current, role = Role.RadioButton, onClick = { onChoose(day) }),
+                    ) {
+                        RadioButton(selected = day == current, onClick = null)
+                        Text(dayName(day), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))
                     }
                 }
             }
@@ -439,6 +528,10 @@ private fun days(count: Int): String = pluralStringResource(R.plurals.settings_d
 @Composable
 private fun cookTime(minutes: Int?): String =
     if (minutes == null) stringResource(R.string.settings_no_limit) else stringResource(R.string.settings_minutes, minutes)
+
+/** [day]'s full name in the app's language: Sunday. */
+@Composable
+internal fun dayName(day: DayOfWeek): String = day.getDisplayName(TextStyle.FULL, LocalConfiguration.current.locales[0])
 
 /** [time] as the phone shows times: 18:00 with the 24-hour clock on, else 6:00 PM. */
 @Composable

@@ -4,6 +4,7 @@ import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.notifications.digest.DigestScheduler
 import com.asmahood.sous.notifications.digest.FakeDigestNotifications
 import com.asmahood.sous.notifications.digest.FakeDigestStateStore
+import com.asmahood.sous.notifications.nudge.FakeNudgeNotifications
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.DayOfWeek
@@ -28,7 +29,8 @@ class SettingsViewModelTest {
     private val notifications = FakeDigestNotifications(allowed = true)
     private val scheduler = ExactScheduler()
     private val digestState = FakeDigestStateStore()
-    private val viewModel by lazy { SettingsViewModel(repository, notifications, scheduler, digestState) }
+    private val nudgeNotifications = FakeNudgeNotifications(allowed = true)
+    private val viewModel by lazy { SettingsViewModel(repository, notifications, scheduler, digestState, nudgeNotifications) }
 
     private val saved get() = repository.settings.value
     private val loaded get() = viewModel.uiState.value as SettingsUiState.Loaded
@@ -264,5 +266,98 @@ class SettingsViewModelTest {
         viewModel.onExactPermissionResult()
         viewModel.onResume()
         assertEquals(0, scheduler.reschedules)
+    }
+
+    // ---- Weekly nudge ----
+
+    @Test
+    fun `the nudge is off by default, on Sunday at 10`() = runWithState {
+        assertFalse(shown.weeklyNudgeEnabled)
+        assertEquals(DayOfWeek.SUNDAY, shown.weeklyNudgeDay)
+        assertEquals(LocalTime.of(10, 0), shown.weeklyNudgeTime)
+        assertFalse(loaded.nudgeBlocked)
+    }
+
+    @Test
+    fun `turning the nudge on with notifications allowed saves it without asking`() = runWithState {
+        viewModel.onNudgeEnabledChange(true)
+        assertTrue(saved.weeklyNudgeEnabled)
+        assertFalse(loaded.askingNotifications)
+        assertFalse(loaded.nudgeBlocked)
+    }
+
+    @Test
+    fun `turning the nudge off saves it`() = runWithState {
+        repository.settings.update { it.copy(weeklyNudgeEnabled = true) }
+        viewModel.onNudgeEnabledChange(false)
+        assertFalse(saved.weeklyNudgeEnabled)
+        assertFalse(loaded.askingNotifications)
+    }
+
+    @Test
+    fun `turning the nudge on when it can't notify saves it and asks about the nudge`() = runWithState {
+        nudgeNotifications.allowed = false
+        viewModel.onNudgeEnabledChange(true)
+        assertTrue(saved.weeklyNudgeEnabled)
+        assertEquals(NotificationPrompt.NUDGE, loaded.askingFor)
+        assertTrue(loaded.nudgeBlocked)
+        // The digest can still post, so it isn't blocked.
+        assertFalse(loaded.digestBlocked)
+    }
+
+    @Test
+    fun `the digest's prompt asks about the digest`() = runWithState {
+        notifications.allowed = false
+        viewModel.onDigestEnabledChange(true)
+        assertEquals(NotificationPrompt.DIGEST, loaded.askingFor)
+    }
+
+    @Test
+    fun `a grant after the nudge's prompt unblocks the nudge and answers the prompt`() = runWithState {
+        nudgeNotifications.allowed = false
+        viewModel.onNudgeEnabledChange(true)
+        viewModel.onNotificationPromptAllow()
+        assertFalse(loaded.askingNotifications)
+
+        nudgeNotifications.allowed = true
+        viewModel.onNotificationPermissionResult()
+        assertFalse(loaded.nudgeBlocked)
+        assertTrue(saved.weeklyNudgeEnabled)
+        assertTrue(digestState.state.value.promptAnswered)
+    }
+
+    @Test
+    fun `Not now keeps the nudge on, blocked`() = runWithState {
+        nudgeNotifications.allowed = false
+        viewModel.onNudgeEnabledChange(true)
+        viewModel.onNotificationPromptDismiss()
+        assertTrue(saved.weeklyNudgeEnabled)
+        assertTrue(loaded.nudgeBlocked)
+        assertFalse(loaded.askingNotifications)
+        assertTrue(digestState.state.value.promptAnswered)
+    }
+
+    @Test
+    fun `a nudge that's off isn't blocked`() = runWithState {
+        nudgeNotifications.allowed = false
+        viewModel.onResume()
+        assertFalse(loaded.nudgeBlocked)
+    }
+
+    @Test
+    fun `nudge day and time save`() = runWithState {
+        viewModel.onNudgeDayChange(DayOfWeek.SATURDAY)
+        viewModel.onNudgeTimeChange(LocalTime.of(9, 30))
+        assertEquals(DayOfWeek.SATURDAY, saved.weeklyNudgeDay)
+        assertEquals(LocalTime.of(9, 30), saved.weeklyNudgeTime)
+        assertEquals(saved, shown)
+    }
+
+    @Test
+    fun `resuming re-reads whether the nudge can notify`() = runWithState {
+        assertTrue(loaded.notifications.nudgeCanPost)
+        nudgeNotifications.allowed = false
+        viewModel.onResume()
+        assertFalse(loaded.notifications.nudgeCanPost)
     }
 }

@@ -6,8 +6,10 @@ import com.asmahood.sous.data.setup.FakeSetupRepository
 import com.asmahood.sous.notifications.digest.DigestState
 import com.asmahood.sous.notifications.digest.FakeDigestNotifications
 import com.asmahood.sous.notifications.digest.FakeDigestStateStore
+import com.asmahood.sous.notifications.nudge.FakeNudgeNotifications
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
+import java.time.DayOfWeek
 import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -48,11 +50,28 @@ class SetupViewModelTest {
             written += "digestTime"
             base.settings.update { it.copy(digestTime = time) }
         }
+
+        override suspend fun setWeeklyNudgeEnabled(enabled: Boolean) {
+            written += "nudgeEnabled"
+            base.setWeeklyNudgeEnabled(enabled)
+        }
+
+        override suspend fun setWeeklyNudgeDay(day: DayOfWeek) {
+            written += "nudgeDay"
+            base.setWeeklyNudgeDay(day)
+        }
+
+        override suspend fun setWeeklyNudgeTime(time: LocalTime) {
+            written += "nudgeTime"
+            base.setWeeklyNudgeTime(time)
+        }
     }
     private val digestState = FakeDigestStateStore()
     private val notifications = FakeDigestNotifications(allowed = false)
 
-    private fun viewModel() = SetupViewModel(setup, settings, digestState, notifications)
+    private val nudgeNotifications = FakeNudgeNotifications(allowed = false)
+
+    private fun viewModel() = SetupViewModel(setup, settings, digestState, notifications, nudgeNotifications)
 
     private fun saved(): Settings = base.settings.value
 
@@ -291,5 +310,129 @@ class SetupViewModelTest {
 
         assertTrue(setup.completed)
         assertTrue(vm.state.value.isSkipped)
+    }
+
+    // ---- Weekly nudge (#53 AC4) ----
+
+    @Test
+    fun `the nudge is offered off, on Sunday at 10`() {
+        val state = onDigestStep().state.value
+
+        assertFalse(state.nudgeEnabled)
+        assertEquals(DayOfWeek.SUNDAY, state.nudgeDay)
+        assertEquals(LocalTime.of(10, 0), state.nudgeTime)
+    }
+
+    @Test
+    fun `starts from a nudge already saved`() {
+        base.settings.value = Settings(weeklyNudgeEnabled = true, weeklyNudgeDay = DayOfWeek.FRIDAY, weeklyNudgeTime = LocalTime.of(8, 0))
+
+        val state = viewModel().state.value
+
+        assertTrue(state.nudgeEnabled)
+        assertEquals(DayOfWeek.FRIDAY, state.nudgeDay)
+        assertEquals(LocalTime.of(8, 0), state.nudgeTime)
+    }
+
+    @Test
+    fun `turning the nudge on saves it with its day and time on next`() {
+        notifications.allowed = true
+        nudgeNotifications.allowed = true
+        val vm = onDigestStep()
+
+        vm.setNudgeEnabled(true)
+        vm.setNudgeDay(DayOfWeek.SATURDAY)
+        vm.setNudgeTime(LocalTime.of(9, 0))
+        vm.next()
+
+        assertEquals(SetupStep.KITCHEN, vm.state.value.step)
+        assertTrue(saved().weeklyNudgeEnabled)
+        assertEquals(DayOfWeek.SATURDAY, saved().weeklyNudgeDay)
+        assertEquals(LocalTime.of(9, 0), saved().weeklyNudgeTime)
+        assertEquals(listOf("nudgeEnabled", "nudgeDay", "nudgeTime"), written)
+    }
+
+    @Test
+    fun `leaving the nudge off writes nothing for it`() {
+        notifications.allowed = true
+        val vm = onDigestStep()
+
+        vm.next()
+
+        assertEquals(SetupStep.KITCHEN, vm.state.value.step)
+        assertFalse(saved().weeklyNudgeEnabled)
+        assertEquals(emptyList<String>(), written)
+    }
+
+    @Test
+    fun `with only the nudge on, next asks for notifications`() {
+        val vm = onDigestStep()
+        vm.setDigestEnabled(false)
+        vm.setNudgeEnabled(true)
+
+        vm.next()
+
+        assertEquals(1, asksSeen)
+        assertEquals(SetupStep.DIGEST, vm.state.value.step)
+    }
+
+    @Test
+    fun `with the digest able to notify but not the nudge, next still asks`() {
+        notifications.allowed = true
+        val vm = onDigestStep()
+        vm.setNudgeEnabled(true)
+
+        vm.next()
+
+        assertEquals(1, asksSeen)
+    }
+
+    @Test
+    fun `with both on, one prompt covers both and a grant moves on`() = runTest {
+        val vm = onDigestStep()
+        vm.setNudgeEnabled(true)
+        vm.next()
+        vm.next()
+        assertEquals(1, asksSeen)
+
+        notifications.allowed = true
+        nudgeNotifications.allowed = true
+        vm.onNotificationsAnswered(granted = true)
+
+        assertEquals(SetupStep.KITCHEN, vm.state.value.step)
+        assertTrue(saved().digestEnabled)
+        assertTrue(saved().weeklyNudgeEnabled)
+        assertTrue(digestState.state.first().promptAnswered)
+    }
+
+    @Test
+    fun `declining with only the nudge on explains it and the next tap moves on with it on`() {
+        val vm = onDigestStep()
+        vm.setDigestEnabled(false)
+        vm.setNudgeEnabled(true)
+        vm.next()
+
+        vm.onNotificationsAnswered(granted = false)
+
+        assertTrue(vm.state.value.notificationsDeclined)
+        assertEquals(SetupStep.DIGEST, vm.state.value.step)
+        vm.next()
+        assertEquals(SetupStep.KITCHEN, vm.state.value.step)
+        assertTrue(saved().weeklyNudgeEnabled)
+        assertEquals(1, asksSeen)
+    }
+
+    @Test
+    fun `skip on the digest step keeps the nudge edits`() {
+        val vm = onDigestStep()
+        vm.setNudgeEnabled(true)
+        vm.setNudgeDay(DayOfWeek.MONDAY)
+
+        vm.skip()
+
+        assertEquals(0, asksSeen)
+        assertTrue(setup.completed)
+        assertTrue(saved().weeklyNudgeEnabled)
+        assertEquals(DayOfWeek.MONDAY, saved().weeklyNudgeDay)
     }
 }

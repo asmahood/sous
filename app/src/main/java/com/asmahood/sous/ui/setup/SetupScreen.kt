@@ -63,14 +63,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
+import com.asmahood.sous.ui.settings.DayDialog
 import com.asmahood.sous.ui.settings.StepperRow
+import com.asmahood.sous.ui.settings.dayName
 import com.asmahood.sous.ui.theme.SousTheme
+import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /**
  * First-launch setup (#54 AC2, #19 AC5), shown until setup is completed or skipped: dinner
- * portions, the daily digest, then stocking the kitchen with bulk add ([onSetUp]). Skipping at
+ * portions, the daily digest and weekly nudge, then stocking the kitchen with bulk add ([onSetUp]). Skipping at
  * any step calls [onSkipped] once it's saved.
  */
 @Composable
@@ -102,6 +105,9 @@ fun SetupScreen(
             onStepPortions = viewModel::stepPortions,
             onDigestEnabledChange = viewModel::setDigestEnabled,
             onDigestTimeChange = viewModel::setDigestTime,
+            onNudgeEnabledChange = viewModel::setNudgeEnabled,
+            onNudgeDayChange = viewModel::setNudgeDay,
+            onNudgeTimeChange = viewModel::setNudgeTime,
             onNext = viewModel::next,
             onSetUp = onSetUp,
             onSkip = viewModel::skip,
@@ -115,6 +121,9 @@ internal data class SetupActions(
     val onStepPortions: (Int) -> Unit = {},
     val onDigestEnabledChange: (Boolean) -> Unit = {},
     val onDigestTimeChange: (LocalTime) -> Unit = {},
+    val onNudgeEnabledChange: (Boolean) -> Unit = {},
+    val onNudgeDayChange: (DayOfWeek) -> Unit = {},
+    val onNudgeTimeChange: (LocalTime) -> Unit = {},
     val onNext: () -> Unit = {},
     /** Stock the kitchen with bulk add. */
     val onSetUp: () -> Unit = {},
@@ -185,9 +194,13 @@ private fun ColumnScope.PortionsStep(state: SetupUiState, actions: SetupActions)
     )
 }
 
+/** Which picker the digest step has open, if any. */
+private enum class DigestStepPick { DIGEST_TIME, NUDGE_DAY, NUDGE_TIME }
+
+/** The daily digest, and the weekly nudge offered off (#53 AC4); one permission prompt covers both. */
 @Composable
 private fun ColumnScope.DigestStep(state: SetupUiState, actions: SetupActions) {
-    var choosingTime by rememberSaveable { mutableStateOf(false) }
+    var choosing by rememberSaveable { mutableStateOf<DigestStepPick?>(null) }
     StepHeader(R.drawable.ic_notification, R.string.setup_digest_title, R.string.setup_digest_body)
     Spacer(Modifier.height(16.dp))
     val transparent = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -207,26 +220,79 @@ private fun ColumnScope.DigestStep(state: SetupUiState, actions: SetupActions) {
             headlineContent = { Text(stringResource(R.string.setup_digest_time)) },
             supportingContent = { Text(formatTime(state.digestTime)) },
             colors = transparent,
-            modifier = Modifier.clickable(enabled = state.canAct, role = Role.Button) { choosingTime = true },
+            modifier = Modifier.clickable(enabled = state.canAct, role = Role.Button) { choosing = DigestStepPick.DIGEST_TIME },
         )
     }
-    if (state.notificationsDeclined && state.digestEnabled) {
+    Spacer(Modifier.height(8.dp))
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.setup_nudge_switch)) },
+        supportingContent = { Text(stringResource(R.string.setup_nudge_hint)) },
+        trailingContent = { Switch(checked = state.nudgeEnabled, onCheckedChange = null) },
+        colors = transparent,
+        modifier = Modifier.toggleable(
+            value = state.nudgeEnabled,
+            enabled = state.canAct,
+            role = Role.Switch,
+            onValueChange = actions.onNudgeEnabledChange,
+        ),
+    )
+    if (state.nudgeEnabled) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.setup_nudge_day)) },
+            supportingContent = { Text(dayName(state.nudgeDay)) },
+            colors = transparent,
+            modifier = Modifier.clickable(enabled = state.canAct, role = Role.Button) { choosing = DigestStepPick.NUDGE_DAY },
+        )
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.setup_digest_time)) },
+            supportingContent = { Text(formatTime(state.nudgeTime)) },
+            colors = transparent,
+            modifier = Modifier.clickable(enabled = state.canAct, role = Role.Button) { choosing = DigestStepPick.NUDGE_TIME },
+        )
+    }
+    val declined = when {
+        !state.notificationsDeclined -> null
+        state.digestEnabled -> R.string.setup_digest_declined
+        state.nudgeEnabled -> R.string.setup_nudge_declined
+        else -> null
+    }
+    if (declined != null) {
         Text(
-            text = stringResource(R.string.setup_digest_declined),
+            text = stringResource(declined),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }
-    if (choosingTime) {
-        TimeDialog(
+    when (choosing) {
+        DigestStepPick.DIGEST_TIME -> TimeDialog(
+            title = stringResource(R.string.setup_digest_time_title),
             initial = state.digestTime,
-            onDismiss = { choosingTime = false },
+            onDismiss = { choosing = null },
             onConfirm = {
-                choosingTime = false
+                choosing = null
                 actions.onDigestTimeChange(it)
             },
         )
+        DigestStepPick.NUDGE_DAY -> DayDialog(
+            title = stringResource(R.string.setup_nudge_day),
+            current = state.nudgeDay,
+            onDismiss = { choosing = null },
+            onChoose = {
+                choosing = null
+                actions.onNudgeDayChange(it)
+            },
+        )
+        DigestStepPick.NUDGE_TIME -> TimeDialog(
+            title = stringResource(R.string.setup_nudge_time_title),
+            initial = state.nudgeTime,
+            onDismiss = { choosing = null },
+            onConfirm = {
+                choosing = null
+                actions.onNudgeTimeChange(it)
+            },
+        )
+        null -> Unit
     }
 }
 
@@ -276,7 +342,7 @@ private fun Hint(@StringRes text: Int) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(initial: LocalTime, onDismiss: () -> Unit, onConfirm: (LocalTime) -> Unit) {
+private fun TimeDialog(title: String, initial: LocalTime, onDismiss: () -> Unit, onConfirm: (LocalTime) -> Unit) {
     val state = rememberTimePickerState(
         initialHour = initial.hour,
         initialMinute = initial.minute,
@@ -284,7 +350,7 @@ private fun TimeDialog(initial: LocalTime, onDismiss: () -> Unit, onConfirm: (Lo
     )
     TimePickerDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.setup_digest_time_title)) },
+        title = { Text(title) },
         confirmButton = {
             TextButton(onClick = { onConfirm(LocalTime.of(state.hour, state.minute)) }) { Text(stringResource(R.string.action_ok)) }
         },
@@ -307,6 +373,14 @@ private fun formatTime(time: LocalTime): String {
 private fun SetupScreenPreview() {
     SousTheme {
         SetupScreen(SetupUiState(isLoading = false), SetupActions())
+    }
+}
+
+@Preview(name = "Digest and nudge on", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SetupNudgePreview() {
+    SousTheme {
+        SetupScreen(SetupUiState(step = SetupStep.DIGEST, isLoading = false, nudgeEnabled = true), SetupActions())
     }
 }
 

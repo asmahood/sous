@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Mark a main or side as rubbed or marinated, and give a marinade how long it needs: at least so many hours, and optionally no more than so many.
+- An optional weekly "Plan your week" reminder, off by default. Turn it on during setup or in Settings › Notifications and pick its day and time (Sunday at 10 am unless you change it). It's skipped when the next 7 days are already planned, goes away once they are, and tapping it opens Plan my week.
 
 ## [1.0.0] - 2026-12-10
 
