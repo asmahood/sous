@@ -202,6 +202,21 @@ class MatcherSeasoningTest {
     }
 
     @Test
+    fun `a made-ahead marinade still has to fit before dinner`() {
+        lateinit var kebabs: Recipe
+        lateinit var marinade: Recipe
+        // 16:00 now, dinner at 18:00.
+        val k = kitchen {
+            kebabs = recipe("Kebabs")
+            marinade = recipe("Yogurt marinade", type = RecipeType.MARINADE, marinateMinHours = 4.0)
+            prepared(marinade, location = Location.FRIDGE)
+        }
+        val m = match(k, kebabs, marinade)
+        m.madeAhead.shouldNotBeNull()
+        m.caveats shouldBe listOf(TonightCaveat.MarinadeWontFit(marinateMinHours = 4.0, hoursUntilDinner = 2.0))
+    }
+
+    @Test
     fun `an expired, empty or other recipe's batch doesn't stand in`() {
         lateinit var chicken: Recipe
         lateinit var rub: Recipe

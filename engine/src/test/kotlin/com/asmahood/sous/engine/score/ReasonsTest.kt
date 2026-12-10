@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.score.Reason.Drawback
@@ -25,9 +26,10 @@ class ReasonsTest {
     private val today = FIXTURE_TODAY
 
     /** Recipe [recipeId] of [k], matched for the dinner slot's portions on [date] and scored, with its reasons. */
-    private fun reasons(k: KitchenSnapshot, recipeId: Long = 1, date: LocalDate = today): Reasons {
+    private fun reasons(k: KitchenSnapshot, recipeId: Long = 1, date: LocalDate = today, seasoningId: Long? = null): Reasons {
         val simulation = PlanSimulator.simulate(k)
-        val match = Matcher.match(k, simulation, recipeId, portions = k.portionsFor(date, MealType.DINNER))!!
+        val portions = k.portionsFor(date, MealType.DINNER)
+        val match = Matcher.match(k, simulation, recipeId, portions, seasoningId = seasoningId)!!
         val score = Scorer.score(match, k, simulation, date, MealType.DINNER)
         return Reasons.of(ScoredRecipe(match, score), k, date)
     }
@@ -145,9 +147,12 @@ class ReasonsTest {
 
         @Test
         fun `marinade won't fit tonight only`() {
-            val k = kitchen { recipe("Jerk chicken", seasoning = Seasoning.MARINATED, marinateMinHours = 4.0) }
-            reasons(k).drawbacks shouldBe listOf(Drawback.MarinadeWontFit(-30.0))
-            reasons(k, date = today.plusDays(1)).drawbacks.shouldBeEmpty()
+            val k = kitchen {
+                recipe("Jerk chicken", seasoning = Seasoning.MARINATED)
+                recipe("Jerk marinade", type = RecipeType.MARINADE, marinateMinHours = 4.0)
+            }
+            reasons(k, seasoningId = 2).drawbacks shouldBe listOf(Drawback.MarinadeWontFit(-30.0))
+            reasons(k, date = today.plusDays(1), seasoningId = 2).drawbacks.shouldBeEmpty()
         }
 
         @Test

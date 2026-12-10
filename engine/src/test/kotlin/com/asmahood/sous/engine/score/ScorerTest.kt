@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.PlanSimulator
@@ -28,16 +29,20 @@ class ScorerTest {
     /** Monday 2026-12-07 is today; this is the Saturday after, a weekend day with no cook-time limit. */
     private val saturday = today.plusDays(5)
 
-    /** Recipe [recipeId] of [k] at its own 4 servings, scored for the [mealType] slot on [date]. */
+    /**
+     * Recipe [recipeId] of [k] at its own 4 servings, with rub or marinade [seasoningId] if set,
+     * scored for the [mealType] slot on [date].
+     */
     private fun score(
         k: KitchenSnapshot,
         recipeId: Long = 1,
         date: LocalDate = today,
         mealType: MealType = MealType.DINNER,
         weights: ScoringWeights = ScoringWeights.DEFAULT,
+        seasoningId: Long? = null,
     ): Score {
         val simulation = PlanSimulator.simulate(k)
-        val match: RecipeMatch = Matcher.match(k, simulation, recipeId, portions = 4)!!
+        val match: RecipeMatch = Matcher.match(k, simulation, recipeId, portions = 4, seasoningId = seasoningId)!!
         return Scorer.score(match, k, simulation, date, mealType, weights)
     }
 
@@ -609,7 +614,8 @@ class ScorerTest {
         }
 
         private val marinated = kitchen {
-            recipe("Jerk chicken", seasoning = Seasoning.MARINATED, marinateMinHours = 4.0)
+            recipe("Jerk chicken", seasoning = Seasoning.MARINATED)
+            recipe("Jerk marinade", type = RecipeType.MARINADE, marinateMinHours = 4.0)
         }
 
         @Test
@@ -624,12 +630,12 @@ class ScorerTest {
 
         @Test
         fun `a marinade that won't fit tonight costs 30`() {
-            score(marinated).points(ScoreFactor.MARINADE) shouldBe -30.0
+            score(marinated, seasoningId = 2).points(ScoreFactor.MARINADE) shouldBe -30.0
         }
 
         @Test
         fun `a marinade doesn't count for a later day`() {
-            score(marinated, date = today.plusDays(1)).points(ScoreFactor.MARINADE) shouldBe 0.0
+            score(marinated, date = today.plusDays(1), seasoningId = 2).points(ScoreFactor.MARINADE) shouldBe 0.0
         }
     }
 

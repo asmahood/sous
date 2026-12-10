@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.FIXTURE_TODAY
+import com.asmahood.sous.engine.snapshot.KitchenBuilder
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.emptyKitchen
 import com.asmahood.sous.engine.snapshot.kitchen
@@ -441,5 +442,111 @@ class DigestBuilderTest {
         d.useSoonCount shouldBe 1
         d.thaw.size shouldBe 1
         DigestBuilder.build(k) shouldBe d
+    }
+
+    // ---- Marinades (#15 AC4) ----
+
+    // Now is Monday 16:00, dinner at 18:00: the next digest is Tuesday 16:00.
+
+    private fun KitchenBuilder.marinade(name: String = "Yogurt marinade", minHours: Double? = 4.0, maxHours: Double? = null) =
+        recipe(name, type = RecipeType.MARINADE, marinateMinHours = minHours, marinateMaxHours = maxHours)
+
+    @Test
+    fun `a marinade for tomorrow's dinner that starts before the next digest is listed`() {
+        val k = kitchen {
+            planned(recipe("Kebabs"), on = tomorrow, seasonings = listOf(marinade(minHours = 4.0, maxHours = 24.0)))
+        }
+        val d = digest(k)
+        d.tonight.shouldBeNull()
+        val m = d.marinades.single()
+        m.forMeal.date shouldBe tomorrow
+        m.forMeal.mealType shouldBe MealType.DINNER
+        m.forMeal.mealId shouldBe 1L
+        m.forMeal.dishes.map { it.recipeName to it.role } shouldBe
+            listOf("Kebabs" to DishRole.MAIN, "Yogurt marinade" to DishRole.SEASONING)
+        m.recipeId shouldBe 2L
+        m.name shouldBe "Yogurt marinade"
+        m.startAt shouldBe tomorrow.atTime(14, 0)
+        m.marinateMinHours shouldBe 4.0
+        m.marinateMaxHours shouldBe 24.0
+        m.late shouldBe false
+    }
+
+    @Test
+    fun `a lunch marinade counts back from noon`() {
+        val k = kitchen {
+            planned(recipe("Kebabs"), on = tomorrow, mealType = MealType.LUNCH, seasonings = listOf(marinade(minHours = 8.0)))
+        }
+        digest(k).marinades.single().startAt shouldBe tomorrow.atTime(4, 0)
+    }
+
+    @Test
+    fun `a marinade that can start after the next digest waits for it`() {
+        val k = kitchen {
+            planned(recipe("Kebabs"), on = tomorrow, seasonings = listOf(marinade(minHours = 1.0)))
+            planned(recipe("Jerk chicken"), on = tomorrow.plusDays(1), seasonings = listOf(marinade("Jerk", minHours = 24.0)))
+        }
+        DigestBuilder.build(k).shouldBeNull()
+    }
+
+    @Test
+    fun `a start right at the next digest waits for it`() {
+        val k = kitchen { planned(recipe("Kebabs"), on = tomorrow, seasonings = listOf(marinade(minHours = 2.0))) }
+        DigestBuilder.build(k).shouldBeNull()
+        val earlier = kitchen { planned(recipe("Kebabs"), on = tomorrow, seasonings = listOf(marinade(minHours = 2.05))) }
+        digest(earlier).marinades.single().startAt shouldBe tomorrow.atTime(15, 57)
+    }
+
+    @Test
+    fun `tonight's marinade is listed with tonight's dinner, late once its start has passed`() {
+        val k = kitchen {
+            planned(recipe("Kebabs"), on = today, seasonings = listOf(marinade(minHours = 1.0)))
+        }
+        val d = digest(k)
+        d.tonight.shouldNotBeNull().mealId shouldBe 1L
+        d.marinades.single().run {
+            startAt shouldBe today.atTime(17, 0)
+            late shouldBe false
+        }
+        val tooLate = kitchen {
+            planned(recipe("Kebabs"), on = today, seasonings = listOf(marinade(minHours = 4.0)))
+        }
+        digest(tooLate).marinades.single().run {
+            startAt shouldBe today.atTime(14, 0)
+            late shouldBe true
+        }
+    }
+
+    @Test
+    fun `a meal already past, cooked or without a marinade has no reminder`() {
+        val k = kitchen {
+            val yogurt = marinade()
+            val kebabs = recipe("Kebabs")
+            planned(kebabs, on = today, mealType = MealType.LUNCH, seasonings = listOf(yogurt))
+            planned(kebabs, on = tomorrow, seasonings = listOf(recipe("Smoky rub", type = RecipeType.SPICE_RUB, marinateMinHours = 4.0)))
+            planned(kebabs, on = tomorrow, mealType = MealType.LUNCH, seasonings = listOf(marinade("Quick", minHours = null)))
+        }
+        DigestBuilder.build(k).shouldBeNull()
+    }
+
+    @Test
+    fun `a marinade since deleted has no reminder`() {
+        val k = kitchen { planned(recipe("Kebabs"), on = tomorrow, seasonings = listOf(marinade())) }
+        DigestBuilder.build(k.copy(recipes = k.recipes.filter { it.id != 2L })).shouldBeNull()
+    }
+
+    @Test
+    fun `marinades are ordered by start, then meal`() {
+        val k = kitchen {
+            val kebabs = recipe("Kebabs")
+            planned(kebabs, on = tomorrow, seasonings = listOf(marinade("Long", minHours = 20.0)))
+            planned(kebabs, on = tomorrow, mealType = MealType.LUNCH, seasonings = listOf(marinade("Lunch", minHours = 6.0)))
+            planned(kebabs, on = today, seasonings = listOf(marinade("Tonight", minHours = 1.0)))
+        }
+        digest(k).marinades.map { it.name to it.startAt } shouldBe listOf(
+            "Tonight" to today.atTime(17, 0),
+            "Long" to today.atTime(22, 0),
+            "Lunch" to tomorrow.atTime(6, 0),
+        )
     }
 }
