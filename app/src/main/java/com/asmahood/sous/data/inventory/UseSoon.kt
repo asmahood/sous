@@ -48,6 +48,8 @@ data class UseSoonItem(
     val useByUserSet: Boolean,
     /** When it was opened; null while unopened. */
     val openedAt: Instant?,
+    /** Whether it came out of the freezer, and may go back in. */
+    val refreeze: Refreeze = Refreeze.OK,
 )
 
 /** How much of a [UseSoonItem] there is. */

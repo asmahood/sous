@@ -87,11 +87,12 @@ class DigestViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<DigestUiState> =
-        combine(kitchenState.state, busy, justMoved, picker) { kitchen, isBusy, moved, request ->
+        combine(kitchenState.state, busy, justMoved, picker, inventory.observeRefreeze()) { kitchen, isBusy, moved, request, refreeze ->
             if (kitchen == null) return@combine DigestUiState.Loading
             val hidden = if (moved.state === kitchen) moved.itemIds else emptySet()
             val loaded = kitchen.toDigestState()
             val useSoon = loaded.useSoon.filterNot { it.itemId in hidden }
+                .map { row -> refreeze[row.itemId]?.let { row.copy(refreeze = it) } ?: row }
             val thaw = loaded.thaw.filterNot { it.itemId in hidden }
             // A picker for an item no longer listed (moved or used elsewhere) goes with it.
             val listed = useSoon.map { it.itemId } + thaw.map { it.itemId }

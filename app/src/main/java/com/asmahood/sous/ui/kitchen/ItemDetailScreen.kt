@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.data.inventory.Refreeze
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
@@ -369,6 +370,7 @@ private fun ItemDetailContent(
             DetailRow(stringResource(R.string.item_detail_added), item.addedOn.format(mediumDate))
             item.openedOn?.let { DetailRow(stringResource(R.string.item_detail_opened), it.format(mediumDate)) }
             item.frozenOn?.let { DetailRow(stringResource(R.string.item_detail_frozen), it.format(mediumDate)) }
+            item.thawedOn?.let { DetailRow(stringResource(R.string.item_detail_thawed), it.format(mediumDate)) }
             if (item.reserved.isNotEmpty()) ReservedRow(item.reserved)
         }
 
@@ -689,13 +691,20 @@ private fun MoveEntryDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Location.entries.filter { it != item.location }.forEach { location ->
+                    item.moveTargets.forEach { location ->
                         FilterChip(
                             selected = dialog.to == location,
                             onClick = { callbacks.onMoveLocationChange(location) },
                             label = { Text(locationLabel(location)) },
                         )
                     }
+                }
+                if (dialog.to == Location.FREEZER && item.refreeze == Refreeze.THAWED_EARLIER) {
+                    Text(
+                        text = stringResource(R.string.thawed_earlier),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (options is AdjustOptions.AtLevel) {
                     Text(stringResource(R.string.item_detail_move_level_hint))

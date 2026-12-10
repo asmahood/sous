@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.usesoon
 
+import com.asmahood.sous.data.inventory.Refreeze
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.ui.kitchen.AdjustDone
@@ -52,9 +53,11 @@ data class UseSoonRow(
     val ingredientId: Long? = null,
     /** A leftover's portions left, for Eat 1; null for ingredient items. */
     val portionsLeft: Double? = null,
+    /** Whether it came out of the freezer, and may go back in (#216). */
+    val refreeze: Refreeze = Refreeze.OK,
 ) {
-    /** Move to freezer is offered unless it is already there. */
-    val canFreeze: Boolean get() = location != Location.FREEZER
+    /** Move to freezer is offered unless it is already there, or is thawed raw meat, poultry or seafood. */
+    val canFreeze: Boolean get() = location != Location.FREEZER && refreeze != Refreeze.NOT_ADVISED
 
     /** Whether [portions] reads as one portion. */
     val singlePortion: Boolean get() = portions == "1"

@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.kitchen
 
+import com.asmahood.sous.data.inventory.Refreeze
 import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
@@ -245,6 +246,10 @@ data class ItemDetailView(
     val openedOn: LocalDate?,
     /** When it went into the freezer; null unless it is frozen. */
     val frozenOn: LocalDate? = null,
+    /** When it last came out of the freezer; null unless it is thawed (#216). */
+    val thawedOn: LocalDate? = null,
+    /** Whether it may go back into the freezer: thawed raw meat, poultry or seafood can't be moved there. */
+    val refreeze: Refreeze = Refreeze.OK,
     /** Null when the item never expires and no date has been set. */
     val useBy: LocalDate?,
     /** The use-by's status and relative label; null without a use-by or when the item is Out. */
@@ -261,7 +266,14 @@ data class ItemDetailView(
     val lowOnStockMin: String? = null,
     /** What planned meals hold of this item, per meal in cooking order (#40); empty when none do. */
     val reserved: List<ReservedUseView> = emptyList(),
-)
+) {
+    /** Where Move can take it. */
+    val moveTargets: List<Location> get() = moveTargets(location, refreeze)
+}
+
+/** Every place but [location], and not the freezer when [refreeze] advises against it (#216). */
+internal fun moveTargets(location: Location, refreeze: Refreeze): List<Location> =
+    Location.entries.filter { it != location && !(it == Location.FREEZER && refreeze == Refreeze.NOT_ADVISED) }
 
 /** What opening an item does. */
 enum class OpenAction {

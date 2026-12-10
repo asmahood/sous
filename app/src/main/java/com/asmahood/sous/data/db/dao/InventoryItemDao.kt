@@ -12,8 +12,10 @@ import com.asmahood.sous.data.db.entity.CategoryEntity
 import com.asmahood.sous.data.db.entity.IngredientAliasEntity
 import com.asmahood.sous.data.db.entity.IngredientEntity
 import com.asmahood.sous.data.db.entity.IngredientFtsEntity
+import com.asmahood.sous.data.db.entity.InventoryEventEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.relation.InventoryListRow
+import com.asmahood.sous.data.db.relation.RefreezeFacts
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.RecipeType
 import kotlinx.coroutines.flow.Flow
@@ -67,7 +69,8 @@ interface InventoryItemDao {
                 c.name AS category_name, c.sort_order AS category_sort_order,
                 ing.tracking_mode AS ingredient_tracking_mode, ing.keep_stocked_min AS ingredient_keep_stocked_min,
                 (SELECT SUM(b.amount) FROM inventory_item b WHERE b.kind = 'INGREDIENT'
-                    AND b.ingredient_id = it.ingredient_id) AS ingredient_total
+                    AND b.ingredient_id = it.ingredient_id) AS ingredient_total,
+                ($THAWED_AT_SQL) AS thawed_at
             FROM inventory_item it
             LEFT JOIN ingredient ing ON ing.id = it.ingredient_id
             LEFT JOIN category c ON c.id = ing.category_id
@@ -97,9 +100,22 @@ interface InventoryItemDao {
             CategoryEntity::class,
             IngredientAliasEntity::class,
             IngredientFtsEntity::class,
+            InventoryEventEntity::class,
         ],
     )
     fun observeInStockRaw(query: SupportSQLiteQuery): Flow<List<InventoryListRow>>
+
+    /**
+     * What decides whether item [itemId] may be refrozen ([com.asmahood.sous.data.inventory.Refreeze]):
+     * its ingredient's category name (null for leftovers and prepared items) and when it last moved
+     * out of the freezer. Null once the item is deleted.
+     */
+    @Query(
+        "SELECT c.name AS category_name, ($THAWED_AT_SQL) AS thawed_at FROM inventory_item it " +
+            "LEFT JOIN ingredient ing ON ing.id = it.ingredient_id LEFT JOIN category c ON c.id = ing.category_id " +
+            "WHERE it.id = :itemId",
+    )
+    fun observeRefreezeFacts(itemId: Long): Flow<RefreezeFacts?>
 
     /** The item with [id]; null once it is deleted. */
     @Query("SELECT * FROM inventory_item WHERE id = :id")
@@ -128,3 +144,8 @@ interface InventoryItemDao {
     @Delete
     suspend fun delete(item: InventoryItemEntity)
 }
+
+/** When item `it` last moved out of the freezer (a MOVE event from it); null when never. */
+private const val THAWED_AT_SQL =
+    "SELECT MAX(e.occurred_at) FROM inventory_event e WHERE e.inventory_item_id = it.id " +
+        "AND e.type = 'MOVE' AND e.location_from = 'FREEZER'"

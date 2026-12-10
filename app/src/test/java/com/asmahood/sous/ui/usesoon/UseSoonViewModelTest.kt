@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.usesoon
 
+import com.asmahood.sous.data.inventory.Refreeze
 import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.inventory.AdjustResult
@@ -364,6 +365,19 @@ class UseSoonViewModelTest {
         assertFalse(state.nextFewDays.single().canFreeze)
         viewModel.onFreeze(4)
 
+        assertTrue(inventory.moves.isEmpty())
+    }
+
+    @Test
+    fun `thawed raw meat isn't offered the freezer, other thawed items are`() = runWithState {
+        emit(useSoon = listOf(chicken.copy(refreeze = Refreeze.NOT_ADVISED), chili.copy(refreeze = Refreeze.THAWED_EARLIER)))
+
+        val (meat, leftover) = state.nextFewDays
+        assertFalse(meat.canFreeze)
+        assertEquals(Refreeze.NOT_ADVISED, meat.refreeze)
+        assertTrue(leftover.canFreeze)
+        assertEquals(Refreeze.THAWED_EARLIER, leftover.refreeze)
+        viewModel.onFreeze(1)
         assertTrue(inventory.moves.isEmpty())
     }
 

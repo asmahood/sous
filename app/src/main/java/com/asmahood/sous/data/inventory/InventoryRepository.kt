@@ -196,7 +196,8 @@ interface InventoryRepository {
     /**
      * The item with [itemId] (any kind, at any amount) with its ingredient, or for a prepared item
      * its recipe's type. Re-emits when the item or its ingredient changes; emits null once the
-     * item no longer exists.
+     * item no longer exists. [InventoryItemDetail.refreeze] says whether it may be refrozen; it
+     * re-emits when that changes (a thaw, or its undo).
      */
     fun observeItem(itemId: Long): Flow<InventoryItemDetail?>
 
@@ -231,6 +232,13 @@ interface InventoryRepository {
      * The number to show is [UseSoonCount.total], which includes past use-by items.
      */
     fun observeUseSoonCount(today: LocalDate): Flow<UseSoonCount>
+
+    /**
+     * Every in-stock item that was thawed ([Refreeze.THAWED_EARLIER] or [Refreeze.NOT_ADVISED]), by
+     * item id; items not in the map are [Refreeze.OK]. Re-emits when the inventory, its events or
+     * the catalog change.
+     */
+    fun observeRefreeze(): Flow<Map<Long, Refreeze>>
 
     /** Adds one item; see [addItems]. */
     suspend fun addItem(add: InventoryAdd): AddItemResult

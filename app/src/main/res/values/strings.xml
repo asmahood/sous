@@ -746,6 +746,9 @@
     <string name="item_detail_move_portions">Portions to move</string>
     <string name="item_detail_move_level_hint">The whole item moves.</string>
     <string name="item_detail_frozen">Frozen</string>
+    <string name="item_detail_thawed">Thawed</string>
+    <string name="thawed_earlier">Thawed earlier</string>
+    <string name="thawed_dont_refreeze">Thawed, don’t refreeze</string>
     <string name="item_detail_freezer_warning_title">Freezing won’t make it safe</string>
     <!-- %1$s is the item, %2$s its use-by ("5 Dec"). -->
     <string name="item_detail_freezer_warning_body">%1$s was due to be used by %2$s. Freezing stops the clock but doesn’t undo spoilage.</string>

@@ -11,6 +11,7 @@ import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.inventory.ItemHistoryEvent
 import com.asmahood.sous.data.inventory.MarkOpenedResult
 import com.asmahood.sous.data.inventory.MoveResult
+import com.asmahood.sous.data.inventory.Refreeze
 import com.asmahood.sous.data.inventory.SetUseByResult
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.data.inventory.UseSoonCount
@@ -194,6 +195,11 @@ class FakeInventoryRepository : InventoryRepository {
         useSoonCountDays += today
         return useSoon(today).map { UseSoonCount(it.useSoon.size, it.pastUseBy.size) }.distinctUntilChanged()
     }
+
+    /** Thawed items for [observeRefreeze]; set its value. None until the test sets some. */
+    val refreeze = MutableStateFlow<Map<Long, Refreeze>>(emptyMap())
+
+    override fun observeRefreeze(): Flow<Map<Long, Refreeze>> = refreeze
 
     private fun unused(): Nothing = throw UnsupportedOperationException("not used by these tests")
 
