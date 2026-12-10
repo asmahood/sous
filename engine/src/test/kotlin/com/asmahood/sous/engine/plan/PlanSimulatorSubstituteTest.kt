@@ -290,4 +290,159 @@ class PlanSimulatorSubstituteTest {
         sim.covers.map { it.mealId } shouldBe listOf(1L, 2L)
         sim.availableNow(2).amount shouldBe (50.0 plusOrMinus 1e-9)
     }
+
+    // ---- "To taste" lines and OUT staples (#251) ----
+
+    /** Lemon (id 1) to taste, which lime (id 2) stands in for; lime stock [lime] g if set. */
+    private fun lemonToTaste(lime: Double? = 20.0, lemon: Double? = null, optional: Boolean = false) = kitchen {
+        val lemonIngredient = ingredient("Lemon")
+        val limeIngredient = ingredient("Lime")
+        lime?.let { stock(limeIngredient, it) }
+        lemon?.let { stock(lemonIngredient, it) }
+        substitution(lemonIngredient, 1.0, "g", Part(limeIngredient, 1.0, "g"))
+        planned(recipe("Fish", servings = 2) { line(lemonIngredient, optional = optional) }, on = today.plusDays(1))
+    }
+
+    @Test
+    fun `a to taste line with no stock is covered by a present substitute and reserves nothing`() {
+        val sim = PlanSimulator.simulate(lemonToTaste())
+        sim.covers shouldBe listOf(
+            SubstituteCover(mealId = 1, ingredientId = 1, substituteIds = listOf(2), substitutionId = 1, shortfall = null),
+        )
+        sim.reservations.shouldBeEmpty()
+        sim.shortfalls.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a to taste line is covered by any stock of the substitute`() {
+        PlanSimulator.simulate(lemonToTaste(lime = 0.5)).covers.single().substituteIds shouldBe listOf(2L)
+        PlanSimulator.simulate(lemonToTaste(lime = null)).covers.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a to taste line with stock of its own, or an optional one, isn't covered`() {
+        PlanSimulator.simulate(lemonToTaste(lemon = 5.0)).covers.shouldBeEmpty()
+        PlanSimulator.simulate(lemonToTaste(optional = true)).covers.shouldBeEmpty()
+    }
+
+    @Test
+    fun `stock expired by the meal's date doesn't count as present`() {
+        val k = kitchen {
+            val lemon = ingredient("Lemon")
+            val lime = ingredient("Lime")
+            stock(lemon, 50.0, useBy = today)
+            stock(lime, 20.0)
+            substitution(lemon, 1.0, "g", Part(lime, 1.0, "g"))
+            planned(recipe("Fish", servings = 2) { line(lemon) }, on = today.plusDays(1))
+        }
+        PlanSimulator.simulate(k).covers.single().ingredientId shouldBe 1
+    }
+
+    @Test
+    fun `a to taste line counts what its meal reserved as present`() {
+        val k = kitchen {
+            val lemon = ingredient("Lemon")
+            val lime = ingredient("Lime")
+            stock(lemon, 50.0)
+            stock(lime, 20.0)
+            substitution(lemon, 1.0, "g", Part(lime, 1.0, "g"))
+            val fish = recipe("Fish", servings = 2) {
+                line(lemon)
+                line(lemon, 50.0, "g")
+            }
+            planned(fish, on = today, portions = 2)
+            planned(recipe("Tart", servings = 2) { line(lemon) }, on = today.plusDays(1))
+        }
+        val sim = PlanSimulator.simulate(k)
+        // The fish took all the lemon, so only the tart has none.
+        sim.covers.map { it.mealId } shouldBe listOf(2L)
+        sim.reserved() shouldBe listOf(Triple(1L, 1L, 50.0))
+    }
+
+    @Test
+    fun `an unconverted line is covered like a to taste one`() {
+        val k = kitchen {
+            val lemon = ingredient("Lemon")
+            val lime = ingredient("Lime")
+            stock(lime, 20.0)
+            substitution(lemon, 1.0, "g", Part(lime, 1.0, "g"))
+            planned(recipe("Fish", servings = 2) { line(lemon, 1.0, "squeeze") }, on = today)
+        }
+        val sim = PlanSimulator.simulate(k)
+        sim.covers.single().shortfall shouldBe null
+        sim.reservations.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a level-tracked part covers a to taste line unless it's out`() {
+        fun withOil(level: Level) = kitchen {
+            val butter = ingredient("Butter")
+            val oil = staple("Olive oil")
+            stock(oil, level = level)
+            substitution(butter, 10.0, "g", Part(oil, 10.0, "ml"))
+            planned(recipe("Eggs", servings = 2) { line(butter) }, on = today)
+        }
+        PlanSimulator.simulate(withOil(Level.LOW)).covers.single().substituteIds shouldBe listOf(2L)
+        PlanSimulator.simulate(withOil(Level.OUT)).covers.shouldBeEmpty()
+    }
+
+    /** Paprika (a staple, id 1) at [level] (none: never stocked) in a rub line of [amount] g, chili (id 2) in stock. */
+    private fun paprika(level: Level? = null, amount: Double? = null, optional: Boolean = false) = kitchen {
+        val paprika = staple("Paprika")
+        val chili = ingredient("Chili powder")
+        level?.let { stock(paprika, level = it) }
+        stock(chili, 50.0)
+        substitution(paprika, 1.0, "g", Part(chili, 0.5, "g"))
+        val rub = recipe("Rub", servings = 2) { line(paprika, amount, amount?.let { "g" }, optional = optional) }
+        planned(rub, on = today, portions = 4)
+    }
+
+    @Test
+    fun `an out staple is covered, and a measured line reserves its exact part scaled`() {
+        val toTaste = PlanSimulator.simulate(paprika())
+        toTaste.covers shouldBe listOf(
+            SubstituteCover(mealId = 1, ingredientId = 1, substituteIds = listOf(2), substitutionId = 1, shortfall = null),
+        )
+        toTaste.reservations.shouldBeEmpty()
+
+        val measured = PlanSimulator.simulate(paprika(level = Level.OUT, amount = 10.0))
+        measured.covers.single().shortfall shouldBe null
+        // 10 g for 2 servings at 4 portions = 20 g of paprika = 10 g of chili.
+        measured.reservations.map { it.ingredientId to it.amount } shouldBe listOf(2L to 10.0)
+        measured.shortfalls.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a low staple, or an optional out one, isn't covered`() {
+        PlanSimulator.simulate(paprika(level = Level.LOW, amount = 10.0)).covers.shouldBeEmpty()
+        PlanSimulator.simulate(paprika(optional = true)).covers.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a buy-original to taste need reports its cover`() {
+        val sim = PlanSimulator.simulate(lemonToTaste(), buyOriginal = setOf(BuyOriginal(mealId = 1, ingredientId = 1)))
+        sim.covers.single().shortfall shouldBe null
+        sim.reservations.shouldBeEmpty()
+        sim.shortfalls.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a to taste line and a measured line of the same ingredient share one cover`() {
+        val k = kitchen {
+            val a = alliums()
+            stock(a.onion, 400.0)
+            substitution(a.shallot, 1.0, "each", Part(a.onion, 0.5, "each"))
+            val salad = recipe("Salad", servings = 2) {
+                line(a.shallot)
+                line(a.shallot, 2.0, "each")
+            }
+            planned(salad, on = today)
+        }
+        val sim = PlanSimulator.simulate(k)
+        sim.covers shouldBe listOf(
+            SubstituteCover(mealId = 1, ingredientId = 1, substituteIds = listOf(2), substitutionId = 1, shortfall = 60.0),
+        )
+        sim.reserved() shouldBe listOf(Triple(1L, 1L, 150.0))
+        sim.shortfalls.shouldBeEmpty()
+    }
 }

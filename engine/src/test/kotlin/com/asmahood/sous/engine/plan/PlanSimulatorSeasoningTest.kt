@@ -3,6 +3,7 @@ package com.asmahood.sous.engine.plan
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.snapshot.FIXTURE_TODAY
+import com.asmahood.sous.engine.snapshot.KitchenBuilder.Part
 import com.asmahood.sous.engine.snapshot.kitchen
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
@@ -73,5 +74,25 @@ class PlanSimulatorSeasoningTest {
             planned(stew, on = today.plusDays(1))
         }
         PlanSimulator.simulate(k).shortfalls.map { it.ingredientId } shouldBe listOf(1L)
+    }
+
+    @Test
+    fun `a made-ahead batch's to taste and staple lines aren't covered by substitutes`() {
+        val k = kitchen {
+            val salt = staple("Salt")
+            val pepper = ingredient("Pepper")
+            val chili = ingredient("Chili flakes")
+            stock(chili, 20.0)
+            substitution(salt, 1.0, "g", Part(chili, 1.0, "g"))
+            substitution(pepper, 1.0, "g", Part(chili, 1.0, "g"))
+            val chicken = recipe("Roast chicken")
+            val rub = recipe("Smoky rub", type = RecipeType.SPICE_RUB) {
+                line(salt)
+                line(pepper)
+            }
+            prepared(rub)
+            planned(chicken, on = today.plusDays(1), seasonings = listOf(rub))
+        }
+        PlanSimulator.simulate(k).covers.shouldBeEmpty()
     }
 }

@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.match.StockPool
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.scaling.RecipeScaler
@@ -43,7 +44,13 @@ import java.time.LocalDate
  *
  * Not allocated: "to taste" and unconverted lines, optional lines, and
  * level-tracked staples (checked by level only, never reserved). Leftovers and
- * prepared items are not ingredient stock.
+ * prepared items are not ingredient stock. A required "to taste" or
+ * unconverted line the meal has no stock for (none reserved for it, none left
+ * still good on its date), or a required staple that's OUT, counts as missing
+ * as in the matcher (#251) and is covered by a substitute in the same pass, in
+ * line order: its exact parts only need to be present, and only an exact part
+ * with an amount (a staple line's, scaled) is reserved. Its cover has no
+ * shortfall of its own.
  *
  * A planned rub or marinade (a SEASONING dish) is scaled to the meal's
  * portions like any dish, unless it has a made-ahead batch still good on the
@@ -71,22 +78,25 @@ object PlanSimulator {
         for (planned in kitchen.plannedCookMeals(from = kitchen.today)) {
             val meal = MealRun(kitchen, planned, remaining)
             val lines = neededLines(kitchen, planned)
-            val taken = lines.map { meal.allocate(it.ingredientId, it.amount) }
+            val taken = lines.map { line -> line.amount?.let { meal.allocate(line.ingredientId, it) }.orEmpty() }
+            // As in the matcher, every line's status is settled before any substitute is found.
+            val missing = lines.mapIndexed { index, line -> meal.isMissing(line, taken[index].sumOf { it.second }) }
             val substituted = BooleanArray(lines.size)
             for ((index, line) in lines.withIndex()) {
+                if (!missing[index]) continue
                 val got = taken[index].sumOf { it.second }
-                if (got >= line.amount * Matcher.SLIGHTLY_SHORT_FRACTION - EPSILON) continue
                 val bought = BuyOriginal(planned.meal.id, line.ingredientId) in buyOriginal
                 val substitute = meal.substitute(line, got, bought) ?: continue
-                meal.cover(line, substitute, short = line.amount - got)
+                meal.cover(line, substitute, short = line.amount?.let { it - got })
                 if (bought) continue
                 meal.release(taken[index])
                 meal.reserveParts(substitute)
                 substituted[index] = true
             }
             for ((index, line) in lines.withIndex()) {
+                val amount = line.amount ?: continue
                 if (substituted[index]) continue
-                meal.claims.need(line.ingredientId, line.amount, line.amount - taken[index].sumOf { it.second })
+                meal.claims.need(line.ingredientId, amount, amount - taken[index].sumOf { it.second })
             }
             reservations += meal.claims.reservations(planned)
             shortfalls += meal.claims.shortfalls(planned.meal.id)
@@ -120,12 +130,18 @@ object PlanSimulator {
     internal fun scaledAmount(amount: Double, servings: Int, portions: Int): Double =
         amount * portions / servings
 
-    /** An allocatable line of a planned meal, at [amount] (base unit) for the meal's portions. */
-    private class NeededLine(val scaled: ScaledLine, val amount: Double) {
+    /**
+     * A required line of a planned meal. An exact line has its [amount] (base unit) for the meal's
+     * portions and is allocated; a "to taste" or unconverted line ([LineKind.PRESENCE]) or a
+     * level-tracked staple ([LineKind.STAPLE]) has none and is only checked.
+     */
+    private class NeededLine(val scaled: ScaledLine, val kind: LineKind, val amount: Double?) {
         val ingredientId: Long get() = scaled.source.ingredient.id
     }
 
-    /** The meal's allocatable lines in order. */
+    private enum class LineKind { EXACT, PRESENCE, STAPLE }
+
+    /** The meal's required lines in order. */
     private fun neededLines(kitchen: KitchenSnapshot, planned: PlannedMeal): List<NeededLine> =
         planned.dishes.flatMap { dish ->
             val recipe = dish.recipeId?.let { kitchen.recipe(it) } ?: return@flatMap emptyList()
@@ -134,11 +150,19 @@ object PlanSimulator {
             }
             val factor = planned.meal.portions.toDouble() / recipe.servings
             kitchen.linesOf(recipe.id).mapNotNull { line ->
-                val amount = line.amount as? LineAmount.Base ?: return@mapNotNull null
-                if (line.optional || line.ingredient.trackingMode == TrackingMode.LEVEL) return@mapNotNull null
-                val scaled = scaledAmount(amount.amount, recipe.servings, planned.meal.portions)
-                // The resolver's ratio is taken on the amount the simulator allocates.
-                NeededLine(RecipeScaler.scaleLine(line, factor).copy(base = amount.copy(amount = scaled)), scaled)
+                if (line.optional) return@mapNotNull null
+                val amount = line.amount as? LineAmount.Base
+                when {
+                    line.ingredient.trackingMode == TrackingMode.LEVEL ->
+                        NeededLine(RecipeScaler.scaleLine(line, factor), LineKind.STAPLE, amount = null)
+                    amount == null -> NeededLine(RecipeScaler.scaleLine(line, factor), LineKind.PRESENCE, amount = null)
+                    else -> {
+                        val scaled = scaledAmount(amount.amount, recipe.servings, planned.meal.portions)
+                        // The resolver's ratio is taken on the amount the simulator allocates.
+                        val base = amount.copy(amount = scaled)
+                        NeededLine(RecipeScaler.scaleLine(line, factor).copy(base = base), LineKind.EXACT, scaled)
+                    }
+                }
             }
         }
 
@@ -204,14 +228,27 @@ object PlanSimulator {
         }
 
         /**
+         * Whether [line], which got [got] of its own ingredient, counts as missing as in the
+         * matcher: an exact line that got less than [Matcher.SLIGHTLY_SHORT_FRACTION] of its
+         * amount, a "to taste" or unconverted line the meal has no stock of (none reserved, none
+         * left still good on its date), a staple that's OUT.
+         */
+        fun isMissing(line: NeededLine, got: Double): Boolean = when (line.kind) {
+            LineKind.EXACT -> got < line.amount!! * Matcher.SLIGHTLY_SHORT_FRACTION - EPSILON
+            LineKind.PRESENCE -> claims.reserved(line.ingredientId) <= EPSILON && pool(line.ingredientId).total <= EPSILON
+            LineKind.STAPLE -> Matcher.stapleLevel(kitchen, line.scaled.source.ingredient) == Level.OUT
+        }
+
+        /**
          * The substitute for [line], which got [got] of its own ingredient: the meal's saved
          * choice if it's in stock, else the earliest use-by. With [scratch], nothing is taken.
          */
         fun substitute(line: NeededLine, got: Double, scratch: Boolean): LineStatus.Substitute? {
-            val original = if (got > EPSILON) {
-                LineStatus.Short(have = got, needed = line.amount, baseUnit = line.scaled.source.ingredient.baseUnit)
-            } else {
-                LineStatus.Missing
+            val ingredient = line.scaled.source.ingredient
+            val original = when {
+                line.kind == LineKind.STAPLE -> LineStatus.Staple(Level.OUT)
+                got > EPSILON -> LineStatus.Short(have = got, needed = line.amount!!, baseUnit = ingredient.baseUnit)
+                else -> LineStatus.Missing
             }
             val choice = kitchen.substitutionsOf(planned.meal.id)[line.scaled.source.line.id]
                 ?.let { SubstituteChoice.Pick(it) } ?: SubstituteChoice.Auto
@@ -232,13 +269,13 @@ object PlanSimulator {
             }
         }
 
-        /** Notes that [substitute] covers [line], which was [short]. */
-        fun cover(line: NeededLine, substitute: LineStatus.Substitute, short: Double) {
+        /** Notes that [substitute] covers [line], which was [short] (null: a line without an amount). */
+        fun cover(line: NeededLine, substitute: LineStatus.Substitute, short: Double?) {
             val ids = substitute.parts.map { it.ingredient.id }
             val before = covers[line.ingredientId]
             covers[line.ingredientId] = before?.copy(
                 substituteIds = (before.substituteIds + ids).distinct(),
-                shortfall = (before.shortfall ?: 0.0) + short,
+                shortfall = if (short == null) before.shortfall else (before.shortfall ?: 0.0) + short,
             ) ?: SubstituteCover(
                 mealId = planned.meal.id,
                 ingredientId = line.ingredientId,
@@ -288,6 +325,10 @@ object PlanSimulator {
                 if (drawn <= EPSILON) frozen.remove(ingredientId) else frozen[ingredientId] = drawn
             }
         }
+
+        /** What this meal has reserved of the ingredient so far. */
+        fun reserved(ingredientId: Long): Double =
+            byBatch.values.filter { it.first.ingredientId == ingredientId }.sumOf { it.second }
 
         fun need(ingredientId: Long, amount: Double, short: Double) {
             needed.merge(ingredientId, amount, Double::plus)
