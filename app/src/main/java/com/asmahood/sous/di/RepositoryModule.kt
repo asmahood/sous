@@ -30,6 +30,8 @@ import com.asmahood.sous.data.tag.OfflineTagRepository
 import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.data.setup.OfflineSetupRepository
 import com.asmahood.sous.data.setup.SetupRepository
+import com.asmahood.sous.data.substitution.OfflineSubstitutionRepository
+import com.asmahood.sous.data.substitution.SubstitutionRepository
 import com.asmahood.sous.data.week.OfflinePlanMyWeekRepository
 import com.asmahood.sous.data.week.PlanMyWeekRepository
 import dagger.Binds
@@ -89,4 +91,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindPutAwayRepository(impl: OfflinePutAwayRepository): PutAwayRepository
+
+    @Binds
+    abstract fun bindSubstitutionRepository(impl: OfflineSubstitutionRepository): SubstitutionRepository
 }

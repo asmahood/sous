@@ -53,6 +53,7 @@ import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
 import com.asmahood.sous.data.db.entity.TagEntity
 import com.asmahood.sous.data.db.migration.ALL_MIGRATIONS
 import com.asmahood.sous.data.seed.SeedMergeDao
+import com.asmahood.sous.data.substitution.SubstitutionDao
 
 /**
  * The app's database. Holds every table through 1.2 so later releases need no
@@ -136,6 +137,7 @@ abstract class SousDatabase : RoomDatabase() {
     abstract fun ratingDao(): RatingDao
     abstract fun seedMergeDao(): SeedMergeDao
     abstract fun userDataDao(): UserDataDao
+    abstract fun substitutionDao(): SubstitutionDao
 
     companion object {
         const val NAME = "sous.db"
