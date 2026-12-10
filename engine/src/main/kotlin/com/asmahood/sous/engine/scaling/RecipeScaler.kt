@@ -73,6 +73,13 @@ object RecipeScaler {
     fun scale(snapshot: KitchenSnapshot, recipeId: Long, portions: Int): ScaledRecipe? =
         snapshot.recipe(recipeId)?.let { scale(it, snapshot.linesOf(recipeId), portions) }
 
+    /**
+     * The snapshot's rub or marinade [seasoningId] at [base]'s portions (#14 AC5): a seasoning's
+     * servings are the portions of a base it seasons. Null if there is no such recipe.
+     */
+    fun scaleSeasoning(snapshot: KitchenSnapshot, seasoningId: Long, base: ScaledRecipe): ScaledRecipe? =
+        scale(snapshot, seasoningId, base.portions)
+
     /** [line] with its amounts multiplied by [factor]. */
     fun scaleLine(line: RecipeLine, factor: Double): ScaledLine {
         require(factor.isFinite() && factor > 0) { "factor must be positive, was $factor" }

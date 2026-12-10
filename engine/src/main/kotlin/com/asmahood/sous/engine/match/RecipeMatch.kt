@@ -2,6 +2,7 @@ package com.asmahood.sous.engine.match
 
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.scaling.ScaledLine
@@ -75,6 +76,14 @@ sealed interface LineStatus {
     }
 
     /**
+     * A line of the rub or marinade, covered by its made-ahead batch [item] at [level] (#14 AC6):
+     * the ingredient itself isn't checked and takes no stock.
+     */
+    data class MadeAhead(val item: InventoryItem, val level: Level) : LineStatus {
+        override val countsAsMissing: Boolean get() = false
+    }
+
+    /**
      * The line's ingredient is missing or short, but an in-stock substitute covers the whole line
      * (#30 AC1-AC4): "use onion instead of shallot". [option] is the substitution used, [parts]
      * what it takes at the line's amount, [note] the substitution's note. [alternatives] are the
@@ -117,6 +126,15 @@ data class LineReservation(
     val amount: Double,
 )
 
+/** Which dish of a [RecipeMatch] a line belongs to. */
+enum class MatchedDish {
+    /** The main or side matched. */
+    BASE,
+
+    /** The rub or marinade chosen for it (#14 AC5). */
+    SEASONING,
+}
+
 /** One scaled recipe line and how it stands. */
 data class LineMatch(
     val line: ScaledLine,
@@ -127,6 +145,8 @@ data class LineMatch(
     val needsThaw: Boolean,
     /** The ingredient's reservations for planned meals, in cooking order. */
     val reserved: List<LineReservation>,
+    /** The dish the line comes from. */
+    val dish: MatchedDish = MatchedDish.BASE,
 ) {
     val ingredient: Ingredient get() = line.source.ingredient
 
@@ -143,15 +163,23 @@ sealed interface TonightCaveat {
     data class MarinadeWontFit(val marinateMinHours: Double, val hoursUntilDinner: Double) : TonightCaveat
 }
 
-/** A recipe at some portions, matched against what's available now. */
+/**
+ * A recipe at some portions, with the rub or marinade chosen for it if any, matched against what's
+ * available now.
+ */
 data class RecipeMatch(
+    /** The base: the main or side matched. */
     val recipe: ScaledRecipe,
-    /** In recipe order. */
+    /** The base's lines in recipe order, then the [seasoning]'s. */
     val lines: List<LineMatch>,
     /** The distinct ingredients that count as missing, in line order. */
     val missing: List<Ingredient>,
     val bucket: Bucket,
     val caveats: List<TonightCaveat>,
+    /** The rub or marinade at the base's portions; null without one. */
+    val seasoning: ScaledRecipe? = null,
+    /** The [seasoning]'s made-ahead batch standing in for its lines ([LineStatus.MadeAhead]); null if none. */
+    val madeAhead: InventoryItem? = null,
 ) {
     val missingCount: Int get() = missing.size
 }

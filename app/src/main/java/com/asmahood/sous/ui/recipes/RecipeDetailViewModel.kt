@@ -315,6 +315,8 @@ private fun LineStatus.toView(ingredient: Ingredient): LineStatusView = when (th
     is LineStatus.Present -> LineStatusView.Present(toTaste = reason == PresenceCheck.TO_TASTE)
     // Covered by a substitute; shown as in stock until the recipe view names the substitute.
     is LineStatus.Substitute -> LineStatusView.InStock
+    // A rub or marinade line covered by its made-ahead batch, at the batch's level.
+    is LineStatus.MadeAhead -> LineStatusView.Staple(level)
 }
 
 /**

@@ -202,6 +202,21 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         frozenOn = frozenOn,
     )
 
+    /** A made-ahead batch of [recipe] (a jar of rub) at [level]. */
+    fun prepared(
+        recipe: Recipe,
+        level: Level = Level.FULL,
+        useBy: LocalDate? = today.plusDays(30),
+        location: Location = Location.PANTRY,
+    ): InventoryItem = item(
+        kind = InventoryKind.PREPARED,
+        recipeId = recipe.id,
+        name = recipe.name,
+        location = location,
+        level = level,
+        useBy = useBy,
+    )
+
     fun cuisine(name: String): Cuisine = Cuisine(id = ++cuisineCount, name = name)
 
     fun recipe(
@@ -403,6 +418,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         useBy: LocalDate?,
         ingredientId: Long? = null,
         mealId: Long? = null,
+        recipeId: Long? = null,
         name: String? = null,
         amount: Double? = null,
         level: Level? = null,
@@ -413,6 +429,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         kind = kind,
         ingredientId = ingredientId,
         mealId = mealId,
+        recipeId = recipeId,
         name = name,
         location = location,
         amount = amount,
