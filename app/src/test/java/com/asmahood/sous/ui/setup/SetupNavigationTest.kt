@@ -1,6 +1,9 @@
 package com.asmahood.sous.ui.setup
 
+import android.Manifest
+import android.app.Application
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -27,6 +30,7 @@ import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.data.tag.insertRecipe
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.notifications.digest.DigestStateStore
 import com.asmahood.sous.ui.navigation.TopLevelTab
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -34,6 +38,7 @@ import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -41,11 +46,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * First-launch setup (#19 AC5), driven through the real [MainActivity]: where the app opens, and
- * where skipping and setting up with bulk add lead.
+ * First-launch setup (#54 AC2, #19 AC5), driven through the real [MainActivity]: where the app
+ * opens, its steps (portions, the digest and its notification permission, the kitchen), and where
+ * skipping and setting up with bulk add lead.
  */
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -66,6 +73,9 @@ class SetupNavigationTest {
 
     @Inject
     lateinit var inventory: InventoryRepository
+
+    @Inject
+    lateinit var digestState: DigestStateStore
 
     private lateinit var scenario: ActivityScenario<MainActivity>
 
@@ -116,9 +126,48 @@ class SetupNavigationTest {
         db.ingredientDao().insert(ingredient(pantry, name = "Garlic", seedKey = "garlic"))
     }
 
-    private fun assertOnWelcome() {
-        waitForNode(title(R.string.setup_title))
+    private fun assertOnWelcome() = assertOnStep(R.string.setup_title)
+
+    private fun assertOnStep(@StringRes titleId: Int) {
+        waitForNode(title(titleId))
         TopLevelTab.entries.forEach { composeRule.onNode(tab(it)).assertDoesNotExist() }
+    }
+
+    private fun clickText(@StringRes id: Int) = composeRule.onNodeWithText(string(id)).performClick()
+
+    private fun allowNotifications() =
+        shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+    /** Answers the notification permission request the activity made last. */
+    private fun answerNotifications(granted: Boolean) {
+        // Asked once setup has read whether it asked before, off the main thread.
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            var asked = false
+            scenario.onActivity { asked = shadowOf(it).lastRequestedPermission != null }
+            asked
+        }
+        scenario.onActivity { activity ->
+            val request = shadowOf(activity).lastRequestedPermission
+            assertEquals(listOf(Manifest.permission.POST_NOTIFICATIONS), request.requestedPermissions.toList())
+            if (granted) allowNotifications()
+            val result = if (granted) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED
+            // What the system calls with the answer; the activity hands it to the result launcher.
+            @Suppress("DEPRECATION")
+            activity.onRequestPermissionsResult(request.requestCode, request.requestedPermissions, intArrayOf(result))
+        }
+    }
+
+    private fun digestStore() = runBlocking { digestState.state.first() }
+
+    /** Waits for the prompt to be saved as answered (written in the background). */
+    private fun awaitPromptAnswered() = runBlocking { withTimeout(5_000) { digestState.state.first { it.promptAnswered } } }
+
+    /** From the welcome, through portions and the digest (notifications already allowed) to the kitchen step. */
+    private fun goToKitchenStep() {
+        clickText(R.string.setup_action_next)
+        assertOnStep(R.string.setup_digest_title)
+        clickText(R.string.setup_action_next)
+        assertOnStep(R.string.setup_kitchen_title)
     }
 
     private fun assertOnToday() {
@@ -133,8 +182,10 @@ class SetupNavigationTest {
         launch()
 
         assertOnWelcome()
-        composeRule.onNodeWithText(string(R.string.setup_action_set_up)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.setup_action_skip)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.setup_step, 1, 3)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.settings_dinner_portions)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.setup_action_next)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.setup_action_skip_setup)).assertIsDisplayed()
         // The welcome is the only screen: nothing (Today included) is behind it.
         assertEquals(false, backIsHandled())
         assertEquals(false, setupCompleted())
@@ -146,7 +197,7 @@ class SetupNavigationTest {
         launch()
         assertOnWelcome()
 
-        composeRule.onNodeWithText(string(R.string.setup_action_skip)).performClick()
+        clickText(R.string.setup_action_skip_setup)
 
         assertOnToday()
         assertEquals(true, setupCompleted())
@@ -168,10 +219,12 @@ class SetupNavigationTest {
     @Test
     fun `setting up with bulk add starts with the staples ticked and lands on the kitchen`() {
         seedCatalog()
+        allowNotifications()
         launch()
         assertOnWelcome()
+        goToKitchenStep()
 
-        composeRule.onNodeWithText(string(R.string.setup_action_set_up)).performClick()
+        clickText(R.string.setup_action_set_up)
 
         waitForNode(title(R.string.title_bulk_add))
         val salt = hasText("Salt") and isToggleable()
@@ -199,19 +252,96 @@ class SetupNavigationTest {
     }
 
     @Test
-    fun `closing bulk add returns to the welcome`() {
+    fun `closing bulk add returns to the kitchen step`() {
         seedCatalog()
+        allowNotifications()
         launch()
         assertOnWelcome()
-        composeRule.onNodeWithText(string(R.string.setup_action_set_up)).performClick()
+        goToKitchenStep()
+        clickText(R.string.setup_action_set_up)
         waitForNode(hasText("Salt") and isToggleable())
 
         // The staples are ticked, so closing asks first.
         composeRule.onNodeWithContentDescription(string(R.string.action_close)).performClick()
         composeRule.onNodeWithText(string(R.string.action_discard)).performClick()
 
-        assertOnWelcome()
+        assertOnStep(R.string.setup_kitchen_title)
         assertEquals(false, setupCompleted())
+    }
+
+    @Test
+    fun `portions are saved, and back walks back through the steps`() {
+        seedCatalog()
+        allowNotifications()
+        launch()
+        assertOnWelcome()
+
+        composeRule.onNodeWithContentDescription(string(R.string.settings_step_more, string(R.string.settings_dinner_portions)))
+            .performClick()
+        clickText(R.string.setup_action_next)
+        assertOnStep(R.string.setup_digest_title)
+        composeRule.onNodeWithText(string(R.string.setup_step, 2, 3)).assertIsDisplayed()
+        assertEquals(3, runBlocking { settings.settings.first().dinnerPortions })
+
+        assertEquals(true, backIsHandled())
+        pressBack()
+        assertOnWelcome()
+        composeRule.onNodeWithText("3").assertIsDisplayed()
+        assertEquals(false, backIsHandled())
+    }
+
+    @Test
+    fun `declining notifications keeps the digest, and Today doesn't ask again`() {
+        seedCatalog()
+        launch()
+        assertOnWelcome()
+        clickText(R.string.setup_action_next)
+        assertOnStep(R.string.setup_digest_title)
+
+        clickText(R.string.setup_action_next)
+        answerNotifications(granted = false)
+
+        waitForNode(hasText(string(R.string.setup_digest_declined)))
+        awaitPromptAnswered()
+        clickText(R.string.setup_action_next)
+        assertOnStep(R.string.setup_kitchen_title)
+        clickText(R.string.setup_action_skip)
+
+        assertOnToday()
+        assertEquals(true, runBlocking { settings.settings.first().digestEnabled })
+        composeRule.onNodeWithText(string(R.string.digest_prompt_allow)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `allowing notifications goes on to the kitchen step`() {
+        seedCatalog()
+        launch()
+        assertOnWelcome()
+        clickText(R.string.setup_action_next)
+        assertOnStep(R.string.setup_digest_title)
+
+        clickText(R.string.setup_action_next)
+        answerNotifications(granted = true)
+
+        assertOnStep(R.string.setup_kitchen_title)
+        awaitPromptAnswered()
+    }
+
+    @Test
+    fun `skipping on the digest step keeps the digest without asking, and Today still offers the prompt`() {
+        seedCatalog()
+        launch()
+        assertOnWelcome()
+        clickText(R.string.setup_action_next)
+        assertOnStep(R.string.setup_digest_title)
+
+        clickText(R.string.setup_action_skip_setup)
+
+        assertOnToday()
+        assertEquals(true, setupCompleted())
+        assertEquals(false, digestStore().promptAnswered)
+        scenario.onActivity { assertEquals(null, shadowOf(it).lastRequestedPermission) }
+        waitForNode(hasText(string(R.string.digest_prompt_allow)))
     }
 
     @Test

@@ -1,10 +1,19 @@
 package com.asmahood.sous.ui.setup
 
+import android.Manifest
 import android.content.res.Configuration
+import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,23 +21,38 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -39,11 +63,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
+import com.asmahood.sous.ui.settings.StepperRow
 import com.asmahood.sous.ui.theme.SousTheme
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 /**
- * The first-launch welcome (#19 AC5), shown until setup is completed or skipped: set up the
- * kitchen with bulk add ([onSetUp]), or skip ([onSkipped], called once skipping is saved).
+ * First-launch setup (#54 AC2, #19 AC5), shown until setup is completed or skipped: dinner
+ * portions, the daily digest, then stocking the kitchen with bulk add ([onSetUp]). Skipping at
+ * any step calls [onSkipped] once it's saved.
  */
 @Composable
 fun SetupScreen(
@@ -60,21 +88,42 @@ fun SetupScreen(
         lifecycle.withResumed {}
         currentOnSkipped()
     }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.onNotificationsAnswered(granted)
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.askNotifications.collect { askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+    // Back walks back through the steps; on the first, it leaves the app.
+    BackHandler(enabled = state.step != SetupStep.PORTIONS) { viewModel.back() }
     SetupScreen(
-        isSkipping = state.isSkipping || state.isSkipped,
-        onSetUp = onSetUp,
-        onSkip = viewModel::skip,
+        state = state,
+        actions = SetupActions(
+            onStepPortions = viewModel::stepPortions,
+            onDigestEnabledChange = viewModel::setDigestEnabled,
+            onDigestTimeChange = viewModel::setDigestTime,
+            onNext = viewModel::next,
+            onSetUp = onSetUp,
+            onSkip = viewModel::skip,
+        ),
         modifier = modifier,
     )
 }
 
+/** What setup's controls do. */
+internal data class SetupActions(
+    val onStepPortions: (Int) -> Unit = {},
+    val onDigestEnabledChange: (Boolean) -> Unit = {},
+    val onDigestTimeChange: (LocalTime) -> Unit = {},
+    val onNext: () -> Unit = {},
+    /** Stock the kitchen with bulk add. */
+    val onSetUp: () -> Unit = {},
+    val onSkip: () -> Unit = {},
+)
+
 @Composable
-fun SetupScreen(
-    isSkipping: Boolean,
-    onSetUp: () -> Unit,
-    onSkip: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+internal fun SetupScreen(state: SetupUiState, actions: SetupActions, modifier: Modifier = Modifier) {
+    val leaving = state.isSkipping || state.isSkipped
     Scaffold(modifier = modifier) { innerPadding ->
         Column(
             modifier = Modifier
@@ -82,64 +131,174 @@ fun SetupScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
         ) {
+            Text(
+                text = stringResource(R.string.setup_step, state.step.ordinal + 1, SetupStep.entries.size),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_kitchen),
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
+                when (state.step) {
+                    SetupStep.PORTIONS -> PortionsStep(state, actions)
+                    SetupStep.DIGEST -> DigestStep(state, actions)
+                    SetupStep.KITCHEN -> StepHeader(R.drawable.ic_kitchen, R.string.setup_kitchen_title, R.string.setup_body)
                 }
-                Spacer(Modifier.height(24.dp))
-                Text(
-                    text = stringResource(R.string.setup_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.setup_body),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
             }
-            Button(
-                onClick = onSetUp,
-                enabled = !isSkipping,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.setup_action_set_up))
+            if (state.step == SetupStep.KITCHEN) {
+                Button(onClick = actions.onSetUp, enabled = !leaving, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.setup_action_set_up))
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = actions.onSkip, enabled = !leaving, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.setup_action_skip))
+                }
+                Hint(R.string.setup_skip_hint)
+            } else {
+                Button(onClick = actions.onNext, enabled = state.canAct, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.setup_action_next))
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = actions.onSkip, enabled = !leaving, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.setup_action_skip_setup))
+                }
+                Hint(R.string.setup_skip_setup_hint)
             }
-            Spacer(Modifier.height(8.dp))
-            TextButton(
-                onClick = onSkip,
-                enabled = !isSkipping,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.setup_action_skip))
-            }
-            Text(
-                text = stringResource(R.string.setup_skip_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
+}
+
+@Composable
+private fun ColumnScope.PortionsStep(state: SetupUiState, actions: SetupActions) {
+    StepHeader(R.drawable.ic_nutrition, R.string.setup_title, R.string.setup_portions_body)
+    Spacer(Modifier.height(16.dp))
+    StepperRow(
+        label = stringResource(R.string.settings_dinner_portions),
+        value = state.portions,
+        valueText = state.portions.toString(),
+        range = SetupViewModel.PORTIONS_RANGE,
+        onStep = actions.onStepPortions,
+    )
+}
+
+@Composable
+private fun ColumnScope.DigestStep(state: SetupUiState, actions: SetupActions) {
+    var choosingTime by rememberSaveable { mutableStateOf(false) }
+    StepHeader(R.drawable.ic_notification, R.string.setup_digest_title, R.string.setup_digest_body)
+    Spacer(Modifier.height(16.dp))
+    val transparent = ListItemDefaults.colors(containerColor = Color.Transparent)
+    ListItem(
+        headlineContent = { Text(stringResource(R.string.setup_digest_switch)) },
+        trailingContent = { Switch(checked = state.digestEnabled, onCheckedChange = null) },
+        colors = transparent,
+        modifier = Modifier.toggleable(
+            value = state.digestEnabled,
+            enabled = state.canAct,
+            role = Role.Switch,
+            onValueChange = actions.onDigestEnabledChange,
+        ),
+    )
+    if (state.digestEnabled) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.setup_digest_time)) },
+            supportingContent = { Text(formatTime(state.digestTime)) },
+            colors = transparent,
+            modifier = Modifier.clickable(enabled = state.canAct, role = Role.Button) { choosingTime = true },
+        )
+    }
+    if (state.notificationsDeclined && state.digestEnabled) {
+        Text(
+            text = stringResource(R.string.setup_digest_declined),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+    if (choosingTime) {
+        TimeDialog(
+            initial = state.digestTime,
+            onDismiss = { choosingTime = false },
+            onConfirm = {
+                choosingTime = false
+                actions.onDigestTimeChange(it)
+            },
+        )
+    }
+}
+
+/** A step's icon, title and explanation. */
+@Composable
+private fun StepHeader(@DrawableRes icon: Int, @StringRes title: Int, @StringRes body: Int) {
+    Box(
+        modifier = Modifier
+            .size(96.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(48.dp),
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    }
+    Spacer(Modifier.height(24.dp))
+    Text(
+        text = stringResource(title),
+        style = MaterialTheme.typography.headlineMedium,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.semantics { heading() },
+    )
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = stringResource(body),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun Hint(@StringRes text: Int) {
+    Text(
+        text = stringResource(text),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeDialog(initial: LocalTime, onDismiss: () -> Unit, onConfirm: (LocalTime) -> Unit) {
+    val state = rememberTimePickerState(
+        initialHour = initial.hour,
+        initialMinute = initial.minute,
+        is24Hour = DateFormat.is24HourFormat(LocalContext.current),
+    )
+    TimePickerDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.setup_digest_time_title)) },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(LocalTime.of(state.hour, state.minute)) }) { Text(stringResource(R.string.action_ok)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    ) {
+        TimePicker(state)
+    }
+}
+
+/** [time] as the phone shows times: 18:00 with the 24-hour clock on, else 6:00 PM. */
+@Composable
+private fun formatTime(time: LocalTime): String {
+    val pattern = if (DateFormat.is24HourFormat(LocalContext.current)) "H:mm" else "h:mm a"
+    return time.format(DateTimeFormatter.ofPattern(pattern, LocalConfiguration.current.locales[0]))
 }
 
 @Preview(name = "Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
@@ -147,6 +306,14 @@ fun SetupScreen(
 @Composable
 private fun SetupScreenPreview() {
     SousTheme {
-        SetupScreen(isSkipping = false, onSetUp = {}, onSkip = {})
+        SetupScreen(SetupUiState(isLoading = false), SetupActions())
+    }
+}
+
+@Preview(name = "Digest, declined", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun SetupDigestPreview() {
+    SousTheme {
+        SetupScreen(SetupUiState(step = SetupStep.DIGEST, isLoading = false, notificationsDeclined = true), SetupActions())
     }
 }
