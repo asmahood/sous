@@ -56,9 +56,9 @@ class OfflineRecipeRepository @Inject constructor(
                     mainProtein = valid.mainProtein,
                     leftoversKeepDays = leftoversKeepDays(draft, valid.type),
                     freezesWell = RecipeDefaults.hasLeftovers(valid.type) && draft.freezesWell,
-                    seasoning = Seasoning.NONE,
-                    marinateMinHours = null,
-                    marinateMaxHours = null,
+                    seasoning = valid.seasoning,
+                    marinateMinHours = valid.marinateMinHours,
+                    marinateMaxHours = valid.marinateMaxHours,
                     source = RecipeSource.MANUAL,
                     sourceUrl = null,
                     createdAt = now,
@@ -97,6 +97,9 @@ class OfflineRecipeRepository @Inject constructor(
             steps = recipeDao.getSteps(id).map { it.text },
             mainProtein = recipe.mainProtein,
             suits = recipeDao.getSuits(id).mapTo(mutableSetOf()) { it.protein },
+            seasoning = recipe.seasoning,
+            marinateMinHours = recipe.marinateMinHours,
+            marinateMaxHours = recipe.marinateMaxHours,
         )
     }
 
@@ -133,6 +136,9 @@ class OfflineRecipeRepository @Inject constructor(
                     leftoversKeepDays = leftoversKeepDays(draft, valid.type),
                     freezesWell = RecipeDefaults.hasLeftovers(valid.type) && draft.freezesWell,
                     mainProtein = valid.mainProtein,
+                    seasoning = valid.seasoning,
+                    marinateMinHours = valid.marinateMinHours,
+                    marinateMaxHours = valid.marinateMaxHours,
                     updatedAt = clock.instant(),
                 ),
             )
@@ -249,6 +255,11 @@ class OfflineRecipeRepository @Inject constructor(
             val mainProtein: Protein?,
             /** Empty for mains and sides. */
             val suits: Set<Protein>,
+            /** [Seasoning.NONE] for rubs and marinades. */
+            val seasoning: Seasoning,
+            /** Null for everything but marinades. */
+            val marinateMinHours: Double?,
+            val marinateMaxHours: Double?,
         ) : Checked {
             fun lineEntity(recipeId: Long, position: Int, line: IngredientLineDraft): RecipeIngredientEntity {
                 val ingredientId = checkNotNull(line.ingredientId)
@@ -282,8 +293,18 @@ class OfflineRecipeRepository @Inject constructor(
         val linked = recipeDao.getLinkedIngredients(rows.mapNotNull { it.value.ingredientId }.distinct())
             .associate { it.id to it.name }
         val unlinked = rows.filter { it.value.ingredientId !in linked }.map { it.index }
-        if (missing.isNotEmpty() || unlinked.isNotEmpty()) {
-            return Checked.Invalid(SaveRecipeResult.Invalid(missing, unlinked))
+        val hasHours = type != null && RecipeDefaults.hasMarinateHours(type)
+        val minHours = draft.marinateMinHours.takeIf { hasHours }
+        val maxHours = draft.marinateMaxHours.takeIf { hasHours }
+        val hoursMissing = if (maxHours != null && minHours == null) setOf(RecipeField.MARINATE_MIN_HOURS) else emptySet()
+        val outOfRange = buildSet {
+            if (minHours != null && minHours <= 0) add(RecipeField.MARINATE_MIN_HOURS)
+            if (maxHours != null && (maxHours <= 0 || (minHours != null && maxHours < minHours))) {
+                add(RecipeField.MARINATE_MAX_HOURS)
+            }
+        }
+        if (missing.isNotEmpty() || unlinked.isNotEmpty() || hoursMissing.isNotEmpty() || outOfRange.isNotEmpty()) {
+            return Checked.Invalid(SaveRecipeResult.Invalid(missing + hoursMissing, unlinked, outOfRange))
         }
         val hasMainProtein = RecipeDefaults.hasMainProtein(checkNotNull(type))
         return Checked.Valid(
@@ -295,6 +316,9 @@ class OfflineRecipeRepository @Inject constructor(
             steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
             mainProtein = draft.mainProtein.takeIf { hasMainProtein },
             suits = if (hasMainProtein) emptySet() else draft.suits,
+            seasoning = if (RecipeDefaults.hasSeasoning(type)) draft.seasoning else Seasoning.NONE,
+            marinateMinHours = minHours,
+            marinateMaxHours = maxHours,
         )
     }
 
@@ -312,6 +336,8 @@ class OfflineRecipeRepository @Inject constructor(
         }
         require(draft.mainProtein != Protein.VEGETABLES) { "Vegetables is only for suits, not a main protein" }
         require(Protein.NONE !in draft.suits) { "suits can't contain NONE" }
+        draft.marinateMinHours?.let { require(it.isFinite()) { "marinate min hours must be finite, was $it" } }
+        draft.marinateMaxHours?.let { require(it.isFinite()) { "marinate max hours must be finite, was $it" } }
     }
 }
 

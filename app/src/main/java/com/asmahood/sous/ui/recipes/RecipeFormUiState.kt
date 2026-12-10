@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.recipes.IngredientLineParser
 import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
@@ -184,6 +185,12 @@ data class RecipeFormFields(
     val tags: List<String> = emptyList(),
     /** The photo file, imported into app storage ([com.asmahood.sous.data.recipe.RecipePhotos]); null for none. */
     val photoPath: String? = null,
+    /** Main and Side only; kept like [leftoversKeepDays]. */
+    val seasoning: Seasoning = Seasoning.NONE,
+    /** Marinade only, as typed (see [hoursText]); blank for no lead time. Kept like [leftoversKeepDays]. */
+    val marinateMinHours: String = "",
+    /** Marinade only, as typed; blank for no limit. Kept like [leftoversKeepDays]. */
+    val marinateMaxHours: String = "",
 ) {
     /** Whether the leftovers row shows: Main and Side have leftovers, rubs and marinades don't. */
     val hasLeftovers: Boolean get() = RecipeDefaults.hasLeftovers(type)
@@ -191,10 +198,17 @@ data class RecipeFormFields(
     /** Whether the Main protein field shows; otherwise Suits does. */
     val hasMainProtein: Boolean get() = RecipeDefaults.hasMainProtein(type)
 
+    /** Whether the Seasoning choice shows: Main and Side can be rubbed or marinated. */
+    val hasSeasoning: Boolean get() = RecipeDefaults.hasSeasoning(type)
+
+    /** Whether the marinating time fields show: only a Marinade has them. */
+    val hasMarinateHours: Boolean get() = RecipeDefaults.hasMarinateHours(type)
+
     /**
      * The draft to save, with [suggestedProtein] as the main protein unless the user picked one.
      * Blank leftovers days fall back to the repository's default. Only the main protein or the
-     * suits go, whichever the type has. Cuisines and tags are saved separately.
+     * suits go, whichever the type has; likewise the seasoning and the marinating hours. Cuisines
+     * and tags are saved separately.
      */
     fun toDraft(suggestedProtein: Protein): RecipeDraft = RecipeDraft(
         name = name,
@@ -211,6 +225,9 @@ data class RecipeFormFields(
         mainProtein = if (hasMainProtein) mainProtein ?: suggestedProtein else null,
         suits = if (hasMainProtein) emptySet() else suits,
         photoPath = photoPath,
+        seasoning = if (hasSeasoning) seasoning else Seasoning.NONE,
+        marinateMinHours = if (hasMarinateHours) parseHours(marinateMinHours) else null,
+        marinateMaxHours = if (hasMarinateHours) parseHours(marinateMaxHours) else null,
     )
 
     /**
@@ -232,6 +249,34 @@ data class RecipeFormFields(
          * [MAX_DIGITS] long. "0" becomes blank, so a field is never zero.
          */
         fun digitsOnly(text: String): String = text.filter { it in '0'..'9' }.trimStart('0').take(MAX_DIGITS)
+
+        /** Longest text an hours field takes. */
+        const val MAX_HOURS_LENGTH = 5
+
+        /**
+         * [text] reduced to what an hours field holds: digits and one decimal separator ("." or
+         * ","), at most [MAX_HOURS_LENGTH] long.
+         */
+        fun hoursText(text: String): String {
+            var separator = false
+            return text.filter { char ->
+                when {
+                    char in '0'..'9' -> true
+                    (char == '.' || char == ',') && !separator -> true.also { separator = true }
+                    else -> false
+                }
+            }.take(MAX_HOURS_LENGTH)
+        }
+
+        /** The hours [text] gives, accepting a comma as the decimal separator; null when blank or not a number. */
+        fun parseHours(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+
+        /** [hours] as an hours field shows it: "4" for whole hours, "1.5" otherwise. */
+        fun formatHours(hours: Double?): String = when {
+            hours == null -> ""
+            hours % 1.0 == 0.0 -> hours.toLong().toString()
+            else -> hours.toString()
+        }
 
         /** Proteins a Main or Side can be built around, in menu order: no Vegetables, which only Suits use. */
         val MAIN_PROTEINS: List<Protein> = Protein.entries - Protein.VEGETABLES
@@ -260,6 +305,8 @@ data class RecipeFormUiState(
      * once that row is edited or linked.
      */
     val unlinkedLines: List<Int> = emptyList(),
+    /** Fields the last Save found holding a value that isn't allowed; each clears once edited. */
+    val outOfRange: Set<RecipeField> = emptySet(),
     /** The ingredient picker, while it's open. */
     val picker: LinePickerState? = null,
     /**

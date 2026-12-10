@@ -22,6 +22,7 @@ import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.units.ConversionResult
@@ -224,6 +225,9 @@ class RecipeFormViewModel @Inject constructor(
             suits = draft.suits,
             tags = tags,
             photoPath = draft.photoPath,
+            seasoning = draft.seasoning,
+            marinateMinHours = RecipeFormFields.formatHours(draft.marinateMinHours),
+            marinateMaxHours = RecipeFormFields.formatHours(draft.marinateMaxHours),
         )
     }
 
@@ -265,6 +269,20 @@ class RecipeFormViewModel @Inject constructor(
         updateForm(uiState.form.copy(leftoversKeepDays = digitsOnly(text)))
 
     fun onFreezesWellChange(freezesWell: Boolean) = updateForm(uiState.form.copy(freezesWell = freezesWell))
+
+    fun onSeasoningChange(seasoning: Seasoning) = updateForm(uiState.form.copy(seasoning = seasoning))
+
+    /** The maximum is checked against the minimum, so editing the minimum clears both highlights. */
+    fun onMarinateMinHoursChange(text: String) = updateForm(
+        uiState.form.copy(marinateMinHours = RecipeFormFields.hoursText(text)),
+        RecipeField.MARINATE_MIN_HOURS,
+        RecipeField.MARINATE_MAX_HOURS,
+    )
+
+    fun onMarinateMaxHoursChange(text: String) = updateForm(
+        uiState.form.copy(marinateMaxHours = RecipeFormFields.hoursText(text)),
+        RecipeField.MARINATE_MAX_HOURS,
+    )
 
     /** Adds an empty row at the end and focuses it. */
     fun onAddLine() {
@@ -670,7 +688,11 @@ class RecipeFormViewModel @Inject constructor(
                         }
                     }
                     is SaveRecipeResult.Invalid ->
-                        uiState = uiState.copy(missing = result.missing, unlinkedLines = result.unlinkedLines)
+                        uiState = uiState.copy(
+                            missing = result.missing,
+                            outOfRange = result.outOfRange,
+                            unlinkedLines = result.unlinkedLines,
+                        )
                 }
             } catch (e: SQLiteException) {
                 // Nothing was saved; the form stays as entered so the user can try again.
@@ -740,15 +762,16 @@ class RecipeFormViewModel @Inject constructor(
     }
 
     /**
-     * Sets the form, with each row's unit prompt worked out afresh, and, when [edited] is given,
-     * clears that field's highlight.
+     * Sets the form, with each row's unit prompt worked out afresh, and clears the highlights of
+     * the [edited] fields.
      */
-    private fun updateForm(form: RecipeFormFields, edited: RecipeField? = null) {
+    private fun updateForm(form: RecipeFormFields, vararg edited: RecipeField) {
         val prompted = form.copy(lines = form.lines.map { it.copy(unitPrompt = unitPrompt(it)) })
         uiState = uiState.copy(
             form = prompted,
             isDirty = prompted.content() != initialForm.content(),
-            missing = if (edited == null) uiState.missing else uiState.missing - edited,
+            missing = uiState.missing - edited.toSet(),
+            outOfRange = uiState.outOfRange - edited.toSet(),
             suggestedProtein = suggestProtein(prompted.lines),
         )
         loadDetails(prompted.lines)

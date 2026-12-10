@@ -30,6 +30,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
@@ -72,6 +73,9 @@ class RecipeFormScreenTest {
     private val removedCuisines = mutableListOf<String>()
     private val proteinChanges = mutableListOf<Protein?>()
     private val toggledSuits = mutableListOf<Protein>()
+    private val seasoningChanges = mutableListOf<Seasoning>()
+    private val minHoursChanges = mutableListOf<String>()
+    private val maxHoursChanges = mutableListOf<String>()
     private val addedTags = mutableListOf<String>()
     private val removedTags = mutableListOf<String>()
     private var galleryOpens = 0
@@ -87,6 +91,9 @@ class RecipeFormScreenTest {
                         onClose = { closes++ },
                         onSave = { saves++ },
                         onTypeChange = { typeChanges += it },
+                        onSeasoningChange = { seasoningChanges += it },
+                        onMarinateMinHoursChange = { minHoursChanges += it },
+                        onMarinateMaxHoursChange = { maxHoursChanges += it },
                         onAddLine = { addedLines++ },
                         onLineChange = { id, text -> lineChanges += id to text },
                         onLineOptionalChange = { id, optional -> optionalChanges += id to optional },
@@ -192,6 +199,61 @@ class RecipeFormScreenTest {
         show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.MARINADE)))
 
         composeRule.onNodeWithText(string(R.string.recipe_form_freezes_well)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a main or side picks its seasoning, and has no marinating time`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.SIDE, seasoning = Seasoning.RUBBED), suggestedProtein = Protein.CHICKEN))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_seasoning), ignoreCase = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_rubbed)).assertIsSelected()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_none)).assertIsNotSelected()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_marinated)).performScrollTo().performClick()
+        assertEquals(listOf(Seasoning.MARINATED), seasoningChanges)
+        composeRule.onNodeWithText(string(R.string.recipe_form_marinate_min)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a marinade sets its marinating time, and has no seasoning`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.MARINADE, marinateMinHours = "4")))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_seasoning), ignoreCase = true).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_form_optional)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("4").performTextReplacement("6")
+        composeRule.onNodeWithText(string(R.string.recipe_form_marinate_max)).performTextReplacement("24")
+        assertEquals("6", minHoursChanges.first())
+        assertEquals(listOf("24"), maxHoursChanges)
+    }
+
+    @Test
+    fun `rubs have neither seasoning nor marinating time`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.SPICE_RUB)))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_seasoning), ignoreCase = true).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_form_marinate_min)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a maximum below the minimum says so`() {
+        val form = RecipeFormFields(type = RecipeType.MARINADE, marinateMinHours = "8", marinateMaxHours = "4")
+        show(RecipeFormUiState(form = form, outOfRange = setOf(RecipeField.MARINATE_MAX_HOURS)))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_marinate_max_below_min)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_optional)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `hours that aren't positive say so`() {
+        val form = RecipeFormFields(type = RecipeType.MARINADE, marinateMinHours = "0", marinateMaxHours = "0")
+        show(RecipeFormUiState(form = form, outOfRange = setOf(RecipeField.MARINATE_MIN_HOURS, RecipeField.MARINATE_MAX_HOURS)))
+        composeRule.onAllNodesWithText(string(R.string.recipe_form_marinate_positive)).assertCountEquals(2)
+    }
+
+    @Test
+    fun `a maximum without a minimum marks the minimum required`() {
+        val form = RecipeFormFields(type = RecipeType.MARINADE, marinateMaxHours = "4")
+        show(RecipeFormUiState(form = form, missing = setOf(RecipeField.MARINATE_MIN_HOURS)))
+        composeRule.onNodeWithText(string(R.string.recipe_form_required)).performScrollTo().assertIsDisplayed()
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.asmahood.sous.data.recipe
 import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +32,12 @@ data class RecipeDraft(
     val mainProtein: Protein? = null,
     /** Spice rub and Marinade only: the proteins, or [Protein.VEGETABLES], it works with. Never [Protein.NONE]. */
     val suits: Set<Protein> = emptySet(),
+    /** Main and Side only: whether it's rubbed or marinated before cooking. */
+    val seasoning: Seasoning = Seasoning.NONE,
+    /** Marinade only: the shortest time to marinate, in hours; null for no lead time. */
+    val marinateMinHours: Double? = null,
+    /** Marinade only: the longest time to marinate, in hours; null for no limit. Needs [marinateMinHours]. */
+    val marinateMaxHours: Double? = null,
 )
 
 /** One ingredient row of a [RecipeDraft]. */
@@ -66,7 +73,7 @@ data class RecipeExtras(
 )
 
 /** A required field of a recipe. */
-enum class RecipeField { NAME, TYPE, SERVINGS, INGREDIENTS }
+enum class RecipeField { NAME, TYPE, SERVINGS, INGREDIENTS, MARINATE_MIN_HOURS, MARINATE_MAX_HOURS }
 
 sealed interface SaveRecipeResult {
     data class Saved(val id: Long) : SaveRecipeResult
@@ -75,12 +82,15 @@ sealed interface SaveRecipeResult {
      * Nothing was saved.
      *
      * @property missing the required fields that are empty
+     * @property outOfRange fields holding a value that isn't allowed: marinating hours that
+     *   aren't positive, or a maximum below the minimum
      * @property unlinkedLines indexes into [RecipeDraft.lines] of rows with text but no linked
      *   ingredient, or linked to one that no longer exists
      */
     data class Invalid(
         val missing: Set<RecipeField> = emptySet(),
         val unlinkedLines: List<Int> = emptyList(),
+        val outOfRange: Set<RecipeField> = emptySet(),
     ) : SaveRecipeResult
 }
 
@@ -118,6 +128,12 @@ object RecipeDefaults {
     /** Whether recipes of [type] have a main protein: mains and sides do; rubs and marinades have Suits instead. */
     fun hasMainProtein(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
 
+    /** Whether recipes of [type] can be rubbed or marinated: mains and sides can. */
+    fun hasSeasoning(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
+
+    /** Whether recipes of [type] have a marinating time: only marinades do. */
+    fun hasMarinateHours(type: RecipeType): Boolean = type == RecipeType.MARINADE
+
     /** Whether recipes of [type] have leftovers: mains and sides do, rubs and marinades don't. */
     fun hasLeftovers(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
 
@@ -137,7 +153,9 @@ interface RecipeRepository {
      *
      * Nothing is saved, and the result is [SaveRecipeResult.Invalid], when the name is blank,
      * the type is null, servings are missing or not positive, no ingredient row has anything in
-     * it, or a row has text but no linked ingredient or one that no longer exists.
+     * it, or a row has text but no linked ingredient or one that no longer exists. A marinade is
+     * also invalid when a marinating time isn't positive, its maximum is below its minimum, or it
+     * has a maximum but no minimum ([RecipeField.MARINATE_MIN_HOURS] is then missing).
      *
      * - The name is trimmed. Empty ingredient rows ([IngredientLineDraft.isEmpty]) and blank
      *   steps are skipped; the rest keep their order, numbered from 0.
@@ -148,12 +166,15 @@ interface RecipeRepository {
      *   don't freeze well.
      * - Mains and sides store [RecipeDraft.mainProtein] and no suits; rubs and marinades store
      *   [RecipeDraft.suits] and no main protein.
+     * - Mains and sides store [RecipeDraft.seasoning]; other types store [Seasoning.NONE].
+     *   Marinades store the marinating hours; other types store none.
      * - Cuisines and tags aren't part of the draft: save them through the tag repository with the
      *   new id.
      *
      * @throws IllegalArgumentException for values the form never sends: negative prep or cook
      *   minutes, leftovers days that aren't positive, a line amount that isn't positive, a unit
-     *   on a "to taste" line, a main protein of [Protein.VEGETABLES] or suits with [Protein.NONE]
+     *   on a "to taste" line, a main protein of [Protein.VEGETABLES], suits with [Protein.NONE] or
+     *   marinating hours that aren't finite
      */
     suspend fun createRecipe(draft: RecipeDraft): SaveRecipeResult
 
@@ -177,8 +198,8 @@ interface RecipeRepository {
      * - Rows whose [IngredientLineDraft.id] is one of the recipe's lines update that line in
      *   place, keeping its id; other rows are added, and saved lines not in the draft deleted.
      *   Steps are replaced.
-     * - Main protein and suits are saved from the draft as [createRecipe] does. Seasoning,
-     *   marinating hours, source and creation time are kept; cuisines and tags are left to the
+     * - Main protein, suits, seasoning and marinating hours are saved from the draft as
+     *   [createRecipe] does. Source and creation time are kept; cuisines and tags are left to the
      *   tag repository.
      * - Cook history and ratings are unchanged: cooked meals keep the name they were cooked
      *   under. Meals still planned show the new name.
@@ -187,8 +208,8 @@ interface RecipeRepository {
     suspend fun updateRecipe(id: Long, draft: RecipeDraft): SaveRecipeResult?
 
     /**
-     * Copies recipe [id] as "<name> (copy)" with its lines, steps, cuisines, tags and a copy of
-     * its photo file, and returns the copy's id; null if it doesn't exist. Cook history and
+     * Copies recipe [id] as "<name> (copy)" with its lines, steps, suits, seasoning, marinating
+     * hours, cuisines, tags and a copy of its photo file, and returns the copy's id; null if it doesn't exist. Cook history and
      * notes aren't copied.
      */
     suspend fun duplicateRecipe(id: Long): Long?

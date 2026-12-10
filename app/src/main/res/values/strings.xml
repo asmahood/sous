@@ -261,6 +261,16 @@
     <string name="recipe_form_cook">Cook (min)</string>
     <string name="recipe_form_leftovers_keep">Leftovers keep (days)</string>
     <string name="recipe_form_freezes_well">Freezes well</string>
+    <string name="recipe_form_seasoning">Seasoning</string>
+    <string name="recipe_seasoning_none">None</string>
+    <string name="recipe_seasoning_rubbed">Rubbed</string>
+    <string name="recipe_seasoning_marinated">Marinated</string>
+    <string name="recipe_form_marinate_min">Marinate at least</string>
+    <string name="recipe_form_marinate_max">No more than</string>
+    <string name="recipe_form_hours_suffix">h</string>
+    <string name="recipe_form_optional">Optional</string>
+    <string name="recipe_form_marinate_positive">Must be more than 0</string>
+    <string name="recipe_form_marinate_max_below_min">Must be at least the minimum</string>
     <string name="recipe_form_ingredients">Ingredients</string>
     <string name="recipe_form_add_ingredient">Add ingredient</string>
     <string name="recipe_line_placeholder">e.g. 2 cloves garlic, minced</string>
