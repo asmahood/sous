@@ -8,6 +8,7 @@ import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.plan.DayRolloverRunner
 import com.asmahood.sous.data.seed.SeedMerger
 import com.asmahood.sous.notifications.digest.DigestScheduler
+import com.asmahood.sous.notifications.nudge.NudgeScheduler
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -34,6 +35,9 @@ class SousApplication : Application() {
     @Inject
     lateinit var digestScheduler: DigestScheduler
 
+    @Inject
+    lateinit var nudgeScheduler: NudgeScheduler
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
@@ -43,6 +47,8 @@ class SousApplication : Application() {
         dayRollover.start()
         // Schedules the daily digest, and again whenever its settings change.
         digestScheduler.start()
+        // Schedules the weekly plan-your-week nudge, and again whenever its settings change.
+        nudgeScheduler.start()
         // The catalog fills in as soon as the merge commits; screens observe it through Flows.
         appScope.launch {
             try {

@@ -1,0 +1,35 @@
+package com.asmahood.sous.notifications.nudge
+
+import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** A [NudgeStateStore] in memory. */
+class FakeNudgeStateStore : NudgeStateStore {
+    override val lastRunDate = MutableStateFlow<LocalDate?>(null)
+
+    override suspend fun setLastRunDate(date: LocalDate) {
+        lastRunDate.value = date
+    }
+}
+
+/** [NudgeNotifications] that counts what it posts; [allowed] is whether it can. */
+class FakeNudgeNotifications(var allowed: Boolean = true) : NudgeNotifications {
+    var posted = 0
+
+    override fun canPost(): Boolean = allowed
+
+    override fun post() {
+        if (allowed) posted++
+    }
+}
+
+/** A [NudgeScheduler] that counts reschedules. */
+class FakeNudgeScheduler : NudgeScheduler {
+    var reschedules = 0
+
+    override fun start() = Unit
+
+    override suspend fun reschedule() {
+        reschedules++
+    }
+}

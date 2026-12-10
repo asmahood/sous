@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The weekly "plan your week" nudge (#53). -->
+<resources>
+    <string name="nudge_channel_name">Weekly plan reminder</string>
+    <string name="nudge_channel_description">Once a week: a reminder to plan the week ahead, unless it’s already planned.</string>
+    <string name="nudge_title">Plan your week</string>
+    <string name="nudge_text">Pick the week’s meals before you shop.</string>
+</resources>

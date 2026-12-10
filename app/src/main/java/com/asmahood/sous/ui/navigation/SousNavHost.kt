@@ -89,7 +89,8 @@ import com.asmahood.sous.ui.usesoon.UseSoonViewModel
  * the root of the back stack either way.
  *
  * While [openDigest] is true (the digest notification was tapped), it opens [Digest] over the
- * current screen, then calls [onDigestOpened].
+ * current screen, then calls [onDigestOpened]. Likewise [openPlanWeek] (the weekly nudge was
+ * tapped) opens [PlanMyWeek], then calls [onPlanWeekOpened].
  *
  * [onTodayReady] is called once Today's first content shows (its load gate opens), so the
  * launch splash can stay up until then.
@@ -101,12 +102,20 @@ fun SousNavHost(
     startDestination: Any = TodayGraph,
     openDigest: Boolean = false,
     onDigestOpened: () -> Unit = {},
+    openPlanWeek: Boolean = false,
+    onPlanWeekOpened: () -> Unit = {},
     onTodayReady: () -> Unit = {},
 ) {
     LaunchedEffect(openDigest) {
         if (openDigest) {
             navController.navigate(Digest) { launchSingleTop = true }
             onDigestOpened()
+        }
+    }
+    LaunchedEffect(openPlanWeek) {
+        if (openPlanWeek) {
+            navController.navigate(PlanMyWeek) { launchSingleTop = true }
+            onPlanWeekOpened()
         }
     }
     val backStackEntry by navController.currentBackStackEntryAsState()
