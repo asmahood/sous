@@ -1,5 +1,6 @@
 package com.asmahood.sous.engine.digest
 
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
@@ -8,6 +9,7 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.shelflife.UseByStatus
@@ -15,7 +17,7 @@ import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import java.time.LocalDate
 
 /**
- * Works out what the daily digest says (#52 AC1, AC2, AC4, AC5) from the kitchen at digest time.
+ * Works out what the daily digest says (#52 AC1-AC5, #15 AC4) from the kitchen at digest time.
  *
  * - **Tonight**: today's dinner slot, when it's a planned meal still to cook or leftovers not yet
  *   eaten. A skipped slot, a cooked meal or eaten leftovers is nothing.
@@ -42,8 +44,9 @@ object DigestBuilder {
         val tonight = tonight(kitchen)
         val useSoon = useSoon(kitchen)
         val thaw = thaw(kitchen, simulation)
-        if (tonight == null && useSoon.isEmpty() && thaw.isEmpty()) return null
-        return Digest(date = kitchen.today, tonight = tonight, useSoon = useSoon, thaw = thaw)
+        val marinades = marinades(kitchen)
+        if (tonight == null && useSoon.isEmpty() && thaw.isEmpty() && marinades.isEmpty()) return null
+        return Digest(date = kitchen.today, tonight = tonight, useSoon = useSoon, thaw = thaw, marinades = marinades)
     }
 
     // ---- Tonight ----
@@ -172,6 +175,27 @@ object DigestBuilder {
         kitchen.leftovers
             .filter { it.mealId == mealId && it.useBy?.isBefore(date) != true }
             .sortedWith(compareBy<InventoryItem>({ it.location == Location.FREEZER }, { it.useBy ?: LocalDate.MAX }, { it.id }))
+
+    // ---- Marinades ----
+
+    private fun marinades(kitchen: KitchenSnapshot): List<DigestMarinade> {
+        val nextDigest = kitchen.now.atZone(kitchen.zone).plusDays(1).toInstant()
+        return kitchen.plannedCookMeals().mapNotNull { planned ->
+            val timing = MarinadeTiming.forMeal(kitchen, planned.meal.id) ?: return@mapNotNull null
+            val start = timing.startAt.toInstant()
+            if (!timing.mealAt.toInstant().isAfter(kitchen.now) || !start.isBefore(nextDigest)) return@mapNotNull null
+            val dish = planned.dishes.first { it.role == DishRole.SEASONING && it.recipeId == timing.marinadeId }
+            DigestMarinade(
+                forMeal = digestMeal(kitchen, planned.slot, planned.meal.id),
+                recipeId = timing.marinadeId,
+                name = dish.recipeName,
+                startAt = timing.startAt.toLocalDateTime(),
+                marinateMinHours = timing.marinateMinHours,
+                marinateMaxHours = timing.marinateMaxHours,
+                late = timing.tooLate(kitchen.now),
+            )
+        }.sortedWith(compareBy({ it.startAt }, { it.forMeal.mealType.ordinal }, { it.forMeal.mealId }))
+    }
 
     private fun digestMeal(kitchen: KitchenSnapshot, slot: PlanSlot, mealId: Long): DigestMeal = DigestMeal(
         date = slot.date,

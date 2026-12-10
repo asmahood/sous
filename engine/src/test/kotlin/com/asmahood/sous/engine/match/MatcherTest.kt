@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.scaling.RecipeScaler
@@ -502,33 +503,49 @@ class MatcherTest {
 
     // ---- Marinade ----
 
-    private fun marinated(time: LocalTime, minHours: Double?, seasoning: Seasoning = Seasoning.MARINATED) =
+    /** A marinated base (recipe 1) paired with a marinade (recipe 2) of [minHours], at [time]. */
+    private fun marinated(time: LocalTime, minHours: Double?, type: RecipeType = RecipeType.MARINADE) =
         kitchen(time = time) {
-            recipe("Kebabs", seasoning = seasoning, marinateMinHours = minHours, marinateMaxHours = 24.0)
+            recipe("Kebabs", seasoning = Seasoning.MARINATED)
+            recipe("Yogurt marinade", type = type, marinateMinHours = minHours, marinateMaxHours = 24.0)
         }
+
+    private fun matchPaired(k: KitchenSnapshot): RecipeMatch =
+        Matcher.match(k, PlanSimulator.simulate(k), recipeId = 1, portions = 4, seasoningId = 2)!!
 
     @Test
     fun `a marinade that fits before dinner has no caveat`() {
         // 16:00 now, dinner at 18:00: 2 hours left.
-        match(marinated(LocalTime.of(16, 0), minHours = 2.0)).caveats.shouldBeEmpty()
+        matchPaired(marinated(LocalTime.of(16, 0), minHours = 2.0)).caveats.shouldBeEmpty()
     }
 
     @Test
     fun `a marinade longer than the time to dinner won't fit`() {
-        match(marinated(LocalTime.of(16, 30), minHours = 2.0)).caveats shouldBe
+        matchPaired(marinated(LocalTime.of(16, 30), minHours = 2.0)).caveats shouldBe
             listOf(TonightCaveat.MarinadeWontFit(marinateMinHours = 2.0, hoursUntilDinner = 1.5))
     }
 
     @Test
     fun `after dinner time no marinade fits`() {
-        match(marinated(LocalTime.of(19, 0), minHours = 0.5)).caveats shouldBe
+        matchPaired(marinated(LocalTime.of(19, 0), minHours = 0.5)).caveats shouldBe
             listOf(TonightCaveat.MarinadeWontFit(marinateMinHours = 0.5, hoursUntilDinner = 0.0))
     }
 
     @Test
-    fun `no caveat without a marinade or its minimum hours`() {
-        match(marinated(LocalTime.of(17, 0), minHours = 4.0, seasoning = Seasoning.RUBBED)).caveats.shouldBeEmpty()
-        match(marinated(LocalTime.of(17, 0), minHours = null)).caveats.shouldBeEmpty()
+    fun `no caveat for a rub, a marinade without minimum hours, or no pairing`() {
+        matchPaired(marinated(LocalTime.of(17, 0), minHours = 4.0, type = RecipeType.SPICE_RUB)).caveats.shouldBeEmpty()
+        matchPaired(marinated(LocalTime.of(17, 0), minHours = null)).caveats.shouldBeEmpty()
+        match(marinated(LocalTime.of(17, 0), minHours = 4.0)).caveats.shouldBeEmpty()
+    }
+
+    @Test
+    fun `the base's own marinating hours are not read`() {
+        val k = kitchen(time = LocalTime.of(17, 0)) {
+            recipe("Kebabs", seasoning = Seasoning.MARINATED, marinateMinHours = 4.0)
+            recipe("Quick marinade", type = RecipeType.MARINADE, marinateMinHours = 0.5)
+        }
+        match(k).caveats.shouldBeEmpty()
+        matchPaired(k).caveats.shouldBeEmpty()
     }
 
     @Test
@@ -536,9 +553,10 @@ class MatcherTest {
         val k = kitchen(time = LocalTime.of(17, 0)) {
             val chicken = ingredient("Chicken thighs")
             stock(chicken, 500.0, location = Location.FREEZER)
-            recipe("Kebabs", seasoning = Seasoning.MARINATED, marinateMinHours = 4.0) { line(chicken, 400.0, "g") }
+            recipe("Kebabs", seasoning = Seasoning.MARINATED) { line(chicken, 400.0, "g") }
+            recipe("Yogurt marinade", type = RecipeType.MARINADE, marinateMinHours = 4.0)
         }
-        match(k).caveats shouldBe listOf(
+        matchPaired(k).caveats shouldBe listOf(
             TonightCaveat.Thaw(listOf(k.ingredient(1)!!)),
             TonightCaveat.MarinadeWontFit(marinateMinHours = 4.0, hoursUntilDinner = 1.0),
         )

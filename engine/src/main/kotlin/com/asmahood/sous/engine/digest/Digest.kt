@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 /*
  * The content of the daily digest (#52), built by [DigestBuilder]. Structured,
@@ -17,9 +18,8 @@ import java.time.LocalDate
 /**
  * What the digest on [date] reports, in the order it says it: [tonight]'s dinner
  * first (AC5), then what to [useSoon] (AC2), then what to [thaw] for tomorrow
- * (AC4). At least one of them is set; nothing to report is no digest.
- *
- * Marinade reminders (AC3, 1.1) will be one more section here.
+ * (AC4), then the [marinades] to start before the next digest (AC3, #15 AC4).
+ * At least one of them is set; nothing to report is no digest.
  */
 data class Digest(
     val date: LocalDate,
@@ -28,6 +28,8 @@ data class Digest(
     val useSoon: List<DigestUseSoonItem>,
     /** Freezer items tomorrow's planned meals need, in tomorrow's meal order. */
     val thaw: List<DigestThaw>,
+    /** Marinades to start before the next digest, soonest start first. */
+    val marinades: List<DigestMarinade> = emptyList(),
 ) {
     val useSoonCount: Int get() = useSoon.size
 }
@@ -84,3 +86,19 @@ sealed interface DigestThaw {
         val portions: Double,
     ) : DigestThaw
 }
+
+/**
+ * Start marinade [name] (recipe [recipeId], the dish's name as planned) at [startAt], local time,
+ * for [forMeal]: [marinateMinHours] before the meal, at most [marinateMaxHours] when set. [late]
+ * when [startAt] has already passed but the meal hasn't: start it now, or it gets less than the
+ * minimum.
+ */
+data class DigestMarinade(
+    val forMeal: DigestMeal,
+    val recipeId: Long,
+    val name: String,
+    val startAt: LocalDateTime,
+    val marinateMinHours: Double,
+    val marinateMaxHours: Double?,
+    val late: Boolean,
+)
