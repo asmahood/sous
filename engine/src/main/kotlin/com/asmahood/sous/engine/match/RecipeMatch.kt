@@ -156,8 +156,11 @@ data class LineMatch(
 /** Something that stands in the way of cooking the recipe tonight (#29 AC5). */
 sealed interface TonightCaveat {
 
-    /** [ingredients] are needed from the freezer and have to be thawed first. */
-    data class Thaw(val ingredients: List<Ingredient>) : TonightCaveat
+    /**
+     * [ingredients] are needed from the freezer and have to be thawed first, and so does
+     * [madeAhead], the rub or marinade's made-ahead batch, when the only one is frozen (#253).
+     */
+    data class Thaw(val ingredients: List<Ingredient>, val madeAhead: InventoryItem? = null) : TonightCaveat
 
     /** The marinade needs [marinateMinHours], but only [hoursUntilDinner] are left. */
     data class MarinadeWontFit(val marinateMinHours: Double, val hoursUntilDinner: Double) : TonightCaveat

@@ -145,6 +145,26 @@ class TonightCardTest {
     }
 
     @Test
+    fun `a frozen made-ahead rub it uses is to thaw, after its ingredients`() {
+        recipe(10, "Cajun chicken", 2, line(chicken, 400.0))
+        recipes += Recipe(
+            id = 20, name = "Cajun rub", type = RecipeType.SPICE_RUB, servings = 2,
+            source = RecipeSource.MANUAL, createdAt = now, updatedAt = now,
+        )
+        stock(chicken, 400.0, Location.FREEZER)
+        inventory += InventoryItem(
+            id = 9, kind = InventoryKind.PREPARED, recipeId = 20, name = "Cajun rub",
+            location = Location.FREEZER, level = Level.FULL, useBy = today.plusDays(60), addedAt = now,
+        )
+        cookMeal(1, MealType.DINNER, main = 10, portions = 2)
+        dishes += MealDish(19, 1, 20, "Cajun rub", DishRole.SEASONING)
+
+        val card = card(beforeDinner = false) as TonightCard.Cook
+        assertEquals(listOf("Chicken", "Cajun rub"), card.thaw)
+        assertEquals(listOf("Cajun chicken"), card.dishes)
+    }
+
+    @Test
     fun `before dinner time, a planned lunch comes first`() {
         recipe(10, "Garlic chicken", 2)
         recipe(11, "Soup", 2)

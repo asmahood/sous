@@ -4,7 +4,12 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.model.InventoryKind
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.plan.FrozenDraw
+import com.asmahood.sous.engine.plan.FrozenMadeAhead
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
 import org.junit.Assert.assertEquals
@@ -155,6 +160,24 @@ class PlanWeekMappingTest {
         assertEquals(listOf(PrepUi.Thaw(listOf("Chicken thighs", "Peas"), ref(3, DINNER))), weeks.day(2).prep)
         assertEquals(listOf(PrepUi.Thaw(listOf("Cod"), ref(0, DINNER))), weeks.day(0).prep)
         assertTrue(weeks.day(3).prep.isEmpty())
+    }
+
+    @Test
+    fun `a frozen made-ahead rub thaws with the meal's ingredients`() {
+        plan.meal(1, "Cajun chicken", portions = 2)
+        plan.cook(1, 2, DINNER)
+        val rub = InventoryItem(
+            id = 40, kind = InventoryKind.PREPARED, recipeId = 5, name = "Cajun rub",
+            location = Location.FREEZER, level = Level.FULL, useBy = null, addedAt = java.time.Instant.EPOCH,
+        )
+        val kitchen = plan.kitchen(
+            ingredients = listOf(ingredient(7, "Chicken thighs")),
+            inventory = listOf(rub),
+            frozenDraws = listOf(FrozenDraw(1, 7, 500.0)),
+            frozenMadeAhead = listOf(FrozenMadeAhead(mealId = 1, batchId = 40, recipeId = 5)),
+        )
+
+        assertEquals(listOf(PrepUi.Thaw(listOf("Chicken thighs", "Cajun rub"), ref(2, DINNER))), weeks(kitchen = kitchen).day(1).prep)
     }
 
     @Test

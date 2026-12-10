@@ -16,6 +16,7 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.ui.plan.SessionRef
 import com.asmahood.sous.ui.plan.mealName
+import com.asmahood.sous.ui.plan.thawNamesOf
 import java.time.LocalDate
 
 /**
@@ -32,7 +33,8 @@ sealed interface TonightCard {
     /**
      * Meal [mealId] is cooked here: [portions] in all, [eatsHere] when the slot overrides how many
      * are eaten here. [bucket] and [missing] (ingredient names, recipe order) are what stands
-     * between the kitchen and cooking it; [thaw] are ingredients the plan draws from the freezer.
+     * between the kitchen and cooking it; [thaw] are what the plan draws from the freezer:
+     * ingredients and made-ahead rubs or marinades.
      */
     data class Cook(
         override val slot: SlotRef,
@@ -89,9 +91,7 @@ private fun PlanEntry.toTonightCard(kitchen: KitchenState): TonightCard? {
                 eatsHere = slot.portions,
                 bucket = Matcher.bucketOf(missing.size),
                 missing = missing.map { it.name },
-                thaw = kitchen.simulation.frozenDrawsOf(mealId)
-                    .mapNotNull { kitchen.snapshot.ingredient(it.ingredientId)?.name }
-                    .distinct(),
+                thaw = kitchen.thawNamesOf(mealId),
             )
         }
         SlotKind.LEFTOVERS -> {

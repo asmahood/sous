@@ -57,7 +57,8 @@ import java.time.LocalDate
  * portions like any dish, unless it has a made-ahead batch still good on the
  * meal's date ([MadeAhead], #14 AC6): then the batch stands in for it, and its
  * lines are neither allocated nor short. Prepared items are level-tracked, so
- * the batch itself isn't reserved.
+ * the batch itself isn't reserved; a batch in the freezer is reported in
+ * [PlanSimulation.frozenMadeAhead], to thaw first (#253).
  */
 object PlanSimulator {
 
@@ -75,8 +76,10 @@ object PlanSimulator {
         val shortfalls = mutableListOf<Shortfall>()
         val frozenDraws = mutableListOf<FrozenDraw>()
         val covers = mutableListOf<MealCover>()
+        val frozenMadeAhead = mutableListOf<FrozenMadeAhead>()
 
         for (planned in kitchen.plannedCookMeals(from = kitchen.today)) {
+            frozenMadeAhead += frozenMadeAheadOf(kitchen, planned)
             val meal = MealRun(kitchen, planned, remaining)
             val lines = neededLines(kitchen, planned)
             val taken = lines.map { line -> line.amount?.let { meal.allocate(line.ingredientId, it) }.orEmpty() }
@@ -116,8 +119,18 @@ object PlanSimulator {
             frozenDraws = frozenDraws,
             available = available,
             covers = stillPresent(covers, reservations, available),
+            frozenMadeAhead = frozenMadeAhead,
         )
     }
+
+    /** The made-ahead batches standing in for the meal's seasonings that are in the freezer. */
+    private fun frozenMadeAheadOf(kitchen: KitchenSnapshot, planned: PlannedMeal): List<FrozenMadeAhead> =
+        planned.dishes.mapNotNull { dish ->
+            val recipeId = dish.recipeId?.takeIf { dish.role == DishRole.SEASONING } ?: return@mapNotNull null
+            val batch = MadeAhead.batchFor(kitchen, recipeId, planned.slot.date) ?: return@mapNotNull null
+            if (batch.location != Location.FREEZER) return@mapNotNull null
+            FrozenMadeAhead(mealId = planned.meal.id, batchId = batch.id, recipeId = recipeId)
+        }
 
     /**
      * The covers whose presence-only parts (exact parts of a line without an amount, which

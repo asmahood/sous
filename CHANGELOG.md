@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Substitutes you have in stock now count toward a recipe ("use onion instead of shallot"), and an ingredient a substitute covers drops off the grocery list.
 - A substitute you have in stock now also stands in for a "to taste" ingredient or a pantry staple you're out of in your planned meals, so the grocery list no longer asks you to buy it for that meal.
 - The daily digest tells you when to start a marinade ("Start Teriyaki marinade tonight for tomorrow's Salmon"), and the digest screen lists it with how long it marinates and a link to its recipe.
+- A rub or marinade you made ahead and froze now reminds you to thaw it: on the recipe's card, Tonight, the Plan tab's prep line and the daily digest, where Thawed moves it to the fridge.
 
 ### Fixed
 

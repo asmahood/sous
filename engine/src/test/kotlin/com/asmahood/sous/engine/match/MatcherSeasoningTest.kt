@@ -282,4 +282,49 @@ class MatcherSeasoningTest {
             prepared(it)
         } shouldBe 1
     }
+
+    // ---- Thaw (#253) ----
+
+    @Test
+    fun `a frozen made-ahead batch, the only one, has to be thawed first`() {
+        lateinit var chicken: Recipe
+        lateinit var rub: Recipe
+        val k = kitchen {
+            val cumin = ingredient("Cumin")
+            chicken = recipe("Roast chicken")
+            rub = rub("Cajun rub") { line(cumin, 10.0, "g") }
+            prepared(rub, location = Location.FREEZER)
+        }
+        val m = match(k, chicken, rub)
+        m.caveats shouldBe listOf(TonightCaveat.Thaw(ingredients = emptyList(), madeAhead = m.madeAhead))
+        m.madeAhead.shouldNotBeNull().name shouldBe "Cajun rub"
+    }
+
+    @Test
+    fun `an unfrozen made-ahead batch needs no thawing`() {
+        lateinit var chicken: Recipe
+        lateinit var rub: Recipe
+        val k = kitchen {
+            chicken = recipe("Roast chicken")
+            rub = rub {}
+            prepared(rub, location = Location.FREEZER)
+            prepared(rub, location = Location.FRIDGE)
+        }
+        match(k, chicken, rub).caveats.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a frozen ingredient and a frozen batch share one thaw caveat`() {
+        lateinit var chicken: Recipe
+        lateinit var rub: Recipe
+        val k = kitchen {
+            val thighs = ingredient("Chicken thighs")
+            stock(thighs, 800.0, location = Location.FREEZER)
+            chicken = recipe("Roast chicken") { line(thighs, 800.0, "g") }
+            rub = rub {}
+            prepared(rub, location = Location.FREEZER)
+        }
+        val m = match(k, chicken, rub)
+        m.caveats shouldBe listOf(TonightCaveat.Thaw(listOf(k.ingredient(1)!!), madeAhead = m.madeAhead.shouldNotBeNull()))
+    }
 }

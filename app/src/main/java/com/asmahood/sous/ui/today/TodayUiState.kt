@@ -125,7 +125,7 @@ private fun ScoredRecipe.toCard(): RecipeCard {
         missing = match.missing.map { it.name },
         caveats = match.caveats.map { caveat ->
             when (caveat) {
-                is TonightCaveat.Thaw -> CardCaveat.Thaw(caveat.ingredients.map { it.name })
+                is TonightCaveat.Thaw -> CardCaveat.Thaw(caveat.ingredients.map { it.name } + listOfNotNull(caveat.madeAhead?.name))
                 is TonightCaveat.MarinadeWontFit -> CardCaveat.Marinade(caveat.marinateMinHours, caveat.hoursUntilDinner)
             }
         },

@@ -290,6 +290,7 @@ private fun ThawCard(row: DigestThawRow, busy: Boolean, actions: DigestActions) 
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (row.isLeftover) LeftoversBadge()
+                if (row.isPrepared) MadeAheadBadge()
             }
             Text(
                 text = listOfNotNull(locationLabel(Location.FREEZER), thawAmountText(row)).joinToString(" · "),

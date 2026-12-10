@@ -29,6 +29,7 @@ import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.plan.FrozenDraw
+import com.asmahood.sous.engine.plan.FrozenMadeAhead
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.plan.Shortfall
@@ -86,6 +87,7 @@ class PlanFixture {
         recipes: List<Recipe> = emptyList(),
         ingredients: List<Ingredient> = emptyList(),
         frozenDraws: List<FrozenDraw> = emptyList(),
+        frozenMadeAhead: List<FrozenMadeAhead> = emptyList(),
         shortfalls: List<Shortfall> = emptyList(),
         inventory: List<InventoryItem> = emptyList(),
         recipeIngredients: List<RecipeIngredient> = emptyList(),
@@ -104,7 +106,7 @@ class PlanFixture {
             mealDishes = dishes.toList(),
             planSlots = slots.toList(),
         )
-        val simulation = PlanSimulation(emptyList(), shortfalls, frozenDraws, emptyMap())
+        val simulation = PlanSimulation(emptyList(), shortfalls, frozenDraws, emptyMap(), frozenMadeAhead = frozenMadeAhead)
         return KitchenState(
             snapshot = snapshot,
             simulation = simulation,

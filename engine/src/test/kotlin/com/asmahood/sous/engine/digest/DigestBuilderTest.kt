@@ -426,6 +426,42 @@ class DigestBuilderTest {
         thaw.map { it::class to it.itemId } shouldBe listOf(DigestThaw.Leftover::class to 2L, DigestThaw.Ingredient::class to 1L)
     }
 
+    // ---- Thaw: made-ahead rubs and marinades (#253) ----
+
+    @Test
+    fun `tomorrow's meal using a frozen made-ahead rub thaws it after its ingredients`() {
+        val k = kitchen {
+            val chicken = ingredient("Chicken thighs")
+            stock(chicken, 300.0, location = Location.FREEZER, useBy = today.plusDays(60)) // 1
+            val rub = recipe("Cajun rub", type = RecipeType.SPICE_RUB)
+            prepared(rub, location = Location.FREEZER) // 2
+            planned(recipe("Cajun chicken") { line(chicken, 300.0, "g") }, on = tomorrow, seasonings = listOf(rub))
+        }
+        val thaw = digest(k).thaw
+        thaw.map { it::class to it.itemId } shouldBe listOf(DigestThaw.Ingredient::class to 1L, DigestThaw.Prepared::class to 2L)
+        val prepared = thaw[1] as DigestThaw.Prepared
+        prepared.name shouldBe "Cajun rub"
+        prepared.recipeId shouldBe 1L
+        prepared.forMeal.dishes.map { it.recipeName } shouldBe listOf("Cajun chicken", "Cajun rub")
+    }
+
+    @Test
+    fun `a frozen made-ahead rub for a later meal, or with one out of the freezer, isn't thawed`() {
+        val later = kitchen {
+            val rub = recipe("Cajun rub", type = RecipeType.SPICE_RUB)
+            prepared(rub, location = Location.FREEZER)
+            planned(recipe("Cajun chicken"), on = today.plusDays(2), seasonings = listOf(rub))
+        }
+        DigestBuilder.build(later).shouldBeNull()
+        val unfrozen = kitchen {
+            val rub = recipe("Cajun rub", type = RecipeType.SPICE_RUB)
+            prepared(rub, location = Location.FREEZER)
+            prepared(rub, location = Location.FRIDGE)
+            planned(recipe("Cajun chicken"), on = tomorrow, seasonings = listOf(rub))
+        }
+        DigestBuilder.build(unfrozen).shouldBeNull()
+    }
+
     // ---- Whole digest ----
 
     @Test
