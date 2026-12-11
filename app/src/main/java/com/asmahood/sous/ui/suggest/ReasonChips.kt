@@ -28,6 +28,7 @@ import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.formatDuration
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 /**
  * Why a recipe is suggested, or what counts against it (#32), ready to word as a chip: an
@@ -77,12 +78,16 @@ sealed interface ReasonUi {
 }
 
 /**
- * [reasons] ready for chips, in their order, for a slot on [date]: a use-by is labelled from
- * [today], and an over-time drawback says whether [date] is a weekend day for [kitchen].
+ * [reasons] ready for chips, in their order, for a slot on [date], worded from today: a use-by is
+ * labelled from today, and "Made 4 days ago" counts to today, not to [date]. An over-time drawback
+ * says whether [date] is a weekend day for [kitchen]. A quick-time chip is dropped when the recipe
+ * is over that day's limit anyway, or has no time at all.
  */
 internal fun List<Reason>.toReasonUi(kitchen: KitchenState, date: LocalDate): List<ReasonUi> {
     val snapshot = kitchen.snapshot
-    return map { reason ->
+    val daysAhead = ChronoUnit.DAYS.between(snapshot.today, date).toInt().coerceAtLeast(0)
+    val overTime = any { it is Reason.Drawback.OverTime }
+    return filterNot { it is Reason.Positive.Quick && (overTime || it.minutes <= 0) }.map { reason ->
         when (reason) {
             is Reason.Positive.UsesSoon -> ReasonUi.UsesSoon(reason.ingredient.name.inSentence(), UseByLabel.of(reason.useBy, snapshot.today))
             is Reason.Positive.NotMadeIn -> ReasonUi.NotMadeIn(reason.weeks)
@@ -90,7 +95,7 @@ internal fun List<Reason>.toReasonUi(kitchen: KitchenState, date: LocalDate): Li
             is Reason.Positive.CoversDays -> ReasonUi.CoversDays(reason.portions, reason.days)
             is Reason.Positive.RatedUp -> ReasonUi.RatedUp
             is Reason.Positive.NeverTried -> ReasonUi.NeverTried
-            is Reason.Drawback.MadeRecently -> ReasonUi.MadeRecently(reason.days)
+            is Reason.Drawback.MadeRecently -> ReasonUi.MadeRecently((reason.days - daysAhead).coerceAtLeast(0))
             is Reason.Drawback.OverTime -> ReasonUi.OverTime(reason.minutes, snapshot.settings.isWeekend(date))
             is Reason.Drawback.ThawNeeded -> ReasonUi.ThawNeeded
             is Reason.Drawback.MarinadeWontFit -> ReasonUi.MarinadeWontFit
@@ -102,10 +107,13 @@ internal fun List<Reason>.toReasonUi(kitchen: KitchenState, date: LocalDate): Li
  * The reasons behind recipe [recipeId] suggested for the [mealType] slot on [date] (#32 AC3). Today's
  * dinner gives the reasons of the Today suggestion itself, matched with its rub or marinade; any
  * other slot matches the recipe at the slot's portions and scores it there, as an empty slot's
- * suggestions are. Null when the recipe can't be matched (gone, or not in the kitchen state yet).
+ * suggestions are. Null when the recipe can't be matched (gone, or not in the kitchen state yet),
+ * or when [date] has passed.
  */
 internal fun suggestionReasons(kitchen: KitchenState, recipeId: Long, date: LocalDate, mealType: MealType): Reasons? {
     val snapshot = kitchen.snapshot
+    // A suggestion from a day that has passed (the screen stayed open over midnight) no longer stands.
+    if (date.isBefore(snapshot.today)) return null
     val scored = if (date == snapshot.today && mealType == kitchen.mealType) {
         kitchen.suggestion(recipeId)
     } else {
@@ -191,12 +199,12 @@ internal fun reasonText(reason: ReasonUi): String = when (reason) {
 private fun expiresText(label: UseByLabel): String? {
     val locale = LocalConfiguration.current.locales[0]
     return when (label.kind) {
-    UseByLabel.Kind.TODAY -> stringResource(R.string.reason_expires_today)
-    UseByLabel.Kind.TOMORROW -> stringResource(R.string.reason_expires_tomorrow)
-    UseByLabel.Kind.WEEKDAY -> stringResource(R.string.reason_expires_on, label.date.format(DateTimeFormatter.ofPattern("EEE", locale)))
-    UseByLabel.Kind.DATE -> stringResource(
-        R.string.reason_expires_on,
-        label.date.format(DateTimeFormatter.ofPattern(if (label.showYear) "d MMM yyyy" else "d MMM", locale)),
+        UseByLabel.Kind.TODAY -> stringResource(R.string.reason_expires_today)
+        UseByLabel.Kind.TOMORROW -> stringResource(R.string.reason_expires_tomorrow)
+        UseByLabel.Kind.WEEKDAY -> stringResource(R.string.reason_expires_on, label.date.format(DateTimeFormatter.ofPattern("EEE", locale)))
+        UseByLabel.Kind.DATE -> stringResource(
+            R.string.reason_expires_on,
+            label.date.format(DateTimeFormatter.ofPattern(if (label.showYear) "d MMM yyyy" else "d MMM", locale)),
         )
         UseByLabel.Kind.EXPIRED_YESTERDAY, UseByLabel.Kind.EXPIRED_DAYS_AGO -> null
     }

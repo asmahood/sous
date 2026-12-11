@@ -20,11 +20,11 @@ class ReasonUiTest {
 
     @Test
     fun `every kind maps over in order, use-by labelled from today`() {
+        // Quick is left out here: it never shows beside an over-time drawback (see below).
         val thighs = ingredient(1, "Chicken thighs")
         val reasons = listOf(
             Reason.Positive.UsesSoon(thighs, TODAY.plusDays(1), 30.0),
             Reason.Positive.NotMadeIn(3, 10.0),
-            Reason.Positive.Quick(25),
             Reason.Positive.CoversDays(6, 3, 8.0),
             Reason.Positive.RatedUp(5.0),
             Reason.Positive.NeverTried(2.0),
@@ -40,7 +40,6 @@ class ReasonUiTest {
             listOf(
                 ReasonUi.UsesSoon("chicken thighs", UseByLabel.of(TODAY.plusDays(1), TODAY)),
                 ReasonUi.NotMadeIn(3),
-                ReasonUi.Quick(25),
                 ReasonUi.CoversDays(6, 3),
                 ReasonUi.RatedUp,
                 ReasonUi.NeverTried,
@@ -52,7 +51,7 @@ class ReasonUiTest {
             ui,
         )
         assertEquals(UseByLabel.Kind.TOMORROW, (ui.first() as ReasonUi.UsesSoon).useBy!!.kind)
-        assertEquals(listOf(false, false, false, false, false, false, true, true, true, true), ui.map { it.drawback })
+        assertEquals(listOf(false, false, false, false, false, true, true, true, true), ui.map { it.drawback })
     }
 
     @Test
@@ -64,6 +63,28 @@ class ReasonUiTest {
 
         assertFalse(weeknight.weekend)
         assertTrue(weekend.weekend)
+    }
+
+    @Test
+    fun `made recently counts to today, not to a later slot`() {
+        // Cooked 2 days before today; scored for a slot 3 days out, the engine says 5 days.
+        val ui = listOf(Reason.Drawback.MadeRecently(5, -20.0)).toReasonUi(kitchen, TODAY.plusDays(3))
+
+        assertEquals(listOf<ReasonUi>(ReasonUi.MadeRecently(2)), ui)
+    }
+
+    @Test
+    fun `no quick chip beside an over-time drawback, nor for no time at all`() {
+        val overLimit = listOf(Reason.Positive.Quick(25), Reason.Drawback.OverTime(25, -25.0)).toReasonUi(kitchen, TODAY)
+        val noTime = listOf(Reason.Positive.Quick(0)).toReasonUi(kitchen, TODAY)
+
+        assertEquals(listOf<ReasonUi>(ReasonUi.OverTime(25, weekend = false)), overLimit)
+        assertEquals(emptyList<ReasonUi>(), noTime)
+    }
+
+    @Test
+    fun `a slot that has passed has no reasons`() {
+        assertNull(suggestionReasons(kitchen, 100, TODAY.minusDays(1), DINNER))
     }
 
     @Test
