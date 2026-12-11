@@ -758,5 +758,6 @@ class KitchenSnapshotTest {
         val k = nutritionKitchen()
 
         k.snapshot.nutritionOf(k.stew.id) shouldBeSameInstanceAs k.snapshot.nutritionOf(k.stew.id)
+        k.snapshot.nutritionOf(k.stew.id, k.rub.id) shouldBeSameInstanceAs k.snapshot.nutritionOf(k.stew.id, k.rub.id)
     }
 }

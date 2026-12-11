@@ -30,6 +30,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Everything the engine reads, as one immutable value: the input to plan
@@ -227,15 +228,18 @@ data class KitchenSnapshot(
         }
     }
 
+    /** Recipe and rub or marinade pairs already combined by [nutritionOf]; safe for concurrent readers. */
+    private val pairedNutrition = ConcurrentHashMap<Pair<Long, Long>, RecipeNutrition>()
+
     /**
      * The recipe's nutrition per serving, with the snapshot's protein threshold, or null if the
      * recipe is unknown. With [seasoningId], the rub or marinade's nutrition is added to it; an
-     * unknown seasoning is skipped, giving the recipe's own.
+     * unknown seasoning is skipped, giving the recipe's own. Cached per snapshot.
      */
     fun nutritionOf(recipeId: Long, seasoningId: Long? = null): RecipeNutrition? {
         val base = nutritionByRecipe[recipeId] ?: return null
         val seasoning = seasoningId?.let { nutritionByRecipe[it] } ?: return base
-        return base + seasoning
+        return pairedNutrition.computeIfAbsent(recipeId to seasoningId) { base + seasoning }
     }
 
     // ---- Inventory ----
