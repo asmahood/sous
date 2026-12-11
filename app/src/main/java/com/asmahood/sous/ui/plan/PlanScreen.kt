@@ -261,7 +261,12 @@ private fun DayCard(day: DayUi, today: LocalDate, onSlotClick: (SlotRef) -> Unit
 private fun PrepLine(prep: PrepUi, today: LocalDate) {
     val text = when (prep) {
         is PrepUi.Thaw -> stringResource(R.string.plan_prep_thaw, listText(prep.ingredients), slotRefLabel(prep.slot, today))
-        is PrepUi.Marinate -> stringResource(R.string.plan_prep_marinate, prep.recipe, prep.marinade, slotRefLabel(prep.slot, today))
+        is PrepUi.Marinate -> stringResource(
+            if (prep.tooLate) R.string.plan_prep_marinate_too_late else R.string.plan_prep_marinate,
+            prep.recipe,
+            prep.marinade,
+            slotRefLabel(prep.slot, today),
+        )
     }
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp),

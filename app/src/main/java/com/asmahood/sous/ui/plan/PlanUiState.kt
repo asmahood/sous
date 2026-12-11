@@ -126,8 +126,11 @@ sealed interface PrepUi {
     /** The meal at [slot] draws [ingredients] from the freezer: ingredients and made-ahead batches. */
     data class Thaw(val ingredients: List<String>, val slot: SlotRef) : PrepUi
 
-    /** [recipe], cooked at [slot], must start marinating in [marinade] today. */
-    data class Marinate(val recipe: String, val marinade: String, val slot: SlotRef) : PrepUi
+    /**
+     * [recipe], cooked at [slot], must start marinating in [marinade] today; [tooLate] when it's
+     * already past the time to start it for its minimum time (#15 AC5).
+     */
+    data class Marinate(val recipe: String, val marinade: String, val slot: SlotRef, val tooLate: Boolean = false) : PrepUi
 }
 
 /** Where a leftovers slot's meal was cooked. */
@@ -265,7 +268,7 @@ internal fun mealName(dishes: List<MealDish>): List<String> =
 /**
  * Prep for the planned meals cooked from [today] on, by the day it's due: thawing the day before
  * (#35 AC4), and the meal's marinade on the day it must start ([MarinadeTiming.forMeal], #15 AC3)
- * when that's before the cook day. Prep due before today is due today.
+ * when that's before the cook day, flagged when it's already too late. Prep due before today is due today.
  */
 private fun prepByDay(today: LocalDate, kitchen: KitchenState): Map<LocalDate, List<PrepUi>> {
     val snapshot = kitchen.snapshot
@@ -283,7 +286,7 @@ private fun prepByDay(today: LocalDate, kitchen: KitchenState): Map<LocalDate, L
         val start = timing?.startAt?.toLocalDate()
         val marinade = timing?.let { t -> planned.dishes.firstOrNull { it.recipeId == t.marinadeId }?.recipeName }
         if (main != null && start != null && marinade != null && start.isBefore(slot.date)) {
-            add(start, PrepUi.Marinate(main.recipeName, marinade, slot))
+            add(start, PrepUi.Marinate(main.recipeName, marinade, slot, tooLate = timing.tooLate(snapshot.now)))
         }
     }
     return result

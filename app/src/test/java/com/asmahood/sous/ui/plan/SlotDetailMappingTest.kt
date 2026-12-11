@@ -209,6 +209,43 @@ class SlotDetailMappingTest {
     }
 
     @Test
+    fun `a marinated meal only moves to slots with time to marinate`() {
+        plan.meal(1, "Bulgogi", mainRecipeId = 100)
+        plan.seasoning(1, 300, "Soy-pear marinade")
+        plan.cook(1, 3, DINNER)
+        val kitchen = plan.kitchen(
+            recipes = listOf(
+                recipe(100, "Bulgogi").copy(seasoning = Seasoning.MARINATED),
+                recipe(300, "Soy-pear marinade", RecipeType.MARINADE).copy(marinateMinHours = 30.0),
+            ),
+        )
+
+        val cook = detail(ref(3, DINNER), kitchen) as SlotDetailUi.Cook
+
+        // 09:00 today: 30 h before today's meals and tomorrow's lunch has passed; tomorrow's dinner starts at 12:00.
+        assertFalse(ref(0, LUNCH) in cook.moveTargets)
+        assertFalse(ref(0, DINNER) in cook.moveTargets)
+        assertFalse(ref(1, LUNCH) in cook.moveTargets)
+        assertTrue(ref(1, DINNER) in cook.moveTargets)
+        assertTrue(ref(6, LUNCH) in cook.moveTargets)
+    }
+
+    @Test
+    fun `a meal whose marinade is already too late has nowhere to move when no slot has time`() {
+        plan.meal(1, "Bulgogi", mainRecipeId = 100)
+        plan.seasoning(1, 300, "Soy-pear marinade")
+        plan.cook(1, 0, DINNER)
+        val kitchen = plan.kitchen(
+            recipes = listOf(
+                recipe(100, "Bulgogi").copy(seasoning = Seasoning.MARINATED),
+                recipe(300, "Soy-pear marinade", RecipeType.MARINADE).copy(marinateMinHours = 24.0 * 8),
+            ),
+        )
+
+        assertTrue((detail(ref(0, DINNER), kitchen) as SlotDetailUi.Cook).moveTargets.isEmpty())
+    }
+
+    @Test
     fun `a cooked meal has no bucket, no cook now and nowhere to move`() {
         plan.meal(1, "Chili", portions = 4, status = MealStatus.COOKED, cookedAt = TODAY.atTime(12, 0).toInstant(ZoneOffset.UTC), leftoverPortions = 2)
         plan.cook(1, 0, LUNCH)
