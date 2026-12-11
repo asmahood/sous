@@ -92,6 +92,7 @@ internal fun Settings.toKitchenSettings() = KitchenSettings(
     nutrition = NutritionPreferences(
         favour = favourNutrients,
         goEasy = goEasyNutrients,
-        proteinThresholdGrams = proteinThresholdGrams,
+        // Clamped so a bad stored or imported value can't make the kitchen state throw.
+        proteinThresholdGrams = proteinThresholdGrams.coerceAtLeast(1),
     ),
 )

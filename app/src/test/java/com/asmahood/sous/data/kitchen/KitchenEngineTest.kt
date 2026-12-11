@@ -70,6 +70,12 @@ class KitchenEngineTest {
         )
     }
 
+    @Test
+    fun `a stored protein threshold under 1 g maps to 1 g`() {
+        assertEquals(1, Settings(proteinThresholdGrams = 0).toKitchenSettings().nutrition.proteinThresholdGrams)
+        assertEquals(1, Settings(proteinThresholdGrams = -5).toKitchenSettings().nutrition.proteinThresholdGrams)
+    }
+
     /** A sanity bound, not a benchmark: a large kitchen must compute in well under a couple of seconds. */
     @Test
     fun `a few hundred recipes and years of history compute quickly`() {
