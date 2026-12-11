@@ -48,7 +48,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS `ingredient_fts` USING FTS4(`name` TEXT NOT N
 
 -- Seed-only tables (not Room entities). The app reads them from the
 -- bundled seed file: seed_version tells the seed merger when to re-merge,
--- and cnf_food is for linking custom ingredients to Canadian Nutrient File foods.
+-- and cnf_food is for linking custom ingredients to Canadian Nutrient File foods
+-- (nutrients per 100 g, plus a typical serving in grams and its CNF measure).
 CREATE TABLE IF NOT EXISTS `seed_version` (`version` INTEGER NOT NULL);
 
-CREATE TABLE IF NOT EXISTS `cnf_food` (`food_code` INTEGER PRIMARY KEY NOT NULL, `name` TEXT NOT NULL, `calories_kcal` REAL, `fat_g` REAL, `sat_trans_fat_g` REAL, `cholesterol_mg` REAL, `sodium_mg` REAL, `carbohydrate_g` REAL, `fibre_g` REAL, `sugars_g` REAL, `protein_g` REAL, `potassium_mg` REAL, `calcium_mg` REAL, `iron_mg` REAL);
+CREATE TABLE IF NOT EXISTS `cnf_food` (`food_code` INTEGER PRIMARY KEY NOT NULL, `name` TEXT NOT NULL, `calories_kcal` REAL, `fat_g` REAL, `sat_trans_fat_g` REAL, `cholesterol_mg` REAL, `sodium_mg` REAL, `carbohydrate_g` REAL, `fibre_g` REAL, `sugars_g` REAL, `protein_g` REAL, `potassium_mg` REAL, `calcium_mg` REAL, `iron_mg` REAL, `serving_grams` REAL, `serving_label` TEXT);

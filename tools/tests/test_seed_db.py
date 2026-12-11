@@ -300,6 +300,48 @@ def test_nutrition_golden_values(db):
     assert row["serving_grams"] == 30
 
 
+def test_every_linked_ingredient_has_a_serving(db):
+    missing = db.execute(
+        "SELECT i.seed_key FROM ingredient_nutrition n JOIN ingredient i ON i.id = n.ingredient_id "
+        "WHERE n.serving_grams IS NULL OR n.serving_grams <= 0").fetchall()
+    assert [r[0] for r in missing] == []
+
+
+def test_seeded_serving_is_override_else_cnf_default(db):
+    links = {r["seed_key"]: r for r in read_source("cnf-links.csv")}
+    rows = db.execute(
+        "SELECT i.seed_key, n.serving_grams, c.serving_grams AS cnf_serving FROM ingredient_nutrition n "
+        "JOIN ingredient i ON i.id = n.ingredient_id JOIN cnf_food c ON c.food_code = n.cnf_food_code").fetchall()
+    assert len(rows) == sum(1 for link in links.values() if link["cnf_food_code"])
+    for row in rows:
+        override = links[row["seed_key"]]["serving_grams"]
+        assert row["serving_grams"] == (float(override) if override else row["cnf_serving"]), row["seed_key"]
+
+
+def test_cnf_food_servings(db):
+    total, with_serving = db.execute("SELECT COUNT(*), COUNT(serving_grams) FROM cnf_food").fetchone()
+    assert with_serving > 0.98 * total  # a few CNF foods have no named measure
+    assert db.execute(
+        "SELECT COUNT(*) FROM cnf_food WHERE (serving_grams IS NULL) != (serving_label IS NULL) "
+        "OR serving_grams <= 0 OR serving_label = ''").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    "code, grams, label",
+    [
+        (118, 10.0, "10g"),  # butter: the reference amount, not "1 stick" (113.5 g)
+        (119, 30.0, "30g"),  # cheddar: the newer "30g" over "50g"
+        (2394, 4.0, "4g"),  # garlic: not "1 bulb"
+        (422, 13.7, "15ml"),  # olive oil: no gram measure, so 15ml, not 100ml
+        (61, 257.8, "250ml"),  # milk
+        (4234, 7.0, "1 envelope"),  # gelatin: no bare g or ml, so the first measure
+    ],
+)
+def test_cnf_serving_golden_values(db, code, grams, label):
+    row = db.execute("SELECT serving_grams, serving_label FROM cnf_food WHERE food_code = ?", (code,)).fetchone()
+    assert (row["serving_grams"], row["serving_label"]) == (grams, label)
+
+
 def test_sat_trans_is_sum_of_saturated_and_trans(db):
     # Butter, regular (CNF 118) reports both.
     value = db.execute("SELECT sat_trans_fat_g FROM cnf_food WHERE food_code = 118").fetchone()[0]

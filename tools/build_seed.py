@@ -91,6 +91,15 @@ CNF_ENCODING = "cp1252"
 CNF_FOOD_FILE = "FOOD NAME.csv"
 CNF_NUTRIENT_NAME_FILE = "NUTRIENT NAME.csv"
 CNF_NUTRIENT_AMOUNT_FILE = "NUTRIENT AMOUNT.csv"
+CNF_MEASURE_NAME_FILE = "MEASURE NAME.csv"
+CNF_CONVERSION_FACTOR_FILE = "CONVERSION FACTOR.csv"
+# A measure's grams are ConversionFactorValue x 100; the largest CNF measure
+# (a whole watermelon) is ~41, so anything past this is a broken row.
+MAX_CNF_CONVERSION_FACTOR = 1_000
+# Typical-serving measures: bare grams ("30g") are CNF's reference amounts;
+# bare millilitres ("15ml") are the fallback for liquids.
+CNF_GRAM_MEASURE_RE = re.compile(r"^\d+(?:\.\d+)?\s?g$")
+CNF_ML_MEASURE_RE = re.compile(r"^\d+(?:\.\d+)?\s?ml$")
 
 
 class SeedError(Exception):
@@ -754,6 +763,8 @@ class CnfFood:
     code: int
     name: str
     nutrients: dict[str, float | None]  # column -> per 100 g
+    serving_grams: float | None = None  # typical serving (see pick_cnf_serving)
+    serving_label: str | None = None  # its CNF measure, e.g. "30g" or "1 large"
 
 
 def _read_cnf_csv(path: Path, columns: tuple[str, ...]):
@@ -779,7 +790,7 @@ def _cnf_int(text: str | None, where: str) -> int:
 
 
 def load_cnf(directory: Path) -> dict[int, CnfFood]:
-    """Food code -> food with the 12 Nutrition Facts nutrients per 100 g."""
+    """Food code -> food with the 12 Nutrition Facts nutrients per 100 g and its typical serving."""
     units: dict[int, str] = {}
     for where, row in _read_cnf_csv(directory / CNF_NUTRIENT_NAME_FILE, ("NutrientID", "NutrientUnit")):
         units[_cnf_int(row["NutrientID"], where)] = (row["NutrientUnit"] or "").strip().lower()
@@ -822,6 +833,7 @@ def load_cnf(directory: Path) -> dict[int, CnfFood]:
             raise SeedError(f"{where}: duplicate nutrient {nid} for FoodID {food_id}")
         per_food[nid] = value
 
+    servings = load_cnf_servings(directory, set(foods))
     result: dict[int, CnfFood] = {}
     for food_id, (code, name) in foods.items():
         values = amounts.get(food_id, {})
@@ -831,8 +843,73 @@ def load_cnf(directory: Path) -> dict[int, CnfFood]:
                 nutrients[column] = None
             else:
                 nutrients[column] = float(sum(values.get(i, Decimal(0)) for i in ids))
-        result[code] = CnfFood(code, name, nutrients)
+        serving = servings.get(food_id)
+        result[code] = CnfFood(
+            code, name, nutrients,
+            serving_grams=serving[0] if serving else None,
+            serving_label=serving[1] if serving else None,
+        )
     return result
+
+
+def pick_cnf_serving(measures: list[tuple[int, str, Decimal]]) -> tuple[float, str] | None:
+    """The typical serving from one food's named measures (MeasureID, description, factor).
+
+    In order: the reference amount (a bare-gram measure; the highest
+    MeasureID if there are several, as that is the newer one), else the
+    lowest-MeasureID bare-ml measure other than 100ml, else the lowest
+    MeasureID. Grams are rounded to 0.1 g.
+    """
+    if not measures:
+        return None
+    ordered = sorted(measures)
+    grams = [m for m in ordered if CNF_GRAM_MEASURE_RE.match(m[1])]
+    mls = [m for m in ordered if CNF_ML_MEASURE_RE.match(m[1]) and m[1] != "100ml"]
+    _, label, factor = grams[-1] if grams else mls[0] if mls else ordered[0]
+    return float(round(factor * 100, 1)), label
+
+
+def load_cnf_servings(directory: Path, food_ids: set[int]) -> dict[int, tuple[float, str]]:
+    """FoodID -> (grams, label) of its typical serving; foods with no named measure are left out."""
+    names: dict[int, str] = {}
+    for where, row in _read_cnf_csv(directory / CNF_MEASURE_NAME_FILE, ("MeasureID", "MeasureDescription")):
+        measure_id = _cnf_int(row["MeasureID"], where)
+        if measure_id in names:
+            raise SeedError(f"{where}: duplicate MeasureID {measure_id}")
+        label = " ".join((row["MeasureDescription"] or "").split())
+        if label:
+            names[measure_id] = label
+
+    measures: dict[int, list[tuple[int, str, Decimal]]] = {}
+    seen: set[tuple[int, int]] = set()
+    for where, row in _read_cnf_csv(
+        directory / CNF_CONVERSION_FACTOR_FILE, ("FoodID", "MeasureID", "ConversionFactorValue"),
+    ):
+        food_id = _cnf_int(row["FoodID"], where)
+        measure_id = _cnf_int(row["MeasureID"], where)
+        if food_id not in food_ids:
+            raise SeedError(f"{where}: unknown FoodID {food_id}")
+        if (food_id, measure_id) in seen:
+            raise SeedError(f"{where}: duplicate measure {measure_id} for FoodID {food_id}")
+        seen.add((food_id, measure_id))
+        try:
+            factor = Decimal((row["ConversionFactorValue"] or "").strip())
+        except InvalidOperation:
+            raise SeedError(f"{where}: can't read ConversionFactorValue {row['ConversionFactorValue']!r}") from None
+        if not (factor.is_finite() and 0 < factor <= MAX_CNF_CONVERSION_FACTOR):
+            raise SeedError(
+                f"{where}: ConversionFactorValue must be above 0 and at most {MAX_CNF_CONVERSION_FACTOR}, got {factor}"
+            )
+        if measure_id not in names:
+            continue  # CNF lists a few factors for measures it has no name for
+        measures.setdefault(food_id, []).append((measure_id, names[measure_id], factor))
+
+    servings: dict[int, tuple[float, str]] = {}
+    for food_id, food_measures in measures.items():
+        serving = pick_cnf_serving(food_measures)
+        if serving is not None:
+            servings[food_id] = serving
+    return servings
 
 
 # --------------------------------------------------------------------------
@@ -949,7 +1026,8 @@ def write_database(seed: Seed, path: Path) -> None:
                 f"INSERT INTO ingredient_nutrition (ingredient_id, cnf_food_code, cnf_food_name, serving_grams, "
                 f"{', '.join(NUTRIENT_COLUMNS)}, source) "
                 f"VALUES (?, ?, ?, ?, {', '.join('?' * len(NUTRIENT_COLUMNS))}, ?)",
-                (ingredient_ids[key], food.code, food.name, link.serving_grams,
+                (ingredient_ids[key], food.code, food.name,
+                 link.serving_grams if link.serving_grams is not None else food.serving_grams,
                  *(food.nutrients[c] for c in NUTRIENT_COLUMNS), NUTRITION_SOURCE_SEED),
             )
 
@@ -988,9 +1066,10 @@ def write_database(seed: Seed, path: Path) -> None:
         for code in sorted(seed.cnf_foods):
             food = seed.cnf_foods[code]
             con.execute(
-                f"INSERT INTO cnf_food (food_code, name, {', '.join(NUTRIENT_COLUMNS)}) "
-                f"VALUES (?, ?, {', '.join('?' * len(NUTRIENT_COLUMNS))})",
-                (food.code, food.name, *(food.nutrients[c] for c in NUTRIENT_COLUMNS)),
+                f"INSERT INTO cnf_food (food_code, name, {', '.join(NUTRIENT_COLUMNS)}, serving_grams, serving_label) "
+                f"VALUES (?, ?, {', '.join('?' * len(NUTRIENT_COLUMNS))}, ?, ?)",
+                (food.code, food.name, *(food.nutrients[c] for c in NUTRIENT_COLUMNS),
+                 food.serving_grams, food.serving_label),
             )
 
         con.execute("COMMIT")

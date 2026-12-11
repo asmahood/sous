@@ -39,7 +39,7 @@ class TestSeed(private val version: Int) {
     private val substitutions = mutableListOf<Substitution>()
     private val ingredients = mutableListOf<Ingredient>()
     private val cuisines = mutableListOf<String>()
-    private val cnfFoods = mutableMapOf<Int, String>()
+    private val cnfFoods = mutableMapOf<Int, CnfFoodRow>()
 
     fun category(name: String) = apply { categories += name }
 
@@ -73,7 +73,9 @@ class TestSeed(private val version: Int) {
         note: String? = null,
     ) = apply { substitutions += Substitution(seedKey, ingredient, amount, unit, twoWay, note, parts) }
 
-    fun cnfFood(code: Int, name: String) = apply { cnfFoods[code] = name }
+    fun cnfFood(code: Int, name: String, servingGrams: Double? = null, servingLabel: String? = null) = apply {
+        cnfFoods[code] = CnfFoodRow(name, servingGrams, servingLabel)
+    }
 
     fun writeTo(file: File): File {
         file.delete()
@@ -193,20 +195,24 @@ class TestSeed(private val version: Int) {
                     },
                 )
             }
-            cnfFoods.forEach { (code, name) ->
+            cnfFoods.forEach { (code, food) ->
                 db.insertOrThrow(
                     "cnf_food",
                     null,
                     ContentValues().apply {
                         put("food_code", code)
-                        put("name", name)
+                        put("name", food.name)
                         put("protein_g", 3.5)
+                        put("serving_grams", food.servingGrams)
+                        put("serving_label", food.servingLabel)
                     },
                 )
             }
         }
         return file
     }
+
+    private data class CnfFoodRow(val name: String, val servingGrams: Double?, val servingLabel: String?)
 
     private companion object {
         /** The seed schema, shared with tools/build_seed.py. Tests run from the app module. */

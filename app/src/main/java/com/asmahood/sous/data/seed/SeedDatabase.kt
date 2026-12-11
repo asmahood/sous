@@ -105,6 +105,8 @@ class SeedDatabase(private val seedFile: () -> File) {
                     potassiumMg = it.doubleOrNull("potassium_mg"),
                     calciumMg = it.doubleOrNull("calcium_mg"),
                     ironMg = it.doubleOrNull("iron_mg"),
+                    servingGrams = it.doubleOrNull("serving_grams"),
+                    servingLabel = it.stringOrNull("serving_label"),
                 )
             }
         }
@@ -182,7 +184,11 @@ data class SeedSubstitution(
 
 data class SeedSubstitutionPart(val ingredientSeedKey: String, val amount: Double, val unit: String)
 
-/** A Canadian Nutrient File food: nutrients per 100 g, `null` where CNF doesn't report one. */
+/**
+ * A Canadian Nutrient File food: nutrients per 100 g, `null` where CNF doesn't report one.
+ * [servingGrams] is its typical serving and [servingLabel] the CNF measure it comes from
+ * (e.g. "30g", "15ml", "1 envelope"); both are `null` for the few foods CNF gives no measure.
+ */
 data class CnfFood(
     val foodCode: Int,
     val name: String,
@@ -198,6 +204,8 @@ data class CnfFood(
     val potassiumMg: Double?,
     val calciumMg: Double?,
     val ironMg: Double?,
+    val servingGrams: Double?,
+    val servingLabel: String?,
 )
 
 private fun Cursor.toCategory() = CategoryEntity(
