@@ -19,18 +19,18 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 // A phone-sized screen, so the filter chips leave room for the cards.
 @Config(qualifiers = "en-w411dp-h891dp")
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class RecipesScreenTest {
 
     @get:Rule

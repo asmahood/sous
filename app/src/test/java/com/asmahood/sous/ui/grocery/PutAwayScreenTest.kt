@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import com.asmahood.sous.data.grocery.FreezerSuggestion
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.theme.SousTheme
 import androidx.compose.material3.SnackbarHost
@@ -26,10 +27,9 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "en")
 class PutAwayScreenTest {
 

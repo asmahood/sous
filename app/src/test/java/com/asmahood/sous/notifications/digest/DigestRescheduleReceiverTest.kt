@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.notifications.nudge.AlarmNudgeScheduler
+import com.asmahood.sous.testing.SousTestRunner
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -24,7 +25,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
@@ -34,7 +34,7 @@ import org.robolectric.shadows.ShadowAlarmManager
  * manifest's receiver and the app's real scheduler.
  */
 @HiltAndroidTest
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(application = HiltTestApplication::class)
 class DigestRescheduleReceiverTest {
 

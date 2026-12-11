@@ -2,6 +2,7 @@ package com.asmahood.sous.data.inventory
 
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -11,10 +12,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** An exact ingredient kept stocked is low on stock while its total across every location is below the minimum. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class KeepStockedTest {
 
     private val f = InventoryFixture()

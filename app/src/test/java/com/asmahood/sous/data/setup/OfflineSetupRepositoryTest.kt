@@ -12,6 +12,7 @@ import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
@@ -21,9 +22,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class OfflineSetupRepositoryTest {
 
     private lateinit var db: SousDatabase

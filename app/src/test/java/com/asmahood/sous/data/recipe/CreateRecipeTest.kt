@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -27,10 +28,9 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Saving a new recipe: every field, validation, leftovers defaults and the single transaction. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class CreateRecipeTest {
 
     private val now = Instant.parse("2026-12-02T18:00:00Z")

@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -16,10 +17,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Prepared items (spice rubs and marinades made ahead): listed, in Use soon, and changed like level items. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class PreparedItemsTest {
 
     private val f = InventoryFixture()

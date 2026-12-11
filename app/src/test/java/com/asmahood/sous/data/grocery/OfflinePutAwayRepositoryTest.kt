@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.shelflife.UseByEstimate
 import com.asmahood.sous.engine.units.UnitConverter
+import com.asmahood.sous.testing.SousTestRunner
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -30,13 +31,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * Put away over a real database, grocery list and inventory repository. Runs on real
  * dispatchers, so list waits are wall-clock with timeouts.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class OfflinePutAwayRepositoryTest {
 
     private val f = KitchenFixture()

@@ -6,6 +6,7 @@ import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
+import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -17,10 +18,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Sweeping up photo files no recipe stores. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class OrphanPhotosTest {
 
     private val now = Instant.parse("2026-12-07T12:00:00Z")

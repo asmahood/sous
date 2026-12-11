@@ -18,6 +18,7 @@ import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.shelflife.UseByLabel
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.recipes.SeasoningOptionView
 import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import com.asmahood.sous.ui.suggest.ReasonUi
@@ -26,10 +27,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp")
 class SlotDetailSheetTest {
 

@@ -32,6 +32,7 @@ import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.data.tag.insertRecipe
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.notifications.digest.DigestStateStore
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.navigation.TopLevelTab
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -45,7 +46,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -55,7 +55,7 @@ import org.robolectric.annotation.Config
  * skipping and setting up with bulk add lead.
  */
 @HiltAndroidTest
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(application = HiltTestApplication::class)
 class SetupNavigationTest {
 

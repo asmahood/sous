@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.cook.CookDeductionPlanner
 import com.asmahood.sous.engine.cook.CookDish
 import com.asmahood.sous.engine.cook.CookEdits
 import com.asmahood.sous.engine.cook.DeductionPlan
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
@@ -17,10 +18,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** The substitutions a cook records (#30 AC3, #46 AC1): written by markCooked, put back by undo, gone with a delete. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class CookSubstitutionsTest {
 
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))

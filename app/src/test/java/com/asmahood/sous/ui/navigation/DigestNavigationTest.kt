@@ -13,6 +13,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.asmahood.sous.testing.HiltTestActivity
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.testing.registerHiltTestActivity
 import com.asmahood.sous.ui.theme.SousTheme
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -25,12 +26,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** A tap on the digest notification opens the digest screen over the current one (#52 AC6). */
 @HiltAndroidTest
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(application = HiltTestApplication::class)
 class DigestNavigationTest {
 

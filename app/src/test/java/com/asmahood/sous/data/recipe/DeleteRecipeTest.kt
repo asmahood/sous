@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -28,10 +29,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Deleting a recipe: upcoming plans lose it, history and pairing ratings keep its name. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class DeleteRecipeTest {
 
     @get:Rule val folder = TemporaryFolder()

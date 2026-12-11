@@ -10,6 +10,7 @@ import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -19,9 +20,8 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class OfflineCatalogRepositoryTest {
 
     private lateinit var db: SousDatabase

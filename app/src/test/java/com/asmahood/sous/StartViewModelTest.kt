@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteException
 import com.asmahood.sous.data.setup.FakeSetupRepository
 import com.asmahood.sous.data.setup.SetupRepository
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.navigation.Setup
 import com.asmahood.sous.ui.navigation.TodayGraph
 import kotlinx.coroutines.CompletableDeferred
@@ -14,10 +15,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 // Robolectric for a real SQLiteException (android.jar only has stubs).
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class StartViewModelTest {
 
     @get:Rule

@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -19,10 +20,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Moving an item between locations: use-by, frozen date, splits, level merges and leftovers. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class MoveItemTest {
 
     private val f = InventoryFixture()

@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -27,9 +28,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class PutAwayViewModelTest {
 
     @get:Rule

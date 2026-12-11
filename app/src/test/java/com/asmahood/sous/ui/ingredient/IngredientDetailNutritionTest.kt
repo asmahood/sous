@@ -17,6 +17,7 @@ import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import com.asmahood.sous.ui.catalog.FakeNutritionRepository.Companion.food
@@ -33,10 +34,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** The ingredient detail's Nutrition section (#276): nutrition, badges, the CNF link and the gram prompt. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class IngredientDetailNutritionTest {
 
     @get:Rule

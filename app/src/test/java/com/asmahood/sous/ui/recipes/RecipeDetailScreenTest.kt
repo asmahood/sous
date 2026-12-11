@@ -29,6 +29,7 @@ import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.nutrition.UncountedReason
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.nutrition.NutrientRow
 import com.asmahood.sous.ui.nutrition.NutritionView
 import com.asmahood.sous.ui.nutrition.UncountedView
@@ -49,10 +50,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "en-rGB")
 class RecipeDetailScreenTest {
 

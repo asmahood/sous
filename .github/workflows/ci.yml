@@ -22,7 +22,7 @@ jobs:
   debug:
     name: Debug build and unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -55,7 +55,7 @@ jobs:
   lint:
     name: Lint (debug)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -83,7 +83,7 @@ jobs:
   release:
     name: Release build (R8, unsigned)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -105,7 +105,7 @@ jobs:
   engine:
     name: Engine tests and coverage gate
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 

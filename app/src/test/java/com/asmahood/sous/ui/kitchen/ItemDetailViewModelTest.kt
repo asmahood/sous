@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.kitchen
 
 import com.asmahood.sous.data.inventory.Refreeze
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.recipes.GroceryAddMessage
 import com.asmahood.sous.data.grocery.FakeGroceryAdds
 import android.database.sqlite.SQLiteException
@@ -51,10 +52,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 // Robolectric for SavedStateHandle.toRoute and SQLiteException.
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class ItemDetailViewModelTest {
 
     @get:Rule

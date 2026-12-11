@@ -19,6 +19,7 @@ import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.nutrition.UncountedReason
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.nutrition.NutrientRow
 import com.asmahood.sous.ui.nutrition.NutritionView
 import com.asmahood.sous.ui.nutrition.UncountedView
@@ -38,7 +39,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * The recipe view's Nutrition section (#66 AC1-AC5, AC7), over a real database and the real
@@ -46,7 +46,7 @@ import org.robolectric.RobolectricTestRunner
  *
  * Garlic chicken serves 2: 500 g chicken, 2 cloves garlic (no nutrition data) and salt to taste.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class RecipeDetailNutritionTest {
 
     @get:Rule

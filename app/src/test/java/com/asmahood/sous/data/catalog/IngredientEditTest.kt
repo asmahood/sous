@@ -21,6 +21,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -35,9 +36,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class IngredientEditTest {
 
     private val now = Instant.parse("2026-11-30T12:00:00Z")

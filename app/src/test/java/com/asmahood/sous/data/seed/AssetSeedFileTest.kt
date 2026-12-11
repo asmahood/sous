@@ -2,16 +2,16 @@ package com.asmahood.sous.data.seed
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.testing.SousTestRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class AssetSeedFileTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

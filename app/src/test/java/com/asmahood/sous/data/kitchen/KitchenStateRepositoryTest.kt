@@ -20,6 +20,7 @@ import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.score.ScoreFactor
 import com.asmahood.sous.engine.snapshot.NutritionPreferences
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.util.Collections
 import kotlinx.coroutines.Dispatchers
@@ -38,14 +39,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * The shared kitchen state over a real database: what it reads, how it
  * matches and ranks, and when it recomputes. Runs on real dispatchers, so
  * waits are wall-clock with timeouts.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class KitchenStateRepositoryTest {
 
     private val f = KitchenFixture()

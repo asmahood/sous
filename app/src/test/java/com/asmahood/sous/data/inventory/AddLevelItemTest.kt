@@ -5,6 +5,7 @@ import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import java.time.ZoneOffset
 import kotlinx.coroutines.test.runTest
@@ -14,10 +15,9 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Adding level-tracked ingredients: one item per location, updated by later adds. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class AddLevelItemTest {
 
     private val f = InventoryFixture()

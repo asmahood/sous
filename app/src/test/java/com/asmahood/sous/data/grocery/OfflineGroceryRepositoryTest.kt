@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.grocery.GroceryListItem
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.testing.SousTestRunner
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -29,14 +30,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * The grocery list over a real database and kitchen state: overlay writes,
  * live updates and stale cleanup. Runs on real dispatchers, so waits are
  * wall-clock with timeouts.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class OfflineGroceryRepositoryTest {
 
     private val f = KitchenFixture()

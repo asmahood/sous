@@ -35,6 +35,8 @@ Debug-only deep links (`sous://…`, listed in `SousNavHost`) exist in both debu
 adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags -p com.asmahood.sous.check
 ```
 
+How tests are written (and why they never block the main thread) is in [docs/TESTING.md](docs/TESTING.md).
+
 ## Changelog
 
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md). Each change adds a line under Unreleased. How to publish a release is in [RELEASING.md](RELEASING.md).

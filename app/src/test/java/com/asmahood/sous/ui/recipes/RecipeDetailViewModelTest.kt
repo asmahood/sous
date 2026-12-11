@@ -23,6 +23,7 @@ import com.asmahood.sous.data.recipe.DeleteRecipeResult
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.recipeRepository
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.plan.MealAdded
 import com.asmahood.sous.data.tag.OfflineTagRepository
 import com.asmahood.sous.engine.match.Bucket
@@ -59,7 +60,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * The detail screen's state over a real database and the real kitchen state, so statuses come
@@ -67,7 +67,7 @@ import org.robolectric.RobolectricTestRunner
  * wait ends when the state or event it waits for arrives, usually well under a second. [HANG_GUARD]
  * only stops a real hang: a cold first test can take seconds on a loaded machine.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class RecipeDetailViewModelTest {
 
     private companion object {

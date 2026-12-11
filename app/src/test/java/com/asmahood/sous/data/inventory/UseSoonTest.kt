@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -15,10 +16,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** The use-soon list: items due within the window, items past their use-by, and the home count. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class UseSoonTest {
 
     private val f = InventoryFixture()

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.components.NOTE_FIELD_TAG
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
@@ -18,14 +19,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
  * The rating card's Add a note (#45 AC1). On its own rather than in TodayScreenTest, whose
  * 2000dp-tall window keeps a dialog's text field from ever idling under Robolectric.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "en-rGB")
 class RatingCardNoteTest {
 

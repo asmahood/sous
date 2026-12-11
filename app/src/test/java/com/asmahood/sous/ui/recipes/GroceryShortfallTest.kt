@@ -5,6 +5,7 @@ import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.data.kitchen.KitchenFixture.Line
 import com.asmahood.sous.engine.match.RecipeMatch
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.SousTestRunner
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -15,13 +16,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * What Add missing to list asks for (#33 AC2), from real matches. The fixture has 600 g of chicken,
  * one garlic bulb and salt at Full; nothing else.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class GroceryShortfallTest {
 
     private val f = KitchenFixture()

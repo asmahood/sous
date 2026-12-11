@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.plan.ClashKind
 import com.asmahood.sous.engine.plan.LeftoverSlot
 import com.asmahood.sous.engine.plan.VarietyClash
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -30,7 +31,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * Plan my week over a real database and the shared kitchen state (#37 AC1, AC6, AC8, AC9).
@@ -39,7 +39,7 @@ import org.robolectric.RobolectricTestRunner
  * shopping); one side, Garlic bread. Today is Wednesday; dinners eat 2 portions, lunches 1, and
  * leftovers keep up to 2 days.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class PlanMyWeekRepositoryTest {
 
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))

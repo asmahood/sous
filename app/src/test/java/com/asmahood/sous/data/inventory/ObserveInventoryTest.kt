@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
@@ -17,10 +18,9 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Observing the inventory list: by location, grouped batches, leftovers and search. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class ObserveInventoryTest {
 
     private val f = InventoryFixture()

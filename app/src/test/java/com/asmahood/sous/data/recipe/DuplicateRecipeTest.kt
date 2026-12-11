@@ -10,6 +10,7 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -27,10 +28,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Duplicating a recipe: everything copied, including tags and the photo file; history isn't. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class DuplicateRecipeTest {
 
     @get:Rule val folder = TemporaryFolder()

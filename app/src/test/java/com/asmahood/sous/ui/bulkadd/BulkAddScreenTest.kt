@@ -13,16 +13,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.CategoryFilter
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 // A phone-sized screen, so every row fits and the steppers sit at the end of wide rows.
 @Config(qualifiers = "en-w411dp-h891dp")
 class BulkAddScreenTest {

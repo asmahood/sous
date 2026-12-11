@@ -15,6 +15,7 @@ import com.asmahood.sous.data.recipe.recipeRepository
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Duration
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -29,10 +30,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Adding, editing and deleting cook notes over a real database (#247). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class CookNoteRepositoryTest {
 
     private val start = Instant.parse("2026-12-02T18:00:00Z")

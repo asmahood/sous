@@ -7,6 +7,7 @@ import com.asmahood.sous.data.substitution.DeleteSubstitutionResult
 import com.asmahood.sous.data.substitution.OfflineSubstitutionRepository
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.substitution.SubstituteChoice
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -15,14 +16,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * A planned meal's substitution choice per recipe line (#30 AC3): saved by
  * [PlanRepository.setSubstitution], kept by the database's foreign keys, and cleared for planned
  * meals when their substitution is deleted.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class MealSubstitutionChoiceTest {
 
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))

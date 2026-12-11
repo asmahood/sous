@@ -24,6 +24,7 @@ import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.notifications.digest.MarinadeStart
 import com.asmahood.sous.notifications.digest.MealDay
 import com.asmahood.sous.notifications.digest.timeText
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
@@ -32,10 +33,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "en")
 class DigestScreenTest {
 

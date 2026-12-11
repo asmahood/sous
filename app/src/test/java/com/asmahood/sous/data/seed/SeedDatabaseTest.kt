@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -15,9 +16,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class SeedDatabaseTest {
 
     @get:Rule

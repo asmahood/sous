@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
@@ -22,10 +23,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Planning meals over a real database (#36 AC1, AC2, AC5, AC6 remove, AC7). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class PlanRepositoryTest {
 
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))

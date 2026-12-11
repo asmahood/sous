@@ -24,6 +24,7 @@ import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.recipes.LineStatusView
 import com.asmahood.sous.ui.recipes.SubstituteChoices
 import com.asmahood.sous.ui.recipes.SubstituteOptionView
@@ -33,10 +34,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "en-rGB")
 class MarkCookedScreenTest {
 

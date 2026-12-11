@@ -8,16 +8,16 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.MainActivity
+import com.asmahood.sous.testing.SousTestRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 /** The digest notification (#52 AC1): one, on its own channel, opening the digest screen. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class DigestNotificationsTest {
 
     private val app: Application = ApplicationProvider.getApplicationContext()

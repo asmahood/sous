@@ -26,6 +26,7 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +43,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * The seasoning slot on the recipe view (#14 AC2-AC6, #15 AC2, #13 AC6), over a real database and
@@ -51,7 +51,7 @@ import org.robolectric.RobolectricTestRunner
  * Garlic chicken (ready on its own: chicken, garlic, salt) is rubbed; the Cajun rub needs salt and
  * oil, and there's no oil.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class RecipeDetailSeasoningTest {
 
     @get:Rule

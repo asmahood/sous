@@ -16,6 +16,7 @@ import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.SubstitutionSource
+import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Clock
 import kotlinx.coroutines.flow.first
@@ -31,9 +32,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class SeedMergerTest {
 
     @get:Rule

@@ -9,6 +9,7 @@ import com.asmahood.sous.data.seed.SeedDatabase
 import com.asmahood.sous.data.seed.SeedMerger
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.engine.recipes.IngredientLineParser
+import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Clock
 import kotlinx.coroutines.test.TestScope
@@ -20,10 +21,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Match suggestions against the bundled seed catalog. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class MatchSuggestionTest {
 
     @get:Rule

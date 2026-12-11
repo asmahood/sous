@@ -7,6 +7,7 @@ import com.asmahood.sous.data.seed.SeedDatabase
 import com.asmahood.sous.data.seed.SeedMerger
 import com.asmahood.sous.data.seed.TestSeed
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
+import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Clock
 import kotlinx.coroutines.flow.first
@@ -20,10 +21,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Learning a recipe line's ingredient text as an alias when the user corrects its match. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class AliasLearningTest {
 
     @get:Rule
