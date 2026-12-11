@@ -7,20 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-11
+
+Nutrition: per-serving nutrition for recipes and ingredients from Health Canada's Canadian Nutrient File, High in and caution badges, nutrition filters, and optional preferences that nudge suggestions. Sous doesn't track what you eat.
+
 ### Added
 
-- Settings has a Nutrition section: pick nutrients to favour (fibre, iron, calcium, protein) and to go easy on (sodium, sugars, saturated fat), and set how much protein per serving counts as High in protein (20 g to start). What can I make and Plan my week rank recipes high in a favoured nutrient higher and ones high in a go-easy nutrient lower. Nothing is picked to start, so rankings stay as they were until you choose, and a recipe is never marked down for nutrients it has no data for. Sous doesn’t track what you eat.
-- A recipe has a Nutrition section with the 12 nutrients per serving and their % Daily Value, plus High in and ⚠ caution badges at the top. It stays per serving whatever portions you pick, includes the rub or marinade you chose, and says which ingredients aren't counted and why, which optional ingredients are left out, and that sodium doesn't include salt added to taste. A recipe with no nutrition data yet lists the ingredients to link.
-- The catalog has a No nutrition data filter that lists the ingredients without nutrition yet, so you can find the ones to link. It works with the category chips and search.
-- Every seeded ingredient linked to the Canadian Nutrient File now has a typical serving size (for example 125 g of chicken, 140 g of apple or 15 ml of ketchup), ready for per-serving nutrition.
-- Sauces, vinegars, cream, broths and canned and jarred goods now convert to and from grams, so a recipe can measure them either way. A can of chickpeas or kidney beans counts as its drained beans, so a millilitre amount of them now needs more cans than before (500 ml is about 1.3 cans, not 0.9).
-- Suggestions show when nutrition moved them: a “High in fibre” chip for a nutrient you favour, and a “High in sodium” caution for one you go easy on.
-- Recipe cards on the Recipes tab show up to two nutrition badges, High in first, and so do ingredient search results.
-- What can I make cards and the plan's suggestions for an empty slot show up to two nutrition badges too, High in first, leaving out any a suggestion's reasons already say.
-- The Recipes tab has a Nutrition filter: show recipes high in fibre, iron, calcium or protein, and leave out ones high in sodium, sugars or saturated fat. It works with the other filters and the search, and filters on all of a recipe's badges, not just the two on its card.
-- What can I make has the same Nutrition filter, under the Mains / Sides / All switch, and says so when it hides every suggestion.
-- An ingredient's page has a Nutrition section: its Canadian Nutrient File food, its badges per typical serving and the 12 nutrients per serving (for example “Per serving (125 ml, 129 g)”) or per 100 g. You can link a food by searching the list, change or remove the link, and Reset to default brings back a seeded ingredient's own link. An egg or a millilitre ingredient with no weight asks “1 egg = ___ g” so recipes can count it.
-- New ingredient has an optional Nutrition field: search the Canadian Nutrient File and link a food as you add the ingredient, including from a recipe, or leave it unlinked.
+#### Recipes
+- A recipe has a Nutrition section: the 12 nutrients per serving with their % Daily Value, and High in (fibre, iron, calcium, protein) and ⚠ caution (sodium, sugars, saturated fat) badges at the top. It stays per serving whatever portions you pick and includes the rub or marinade you chose. It also says which ingredients aren't counted and why, which optional ones are left out, and that sodium doesn't include salt added to taste.
+- Recipe cards on the Recipes tab, What can I make and the plan's suggestions show up to two nutrition badges, High in first.
+
+#### Filters
+- The Recipes tab and What can I make have a Nutrition filter: show recipes high in fibre, iron, calcium or protein, and leave out ones high in sodium, sugars or saturated fat. It works with the other filters and the search.
+
+#### Preferences
+- Settings › Nutrition: pick nutrients to favour and to go easy on, and set how much protein per serving counts as High in protein. What can I make and Plan my week rank recipes high in a favoured nutrient higher and ones high in a go-easy nutrient lower, and suggestions show a chip saying so ("High in fibre"). Nothing is picked to start, so rankings stay as they were until you choose, and a recipe is never marked down for nutrients it has no data for.
+
+#### Ingredients
+- An ingredient's page has a Nutrition section: its Canadian Nutrient File food, badges per typical serving, and the 12 nutrients per serving or per 100 g. Link a food by searching the list, change or remove the link, and Reset to default brings back a seeded ingredient's own link. An ingredient measured by count or volume with no weight asks "1 egg = ___ g" so recipes can count it.
+- New ingredient has an optional Nutrition field to link a food as you add it, including from a recipe.
+- The catalog has a No nutrition data filter to find the ingredients still to link.
+- Every seeded ingredient linked to the Canadian Nutrient File has a typical serving size (for example 125 g of chicken, 140 g of apple, 15 ml of ketchup).
+
+### Changed
+
+- Sauces, vinegars, cream, broths and canned and jarred goods now convert to and from grams. A can of chickpeas or kidney beans counts as its drained beans, so a millilitre amount of them needs more cans than before (500 ml is about 1.3 cans, not 0.9).
 
 ## [1.1.0] - 2026-12-10
 
@@ -152,6 +163,7 @@ The first release. Sous knows what's in your kitchen and what's about to go off,
 - Marinade start reminders in the daily digest.
 - Cook notes.
 
-[Unreleased]: https://github.com/asmahood/sous/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/asmahood/sous/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/asmahood/sous/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/asmahood/sous/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/asmahood/sous/releases/tag/v1.0.0

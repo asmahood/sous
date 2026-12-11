@@ -20,7 +20,7 @@ val sousCheck = providers.gradleProperty("sousCheck").map { it != "false" }.getO
 
 // The app version. versionCode is derived from it as major * 10000 + minor * 100 + patch, so
 // 1.0.0 is 10000 and 1.2.3 is 10203; the release workflow tags releases v<sousVersion>.
-val sousVersion = "1.1.0"
+val sousVersion = "1.2.0"
 val sousVersionCode: Int = run {
     val parts = sousVersion.split(".").map { it.toIntOrNull() }
     require(parts.size == 3 && parts.all { it != null && it >= 0 } && parts[1]!! < 100 && parts[2]!! < 100) {
