@@ -19,7 +19,6 @@ import com.asmahood.sous.engine.search.IngredientMatcher
 import com.asmahood.sous.engine.search.IngredientName
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.InventoryItem
-import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.search.IngredientQuery
@@ -319,8 +318,8 @@ class OfflineCatalogRepository @Inject constructor(
 
     /** Restores the seed's nutrition, unless the user entered or linked their own. */
     private suspend fun resetNutrition(ingredientId: Long, defaults: SeedIngredient) {
+        // The user's own link or values go too: Reset to default restores the seeded link.
         val current = seedMergeDao.nutrition(ingredientId)
-        if (current?.source == NutritionSource.USER) return
         when (val nutrition = defaults.nutrition) {
             null -> if (current != null) seedMergeDao.deleteNutrition(ingredientId)
             else -> seedMergeDao.upsertNutrition(nutrition.copy(ingredientId = ingredientId))

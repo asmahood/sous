@@ -48,4 +48,12 @@ interface IngredientDao {
 
     @Query("DELETE FROM ingredient WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    /**
+     * Marks the ingredient with [id] user-modified if it's seeded, so it shows as edited, offers
+     * Reset to default and seed updates leave it alone. Custom ingredients are left as they are.
+     * Returns the rows changed.
+     */
+    @Query("UPDATE ingredient SET user_modified = 1 WHERE id = :id AND seed_key IS NOT NULL")
+    suspend fun markUserModified(id: Long): Int
 }

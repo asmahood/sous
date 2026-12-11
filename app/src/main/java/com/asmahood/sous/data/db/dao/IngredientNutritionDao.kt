@@ -12,6 +12,10 @@ interface IngredientNutritionDao {
     @Query("SELECT * FROM ingredient_nutrition WHERE ingredient_id = :ingredientId")
     fun observeForIngredient(ingredientId: Long): Flow<IngredientNutritionEntity?>
 
+    /** The ids of every ingredient with nutrition. */
+    @Query("SELECT ingredient_id FROM ingredient_nutrition")
+    fun observeIngredientIds(): Flow<List<Long>>
+
     @Upsert
     suspend fun upsert(nutrition: IngredientNutritionEntity)
 
@@ -20,4 +24,8 @@ interface IngredientNutritionDao {
 
     @Delete
     suspend fun delete(nutrition: IngredientNutritionEntity)
+
+    /** Deletes the nutrition of the ingredient with [ingredientId]. Returns the rows deleted. */
+    @Query("DELETE FROM ingredient_nutrition WHERE ingredient_id = :ingredientId")
+    suspend fun deleteFor(ingredientId: Long): Int
 }
