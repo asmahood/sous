@@ -179,6 +179,12 @@ sealed interface TodayMessage {
     /** The rating card was dismissed; the meal can still be rated from History. */
     data object RatingDismissed : TodayMessage
 
+    /** The rating card's note was added to recipe [name]'s cook notes. */
+    data class NoteAdded(val name: String) : TodayMessage
+
+    /** The rating card's note couldn't be saved. */
+    data object NoteFailed : TodayMessage
+
     /** Adding to the grocery list, or undoing it, couldn't be saved. */
     data object GroceryFailed : TodayMessage
 }
@@ -204,6 +210,11 @@ data class RatingCard(
      * Cajun rub"). Null when the meal has no seasoning.
      */
     val pairing: RatingDish? = null,
+    /**
+     * The recipe of [main], which the card's Add a note adds to (#45 AC1), linked to the meal; null
+     * once that recipe is deleted.
+     */
+    val noteRecipeId: Long? = null,
 ) {
     /** The ratings one tap saves: the main's, and the pairing's alike since the question names the pair. */
     fun oneTap(rating: Rating): Map<Long, Rating> =
@@ -213,7 +224,8 @@ data class RatingCard(
 /** The rating card for this meal; null when it has nothing to rate. */
 internal fun UnratedMeal.toRatingCard(): RatingCard? {
     val sideDishes = sides.map { RatingDish(it.dishId, it.recipeName) }
-    val first = main?.let { RatingDish(it.dishId, it.recipeName) } ?: sideDishes.firstOrNull() ?: return null
+    val firstDish = main ?: sides.firstOrNull() ?: return null
+    val first = RatingDish(firstDish.dishId, firstDish.recipeName)
     val seasonings = dishes.filter { it.role == DishRole.SEASONING }.map { it.recipeName }
     return RatingCard(
         mealId = mealId,
@@ -221,6 +233,7 @@ internal fun UnratedMeal.toRatingCard(): RatingCard? {
         main = first,
         sides = sideDishes - first,
         pairing = seasoning?.let { RatingDish(it.dishId, "${first.name} + ${it.recipeName}") },
+        noteRecipeId = firstDish.recipeId,
     )
 }
 

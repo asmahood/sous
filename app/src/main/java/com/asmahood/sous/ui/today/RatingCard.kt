@@ -39,6 +39,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.ui.components.NoteDialog
 import com.asmahood.sous.ui.theme.SousTheme
 
 /**
@@ -47,6 +48,9 @@ import com.asmahood.sous.ui.theme.SousTheme
  * (#242: "How was Roast chicken + Cajun rub?"). A meal with sides or a pairing can expand to choose
  * a rating for each (main, pairing, then sides) and save them together. ✕ dismisses it ([onDismiss]). Everything waits while
  * [busy]. Whether it's expanded, and the choices, are kept per meal.
+ *
+ * Add a note (#45 AC1) opens the note dialog for the main's recipe and gives [onAddNote] the text;
+ * the card stays up for its rating. It's offered only with [onAddNote].
  */
 @Composable
 fun RatingCard(
@@ -55,7 +59,19 @@ fun RatingCard(
     onDismiss: () -> Unit,
     busy: Boolean,
     modifier: Modifier = Modifier,
+    onAddNote: ((String) -> Unit)? = null,
 ) {
+    var addingNote by rememberSaveable(card.mealId) { mutableStateOf(false) }
+    if (addingNote && onAddNote != null) {
+        NoteDialog(
+            title = stringResource(R.string.note_add_to_title, card.main.name),
+            onSave = { text ->
+                onAddNote(text)
+                addingNote = false
+            },
+            onDismiss = { addingNote = false },
+        )
+    }
     var expanded by rememberSaveable(card.mealId) { mutableStateOf(false) }
     var choices by rememberSaveable(card.mealId, stateSaver = ChoicesSaver) { mutableStateOf(emptyMap<Long, Rating>()) }
     val expandable = card.sides.isNotEmpty() || card.pairing != null
@@ -82,7 +98,7 @@ fun RatingCard(
             }
         }
         Column(
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (expandable) 4.dp else 16.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (expandable || onAddNote != null) 4.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (!expanded) {
@@ -108,25 +124,16 @@ fun RatingCard(
                     )
                 }
             }
-            if (expandable) {
+            if (expandable || onAddNote != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { expanded = !expanded }) {
-                        Icon(
-                            painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            stringResource(
-                                when {
-                                    card.pairing == null && expanded -> R.string.today_rating_hide_sides
-                                    card.pairing == null -> R.string.today_rating_rate_sides
-                                    expanded -> R.string.today_rating_hide_each
-                                    else -> R.string.today_rating_rate_each
-                                },
-                            ),
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
+                    if (onAddNote != null) {
+                        TextButton(onClick = { addingNote = true }, enabled = !busy) {
+                            Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(stringResource(R.string.today_rating_add_note), modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                    if (expandable) {
+                        ExpandButton(card, expanded, onClick = { expanded = !expanded })
                     }
                     if (expanded) {
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
@@ -139,6 +146,29 @@ fun RatingCard(
                 }
             }
         }
+    }
+}
+
+/** Rate sides or Rate separately, or Hide once [expanded]. */
+@Composable
+private fun ExpandButton(card: RatingCard, expanded: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Icon(
+            painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            stringResource(
+                when {
+                    card.pairing == null && expanded -> R.string.today_rating_hide_sides
+                    card.pairing == null -> R.string.today_rating_rate_sides
+                    expanded -> R.string.today_rating_hide_each
+                    else -> R.string.today_rating_rate_each
+                },
+            ),
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
 }
 
@@ -211,7 +241,7 @@ private fun RatingCardPreview() {
     SousTheme {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RatingCard(previewRatingCard.copy(subject = "Chili", main = RatingDish(1, "Chili"), sides = emptyList(), pairing = null), {}, {}, busy = false)
-            RatingCard(previewRatingCard, {}, {}, busy = false)
+            RatingCard(previewRatingCard, {}, {}, busy = false, onAddNote = {})
         }
     }
 }

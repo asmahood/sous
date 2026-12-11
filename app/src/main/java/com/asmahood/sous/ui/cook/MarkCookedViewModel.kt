@@ -1,6 +1,10 @@
 package com.asmahood.sous.ui.cook
 
 import android.database.sqlite.SQLiteException
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,11 +18,14 @@ import com.asmahood.sous.data.cook.PendingCookUndo
 import com.asmahood.sous.data.cook.defaultCookMealType
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.note.CookNoteRepository
+import com.asmahood.sous.data.note.NoteResult
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.cook.CookDeductionPlanner
 import com.asmahood.sous.engine.cook.CookDish
 import com.asmahood.sous.engine.cook.CookEdits
 import com.asmahood.sous.engine.cook.DeductionPlan
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
@@ -88,17 +95,34 @@ private data class Transient(
  * those made on its recipe view ([MarkCookedRoute.substitutes]). A recipe off the plan is cooked with
  * the rub or marinade chosen on its view ([MarkCookedRoute.seasoningId]), when it still is one. A stale plan is planned again from the current kitchen for the
  * user to check; a taken slot offers the other meal type.
+ *
+ * An optional note for next time (#45 AC1, AC2) is saved once the cook is, to the recipe cooked
+ * (a planned meal's main, else its first side) and linked to the cooked meal. The cook stands if
+ * the note can't be saved; the shell's snackbar says so.
  */
 @HiltViewModel
 class MarkCookedViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val kitchen: KitchenStateRepository,
     private val cookRepository: CookRepository,
     private val undoStore: CookUndoStore,
     @DefaultDispatcher private val dispatcher: CoroutineDispatcher,
+    private val notes: CookNoteRepository,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<MarkCookedRoute>()
+
+    /**
+     * The note for next time as typed. Compose state rather than part of [uiState], so the field
+     * follows each keystroke at once; kept in the [SavedStateHandle] too.
+     */
+    var note: String by mutableStateOf(savedStateHandle.get<String>(NOTE_KEY).orEmpty())
+        private set
+
+    fun onNoteChange(text: String) {
+        note = text
+        savedStateHandle[NOTE_KEY] = text
+    }
 
     private val choices = MutableStateFlow<CookChoices?>(null)
     private val transient = MutableStateFlow(Transient())
@@ -248,7 +272,8 @@ class MarkCookedViewModel @Inject constructor(
     private suspend fun onResult(result: MarkCookedResult, target: CookTarget) {
         when (result) {
             is MarkCookedResult.Cooked -> {
-                undoStore.offer(PendingCookUndo(target.title, result))
+                val noteFailed = !saveNote(target, result.mealId)
+                undoStore.offer(PendingCookUndo(target.title, result, noteFailed))
                 transient.update { it.copy(saving = false, done = true) }
                 _events.send(MarkCookedEvent.Done)
             }
@@ -265,6 +290,19 @@ class MarkCookedViewModel @Inject constructor(
             }
             MarkCookedResult.AlreadyCooked -> transient.update { it.copy(saving = false, dialog = CookDialog.AlreadyCooked) }
             MarkCookedResult.MealNotFound -> transient.update { it.copy(saving = false, dialog = CookDialog.MealNotFound) }
+        }
+    }
+
+    /** Saves the note for next time, if any, linked to cooked meal [mealId]; false if it couldn't be. */
+    private suspend fun saveNote(target: CookTarget, mealId: Long): Boolean {
+        val text = note.trim()
+        if (text.isEmpty()) return true
+        return try {
+            // A recipe deleted meanwhile takes no note: that's a note lost too.
+            notes.add(target.noteRecipeId, text, mealId) is NoteResult.Saved
+        } catch (e: SQLiteException) {
+            Log.w(TAG, "Couldn't save the note for meal $mealId", e)
+            false
         }
     }
 
@@ -296,6 +334,9 @@ class MarkCookedViewModel @Inject constructor(
         val mealType: MealType?,
         /** Some dish is a main or side, so the cook can leave leftovers and fills a slot. */
         val leftoversAllowed: Boolean,
+        /** The recipe the note for next time goes to, and its name. */
+        val noteRecipeId: Long,
+        val noteRecipeName: String,
     )
 
     /** Null when the recipe or meal is gone, or the meal is already cooked. */
@@ -307,6 +348,11 @@ class MarkCookedViewModel @Inject constructor(
             val dishes = snapshot.dishesOf(mealId)
             val recipes = dishes.mapNotNull { dish -> dish.recipeId?.let { snapshot.recipe(it) } }
             if (recipes.isEmpty()) return null
+            // The dish the rating card asks about: the main, else the first side, else the first dish.
+            val preferred = listOf(DishRole.MAIN, DishRole.SIDE).firstNotNullOfOrNull { role ->
+                dishes.filter { it.role == role }.firstNotNullOfOrNull { dish -> dish.recipeId?.let { snapshot.recipe(it) } }
+            }
+            val noteRecipe = preferred ?: recipes.first()
             return CookTarget(
                 title = dishes.joinToString(" & ") { it.recipeName },
                 recipeIds = recipes.map { it.id },
@@ -314,6 +360,8 @@ class MarkCookedViewModel @Inject constructor(
                 portions = meal.portions,
                 mealType = snapshot.cookSlotOf(mealId)?.mealType,
                 leftoversAllowed = recipes.any { it.type in MEAL_TYPES },
+                noteRecipeId = noteRecipe.id,
+                noteRecipeName = noteRecipe.name,
             )
         }
         val recipe = route.recipeId?.let { snapshot.recipe(it) } ?: return null
@@ -327,6 +375,8 @@ class MarkCookedViewModel @Inject constructor(
             portions = recipe.servings,
             mealType = null,
             leftoversAllowed = recipe.type in MEAL_TYPES,
+            noteRecipeId = recipe.id,
+            noteRecipeName = recipe.name,
         )
     }
 
@@ -394,6 +444,7 @@ class MarkCookedViewModel @Inject constructor(
             editing = transient.editing?.let { views.editing(it) },
             dialog = transient.dialog,
             saving = transient.saving,
+            noteRecipe = target.noteRecipeName,
         )
     }
 
@@ -414,6 +465,8 @@ class MarkCookedViewModel @Inject constructor(
 
     companion object {
         const val MAX_PORTIONS = 99
+        private const val NOTE_KEY = "note"
+        private const val TAG = "MarkCooked"
         private const val STOP_TIMEOUT_MILLIS = 5_000L
         private const val AMOUNT_EPSILON = 1e-6
         private val MEAL_TYPES = setOf(RecipeType.MAIN, RecipeType.SIDE)

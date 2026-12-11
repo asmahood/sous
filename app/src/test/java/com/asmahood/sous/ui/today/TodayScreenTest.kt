@@ -421,6 +421,13 @@ class TodayScreenTest {
     }
 
     @Test
+    fun `no Add a note once the main's recipe is gone`() {
+        show(loaded(*emptySections.toTypedArray()), rating = chiliCard)
+
+        text(R.string.today_rating_add_note).assertDoesNotExist()
+    }
+
+    @Test
     fun `dismiss closes the card`() {
         show(loaded(*emptySections.toTypedArray()), rating = chiliCard)
 

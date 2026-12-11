@@ -145,6 +145,8 @@ fun TodayScreen(
                 TodayMessage.SaveFailed -> resources.getString(R.string.item_detail_msg_save_failed)
                 is TodayMessage.UndoFailed -> resources.getString(message.problem.message)
                 TodayMessage.RatingDismissed -> resources.getString(R.string.today_rating_msg_dismissed)
+                is TodayMessage.NoteAdded -> resources.getString(R.string.today_note_added, message.name)
+                TodayMessage.NoteFailed -> resources.getString(R.string.recipe_note_failed)
                 TodayMessage.GroceryFailed -> resources.getString(R.string.grocery_add_failed)
             }
             launch { snackbarHostState.showSnackbar(text) }
@@ -198,6 +200,7 @@ fun TodayScreen(
         rating = rating,
         onRate = viewModel::onRate,
         onDismissRating = viewModel::onDismissRating,
+        onAddRatingNote = viewModel::onAddRatingNote,
         ratingBusy = viewModel.ratingBusy,
         snackbarHostState = snackbarHostState,
         onFilter = viewModel::onFilter,
@@ -271,6 +274,8 @@ internal fun TodayScreen(
     /** Rates the meal with this id: dish id to rating. */
     onRate: (Long, Map<Long, Rating>) -> Unit = { _, _ -> },
     onDismissRating: (Long) -> Unit = {},
+    /** The rating card's Add a note: the meal, the recipe and its name, and the note's text. */
+    onAddRatingNote: (Long, Long, String, String) -> Unit = { _, _, _, _ -> },
     /** A rating is being saved: the card waits. */
     ratingBusy: Boolean = false,
     /** The top bar's History action (#173). */
@@ -355,6 +360,7 @@ internal fun TodayScreen(
                         onRate = { onRate(rating.mealId, it) },
                         onDismiss = { onDismissRating(rating.mealId) },
                         busy = ratingBusy,
+                        onAddNote = rating.addNote(onAddRatingNote),
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
                     )
                 }
@@ -384,7 +390,13 @@ internal fun TodayScreen(
                 }
                 if (rating != null) {
                     item(key = "rating-${rating.mealId}") {
-                        RatingCard(rating, { onRate(rating.mealId, it) }, { onDismissRating(rating.mealId) }, ratingBusy)
+                        RatingCard(
+                            rating,
+                            onRate = { onRate(rating.mealId, it) },
+                            onDismiss = { onDismissRating(rating.mealId) },
+                            busy = ratingBusy,
+                            onAddNote = rating.addNote(onAddRatingNote),
+                        )
                     }
                 }
                 if (useSoon != null) {
@@ -757,3 +769,7 @@ private fun TodayScreenNoRecipesPreview() {
         )
     }
 }
+
+/** The card's Add a note, adding to its main's recipe; null once that recipe is deleted. */
+private fun RatingCard.addNote(onAdd: (Long, Long, String, String) -> Unit): ((String) -> Unit)? =
+    noteRecipeId?.let { recipeId -> { text -> onAdd(mealId, recipeId, main.name, text) } }

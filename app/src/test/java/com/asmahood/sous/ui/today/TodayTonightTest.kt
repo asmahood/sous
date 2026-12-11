@@ -54,7 +54,7 @@ class TodayTonightTest {
     private val viewModel by lazy {
         TodayViewModel(
             kitchenState, SavedStateHandle(), inventory, DayTicker { days }, settings, ratings,
-            mainDispatcherRule.dispatcher, plan, clock, FakeDayRollover(), FakeGroceryAdds(),
+            mainDispatcherRule.dispatcher, plan, clock, FakeDayRollover(), FakeGroceryAdds(), com.asmahood.sous.data.note.FakeCookNoteRepository(),
         )
     }
 

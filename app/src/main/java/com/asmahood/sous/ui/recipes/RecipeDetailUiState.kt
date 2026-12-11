@@ -175,6 +175,8 @@ data class CookEntryView(
     val pairedWith: List<String>,
     /** The substitutes the cook used ("Used onion for shallot"), in line order. */
     val substitutions: List<UsedSubstituteView> = emptyList(),
+    /** The notes linked to this cook, newest first (#45 AC2). */
+    val notes: List<NoteView> = emptyList(),
 )
 
 /**
@@ -183,7 +185,17 @@ data class CookEntryView(
  */
 data class PairingView(val baseName: String, val timesPaired: Int, val rating: Rating?)
 
-data class NoteView(val text: String, val date: LocalDate)
+/**
+ * A cook note (#45): its [text], the day it was [addedOn], the date of the cook it is linked to
+ * ([cookedOn], null when not linked), and whether it was [edited] since.
+ */
+data class NoteView(
+    val id: Long,
+    val text: String,
+    val addedOn: LocalDate,
+    val cookedOn: LocalDate? = null,
+    val edited: Boolean = false,
+)
 
 /** One ingredient line and how it stands. */
 data class DetailLine(
@@ -268,7 +280,7 @@ sealed interface LineStatusView {
 data class ReservedView(val amount: String, val date: LocalDate, val mealType: MealType)
 
 /** The detail screen's actions that can fail in the database, for saying which one did. */
-enum class RecipeMenuAction { DUPLICATE, DELETE, ADD_TO_LIST, SUBSTITUTE, SEASONING }
+enum class RecipeMenuAction { DUPLICATE, DELETE, ADD_TO_LIST, SUBSTITUTE, SEASONING, NOTE }
 
 /** One-off results of the detail screen's actions. */
 sealed interface RecipeDetailEvent {

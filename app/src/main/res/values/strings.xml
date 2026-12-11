@@ -396,6 +396,29 @@
     <string name="rating_meh">It was OK</string>
     <string name="rating_down">Didn’t like it</string>
     <string name="recipe_detail_notes">Cook notes</string>
+    <string name="recipe_detail_latest_note">Latest note</string>
+    <plurals name="recipe_detail_see_all_notes">
+        <item quantity="one">See %d note</item>
+        <item quantity="other">See all %d notes</item>
+    </plurals>
+    <string name="recipe_detail_no_notes">No notes yet. Add what you’d change next time.</string>
+    <!-- %s is the cook's date ("Tue 8 Dec 2026"). -->
+    <string name="recipe_detail_note_from_cook">From the %s cook</string>
+    <!-- %s is the date the note was added. -->
+    <string name="recipe_detail_note_added">Added %s</string>
+    <!-- For screen readers: a cook's Add note. %s is the cook's date. -->
+    <string name="recipe_detail_add_cook_note">Add a note to the %s cook</string>
+    <!-- Follows a note's date line. -->
+    <string name="recipe_detail_note_edited">%s · edited</string>
+    <string name="recipe_note_failed">Couldn’t save your note</string>
+    <string name="note_add">Add note</string>
+    <string name="note_add_title">Add a note</string>
+    <!-- %s is the recipe's name. -->
+    <string name="note_add_to_title">Add a note to %s</string>
+    <string name="note_edit_title">Edit note</string>
+    <string name="note_hint">What would you change next time?</string>
+    <string name="note_delete_title">Delete this note?</string>
+    <string name="note_delete_text">It can’t be brought back.</string>
     <string name="recipe_detail_cook_history">Cook history</string>
     <string name="recipe_detail_not_cooked">Not cooked yet</string>
     <plurals name="recipe_detail_times_cooked">
@@ -650,6 +673,9 @@
     <string name="today_rating_rate_each">Rate separately</string>
     <string name="today_rating_hide_each">Hide</string>
     <string name="today_rating_save">Save</string>
+    <string name="today_rating_add_note">Add a note</string>
+    <!-- %s is the recipe's name. -->
+    <string name="today_note_added">Note added to %s</string>
     <string name="today_rating_msg_dismissed">Rate it later from History</string>
     <string name="kitchen_no_matches_title">Nothing matches “%s”</string>
     <string name="kitchen_no_matches_body">Try another name, or check the other locations.</string>
@@ -1047,6 +1073,11 @@
     <string name="cook_msg_save_failed">Couldn’t save. Try again.</string>
     <!-- Undo snackbar after marking: %s is what was cooked ("Chili"). -->
     <string name="cook_undo_msg">Marked %s cooked</string>
+    <!-- The cook was saved but its note for next time wasn't. -->
+    <string name="cook_undo_msg_note_failed">Marked %s cooked · Couldn’t save your note</string>
+    <string name="cook_note_label">Note for next time (optional)</string>
+    <!-- %s is the recipe the note is filed under. -->
+    <string name="cook_note_supporting">Saved to %s’s cook notes</string>
     <string name="cook_undo_msg_superseded">Can’t undo: the kitchen or the meal has changed since</string>
     <string name="meal_type_lunch_lower">lunch</string>
     <string name="meal_type_dinner_lower">dinner</string>

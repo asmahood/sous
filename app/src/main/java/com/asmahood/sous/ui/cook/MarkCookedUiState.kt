@@ -41,6 +41,8 @@ sealed interface MarkCookedUiState {
         val dialog: CookDialog? = null,
         /** Saving: Confirm is disabled. */
         val saving: Boolean = false,
+        /** The recipe the note for next time is saved to (#45 AC1); null when there's none to save to. */
+        val noteRecipe: String? = null,
     ) : MarkCookedUiState {
         /**
          * The other planned meals whose reserved stock the used lines take (#40 AC3), in the order

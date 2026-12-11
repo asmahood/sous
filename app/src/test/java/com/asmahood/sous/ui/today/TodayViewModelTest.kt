@@ -21,6 +21,7 @@ import com.asmahood.sous.data.kitchen.MutableClock
 import com.asmahood.sous.ui.plan.FakePlanRepository
 import java.time.ZoneOffset
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.data.note.FakeCookNoteRepository
 import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
@@ -79,10 +80,11 @@ class TodayViewModelTest {
     private val plan = FakePlanRepository()
     private val rollover = FakeDayRollover()
     private val groceryAdds = FakeGroceryAdds()
+    private val notes = FakeCookNoteRepository()
 
     // After dinner time, so the Tonight card has no switch to wait for (its own tests cover that).
     private val clock = MutableClock(today.atTime(20, 0).toInstant(ZoneOffset.UTC))
-    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds) }
+    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds, notes) }
 
     /**
      * Runs [block] with the state flows subscribed. Unless [cardsLoaded] is false, the rating, Use
@@ -192,7 +194,7 @@ class TodayViewModelTest {
 
     @Test
     fun `the switch survives a new view model`() = runTest {
-        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds).onFilter(RecipeTypeFilter.SIDES)
+        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds, notes).onFilter(RecipeTypeFilter.SIDES)
 
         assertEquals(RecipeTypeFilter.SIDES, savedStateHandle.get<RecipeTypeFilter>(TodayViewModel.KEY_FILTER))
         repository.state.value = kitchenState(listOf(suggestion(chicken), suggestion(rice)))
@@ -582,7 +584,7 @@ class TodayViewModelTest {
         viewModel.onUndoable(usedAll)
 
         assertEquals(usedAll, viewModel.undoAction)
-        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds).undoAction)
+        assertEquals(usedAll, TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds, notes).undoAction)
     }
 
     @Test
@@ -613,7 +615,7 @@ class TodayViewModelTest {
         viewModel.onUndoDismissed()
 
         assertNull(viewModel.undoAction)
-        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds).undoAction)
+        assertNull(TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds, notes).undoAction)
     }
 
     // The rating card (#44 AC1, AC3, AC4)
@@ -642,7 +644,7 @@ class TodayViewModelTest {
         assertEquals(8L, viewModel.rating.value?.mealId)
 
         ratings.unratedMeals.emit(listOf(chili))
-        assertEquals(RatingCard(7, "Chili", RatingDish(70, "Chili"), emptyList()), viewModel.rating.value)
+        assertEquals(RatingCard(7, "Chili", RatingDish(70, "Chili"), emptyList(), noteRecipeId = 70), viewModel.rating.value)
 
         ratings.unratedMeals.emit(emptyList())
         assertNull(viewModel.rating.value)
@@ -659,6 +661,7 @@ class TodayViewModelTest {
                 main = RatingDish(80, "Roast chicken"),
                 sides = listOf(RatingDish(82, "Roast potatoes"), RatingDish(83, "Green beans")),
                 pairing = RatingDish(81, "Roast chicken + Cajun rub"),
+                noteRecipeId = 80,
             ),
             viewModel.rating.value,
         )
@@ -668,7 +671,36 @@ class TodayViewModelTest {
     fun `a meal of sides only is asked about its first side`() = runWithState {
         ratings.unratedMeals.emit(listOf(unratedMeal(9, rateableDish(90, "Rice", DishRole.SIDE), rateableDish(91, "Slaw", DishRole.SIDE))))
 
-        assertEquals(RatingCard(9, "Rice", RatingDish(90, "Rice"), listOf(RatingDish(91, "Slaw"))), viewModel.rating.value)
+        assertEquals(RatingCard(9, "Rice", RatingDish(90, "Rice"), listOf(RatingDish(91, "Slaw")), noteRecipeId = 90), viewModel.rating.value)
+    }
+
+    @Test
+    fun `the card's note goes nowhere once the main's recipe is deleted`() = runWithState {
+        ratings.unratedMeals.emit(listOf(unratedMeal(7, rateableDish(70, "Chili").copy(recipeId = null))))
+
+        assertNull(viewModel.rating.value?.noteRecipeId)
+    }
+
+    @Test
+    fun `Add a note adds it to the recipe, linked to the meal, and says so`() = runWithState {
+        ratings.unratedMeals.emit(listOf(chili))
+
+        viewModel.onAddRatingNote(7, 70, "Chili", "Less cumin")
+
+        assertEquals(TodayMessage.NoteAdded("Chili"), viewModel.messages.first())
+        assertEquals(listOf(FakeCookNoteRepository.Added(70, "Less cumin", 7)), notes.added)
+        // The card stays for its rating.
+        assertEquals(7L, viewModel.rating.value?.mealId)
+        assertTrue(ratings.rated.isEmpty())
+    }
+
+    @Test
+    fun `a note that can't be saved says so`() = runWithState {
+        notes.failing = true
+
+        viewModel.onAddRatingNote(7, 70, "Chili", "Less cumin")
+
+        assertEquals(TodayMessage.NoteFailed, viewModel.messages.first())
     }
 
     @Test

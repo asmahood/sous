@@ -21,7 +21,10 @@ fun CookUndoEffect(snackbarHostState: SnackbarHostState, viewModel: CookUndoView
     val pending by viewModel.pending.collectAsStateWithLifecycle()
     val resources = LocalResources.current
     val action = remember(pending) {
-        pending?.let { UndoableAction(resources.getString(R.string.cook_undo_msg, it.title), it.cooked.actionId) }
+        pending?.let {
+            val message = if (it.noteFailed) R.string.cook_undo_msg_note_failed else R.string.cook_undo_msg
+            UndoableAction(resources.getString(message, it.title), it.cooked.actionId)
+        }
     }
     UndoSnackbarEffect(
         action = action,
