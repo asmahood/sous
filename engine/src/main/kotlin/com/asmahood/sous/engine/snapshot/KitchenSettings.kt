@@ -1,6 +1,7 @@
 package com.asmahood.sous.engine.snapshot
 
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Nutrient
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -25,6 +26,8 @@ data class KitchenSettings(
     /** Weekend cook-time limit in minutes; null means no limit. */
     val maxCookMinutesWeekend: Int?,
     val weekendDays: Set<DayOfWeek>,
+    /** Nutrition favour, go-easy and "High in protein" settings. */
+    val nutrition: NutritionPreferences,
 ) {
     init {
         require(dinnerPortions > 0) { "dinnerPortions must be positive, was $dinnerPortions" }
@@ -49,5 +52,20 @@ data class KitchenSettings(
     fun defaultPortions(mealType: MealType): Int = when (mealType) {
         MealType.LUNCH -> lunchPortions
         MealType.DINNER -> dinnerPortions
+    }
+}
+
+/**
+ * The user's nutrition preferences: the nutrients to [favour] and to [goEasy] on
+ * when ranking suggestions, and the per-serving protein at or above which a
+ * recipe is "High in protein".
+ */
+data class NutritionPreferences(
+    val favour: Set<Nutrient>,
+    val goEasy: Set<Nutrient>,
+    val proteinThresholdGrams: Int,
+) {
+    init {
+        require(proteinThresholdGrams >= 1) { "proteinThresholdGrams must be at least 1, was $proteinThresholdGrams" }
     }
 }

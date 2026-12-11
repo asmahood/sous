@@ -70,6 +70,7 @@ val DEFAULT_KITCHEN_SETTINGS = KitchenSettings(
     maxCookMinutesWeeknight = 45,
     maxCookMinutesWeekend = null,
     weekendDays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY),
+    nutrition = NutritionPreferences(favour = emptySet(), goEasy = emptySet(), proteinThresholdGrams = 20),
 )
 
 /** Default fridge life of leftovers when a recipe doesn't set its own. */

@@ -5,6 +5,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import com.asmahood.sous.data.db.entity.GroceryBuyOriginalEntity
 import com.asmahood.sous.data.db.entity.IngredientEntity
+import com.asmahood.sous.data.db.entity.IngredientNutritionEntity
 import com.asmahood.sous.data.db.entity.IngredientUnitEntity
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.entity.MealDishEntity
@@ -43,6 +44,8 @@ data class KitchenRows(
     val buyOriginal: List<GroceryBuyOriginalEntity>,
     /** Portions overrides of slots from today on that are still empty. */
     val slotPortions: List<PlanSlotPortionsEntity> = emptyList(),
+    /** Nutrition per 100 g of the ingredients that have it. */
+    val ingredientNutrition: List<IngredientNutritionEntity> = emptyList(),
 )
 
 /**
@@ -81,6 +84,7 @@ abstract class KitchenStateDao {
         mealSubstitutions = mealSubstitutions(),
         buyOriginal = buyOriginal(),
         slotPortions = slotPortions(today),
+        ingredientNutrition = ingredientNutrition(),
     )
 
     @Query("SELECT * FROM ingredient ORDER BY id")
@@ -88,6 +92,9 @@ abstract class KitchenStateDao {
 
     @Query("SELECT * FROM ingredient_unit ORDER BY id")
     protected abstract suspend fun ingredientUnits(): List<IngredientUnitEntity>
+
+    @Query("SELECT * FROM ingredient_nutrition ORDER BY ingredient_id")
+    protected abstract suspend fun ingredientNutrition(): List<IngredientNutritionEntity>
 
     @Query("SELECT * FROM inventory_item ORDER BY id")
     protected abstract suspend fun inventory(): List<InventoryItemEntity>
@@ -158,6 +165,7 @@ abstract class KitchenStateDao {
         val TABLES = arrayOf(
             "ingredient",
             "ingredient_unit",
+            "ingredient_nutrition",
             "inventory_item",
             "recipe",
             "recipe_ingredient",

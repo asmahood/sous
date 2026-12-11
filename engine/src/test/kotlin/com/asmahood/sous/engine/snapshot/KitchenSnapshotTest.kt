@@ -2,10 +2,13 @@ package com.asmahood.sous.engine.snapshot
 
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.IngredientNutrition
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Nutrient
+import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
@@ -13,11 +16,15 @@ import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotPortions
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.engine.nutrition.UncountedReason
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.engine.substitution.SubstituteChoice
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.doubles.plusOrMinus
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.junit.jupiter.api.Test
 import java.time.Instant
@@ -658,5 +665,98 @@ class KitchenSnapshotTest {
         val a = build()
         a.cookedDishes // force a lazy value: it must not affect equality
         a shouldBe build()
+    }
+
+    // ---- Nutrition ----
+
+    private class NutritionKitchen(val snapshot: KitchenSnapshot, val stew: Recipe, val rub: Recipe, val bare: Recipe)
+
+    /**
+     * A stew of 400 g chicken (25 g protein per 100 g) and 2 g pepper with no nutrition, a rub of
+     * 4 g salt (38 758 mg sodium per 100 g), and a recipe of pepper alone; each serves 4.
+     */
+    private fun nutritionKitchen(proteinThresholdGrams: Int = 20): NutritionKitchen {
+        lateinit var stew: Recipe
+        lateinit var rub: Recipe
+        lateinit var bare: Recipe
+        var chickenId = 0L
+        var saltId = 0L
+        val snapshot = kitchen {
+            settings { copy(nutrition = nutrition.copy(proteinThresholdGrams = proteinThresholdGrams)) }
+            val chicken = ingredient("chicken").also { chickenId = it.id }
+            val pepper = ingredient("pepper")
+            val salt = ingredient("salt").also { saltId = it.id }
+            stew = recipe("Stew", servings = 4) {
+                line(chicken, 400.0, "g")
+                line(pepper, 2.0, "g")
+            }
+            rub = recipe("Salt rub", type = RecipeType.SPICE_RUB, servings = 4) { line(salt, 4.0, "g") }
+            bare = recipe("Pepper", servings = 4) { line(pepper, 2.0, "g") }
+        }
+        return NutritionKitchen(
+            snapshot.copy(
+                ingredientNutrition = listOf(
+                    IngredientNutrition(ingredientId = chickenId, proteinG = 25.0, sodiumMg = 70.0, source = NutritionSource.SEED),
+                    IngredientNutrition(ingredientId = saltId, sodiumMg = 38_758.0, source = NutritionSource.SEED),
+                ),
+            ),
+            stew,
+            rub,
+            bare,
+        )
+    }
+
+    @Test
+    fun `nutritionOf sums the linked lines per serving and lists the rest as uncounted`() {
+        val k = nutritionKitchen()
+
+        val stew = k.snapshot.nutritionOf(k.stew.id)!!
+
+        stew.perServing.amount(Nutrient.PROTEIN)!! shouldBe (25.0 plusOrMinus 1e-9)
+        stew.perServing.amount(Nutrient.SODIUM)!! shouldBe (70.0 plusOrMinus 1e-9)
+        stew.perServing.amount(Nutrient.FIBRE).shouldBeNull()
+        stew.uncounted.map { it.line.ingredient.name to it.reason } shouldBe
+            listOf("pepper" to UncountedReason.NO_NUTRITION)
+    }
+
+    @Test
+    fun `nutritionOf is null for an unknown recipe, and a recipe with no linked lines counts nothing`() {
+        val k = nutritionKitchen()
+
+        k.snapshot.nutritionOf(999).shouldBeNull()
+        val bare = k.snapshot.nutritionOf(k.bare.id)!!
+        bare.perServing.values.keys.shouldBeEmpty()
+        bare.isIncomplete shouldBe true
+        bare.badges.shouldBeEmpty()
+    }
+
+    @Test
+    fun `the snapshot's protein threshold decides High in protein`() {
+        nutritionKitchen(proteinThresholdGrams = 20).let { it.snapshot.nutritionOf(it.stew.id)!! }.badges shouldBe
+            listOf(NutritionBadge.HIGH_PROTEIN)
+        nutritionKitchen(proteinThresholdGrams = 30).let { it.snapshot.nutritionOf(it.stew.id)!! }.run {
+            proteinThresholdGrams shouldBe 30
+            badges.shouldBeEmpty()
+        }
+    }
+
+    @Test
+    fun `a seasoning adds its per-serving values, and an unknown one is skipped`() {
+        val k = nutritionKitchen()
+        val stew = k.snapshot.nutritionOf(k.stew.id)!!
+
+        val rubbed = k.snapshot.nutritionOf(k.stew.id, k.rub.id)!!
+
+        rubbed.perServing.amount(Nutrient.SODIUM)!! shouldBe (70.0 + 4 * 38_758.0 / 100 / 4 plusOrMinus 1e-9)
+        rubbed.perServing.amount(Nutrient.PROTEIN)!! shouldBe (25.0 plusOrMinus 1e-9)
+        rubbed.isMain shouldBe true
+        k.snapshot.nutritionOf(k.stew.id, seasoningId = 999) shouldBeSameInstanceAs stew
+    }
+
+    @Test
+    fun `nutrition is worked out once per snapshot`() {
+        val k = nutritionKitchen()
+
+        k.snapshot.nutritionOf(k.stew.id) shouldBeSameInstanceAs k.snapshot.nutritionOf(k.stew.id)
     }
 }

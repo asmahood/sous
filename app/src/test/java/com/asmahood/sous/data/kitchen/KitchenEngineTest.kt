@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeIngredient
@@ -21,6 +22,7 @@ import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.snapshot.KitchenSettings
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.engine.snapshot.NutritionPreferences
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -43,6 +45,9 @@ class KitchenEngineTest {
             maxCookMinutesWeeknight = 30,
             maxCookMinutesWeekend = null,
             weekendDays = setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY),
+            favourNutrients = setOf(Nutrient.FIBRE, Nutrient.IRON),
+            goEasyNutrients = setOf(Nutrient.SODIUM),
+            proteinThresholdGrams = 25,
         )
 
         assertEquals(
@@ -55,6 +60,11 @@ class KitchenEngineTest {
                 maxCookMinutesWeeknight = 30,
                 maxCookMinutesWeekend = null,
                 weekendDays = setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY),
+                nutrition = NutritionPreferences(
+                    favour = setOf(Nutrient.FIBRE, Nutrient.IRON),
+                    goEasy = setOf(Nutrient.SODIUM),
+                    proteinThresholdGrams = 25,
+                ),
             ),
             settings.toKitchenSettings(),
         )
