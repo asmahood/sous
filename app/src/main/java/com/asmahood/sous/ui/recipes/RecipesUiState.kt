@@ -80,8 +80,9 @@ internal fun toRecipesUiState(
     filters: RecipeFilters,
     sort: RecipeSort,
 ): RecipesUiState {
-    // Which recipes use an ingredient comes from the kitchen state; don't show a wrong empty list.
-    if (filters.ingredientIds.isNotEmpty() && kitchen == null) {
+    // Which recipes use an ingredient, and their nutrition badges, come from the kitchen state;
+    // don't show a wrong list.
+    if ((filters.ingredientIds.isNotEmpty() || filters.nutrition.isSet) && kitchen == null) {
         return RecipesUiState(query = query, sort = sort, filters = filters)
     }
     val cuisineNames = cuisines.associate { it.id to it.name }

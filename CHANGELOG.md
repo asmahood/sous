@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Suggestions show when nutrition moved them: a “High in fibre” chip for a nutrient you favour, and a “High in sodium” caution for one you go easy on.
 - Recipe cards on the Recipes tab show up to two nutrition badges, High in first, and so do ingredient search results.
 - What can I make cards and the plan's suggestions for an empty slot show up to two nutrition badges too, High in first, leaving out any a suggestion's reasons already say.
+- The Recipes tab has a Nutrition filter: show recipes high in fibre, iron, calcium or protein, and leave out ones high in sodium, sugars or saturated fat. It works with the other filters and the search, and filters on all of a recipe's badges, not just the two on its card.
 
 ## [1.1.0] - 2026-12-10
 

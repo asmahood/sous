@@ -30,6 +30,7 @@ import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -55,8 +56,11 @@ import androidx.compose.ui.unit.dp
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.nutrition.BadgeKind
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.ui.ingredient.IngredientPickerResults
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
+import com.asmahood.sous.ui.nutrition.nutritionBadgeText
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.formatDuration
 import kotlinx.coroutines.launch
@@ -122,6 +126,14 @@ internal fun FilterChipRow(
         }
         // Stable sort: set fields first, each group in field order.
         FilterField.entries.filter(options::offers).sortedBy { !filters.isSet(it) }.forEach { field ->
+            if (field == FilterField.NUTRITION) {
+                NutritionFilterChip(
+                    filter = filters.nutrition,
+                    onClick = { onOpenField(field) },
+                    modifier = Modifier.testTag(filterChipTag(field)),
+                )
+                return@forEach
+            }
             val selected = filters.isSet(field)
             FilterChip(
                 selected = selected,
@@ -154,7 +166,7 @@ private fun fieldChipLabel(field: FilterField, filters: RecipeFilters, options: 
 }
 
 /** One field's choices in a bottom sheet; changes apply as they're tapped. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FilterSheet(
     field: FilterField,
@@ -163,6 +175,173 @@ internal fun FilterSheet(
     resultCount: Int,
     onFiltersChange: (RecipeFilters) -> Unit,
     onDismiss: () -> Unit,
+) {
+    FilterSheetFrame(
+        title = stringResource(field.label),
+        resultCount = resultCount,
+        clearEnabled = filters.isSet(field),
+        onClear = { onFiltersChange(filters.cleared(field)) },
+        onDismiss = onDismiss,
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            choiceItems(field, filters, options, onFiltersChange).forEach { item ->
+                CheckFilterChip(item.label, item.selected, item.onClick)
+            }
+        }
+    }
+}
+
+/**
+ * The Nutrition filter's chip (#68 AC1): "Nutrition" while unset, else its first pick ("High in
+ * fibre", "No ⚠ sodium") and how many more. Takes only a [NutritionFilter] so any screen with
+ * one can show it.
+ */
+@Composable
+fun NutritionFilterChip(filter: NutritionFilter, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val picks = filter.picks
+    val label = when (picks.size) {
+        0 -> stringResource(R.string.recipes_filter_nutrition)
+        1 -> nutritionPickText(picks.single())
+        else -> stringResource(R.string.recipes_filter_more, nutritionPickText(picks.first()), picks.size - 1)
+    }
+    FilterChip(
+        selected = filter.isSet,
+        onClick = onClick,
+        label = { Text(label) },
+        trailingIcon = {
+            Icon(
+                painterResource(R.drawable.ic_expand_more),
+                contentDescription = null,
+                Modifier.size(FilterChipDefaults.IconSize),
+            )
+        },
+        modifier = modifier,
+    )
+}
+
+/**
+ * The Nutrition filter's sheet (#68 AC1): High in fibre, iron, calcium or protein (any of them),
+ * and cautions to leave out. Changes apply as they're tapped; [resultCount] is how many recipes
+ * the filters leave. Takes only a [NutritionFilter] so any screen with one can show it.
+ */
+@Composable
+fun NutritionFilterSheet(
+    filter: NutritionFilter,
+    resultCount: Int,
+    onFilterChange: (NutritionFilter) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FilterSheetFrame(
+        title = stringResource(R.string.recipes_filter_nutrition),
+        resultCount = resultCount,
+        clearEnabled = filter.isSet,
+        onClear = { onFilterChange(NutritionFilter()) },
+        onDismiss = onDismiss,
+    ) {
+        NutritionFilterChoices(filter, onFilterChange)
+    }
+}
+
+/** The sheet's help line and its High in and Leave out groups. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NutritionFilterChoices(filter: NutritionFilter, onFilterChange: (NutritionFilter) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = stringResource(R.string.recipes_nutrition_help),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        listOf(
+            BadgeKind.HIGH_IN to R.string.recipes_nutrition_high_in,
+            BadgeKind.CAUTION to R.string.recipes_nutrition_exclude,
+        ).forEach { (kind, title) ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(title),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.semantics { heading() },
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    NutritionBadge.entries.filter { it.kind == kind }.forEach { badge ->
+                        CheckFilterChip(
+                            label = stringResource(badge.nutrientLabel),
+                            selected = filter.isPicked(badge),
+                            onClick = { onFilterChange(filter.toggle(badge)) },
+                            modifier = Modifier.testTag(nutritionChoiceTag(badge)),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun nutritionChoiceTag(badge: NutritionBadge) = "nutrition_choice_${badge.name}"
+
+/** How a pick reads on the chip: "High in fibre", or "No ⚠ sodium" for a caution left out. */
+@Composable
+private fun nutritionPickText(badge: NutritionBadge): String = when (badge) {
+    NutritionBadge.CAUTION_SODIUM -> stringResource(R.string.recipes_nutrition_no_sodium)
+    NutritionBadge.CAUTION_SUGARS -> stringResource(R.string.recipes_nutrition_no_sugars)
+    NutritionBadge.CAUTION_SAT_FAT -> stringResource(R.string.recipes_nutrition_no_sat_fat)
+    else -> nutritionBadgeText(badge)
+}
+
+/** The badge's nutrient as the sheet lists it ("Fibre", "Saturated fat"). */
+@get:StringRes
+private val NutritionBadge.nutrientLabel: Int
+    get() = when (this) {
+        NutritionBadge.HIGH_FIBRE -> R.string.recipes_nutrition_fibre
+        NutritionBadge.HIGH_IRON -> R.string.recipes_nutrition_iron
+        NutritionBadge.HIGH_CALCIUM -> R.string.recipes_nutrition_calcium
+        NutritionBadge.HIGH_PROTEIN -> R.string.recipes_nutrition_protein
+        NutritionBadge.CAUTION_SODIUM -> R.string.recipes_nutrition_sodium
+        NutritionBadge.CAUTION_SUGARS -> R.string.recipes_nutrition_sugars
+        NutritionBadge.CAUTION_SAT_FAT -> R.string.recipes_nutrition_sat_fat
+    }
+
+/** A choice in a filter sheet, with a check while selected. */
+@Composable
+private fun CheckFilterChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = if (selected) {
+            {
+                Icon(
+                    painterResource(R.drawable.ic_check),
+                    contentDescription = null,
+                    Modifier.size(FilterChipDefaults.IconSize),
+                )
+            }
+        } else {
+            null
+        },
+        modifier = modifier,
+    )
+}
+
+/**
+ * A filter sheet's frame: [title] with how many recipes the filters leave, the [content], then
+ * Clear and Done.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FilterSheetFrame(
+    title: String,
+    resultCount: Int,
+    clearEnabled: Boolean,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -178,48 +357,31 @@ internal fun FilterSheet(
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(field.label),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                Text(
-                    text = pluralStringResource(R.plurals.recipes_filter_count, resultCount, resultCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                choiceItems(field, filters, options, onFiltersChange).forEach { item ->
-                    FilterChip(
-                        selected = item.selected,
-                        onClick = item.onClick,
-                        label = { Text(item.label) },
-                        leadingIcon = if (item.selected) {
-                            {
-                                Icon(
-                                    painterResource(R.drawable.ic_check),
-                                    contentDescription = null,
-                                    Modifier.size(FilterChipDefaults.IconSize),
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                    )
-                }
-            }
+            FilterSheetHeader(title, resultCount)
+            content()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TextButton(onClick = { onFiltersChange(filters.cleared(field)) }, enabled = filters.isSet(field)) {
+                TextButton(onClick = onClear, enabled = clearEnabled) {
                     Text(stringResource(R.string.recipes_filter_clear))
                 }
                 Button(onClick = close) { Text(stringResource(R.string.action_done)) }
             }
         }
+    }
+}
+
+@Composable
+private fun FilterSheetHeader(title: String, resultCount: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        Text(
+            text = pluralStringResource(R.plurals.recipes_filter_count, resultCount, resultCount),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -253,18 +415,7 @@ internal fun IngredientFilterSheet(
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.recipes_filter_ingredient),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                Text(
-                    text = pluralStringResource(R.plurals.recipes_filter_count, resultCount, resultCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            FilterSheetHeader(stringResource(R.string.recipes_filter_ingredient), resultCount)
             Text(
                 text = stringResource(R.string.recipes_ingredient_help),
                 style = MaterialTheme.typography.bodyMedium,
@@ -400,6 +551,8 @@ private fun choiceItems(
     FilterField.TAG -> options.tags.map { tag ->
         ChoiceItem(tag.id, tag.name, tag.id in filters.tagIds, { onFiltersChange(filters.toggleTag(tag.id)) })
     }
+    // Its own chip and sheet (NutritionFilterChip, NutritionFilterSheet) list its choices.
+    FilterField.NUTRITION -> emptyList()
     FilterField.MAX_TIME -> listOf(
         ChoiceItem(null, stringResource(R.string.recipes_filter_any_time), filters.maxMinutes == null, {
             onFiltersChange(filters.copy(maxMinutes = null))
@@ -436,6 +589,7 @@ internal val FilterField.label: Int
         FilterField.PROTEIN -> R.string.recipes_filter_protein
         FilterField.TAG -> R.string.recipes_filter_tag
         FilterField.MAX_TIME -> R.string.recipes_filter_max_time
+        FilterField.NUTRITION -> R.string.recipes_filter_nutrition
     }
 
 private val previewOptions = RecipeFilterOptions(
@@ -456,6 +610,32 @@ private fun FilterChipRowPreview() {
                 {},
                 {},
             )
+            FilterChipRow(
+                RecipeFilters(
+                    nutrition = NutritionFilter(
+                        highIn = setOf(NutritionBadge.HIGH_FIBRE),
+                        exclude = setOf(NutritionBadge.CAUTION_SODIUM),
+                    ),
+                ),
+                previewOptions,
+                {},
+                {},
+            )
+        }
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun NutritionFilterChoicesPreview() {
+    SousTheme {
+        Surface {
+            Box(Modifier.padding(24.dp)) {
+                NutritionFilterChoices(
+                    NutritionFilter(highIn = setOf(NutritionBadge.HIGH_FIBRE), exclude = setOf(NutritionBadge.CAUTION_SODIUM)),
+                    onFilterChange = {},
+                )
+            }
         }
     }
 }

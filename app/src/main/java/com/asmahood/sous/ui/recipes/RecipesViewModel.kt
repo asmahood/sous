@@ -26,8 +26,8 @@ import kotlinx.coroutines.flow.stateIn
 
 /**
  * The Recipes tab (#11): every saved recipe as a card with its readiness, rating and details from
- * the shared kitchen state, narrowed by a name search and filters (ingredients included, #12) and
- * ordered by a sort, all kept in [SavedStateHandle] so they survive process death.
+ * the shared kitchen state, narrowed by a name search and filters (ingredients, #12, and nutrition,
+ * #68, included) and ordered by a sort, all kept in [SavedStateHandle] so they survive process death.
  *
  * Opened as [com.asmahood.sous.ui.navigation.RecipesUsing], its `ingredientId` argument is the
  * first pick.
@@ -76,7 +76,13 @@ class RecipesViewModel @Inject constructor(
         )
     }.combine(savedStateHandle.getStateFlow(KEY_INGREDIENTS, LongArray(0))) { filters, ingredientIds ->
         filters.copy(ingredientIds = ingredientIds.toCollection(LinkedHashSet()))
-    }
+    }.combine(
+        combine(
+            savedStateHandle.getStateFlow(KEY_NUTRITION_HIGH_IN, emptyArray<String>()),
+            savedStateHandle.getStateFlow(KEY_NUTRITION_EXCLUDE, emptyArray<String>()),
+            NutritionFilter::fromNames,
+        ),
+    ) { filters, nutrition -> filters.copy(nutrition = nutrition) }
 
     private val tagData = combine(
         // Tags only feed the tag filter; don't hold the list back for them.
@@ -151,6 +157,8 @@ class RecipesViewModel @Inject constructor(
         savedStateHandle[KEY_PROTEINS] = filters.proteins.map { it.name }.toTypedArray()
         savedStateHandle[KEY_TAGS] = filters.tagIds.toLongArray()
         savedStateHandle[KEY_MAX_MINUTES] = filters.maxMinutes
+        savedStateHandle[KEY_NUTRITION_HIGH_IN] = filters.nutrition.highIn.map { it.name }.toTypedArray()
+        savedStateHandle[KEY_NUTRITION_EXCLUDE] = filters.nutrition.exclude.map { it.name }.toTypedArray()
     }
 
     private class TagData(val inUse: List<Tag>, val byRecipe: Map<Long, Set<Long>>)
@@ -166,6 +174,8 @@ class RecipesViewModel @Inject constructor(
         const val KEY_TAGS = "filter_tags"
         const val KEY_MAX_MINUTES = "filter_max_minutes"
         const val KEY_INGREDIENTS = "filter_ingredients"
+        const val KEY_NUTRITION_HIGH_IN = "filter_nutrition_high_in"
+        const val KEY_NUTRITION_EXCLUDE = "filter_nutrition_exclude"
         const val KEY_INGREDIENT_QUERY = "ingredient_query"
 
         /** [com.asmahood.sous.ui.navigation.RecipesUsing]'s argument. */
