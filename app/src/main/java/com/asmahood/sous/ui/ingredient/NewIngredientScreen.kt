@@ -123,12 +123,12 @@ internal fun NewIngredientScreen(
     onShelfLifeChange: (Location, Int?) -> Unit,
     onUseExisting: () -> Unit,
     onSave: () -> Unit,
+    modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNutritionClick: () -> Unit = {},
     onCnfQueryChange: (String) -> Unit = {},
     onCnfPicked: (CnfFood?) -> Unit = {},
     onPickerDismissed: () -> Unit = {},
-    modifier: Modifier = Modifier,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var confirmingDiscard by rememberSaveable { mutableStateOf(false) }
     val askBeforeClosing = state.isDirty && state.result == null
