@@ -17,9 +17,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -69,6 +71,9 @@ class SettingsScreenTest {
                         onNudgeEnabledChange = { calls += "nudge($it)" },
                         onNudgeDayChange = { calls += "nudgeDay($it)" },
                         onNudgeTimeChange = { calls += "nudgeTime($it)" },
+                        onToggleFavourNutrient = { calls += "favour($it)" },
+                        onToggleGoEasyNutrient = { calls += "goEasy($it)" },
+                        onProteinThresholdChange = { calls += "protein($it)" },
                     ),
                 )
             }
@@ -246,6 +251,63 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("Fri").performScrollTo().assertIsNotSelected().performClick()
 
         assertEquals(listOf("toggle(FRIDAY)"), calls)
+    }
+
+    @Test
+    fun `nutrition shows its hint, unselected chips and the 20 g threshold by default`() {
+        show(Settings())
+
+        text(R.string.settings_section_nutrition).performScrollTo().assertIsDisplayed()
+        text(R.string.settings_nutrition_hint).performScrollTo().assertIsDisplayed()
+        listOf("Fibre", "Iron", "Calcium", "Protein", "Sodium", "Sugars", "Saturated fat").forEach {
+            composeRule.onNodeWithText(it).performScrollTo().assertIsNotSelected()
+        }
+        text(R.string.settings_nutrition_protein_threshold_value, 20).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `nutrient chips show the saved preferences and toggle`() {
+        show(Settings(favourNutrients = setOf(Nutrient.FIBRE), goEasyNutrients = setOf(Nutrient.SODIUM)))
+
+        composeRule.onNodeWithText("Fibre").performScrollTo().assertIsSelected()
+        composeRule.onNodeWithText("Sodium").performScrollTo().assertIsSelected()
+        composeRule.onNodeWithText("Iron").performScrollTo().assertIsNotSelected().performClick()
+        composeRule.onNodeWithText("Saturated fat").performScrollTo().assertIsNotSelected().performClick()
+        composeRule.onNodeWithText("Fibre").performClick()
+
+        assertEquals(listOf("favour(IRON)", "goEasy(SAT_TRANS_FAT)", "favour(FIBRE)"), calls)
+    }
+
+    @Test
+    fun `the protein threshold dialog saves a whole number of grams`() {
+        show(Settings(proteinThresholdGrams = 20))
+
+        text(R.string.settings_nutrition_protein_threshold).performScrollTo().performClick()
+        composeRule.onNodeWithText("20").performTextReplacement("25")
+        text(R.string.action_save).assertIsEnabled().performClick()
+
+        assertEquals(listOf("protein(25)"), calls)
+        composeRule.onNodeWithText(string(R.string.settings_nutrition_protein_threshold_field)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the protein threshold dialog explains and refuses a value out of range`() {
+        show(Settings(proteinThresholdGrams = 20))
+        val error = string(R.string.settings_nutrition_protein_threshold_error, 1, 100)
+
+        text(R.string.settings_nutrition_protein_threshold).performScrollTo().performClick()
+        composeRule.onNodeWithText(error).assertDoesNotExist()
+        composeRule.onNodeWithText("20").performTextReplacement("0")
+        composeRule.onNodeWithText(error).assertIsDisplayed()
+        text(R.string.action_save).assertIsNotEnabled()
+        composeRule.onNodeWithText("0").performTextReplacement("150")
+        composeRule.onNodeWithText(error).assertIsDisplayed()
+        text(R.string.action_save).assertIsNotEnabled()
+        composeRule.onNodeWithText("150").performTextReplacement("")
+        text(R.string.action_save).assertIsNotEnabled()
+
+        text(R.string.action_cancel).performClick()
+        assertEquals(emptyList<String>(), calls)
     }
 
     @Test

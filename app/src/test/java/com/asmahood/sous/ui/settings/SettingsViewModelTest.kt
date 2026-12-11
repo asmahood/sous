@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.settings
 
 import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.notifications.digest.DigestScheduler
 import com.asmahood.sous.notifications.digest.FakeDigestNotifications
 import com.asmahood.sous.notifications.digest.FakeDigestStateStore
@@ -118,6 +119,85 @@ class SettingsViewModelTest {
 
         assertNull(saved.maxCookMinutesWeeknight)
         assertEquals(90, saved.maxCookMinutesWeekend)
+    }
+
+    @Test
+    fun `nutrition preferences start with nothing selected and a 20 g threshold`() = runWithState {
+        assertEquals(emptySet<Nutrient>(), shown.favourNutrients)
+        assertEquals(emptySet<Nutrient>(), shown.goEasyNutrients)
+        assertEquals(20, shown.proteinThresholdGrams)
+    }
+
+    @Test
+    fun `toggling a nutrient to favour adds or removes it`() = runWithState {
+        viewModel.onToggleFavourNutrient(Nutrient.FIBRE)
+        viewModel.onToggleFavourNutrient(Nutrient.IRON)
+        assertEquals(setOf(Nutrient.FIBRE, Nutrient.IRON), saved.favourNutrients)
+
+        viewModel.onToggleFavourNutrient(Nutrient.FIBRE)
+        assertEquals(setOf(Nutrient.IRON), saved.favourNutrients)
+        assertEquals(saved, shown)
+    }
+
+    @Test
+    fun `toggling a nutrient to go easy on adds or removes it`() = runWithState {
+        viewModel.onToggleGoEasyNutrient(Nutrient.SODIUM)
+        viewModel.onToggleGoEasyNutrient(Nutrient.SAT_TRANS_FAT)
+        assertEquals(setOf(Nutrient.SODIUM, Nutrient.SAT_TRANS_FAT), saved.goEasyNutrients)
+
+        viewModel.onToggleGoEasyNutrient(Nutrient.SODIUM)
+        assertEquals(setOf(Nutrient.SAT_TRANS_FAT), saved.goEasyNutrients)
+        assertEquals(emptySet<Nutrient>(), saved.favourNutrients)
+    }
+
+    @Test
+    fun `a nutrient outside its group is not saved`() = runWithState {
+        viewModel.onToggleFavourNutrient(Nutrient.SODIUM)
+        viewModel.onToggleGoEasyNutrient(Nutrient.FIBRE)
+
+        assertEquals(emptySet<Nutrient>(), saved.favourNutrients)
+        assertEquals(emptySet<Nutrient>(), saved.goEasyNutrients)
+    }
+
+    @Test
+    fun `quick nutrient toggles each apply to the latest saved set`() = runWithState {
+        Settings.FAVOURABLE_NUTRIENTS.forEach(viewModel::onToggleFavourNutrient)
+        Settings.GO_EASY_NUTRIENTS.forEach(viewModel::onToggleGoEasyNutrient)
+
+        assertEquals(Settings.FAVOURABLE_NUTRIENTS, saved.favourNutrients)
+        assertEquals(Settings.GO_EASY_NUTRIENTS, saved.goEasyNutrients)
+    }
+
+    @Test
+    fun `the protein threshold saves within 1 to 100 g`() = runWithState {
+        viewModel.onProteinThresholdChange(25)
+        assertEquals(25, saved.proteinThresholdGrams)
+        viewModel.onProteinThresholdChange(1)
+        assertEquals(1, saved.proteinThresholdGrams)
+        viewModel.onProteinThresholdChange(100)
+        assertEquals(100, saved.proteinThresholdGrams)
+        assertEquals(saved, shown)
+    }
+
+    @Test
+    fun `a protein threshold outside 1 to 100 g is ignored`() = runWithState {
+        viewModel.onProteinThresholdChange(0)
+        viewModel.onProteinThresholdChange(-5)
+        viewModel.onProteinThresholdChange(101)
+
+        assertEquals(20, saved.proteinThresholdGrams)
+    }
+
+    @Test
+    fun `parses a protein threshold only as whole grams in range`() {
+        assertEquals(25, SettingsViewModel.parseProteinThreshold("25"))
+        assertEquals(25, SettingsViewModel.parseProteinThreshold(" 25 "))
+        assertEquals(1, SettingsViewModel.parseProteinThreshold("1"))
+        assertEquals(100, SettingsViewModel.parseProteinThreshold("100"))
+        assertEquals(7, SettingsViewModel.parseProteinThreshold("007"))
+        listOf("", "  ", "0", "101", "1000", "-5", "1.5", "abc", "2O", "99999999999").forEach {
+            assertNull("\"$it\"", SettingsViewModel.parseProteinThreshold(it))
+        }
     }
 
     @Test

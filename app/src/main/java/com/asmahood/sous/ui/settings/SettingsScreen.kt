@@ -7,10 +7,8 @@ import android.net.Uri
 import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,16 +19,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -54,6 +53,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -61,6 +62,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
 import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -91,6 +93,10 @@ internal data class SettingsActions(
     val onNudgeEnabledChange: (Boolean) -> Unit = {},
     val onNudgeDayChange: (DayOfWeek) -> Unit = {},
     val onNudgeTimeChange: (LocalTime) -> Unit = {},
+    val onToggleFavourNutrient: (Nutrient) -> Unit = {},
+    val onToggleGoEasyNutrient: (Nutrient) -> Unit = {},
+    /** A protein threshold already checked against [SettingsViewModel.PROTEIN_THRESHOLD_RANGE]. */
+    val onProteinThresholdChange: (Int) -> Unit = {},
 )
 
 /** Settings (#54 AC1), opened from Today's top bar. Changes save as they're made. */
@@ -150,6 +156,9 @@ fun SettingsScreen(
             onNudgeEnabledChange = viewModel::onNudgeEnabledChange,
             onNudgeDayChange = viewModel::onNudgeDayChange,
             onNudgeTimeChange = viewModel::onNudgeTimeChange,
+            onToggleFavourNutrient = viewModel::onToggleFavourNutrient,
+            onToggleGoEasyNutrient = viewModel::onToggleGoEasyNutrient,
+            onProteinThresholdChange = viewModel::onProteinThresholdChange,
             onOpenNotificationSettings = {
                 val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -190,6 +199,8 @@ internal fun SettingsContent(state: SettingsUiState, actions: SettingsActions, m
                 KitchenSection(state.settings, actions)
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 PlanningSection(state.settings, actions)
+                HorizontalDivider(Modifier.padding(top = 8.dp))
+                NutritionSection(state.settings, actions)
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 NotificationsSection(state, actions)
                 Spacer(Modifier.height(24.dp))
@@ -300,23 +311,62 @@ private fun PlanningSection(settings: Settings, actions: SettingsActions) {
 @Composable
 private fun WeekendDays(selected: Set<DayOfWeek>, onToggle: (DayOfWeek) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
-    Column {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_weekend_days)) },
-            supportingContent = { Text(stringResource(R.string.settings_weekend_days_hint)) },
+    ChipGroupRow(
+        label = stringResource(R.string.settings_weekend_days),
+        supporting = stringResource(R.string.settings_weekend_days_hint),
+        options = DayOfWeek.entries,
+        selected = selected,
+        optionLabel = { it.getDisplayName(TextStyle.SHORT, locale) },
+        onToggle = onToggle,
+    )
+}
+
+/**
+ * Nutrition preferences (#69 AC1): nutrients to favour and to go easy on, nothing picked by
+ * default, and the "High in protein" threshold. They nudge suggestions and Plan my week; there
+ * is no intake tracking.
+ */
+@Composable
+private fun NutritionSection(settings: Settings, actions: SettingsActions) {
+    var editingThreshold by rememberSaveable { mutableStateOf(false) }
+    SettingsSection(stringResource(R.string.settings_section_nutrition)) {
+        Text(
+            text = stringResource(R.string.settings_nutrition_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        ) {
-            DayOfWeek.entries.forEach { day ->
-                FilterChip(
-                    selected = day in selected,
-                    onClick = { onToggle(day) },
-                    label = { Text(day.getDisplayName(TextStyle.SHORT, locale)) },
-                )
-            }
-        }
+        ChipGroupRow(
+            label = stringResource(R.string.settings_nutrition_favour),
+            supporting = stringResource(R.string.settings_nutrition_favour_hint),
+            options = Settings.FAVOURABLE_NUTRIENTS,
+            selected = settings.favourNutrients,
+            optionLabel = { nutrientName(it) },
+            onToggle = actions.onToggleFavourNutrient,
+        )
+        ChipGroupRow(
+            label = stringResource(R.string.settings_nutrition_go_easy),
+            supporting = stringResource(R.string.settings_nutrition_go_easy_hint),
+            options = Settings.GO_EASY_NUTRIENTS,
+            selected = settings.goEasyNutrients,
+            optionLabel = { nutrientName(it) },
+            onToggle = actions.onToggleGoEasyNutrient,
+        )
+        ValueRow(
+            label = stringResource(R.string.settings_nutrition_protein_threshold),
+            value = stringResource(R.string.settings_nutrition_protein_threshold_value, settings.proteinThresholdGrams),
+            onClick = { editingThreshold = true },
+        )
+    }
+    if (editingThreshold) {
+        ProteinThresholdDialog(
+            current = settings.proteinThresholdGrams,
+            onDismiss = { editingThreshold = false },
+            onSave = {
+                editingThreshold = false
+                actions.onProteinThresholdChange(it)
+            },
+        )
     }
 }
 
@@ -500,6 +550,45 @@ internal fun DayDialog(title: String, current: DayOfWeek, onDismiss: () -> Unit,
     )
 }
 
+/**
+ * Edits the "High in protein" threshold. Save stays off, and the field says why, until the text
+ * is a whole number of grams in [SettingsViewModel.PROTEIN_THRESHOLD_RANGE].
+ */
+@Composable
+private fun ProteinThresholdDialog(current: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current.toString()) }
+    val parsed = SettingsViewModel.parseProteinThreshold(text)
+    val range = SettingsViewModel.PROTEIN_THRESHOLD_RANGE
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_nutrition_protein_threshold)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.filter(Char::isDigit).take(MAX_THRESHOLD_DIGITS) },
+                label = { Text(stringResource(R.string.settings_nutrition_protein_threshold_field)) },
+                suffix = { Text(stringResource(R.string.settings_nutrition_grams)) },
+                isError = parsed == null,
+                supportingText = if (parsed == null) {
+                    { Text(stringResource(R.string.settings_nutrition_protein_threshold_error, range.first, range.last)) }
+                } else {
+                    null
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { parsed?.let(onSave) }),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { parsed?.let(onSave) }, enabled = parsed != null) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/** Room for one digit past the largest threshold, so an out-of-range number shows its error. */
+private const val MAX_THRESHOLD_DIGITS = 4
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeDialog(title: String, initial: LocalTime, onDismiss: () -> Unit, onConfirm: (LocalTime) -> Unit) {
@@ -521,6 +610,21 @@ private fun TimeDialog(title: String, initial: LocalTime, onDismiss: () -> Unit,
 }
 
 // ---- Formatting ----
+
+/** How Settings names a nutrient that can be favoured or gone easy on. */
+@Composable
+private fun nutrientName(nutrient: Nutrient): String = stringResource(
+    when (nutrient) {
+        Nutrient.FIBRE -> R.string.settings_nutrient_fibre
+        Nutrient.IRON -> R.string.settings_nutrient_iron
+        Nutrient.CALCIUM -> R.string.settings_nutrient_calcium
+        Nutrient.PROTEIN -> R.string.settings_nutrient_protein
+        Nutrient.SODIUM -> R.string.settings_nutrient_sodium
+        Nutrient.SUGARS -> R.string.settings_nutrient_sugars
+        Nutrient.SAT_TRANS_FAT -> R.string.settings_nutrient_sat_trans_fat
+        else -> error("$nutrient can't be favoured or gone easy on")
+    },
+)
 
 @Composable
 private fun days(count: Int): String = pluralStringResource(R.plurals.settings_days, count, count)
