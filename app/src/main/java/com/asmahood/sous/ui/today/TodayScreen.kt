@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.UseSoonCount
+import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.ui.components.RecipeThumbnail
@@ -70,6 +71,8 @@ import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.messageText
 import com.asmahood.sous.ui.plan.slotsText
 import com.asmahood.sous.ui.recipes.GroceryAddSnackbarEffect
+import com.asmahood.sous.ui.suggest.ReasonChips
+import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonCard
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
@@ -97,6 +100,8 @@ fun TodayScreen(
     onCookedMeal: (Long) -> Unit = {},
     /** The Tonight card's Open recipe for a cooking slot: recipe detail of [recipeId] for planned meal [mealId]. */
     onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
+    /** A suggestion card's tap: recipe detail of [recipeId] with why it's suggested for [slot] (#32 AC3). */
+    onOpenSuggestion: (recipeId: Long, slot: SlotRef) -> Unit = { id, _ -> onOpenRecipe(id) },
     /** A suggestion's Add to plan: the day and slot picker for recipe [Long]. */
     onAddToPlan: (Long) -> Unit = {},
     /** The digest card's tap: the digest screen. */
@@ -215,6 +220,7 @@ fun TodayScreen(
         tonight = tonight,
         onCookedMeal = onCookedMeal,
         onOpenMealRecipe = onOpenMealRecipe,
+        onOpenSuggestion = onOpenSuggestion,
         past = PastMeals(
             today = today,
             missed = missed,
@@ -294,6 +300,8 @@ internal fun TodayScreen(
     onCookedMeal: (Long) -> Unit = {},
     /** The Tonight card's Open recipe for a cooking slot: the recipe's and the planned meal's ids. */
     onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
+    /** A suggestion card's tap: the recipe's id and the slot it's suggested for. */
+    onOpenSuggestion: (recipeId: Long, slot: SlotRef) -> Unit = { id, _ -> onOpenRecipe(id) },
     /** Missed meals and leftovers marked eaten; none by default. */
     past: PastMeals? = null,
     /** The daily digest's prompt or card (#52 AC7), at the top; hidden by default. */
@@ -408,7 +416,7 @@ internal fun TodayScreen(
                 if (past != null && past.rolled.isNotEmpty()) {
                     item(key = "rolled") { rolledCard(Modifier) }
                 }
-                whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe, onCookedIt, onAddToPlan, onAddMissingToList)
+                whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe, onOpenSuggestion, onCookedIt, onAddToPlan, onAddMissingToList)
             }
         }
     }
@@ -420,6 +428,7 @@ private fun LazyListScope.whatCanIMake(
     onFilter: (RecipeTypeFilter) -> Unit,
     onToggleExpanded: (Bucket) -> Unit,
     onOpenRecipe: (Long) -> Unit,
+    onOpenSuggestion: (Long, SlotRef) -> Unit,
     onCookedIt: (Long, Int) -> Unit,
     onAddToPlan: (Long) -> Unit,
     onAddMissingToList: (Long) -> Unit,
@@ -453,7 +462,7 @@ private fun LazyListScope.whatCanIMake(
         items(section.cards, key = { "card-${it.recipeId}" }) { card ->
             RecipeCardItem(
                 card,
-                onClick = { onOpenRecipe(card.recipeId) },
+                onClick = { state.slot?.let { onOpenSuggestion(card.recipeId, it) } ?: onOpenRecipe(card.recipeId) },
                 // Cooked at the portions the suggestions are matched at: today's dinner.
                 onCookedIt = { onCookedIt(card.recipeId, state.portions) },
                 onAddToPlan = { onAddToPlan(card.recipeId) },
@@ -526,7 +535,7 @@ private fun RecipeCardItem(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = if (card.reasons.isEmpty()) 12.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RecipeThumbnail(card.photoPath)
@@ -582,6 +591,9 @@ private fun RecipeCardItem(
                 )
             }
         }
+        // Why it's suggested (#32 AC1-AC2), across the card's width so a few chips fit on a line or
+        // two beside nothing; they wrap rather than cut their text.
+        ReasonChips(card.reasons, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
     }
 }
 
@@ -589,7 +601,8 @@ private fun RecipeCardItem(
 @Composable
 private fun cardDetails(card: RecipeCard): String? {
     val parts = buildList {
-        card.totalMinutes?.let { add(formatDuration(it)) }
+        // A chip already shows a quick or over-time recipe's time.
+        if (!card.timeInReasons) card.totalMinutes?.let { add(formatDuration(it)) }
         when (card.bucket) {
             Bucket.READY -> Unit
             Bucket.ALMOST -> add(stringResource(R.string.today_missing, card.missing.joinToString(", ")))
@@ -712,7 +725,11 @@ private fun previewCard(
     missing: List<String> = emptyList(),
     caveats: List<CardCaveat> = emptyList(),
     substitutes: List<CardSubstitute> = emptyList(),
-) = RecipeCard(id, name, photoPath = null, totalMinutes = minutes, bucket = bucket, missing = missing, caveats = caveats, substitutes = substitutes)
+    reasons: List<ReasonUi> = emptyList(),
+) = RecipeCard(
+    id, name, photoPath = null, totalMinutes = minutes, bucket = bucket, missing = missing, caveats = caveats,
+    substitutes = substitutes, reasons = reasons,
+)
 
 private val previewState = TodayUiState.Loaded(
     portions = 4,
@@ -721,7 +738,11 @@ private val previewState = TodayUiState.Loaded(
         TodaySection(
             Bucket.READY,
             listOf(
-                previewCard(1, "Garlic chicken thighs", Bucket.READY, 45, caveats = listOf(CardCaveat.Thaw(listOf("chicken thighs")))),
+                previewCard(
+                    1, "Garlic chicken thighs", Bucket.READY, 45,
+                    caveats = listOf(CardCaveat.Thaw(listOf("chicken thighs"))),
+                    reasons = listOf(ReasonUi.UsesSoon("chicken thighs", null), ReasonUi.NotMadeIn(3), ReasonUi.CoversDays(6, 3)),
+                ),
                 previewCard(
                     2, "Teriyaki salmon", Bucket.READY, 30,
                     caveats = listOf(CardCaveat.Marinade(4.0, 2.25)),
@@ -735,7 +756,7 @@ private val previewState = TodayUiState.Loaded(
             Bucket.ALMOST,
             listOf(
                 previewCard(3, "Lemon risotto with a long name that wraps onto a second line", Bucket.ALMOST, 35, listOf("lemon", "parsley")),
-                previewCard(4, "Bean chili", Bucket.ALMOST, 75, listOf("kidney beans")),
+                previewCard(4, "Bean chili", Bucket.ALMOST, 75, listOf("kidney beans"), reasons = listOf(ReasonUi.RatedUp, ReasonUi.MadeRecently(4))),
                 previewCard(5, "Pad thai", Bucket.ALMOST, null, listOf("rice noodles", "bean sprouts", "lime")),
             ),
             total = 5,

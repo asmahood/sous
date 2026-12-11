@@ -12,6 +12,8 @@ import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.score.Reason
+import com.asmahood.sous.engine.score.Reasons
 import com.asmahood.sous.engine.score.ScoredRecipe
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.kitchen.AdjustDone
@@ -21,6 +23,8 @@ import com.asmahood.sous.ui.kitchen.useByDisplay
 import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.mealName
 import com.asmahood.sous.ui.recipes.inSentence
+import com.asmahood.sous.ui.suggest.ReasonUi
+import com.asmahood.sous.ui.suggest.toReasonUi
 import java.time.LocalDate
 
 /** Which suggestions "What can I make" shows (#29 AC4). */
@@ -46,6 +50,8 @@ sealed interface TodayUiState {
         val filter: RecipeTypeFilter,
         /** Ready, Almost and Needs shopping, always all three, in that order. */
         val sections: List<TodaySection>,
+        /** The slot every suggestion is scored for (today's dinner); a card opens its recipe with it (#32 AC3). */
+        val slot: SlotRef? = null,
     ) : TodayUiState
 }
 
@@ -83,7 +89,18 @@ data class RecipeCard(
     val substitutes: List<CardSubstitute> = emptyList(),
     /** The rub or marinade it was matched with (#29 AC6): "with Cajun rub"; null for none. */
     val seasoning: String? = null,
-)
+    /**
+     * Its top reasons as chips (#32 AC1-AC2, #29 AC2). Thaw and marinade drawbacks are left out:
+     * the card's [caveats] already say them, with what to thaw and the hours.
+     */
+    val reasons: List<ReasonUi> = emptyList(),
+) {
+    /**
+     * Whether a chip already shows the total time ("30 min", "1 h 15 min on a weeknight"), so the
+     * details line leaves it out.
+     */
+    val timeInReasons: Boolean get() = reasons.any { it is ReasonUi.Quick || it is ReasonUi.OverTime }
+}
 
 /** "Use [use] instead of [insteadOf]": a substitute a card's recipe uses (#30 AC2). */
 data class CardSubstitute(val use: String, val insteadOf: String)
@@ -106,12 +123,13 @@ internal fun KitchenState?.toTodayUiState(filter: RecipeTypeFilter, expanded: Se
     return TodayUiState.Loaded(
         portions = portions,
         filter = filter,
+        slot = SlotRef(snapshot.today, mealType),
         sections = Bucket.entries.map { bucket ->
             val all = byBucket[bucket].orEmpty()
             val isExpanded = bucket in expanded
             TodaySection(
                 bucket = bucket,
-                cards = (if (isExpanded) all else all.take(TodaySection.TOP_FEW)).map { it.toCard() },
+                cards = (if (isExpanded) all else all.take(TodaySection.TOP_FEW)).map { it.toCard(this) },
                 total = all.size,
                 expanded = isExpanded,
             )
@@ -119,7 +137,7 @@ internal fun KitchenState?.toTodayUiState(filter: RecipeTypeFilter, expanded: Se
     )
 }
 
-private fun ScoredRecipe.toCard(): RecipeCard {
+private fun ScoredRecipe.toCard(kitchen: KitchenState): RecipeCard {
     val recipe = match.recipe.recipe
     val total = if (recipe.prepMinutes == null && recipe.cookMinutes == null) {
         null
@@ -150,6 +168,9 @@ private fun ScoredRecipe.toCard(): RecipeCard {
             }
             .distinct(),
         seasoning = match.seasoning?.recipe?.name,
+        reasons = Reasons.of(this, kitchen.snapshot, kitchen.snapshot.today).top()
+            .filterNot { it is Reason.Drawback.ThawNeeded || it is Reason.Drawback.MarinadeWontFit }
+            .toReasonUi(kitchen, kitchen.snapshot.today),
     )
 }
 

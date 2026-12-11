@@ -16,12 +16,13 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.LeftoverAllocator
-import com.asmahood.sous.engine.score.Score
-import com.asmahood.sous.engine.score.ScoreFactor
+import com.asmahood.sous.engine.score.Reasons
 import com.asmahood.sous.engine.score.Scorer
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.recipes.inSentence
+import com.asmahood.sous.ui.suggest.ReasonUi
+import com.asmahood.sous.ui.suggest.toReasonUi
 import java.time.LocalDate
 
 /** The sheet a tapped slot opens (#35 AC7). */
@@ -115,21 +116,11 @@ data class LeftoverOptionUi(
     val toCook: Boolean,
 )
 
-/** A main suggested for an empty slot, with its [bucket] there and why it ranks ([reason], if any). */
-data class SuggestionUi(val recipeId: Long, val name: String, val bucket: Bucket, val reason: SuggestionReason?)
-
-/** The reason line under a suggestion, from its score. */
-sealed interface SuggestionReason {
-    /** It uses [ingredients] that are due soon. */
-    data class UsesSoon(val ingredients: List<String>) : SuggestionReason
-
-    data object NeverCooked : SuggestionReason
-
-    data object NotCookedLately : SuggestionReason
-
-    /** Its latest rating lifts it. */
-    data object Liked : SuggestionReason
-}
+/**
+ * A main suggested for an empty slot, with its [bucket] there and its top [reasons] (#32 AC1-AC2):
+ * the strongest positives, then any significant drawback.
+ */
+data class SuggestionUi(val recipeId: Long, val name: String, val bucket: Bucket, val reasons: List<ReasonUi> = emptyList())
 
 /**
  * The rub or marinade of a meal whose main [baseId] is seasoned as [kind]: recipe [recipeId] named
@@ -332,12 +323,10 @@ private fun substitutesOf(mealId: Long, kitchen: KitchenState): List<SubstituteU
 /** How many suggestions an empty slot offers. */
 internal const val SLOT_SUGGESTIONS = 5
 
-/** How many due-soon ingredients a reason names. */
-private const val REASON_INGREDIENTS = 2
-
 /**
  * The top [limit] mains for the empty slot [ref] (#35 AC6): every main matched at the slot's
- * portions and scored for its date and meal type by the [Scorer], in its ranking.
+ * portions and scored for its date and meal type by the [Scorer], in its ranking, each with its
+ * top reasons there (#32).
  */
 internal fun buildSlotSuggestions(ref: SlotRef, kitchen: KitchenState, limit: Int = SLOT_SUGGESTIONS): List<SuggestionUi> {
     val snapshot = kitchen.snapshot
@@ -349,24 +338,9 @@ internal fun buildSlotSuggestions(ref: SlotRef, kitchen: KitchenState, limit: In
         .take(limit)
         .map { scored ->
             val recipe = scored.match.recipe.recipe
-            SuggestionUi(recipe.id, recipe.name, scored.match.bucket, reasonOf(scored.score, snapshot))
+            val reasons = Reasons.of(scored, snapshot, ref.date).top().toReasonUi(kitchen, ref.date)
+            SuggestionUi(recipe.id, recipe.name, scored.match.bucket, reasons)
         }
-}
-
-/** The first that applies: due-soon ingredients it uses, never cooked, not cooked lately, rated well. */
-private fun reasonOf(score: Score, snapshot: KitchenSnapshot): SuggestionReason? {
-    val useSoon = score.useSoon
-        .sortedByDescending { it.points }
-        .mapNotNull { snapshot.ingredient(it.ingredientId)?.name }
-        .distinct()
-        .take(REASON_INGREDIENTS)
-    return when {
-        useSoon.isNotEmpty() && score.pointsFor(ScoreFactor.USE_SOON) > 0 -> SuggestionReason.UsesSoon(useSoon)
-        score.pointsFor(ScoreFactor.NEVER_COOKED) > 0 -> SuggestionReason.NeverCooked
-        score.pointsFor(ScoreFactor.NOT_COOKED_LATELY) > 0 -> SuggestionReason.NotCookedLately
-        score.pointsFor(ScoreFactor.RATING) > 0 -> SuggestionReason.Liked
-        else -> null
-    }
 }
 
 /**

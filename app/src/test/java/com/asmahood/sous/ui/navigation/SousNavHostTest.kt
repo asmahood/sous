@@ -309,7 +309,10 @@ class SousNavHostTest {
         composeRule.onNode(card).performClick()
 
         waitForNode(hasText("Garlic chicken") and isHeading())
-        assertEquals(RecipeDetail(id), navController.currentBackStackEntry?.toRoute<RecipeDetail>())
+        // Opened with the slot it's suggested for, today's dinner, so it can say why (#32 AC3).
+        val route = navController.currentBackStackEntry?.toRoute<RecipeDetail>()
+        assertEquals(id, route?.recipeId)
+        assertEquals(MealType.DINNER, route?.suggestedSlot?.mealType)
 
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
         waitForNode(title(R.string.tab_today))

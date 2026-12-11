@@ -53,6 +53,7 @@ import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.recipes.SeasoningPickerView
+import com.asmahood.sous.ui.suggest.ReasonChips
 import java.time.LocalDate
 
 /** What the slot detail can do; the screen wires these to the view model and navigation. */
@@ -236,7 +237,7 @@ private fun ColumnScope.EmptyDetail(detail: SlotDetailUi.Empty, actions: SlotDet
         detail.suggestions.forEach { suggestion ->
             ListItem(
                 headlineContent = { Text(suggestion.name) },
-                supportingContent = suggestion.reason?.let { reason -> { Text(reasonText(reason)) } },
+                supportingContent = if (suggestion.reasons.isEmpty()) null else { { ReasonChips(suggestion.reasons, Modifier.padding(top = 4.dp)) } },
                 trailingContent = { RecipeBucketBadge(suggestion.bucket) },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.clickable { actions.onSuggest(detail.ref, suggestion.recipeId) }.padding(horizontal = 8.dp),
@@ -254,14 +255,6 @@ private fun SectionTitle(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
     )
-}
-
-@Composable
-private fun reasonText(reason: SuggestionReason): String = when (reason) {
-    is SuggestionReason.UsesSoon -> stringResource(R.string.plan_reason_uses_soon, listText(reason.ingredients))
-    SuggestionReason.NeverCooked -> stringResource(R.string.plan_reason_never_cooked)
-    SuggestionReason.NotCookedLately -> stringResource(R.string.plan_reason_not_lately)
-    SuggestionReason.Liked -> stringResource(R.string.plan_reason_liked)
 }
 
 @Composable

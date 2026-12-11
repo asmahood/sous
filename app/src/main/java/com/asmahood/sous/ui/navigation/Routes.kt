@@ -36,8 +36,34 @@ import kotlinx.serialization.Serializable
 // Shown without the bottom bar, with close/back in the top bar. Declared up front; each is
 // wired into SousNavHost by the task that builds its screen.
 
-/** A recipe; opened from planned meal [mealId]'s slot, it is matched in that meal's context (#40). */
-@Serializable data class RecipeDetail(val recipeId: Long, val mealId: Long? = null)
+/**
+ * A recipe; opened from planned meal [mealId]'s slot, it is matched in that meal's context (#40).
+ * Opened from a suggestion for the [suggestedMealType] slot on [suggestedDate], it says why it's
+ * suggested there (#32 AC3). Build that with [RecipeDetail.Companion.invoke]; read it back with
+ * [suggestedSlot].
+ *
+ * @param suggestedDate ISO-8601 local date (`2026-11-30`), set with [suggestedMealType].
+ * @param suggestedMealType a [MealType] name.
+ */
+@Serializable
+data class RecipeDetail(
+    val recipeId: Long,
+    val mealId: Long? = null,
+    val suggestedDate: String? = null,
+    val suggestedMealType: String? = null,
+) {
+    val suggestedSlot: SlotRef?
+        get() = if (suggestedDate != null && suggestedMealType != null) {
+            SlotRef(LocalDate.parse(suggestedDate), MealType.valueOf(suggestedMealType))
+        } else {
+            null
+        }
+
+    companion object {
+        operator fun invoke(recipeId: Long, suggestedFor: SlotRef) =
+            RecipeDetail(recipeId, suggestedDate = suggestedFor.date.toString(), suggestedMealType = suggestedFor.mealType.name)
+    }
+}
 
 /**
  * The recipe library searched by ingredient [ingredientId] (#12 AC5): the Recipes tab's screen,

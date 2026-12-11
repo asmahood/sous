@@ -38,6 +38,7 @@ import com.asmahood.sous.testing.MainDispatcherRule
 import kotlin.time.Duration.Companion.seconds
 import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.ui.history.UsedSubstituteView
+import com.asmahood.sous.ui.suggest.ReasonUi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -236,6 +237,45 @@ class RecipeDetailViewModelTest {
         val vm = viewModel(saved = mapOf("mealId" to 999L))
         withState(vm) {
             assertEquals(2, vm.awaitLoaded().recipe.portions)
+        }
+    }
+
+    // ---- Why this (#32 AC3) ---------------------------------------------------------------------
+
+    private fun suggestedFor(date: java.time.LocalDate) =
+        mapOf("suggestedDate" to date.toString(), "suggestedMealType" to MealType.DINNER.name)
+
+    @Test
+    fun `opened from a suggestion, it lists every reason for that slot, drawbacks too`() {
+        runBlocking { f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(2), Rating.UP) }
+        val vm = viewModel(saved = suggestedFor(f.today))
+        withState(vm) {
+            val why = (vm.await { it is RecipeDetailUiState.Loaded && it.whyThis != null } as RecipeDetailUiState.Loaded).whyThis!!
+
+            assertTrue(ReasonUi.RatedUp in why)
+            assertTrue(ReasonUi.MadeRecently(2) in why)
+            // Positives first, then drawbacks.
+            assertEquals(why.sortedBy { it.drawback }, why)
+        }
+    }
+
+    @Test
+    fun `suggested for a later day, it's scored for that day`() {
+        runBlocking { f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(2), Rating.UP) }
+        val vm = viewModel(saved = suggestedFor(f.today.plusDays(33)))
+        withState(vm) {
+            val why = (vm.await { it is RecipeDetailUiState.Loaded && it.whyThis != null } as RecipeDetailUiState.Loaded).whyThis!!
+
+            assertTrue(why.none { it is ReasonUi.MadeRecently })
+            assertTrue(ReasonUi.NotMadeIn(5) in why)
+        }
+    }
+
+    @Test
+    fun `opened any other way, there's no Why this`() {
+        val vm = viewModel()
+        withState(vm) {
+            assertEquals(null, (vm.await { it is RecipeDetailUiState.Loaded } as RecipeDetailUiState.Loaded).whyThis)
         }
     }
 

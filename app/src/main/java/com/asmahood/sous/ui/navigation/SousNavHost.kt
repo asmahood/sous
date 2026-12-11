@@ -42,6 +42,7 @@ import androidx.navigation.navDeepLink
 import androidx.navigation.toRoute
 import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
+import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.cook.CookUndoEffect
 import com.asmahood.sous.ui.cook.MarkCookedScreen
@@ -187,6 +188,9 @@ fun SousNavHost(
                             }
                         },
                         onOpenMealRecipe = { id, mealId -> if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.navigate(RecipeDetail(id, mealId)) },
+                        onOpenSuggestion = { id, slot ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openRecipe(id, slot)
+                        },
                         onCookedMeal = { mealId ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 navController.navigate(MarkCooked(mealId = mealId))
@@ -615,10 +619,11 @@ internal fun NavHostController.navigateToTab(tab: TopLevelTab) {
 }
 
 /**
- * Opens recipe [recipeId]'s detail from a screen that suggests it (Today).
+ * Opens recipe [recipeId]'s detail from a screen that suggests it (Today); suggested for [slot], the
+ * detail says why (#32 AC3).
  */
-internal fun NavHostController.openRecipe(recipeId: Long) {
-    navigate(RecipeDetail(recipeId))
+internal fun NavHostController.openRecipe(recipeId: Long, slot: SlotRef? = null) {
+    navigate(if (slot == null) RecipeDetail(recipeId) else RecipeDetail(recipeId, slot))
 }
 
 /**

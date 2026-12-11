@@ -17,10 +17,14 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.UseSoonCount
+import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -64,6 +68,8 @@ class TodayScreenTest {
 
     private val openedMealRecipes = mutableListOf<Pair<Long, Long>>()
 
+    private val openedSuggestions = mutableListOf<Pair<Long, SlotRef>>()
+
     private fun show(
         state: TodayUiState,
         useSoon: UseSoonSummary? = null,
@@ -99,6 +105,7 @@ class TodayScreenTest {
                     tonight = tonight,
                     onCookedMeal = { cookedMeals += it },
                     onOpenMealRecipe = { id, mealId -> openedMealRecipes += id to mealId },
+                    onOpenSuggestion = { id, slot -> openedSuggestions += id to slot },
                 )
             }
         }
@@ -125,6 +132,26 @@ class TodayScreenTest {
             context.getString(R.string.today_substitute, "onion", "shallot") + " · " +
                 context.getString(R.string.today_substitute, "milk + lemon juice", "buttermilk"),
         ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a card shows its reasons as chips, the time once, and opens with its slot`() {
+        val slot = SlotRef(LocalDate.of(2026, 12, 9), MealType.DINNER)
+        val reasoned = card(1, "Omelette", Bucket.READY, minutes = 15).copy(
+            reasons = listOf(ReasonUi.Quick(15), ReasonUi.CoversDays(6, 3), ReasonUi.MadeRecently(4)),
+        )
+        show(
+            loaded(TodaySection(Bucket.READY, listOf(reasoned), 1, expanded = false), *emptySections.drop(1).toTypedArray()).copy(slot = slot),
+        )
+
+        composeRule.onNodeWithText("15 min").assertIsDisplayed()
+        composeRule.onAllNodesWithText("15 min", substring = true).assertCountEquals(1)
+        composeRule.onNodeWithText("Makes 6 · covers 3 days").assertIsDisplayed()
+        composeRule.onNodeWithText("Made 4 days ago").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Omelette").performClick()
+        assertEquals(listOf(1L to slot), openedSuggestions)
+        assertEquals(emptyList<Long>(), opened)
     }
 
     @Test

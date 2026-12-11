@@ -1342,10 +1342,46 @@
         <item quantity="one">Suggestions for %d portion</item>
         <item quantity="other">Suggestions for %d portions</item>
     </plurals>
-    <string name="plan_reason_uses_soon">Uses %s soon</string>
-    <string name="plan_reason_never_cooked">Never cooked</string>
-    <string name="plan_reason_not_lately">Not cooked in a while</string>
-    <string name="plan_reason_liked">Rated well last time</string>
+    <!-- Suggestion reason chips (#32). -->
+    <!-- %s is an ingredient in sentence case ("chicken thighs"). -->
+    <string name="reason_uses">Uses %s</string>
+    <!-- %1$s is an ingredient in sentence case ("chicken"), %2$s when it expires ("expires tomorrow"). -->
+    <string name="reason_uses_expires">Uses %1$s · %2$s</string>
+    <string name="reason_expires_today">expires today</string>
+    <string name="reason_expires_tomorrow">expires tomorrow</string>
+    <!-- %s is a weekday ("Thu") or date ("14 Dec"). -->
+    <string name="reason_expires_on">expires %s</string>
+    <plurals name="reason_not_made_in_weeks">
+        <item quantity="one">Not made in %d week</item>
+        <item quantity="other">Not made in %d weeks</item>
+    </plurals>
+    <string name="reason_not_made_lately">Not made lately</string>
+    <!-- %1$s is reason_makes ("Makes 6"), %2$s reason_covers_days ("covers 3 days"). -->
+    <string name="reason_covers_days">%1$s · %2$s</string>
+    <plurals name="reason_makes">
+        <item quantity="one">Makes %d</item>
+        <item quantity="other">Makes %d</item>
+    </plurals>
+    <plurals name="reason_covers_days">
+        <item quantity="one">covers %d day</item>
+        <item quantity="other">covers %d days</item>
+    </plurals>
+    <string name="reason_rated_up">Liked last time</string>
+    <string name="reason_never_tried">Never tried</string>
+    <string name="reason_made_today">Made today</string>
+    <string name="reason_made_yesterday">Made yesterday</string>
+    <plurals name="reason_made_days_ago">
+        <item quantity="one">Made %d day ago</item>
+        <item quantity="other">Made %d days ago</item>
+    </plurals>
+    <!-- %s is the recipe's total time ("1 h 30 min"). -->
+    <string name="reason_over_time_weeknight">%s on a weeknight</string>
+    <!-- %s is the recipe's total time ("1 h 30 min"). -->
+    <string name="reason_over_time_weekend">%s on a weekend</string>
+    <string name="reason_thaw_needed">Thaw needed</string>
+    <string name="reason_marinade_wont_fit">No time to marinate</string>
+    <string name="recipe_why_this">Why this</string>
+    <string name="recipe_why_this_none">Nothing stands out</string>
     <string name="plan_msg_leftovers_assigned">%1$s leftovers planned for %2$s</string>
     <string name="plan_msg_leftovers_unavailable">Those leftovers can’t fill this slot any more</string>
     <string name="plan_msg_week_none">Nothing was added to your plan</string>
