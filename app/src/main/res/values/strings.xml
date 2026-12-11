@@ -216,6 +216,8 @@
 
     <string name="new_ingredient_name">Name</string>
     <string name="new_ingredient_category_hint">Pick a category</string>
+    <string name="new_ingredient_nutrition_unlinked">Not linked</string>
+    <string name="new_ingredient_nutrition_help">Optional. Link a food from the Canadian Nutrient File so recipes can count it.</string>
     <string name="new_ingredient_category_help">Tracking, unit and shelf life start from the category’s defaults.</string>
     <string name="new_ingredient_duplicate">%1$s is already in your catalog</string>
     <string name="new_ingredient_duplicate_alias">%1$s is already in your catalog as “%2$s”</string>

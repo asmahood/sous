@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.ingredient
 
 import com.asmahood.sous.data.catalog.DuplicateIngredient
+import com.asmahood.sous.data.seed.CnfFood
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
 import com.asmahood.sous.engine.model.Location
@@ -18,6 +19,8 @@ data class NewIngredientForm(
     val pantryDays: Int? = null,
     val fridgeDays: Int? = null,
     val freezerDays: Int? = null,
+    /** The Canadian Nutrient File food to link once the ingredient is added; null leaves it unlinked. */
+    val cnfFood: CnfFood? = null,
 ) {
     /** True while the unit is each and one unit has no name yet; saving waits for one. */
     val eachUnitNameMissing: Boolean get() = baseUnit == BaseUnit.EACH && eachUnitName.isBlank()
@@ -45,6 +48,8 @@ data class NewIngredientUiState(
     /** True once anything differs from how the form opened; closing then asks to discard. */
     val isDirty: Boolean = false,
     val isSaving: Boolean = false,
+    /** The CNF food picker while it's open. */
+    val picker: CnfPickerView? = null,
     /** Set once the screen is done; delivered to the caller once, which then leaves the screen. */
     val result: NewIngredientResult? = null,
 ) {

@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Recipes tab has a Nutrition filter: show recipes high in fibre, iron, calcium or protein, and leave out ones high in sodium, sugars or saturated fat. It works with the other filters and the search, and filters on all of a recipe's badges, not just the two on its card.
 - What can I make has the same Nutrition filter, under the Mains / Sides / All switch, and says so when it hides every suggestion.
 - An ingredient's page has a Nutrition section: its Canadian Nutrient File food, its badges per typical serving and the 12 nutrients per serving (for example “Per serving (125 ml, 129 g)”) or per 100 g. You can link a food by searching the list, change or remove the link, and Reset to default brings back a seeded ingredient's own link. An egg or a millilitre ingredient with no weight asks “1 egg = ___ g” so recipes can count it.
+- New ingredient has an optional Nutrition field: search the Canadian Nutrient File and link a food as you add the ingredient, including from a recipe, or leave it unlinked.
 
 ## [1.1.0] - 2026-12-10
 

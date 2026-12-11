@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
+import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -24,7 +25,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+// Robolectric for android.util.Log, which a failed nutrition link writes to.
+@RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class NewIngredientViewModelTest {
 
@@ -32,6 +37,10 @@ class NewIngredientViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val repository = FakeCatalogRepository()
+    private val nutrition = FakeNutritionRepository()
+
+    private val cheddar = FakeNutritionRepository.food(101, "Cheese, cheddar", servingGrams = 30.0)
+    private val dragonFruit = FakeNutritionRepository.food(202, "Pitaya (dragon fruit), raw")
 
     private val produce = Category(
         id = 1,
@@ -70,12 +79,23 @@ class NewIngredientViewModelTest {
             CategoryWithIngredients(spices, emptyList()),
         )
         repository.aliases.value = mapOf(greenOnion.id to listOf("scallion"))
+        nutrition.foods = listOf(cheddar, dragonFruit)
     }
 
     private fun viewModel(name: String? = null) = NewIngredientViewModel(
         SavedStateHandle(if (name == null) emptyMap() else mapOf(NewIngredientViewModel.NAME_ARG to name)),
         repository,
+        nutrition,
     )
+
+    /** A form ready to save: a new each-unit produce ingredient. */
+    private fun TestScope.readyToSave(): NewIngredientViewModel {
+        val vm = viewModel("Dragon fruit")
+        vm.onCategorySelected(produce.id)
+        vm.onEachUnitNameChange("fruit")
+        settle()
+        return vm
+    }
 
     /** Lets the debounced duplicate check run. */
     private fun TestScope.settle() = advanceTimeBy(NewIngredientViewModel.DUPLICATE_CHECK_DELAY_MILLIS + 1)
@@ -371,6 +391,165 @@ class NewIngredientViewModelTest {
         repository.addFailure = null
         vm.save()
         advanceUntilIdle()
+        assertEquals(NewIngredientResult.Saved(repository.added.single().id), vm.uiState.result)
+    }
+
+    // ---- Nutrition (#67 AC3) ------------------------------------------------------------------
+
+    @Test
+    fun `the form starts unlinked with the picker closed`() = runTest {
+        val vm = viewModel("Dragon fruit")
+
+        assertNull(vm.uiState.form.cnfFood)
+        assertNull(vm.uiState.picker)
+    }
+
+    @Test
+    fun `the picker opens with an empty search and searches as the user types`() = runTest {
+        val vm = readyToSave()
+
+        vm.onNutritionClick()
+        assertEquals(CnfPickerView(), vm.uiState.picker)
+
+        vm.onCnfQueryChange("dragon")
+        advanceUntilIdle()
+
+        assertEquals("dragon", vm.uiState.picker?.query)
+        assertEquals(listOf(dragonFruit), vm.uiState.picker?.results)
+    }
+
+    @Test
+    fun `reopening the picker starts a new search`() = runTest {
+        val vm = readyToSave()
+        vm.onNutritionClick()
+        vm.onCnfQueryChange("ched")
+        advanceUntilIdle()
+        vm.onPickerDismissed()
+        assertNull(vm.uiState.picker)
+
+        vm.onNutritionClick()
+        advanceUntilIdle()
+
+        assertEquals(CnfPickerView(), vm.uiState.picker)
+    }
+
+    @Test
+    fun `picking a food closes the picker, sets the field and makes the form dirty`() = runTest {
+        val vm = viewModel("Dragon fruit")
+        vm.onNutritionClick()
+
+        vm.onCnfPicked(dragonFruit)
+
+        assertNull(vm.uiState.picker)
+        assertEquals(dragonFruit, vm.uiState.form.cnfFood)
+        assertTrue(vm.uiState.isDirty)
+    }
+
+    @Test
+    fun `leave unlinked clears the food and the form is clean again`() = runTest {
+        val vm = viewModel("Dragon fruit")
+        vm.onCnfPicked(dragonFruit)
+
+        vm.onNutritionClick()
+        vm.onCnfPicked(null)
+
+        assertNull(vm.uiState.picker)
+        assertNull(vm.uiState.form.cnfFood)
+        assertFalse(vm.uiState.isDirty)
+    }
+
+    @Test
+    fun `save links the new ingredient to the picked food`() = runTest {
+        val vm = readyToSave()
+        vm.onCnfPicked(dragonFruit)
+
+        vm.save()
+        advanceUntilIdle()
+
+        val id = repository.added.single().id
+        assertEquals(listOf(id to dragonFruit.foodCode), nutrition.linked)
+        assertEquals(NewIngredientResult.Saved(id), vm.uiState.result)
+    }
+
+    @Test
+    fun `save without a food links nothing`() = runTest {
+        val vm = readyToSave()
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(nutrition.linked.isEmpty())
+        assertEquals(NewIngredientResult.Saved(repository.added.single().id), vm.uiState.result)
+    }
+
+    @Test
+    fun `save after leave unlinked links nothing`() = runTest {
+        val vm = readyToSave()
+        vm.onCnfPicked(cheddar)
+        vm.onCnfPicked(null)
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(nutrition.linked.isEmpty())
+    }
+
+    @Test
+    fun `a duplicate on save links nothing`() = runTest {
+        val vm = viewModel()
+        vm.onNameChange("Scallion")
+        vm.onCategorySelected(produce.id)
+        vm.onEachUnitNameChange("fruit")
+        vm.onCnfPicked(dragonFruit)
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(nutrition.linked.isEmpty())
+        assertNull(vm.uiState.result)
+        assertEquals(dragonFruit, vm.uiState.form.cnfFood)
+    }
+
+    @Test
+    fun `use existing links nothing`() = runTest {
+        val vm = viewModel("Scallion")
+        vm.onCnfPicked(dragonFruit)
+        settle()
+
+        vm.useExisting()
+        advanceUntilIdle()
+
+        assertTrue(nutrition.linked.isEmpty())
+        assertEquals(NewIngredientResult.UseExisting(greenOnion.id), vm.uiState.result)
+    }
+
+    @Test
+    fun `a link that finds no food still finishes with the saved ingredient`() = runTest {
+        nutrition.foods = emptyList()
+        val vm = readyToSave()
+        vm.onCnfPicked(dragonFruit)
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertEquals(1, nutrition.linked.size)
+        assertTrue(nutrition.nutrition.value.isEmpty())
+        assertEquals(NewIngredientResult.Saved(repository.added.single().id), vm.uiState.result)
+    }
+
+    @Test
+    fun `a database error on link still finishes with the saved ingredient and says nothing failed`() = runTest {
+        val failures = mutableListOf<Unit>()
+        val vm = readyToSave()
+        backgroundScope.launch(mainDispatcherRule.dispatcher) { vm.saveFailures.collect { failures += it } }
+        vm.onCnfPicked(dragonFruit)
+        nutrition.failure = SQLiteException("disk I/O error")
+
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(failures.isEmpty())
+        assertFalse(vm.uiState.isSaving)
         assertEquals(NewIngredientResult.Saved(repository.added.single().id), vm.uiState.result)
     }
 }
