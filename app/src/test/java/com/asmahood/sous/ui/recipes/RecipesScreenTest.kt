@@ -346,6 +346,72 @@ class RecipesScreenTest {
         composeRule.onNodeWithText(text(R.string.action_clear_filters)).assertIsDisplayed()
     }
 
+    // ---- nutrition filter (#68 AC1) ------------------------------------------
+
+    @Test
+    fun `the Nutrition chip is always offered, named for the field when unset`() {
+        show(library(rows))
+
+        chip(FilterField.NUTRITION).assertTextContains(text(R.string.recipes_filter_nutrition)).assertIsNotSelected()
+    }
+
+    @Test
+    fun `the Nutrition chip shows the first pick and how many more`() {
+        show(
+            filtered(
+                RecipeFilters(
+                    nutrition = NutritionFilter(
+                        highIn = setOf(NutritionBadge.HIGH_IRON, NutritionBadge.HIGH_FIBRE),
+                        exclude = setOf(NutritionBadge.CAUTION_SODIUM),
+                    ),
+                ),
+            ),
+        )
+
+        chip(FilterField.NUTRITION).assertTextContains("High in fibre +2").assertIsSelected()
+    }
+
+    @Test
+    fun `an excluded caution alone reads as No`() {
+        show(filtered(RecipeFilters(nutrition = NutritionFilter(exclude = setOf(NutritionBadge.CAUTION_SODIUM)))))
+
+        chip(FilterField.NUTRITION).assertTextContains(text(R.string.recipes_nutrition_no_sodium)).assertIsSelected()
+    }
+
+    @Test
+    fun `the Nutrition sheet picks High in and caution badges and keeps the other filters`() {
+        val start = RecipeFilters(
+            types = setOf(RecipeType.MAIN),
+            nutrition = NutritionFilter(highIn = setOf(NutritionBadge.HIGH_FIBRE)),
+        )
+        show(filtered(start, rows = rows.take(2)))
+
+        chip(FilterField.NUTRITION).performScrollTo().performClick()
+
+        composeRule.onNodeWithText(text(R.string.recipes_nutrition_high_in)).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.recipes_nutrition_exclude)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.recipes_filter_count, 2, 2)).assertIsDisplayed()
+        composeRule.onNodeWithTag(nutritionChoiceTag(NutritionBadge.HIGH_FIBRE)).assertIsSelected()
+        composeRule.onNodeWithTag(nutritionChoiceTag(NutritionBadge.CAUTION_SODIUM)).assertIsNotSelected()
+
+        composeRule.onNodeWithTag(nutritionChoiceTag(NutritionBadge.CAUTION_SODIUM)).performClick()
+        assertEquals(
+            start.copy(
+                nutrition = NutritionFilter(
+                    highIn = setOf(NutritionBadge.HIGH_FIBRE),
+                    exclude = setOf(NutritionBadge.CAUTION_SODIUM),
+                ),
+            ),
+            filterChanges.last(),
+        )
+
+        composeRule.onNodeWithTag(nutritionChoiceTag(NutritionBadge.HIGH_FIBRE)).performClick()
+        assertEquals(start.copy(nutrition = NutritionFilter()), filterChanges.last())
+
+        composeRule.onNodeWithText(text(R.string.recipes_filter_clear)).performClick()
+        assertEquals(start.copy(nutrition = NutritionFilter()), filterChanges.last())
+    }
+
     @Test
     fun `the empty library has no filters or sort`() {
         show(RecipesUiState(isLoaded = true))

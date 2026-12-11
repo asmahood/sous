@@ -218,6 +218,13 @@ internal fun RecipesScreen(
                     onIngredientQueryChange("")
                 },
             )
+        } else if (field == FilterField.NUTRITION) {
+            NutritionFilterSheet(
+                filter = state.filters.nutrition,
+                resultCount = state.recipes.size,
+                onFilterChange = { onFiltersChange(state.filters.copy(nutrition = it)) },
+                onDismiss = { openField = null },
+            )
         } else {
             FilterSheet(
                 field = field,

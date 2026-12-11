@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.nutrition.BadgeKind
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import java.time.LocalDate
 
@@ -29,7 +30,52 @@ enum class RecipeSort {
 }
 
 /** The fields the library can be filtered on, each with its own chip. */
-enum class FilterField { INGREDIENT, TYPE, CUISINE, PROTEIN, TAG, MAX_TIME }
+enum class FilterField { INGREDIENT, TYPE, CUISINE, PROTEIN, TAG, MAX_TIME, NUTRITION }
+
+/**
+ * The Nutrition filter (#68 AC1): recipes High in any of [highIn] (OR, as within any field) and
+ * with none of the cautions in [exclude]. A recipe without nutrition data has no badges, so it never
+ * matches a High in pick but isn't left out by an exclude: it isn't known to be high in anything.
+ * It works on a plain badge list so other screens can filter with it too.
+ */
+data class NutritionFilter(
+    /** High in badges, any of which a recipe needs. */
+    val highIn: Set<NutritionBadge> = emptySet(),
+    /** Caution badges a recipe mustn't have. */
+    val exclude: Set<NutritionBadge> = emptySet(),
+) {
+    init {
+        require(highIn.all { it.kind == BadgeKind.HIGH_IN }) { "highIn takes High in badges only: $highIn" }
+        require(exclude.all { it.kind == BadgeKind.CAUTION }) { "exclude takes caution badges only: $exclude" }
+    }
+
+    val isSet: Boolean get() = highIn.isNotEmpty() || exclude.isNotEmpty()
+
+    /** Every pick, High in first, each group in badge order. */
+    val picks: List<NutritionBadge> get() = NutritionBadge.entries.filter { it in highIn || it in exclude }
+
+    fun isPicked(badge: NutritionBadge): Boolean = badge in highIn || badge in exclude
+
+    /** Adds or removes [badge]: a High in badge to [highIn], a caution to [exclude]. */
+    fun toggle(badge: NutritionBadge): NutritionFilter = when (badge.kind) {
+        BadgeKind.HIGH_IN -> copy(highIn = if (badge in highIn) highIn - badge else highIn + badge)
+        BadgeKind.CAUTION -> copy(exclude = if (badge in exclude) exclude - badge else exclude + badge)
+    }
+
+    fun matches(badges: Collection<NutritionBadge>): Boolean =
+        (highIn.isEmpty() || badges.any { it in highIn }) && badges.none { it in exclude }
+
+    companion object {
+        /**
+         * The filter for saved badge names, dropping unknown ones and any of the wrong kind, so an
+         * odd saved value can't fail the checks.
+         */
+        fun fromNames(highIn: Array<String>, exclude: Array<String>): NutritionFilter = NutritionFilter(
+            highIn = NutritionBadge.entries.filterTo(LinkedHashSet()) { it.kind == BadgeKind.HIGH_IN && it.name in highIn },
+            exclude = NutritionBadge.entries.filterTo(LinkedHashSet()) { it.kind == BadgeKind.CAUTION && it.name in exclude },
+        )
+    }
+}
 
 /**
  * The Recipes tab's filters (#11 AC2): a recipe shows when it matches every field that is set
@@ -48,6 +94,7 @@ data class RecipeFilters(
     val tagIds: Set<Long> = emptySet(),
     /** Longest total time to show, in minutes; recipes with no time are left out while set. */
     val maxMinutes: Int? = null,
+    val nutrition: NutritionFilter = NutritionFilter(),
 ) {
     fun isSet(field: FilterField): Boolean = when (field) {
         FilterField.INGREDIENT -> ingredientIds.isNotEmpty()
@@ -56,6 +103,7 @@ data class RecipeFilters(
         FilterField.PROTEIN -> proteins.isNotEmpty()
         FilterField.TAG -> tagIds.isNotEmpty()
         FilterField.MAX_TIME -> maxMinutes != null
+        FilterField.NUTRITION -> nutrition.isSet
     }
 
     val isActive: Boolean get() = FilterField.entries.any(::isSet)
@@ -67,6 +115,7 @@ data class RecipeFilters(
         FilterField.PROTEIN -> copy(proteins = emptySet())
         FilterField.TAG -> copy(tagIds = emptySet())
         FilterField.MAX_TIME -> copy(maxMinutes = null)
+        FilterField.NUTRITION -> copy(nutrition = NutritionFilter())
     }
 
     fun toggleIngredient(id: Long) = copy(ingredientIds = ingredientIds.toggle(id))
@@ -74,6 +123,7 @@ data class RecipeFilters(
     fun toggleCuisine(id: Long) = copy(cuisineIds = cuisineIds.toggle(id))
     fun toggleProtein(protein: Protein) = copy(proteins = proteins.toggle(protein))
     fun toggleTag(id: Long) = copy(tagIds = tagIds.toggle(id))
+    fun toggleNutrition(badge: NutritionBadge) = copy(nutrition = nutrition.toggle(badge))
 
     internal fun matches(facts: RecipeFacts): Boolean =
         facts.ingredientIds.containsAll(ingredientIds) &&
@@ -81,7 +131,8 @@ data class RecipeFilters(
             (cuisineIds.isEmpty() || facts.cuisineIds.any { it in cuisineIds }) &&
             (proteins.isEmpty() || facts.protein in proteins) &&
             (tagIds.isEmpty() || facts.tagIds.any { it in tagIds }) &&
-            (maxMinutes == null || (facts.totalMinutes != null && facts.totalMinutes <= maxMinutes))
+            (maxMinutes == null || (facts.totalMinutes != null && facts.totalMinutes <= maxMinutes)) &&
+            nutrition.matches(facts.badges)
 
     private companion object {
         fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
@@ -112,7 +163,7 @@ data class RecipeFilterOptions(
 ) {
     /** False when there's nothing to pick, so the field's chip is hidden. */
     fun offers(field: FilterField): Boolean = when (field) {
-        FilterField.INGREDIENT, FilterField.TYPE, FilterField.MAX_TIME -> true
+        FilterField.INGREDIENT, FilterField.TYPE, FilterField.MAX_TIME, FilterField.NUTRITION -> true
         FilterField.CUISINE -> cuisines.isNotEmpty()
         FilterField.PROTEIN -> proteins.isNotEmpty()
         FilterField.TAG -> tags.isNotEmpty()
