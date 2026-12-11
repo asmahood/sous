@@ -5,6 +5,7 @@ import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
@@ -17,10 +18,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Per-slot portions over a real database (#39 AC1-AC3). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class SlotPortionsTest {
 
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))

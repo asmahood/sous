@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -19,7 +20,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * Rubs and marinades on planned meals (#38 AC1, AC2; #15 AC5): pre-selected when a rubbed or
@@ -27,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
  *
  * Now is Wednesday 12:00 UTC; dinner is at 18:00, so tomorrow's dinner is 30 hours away.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class PlanSeasoningTest {
 
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))

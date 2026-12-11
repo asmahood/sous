@@ -2,6 +2,7 @@ package com.asmahood.sous.data.inventory
 
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -12,10 +13,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** The use-by set on every add: shelf life, never-expiring, not usually stored here, already opened. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class UseByTest {
 
     private val f = InventoryFixture()

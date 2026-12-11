@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.engine.plan.LeftoverSlot
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
@@ -22,10 +23,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Leftover slots and moving meals over a real database (#36 AC3, AC4, AC6 move). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class PlanLeftoversTest {
 
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))

@@ -30,6 +30,7 @@ import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import com.asmahood.sous.ui.catalog.SourceBadge
@@ -45,10 +46,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 // Robolectric for SavedStateHandle.toRoute and SQLiteConstraintException.
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class IngredientDetailViewModelTest {
 
     @get:Rule

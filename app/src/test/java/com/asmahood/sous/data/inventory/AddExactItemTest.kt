@@ -5,6 +5,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import java.time.ZoneOffset
 import kotlinx.coroutines.test.runTest
@@ -17,10 +18,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Adding exact-tracked ingredients: unit conversion, new batches and their events. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class AddExactItemTest {
 
     private val f = InventoryFixture()

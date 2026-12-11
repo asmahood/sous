@@ -18,6 +18,7 @@ import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.Tag
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.tags.FakeTagRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,11 +33,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** The recipe form editing a saved recipe: loading it, saving it, Duplicate and Delete. */
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class RecipeFormEditTest {
 
     @get:Rule

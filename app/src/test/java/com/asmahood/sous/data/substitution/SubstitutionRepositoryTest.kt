@@ -5,6 +5,7 @@ import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.tag.count
 import com.asmahood.sous.engine.model.SubstitutionSource
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -15,10 +16,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Reading, adding, editing, deleting and restoring an ingredient's substitutions. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class SubstitutionRepositoryTest {
 
     private lateinit var db: SousDatabase

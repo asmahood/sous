@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.cook.FakeCookRepository
 import java.time.Duration
 import java.time.Instant
@@ -33,13 +34,12 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * History's state over a real database, the real kitchen state and the real rating repository.
  * Runs on real dispatchers, so waits are wall-clock with timeouts.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class HistoryViewModelTest {
 
     @get:Rule

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.catalog.newIngredient
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import com.asmahood.sous.data.catalog.DuplicateIngredient
 import com.asmahood.sous.engine.model.BaseUnit
@@ -30,9 +31,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class NewIngredientScreenTest {
 
     @get:Rule

@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
@@ -17,10 +18,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FileRecipePhotosTest {
 

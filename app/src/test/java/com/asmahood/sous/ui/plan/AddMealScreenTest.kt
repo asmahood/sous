@@ -12,6 +12,7 @@ import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -19,10 +20,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp")
 class AddMealScreenTest {
 

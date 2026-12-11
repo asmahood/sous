@@ -9,17 +9,17 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.notifications.digest.DigestLine
 import com.asmahood.sous.notifications.digest.MarinadeStart
 import com.asmahood.sous.notifications.digest.MealDay
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** The digest prompt and fallback card at the top of Today (#52 AC7). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp")
 class TodayDigestCardTest {
 

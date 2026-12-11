@@ -5,6 +5,7 @@ import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -15,10 +16,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Marking an item opened: after-opening use-by, moving, partial opens and level merges. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class MarkOpenedTest {
 
     private val f = InventoryFixture()

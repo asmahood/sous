@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -26,10 +27,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Adding and deleting custom ingredients: category defaults, duplicate check, guarded delete. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class CustomIngredientTest {
 
     private lateinit var db: SousDatabase

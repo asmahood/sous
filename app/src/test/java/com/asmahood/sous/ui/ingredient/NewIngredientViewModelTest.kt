@@ -10,6 +10,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,10 +27,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 // Robolectric for android.util.Log, which a failed nutrition link writes to.
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class NewIngredientViewModelTest {
 

@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.today
 
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import kotlinx.coroutines.flow.flowOf
 import com.asmahood.sous.notifications.digest.FakeDigestNotifications
@@ -43,11 +44,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** The missed meal cards, the leftovers marked eaten and the short-slot warning on Today. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp")
 class TodayPastMealsScreenTest {
 

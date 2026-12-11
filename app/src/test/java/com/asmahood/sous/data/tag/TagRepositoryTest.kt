@@ -6,6 +6,7 @@ import com.asmahood.sous.data.db.assertConstraintViolation
 import com.asmahood.sous.data.db.entity.TagEntity
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.engine.model.Tag
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -13,10 +14,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Free-form tags: assigning them by name, autocomplete, rename, merge and delete. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class TagRepositoryTest {
 
     private lateinit var db: SousDatabase

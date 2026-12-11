@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.plan
 
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -15,10 +16,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Running the day rollover on start and at each new day. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class DayRolloverRunnerTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

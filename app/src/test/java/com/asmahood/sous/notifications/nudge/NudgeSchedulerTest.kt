@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.data.kitchen.MutableClock
 import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.DayOfWeek
 import java.time.Instant
@@ -21,13 +22,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowAlarmManager
 
 /** When the weekly nudge runs (#53 AC1) and how its alarm is set. */
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class NudgeSchedulerTest {
 
     private val zone = ZoneId.of("America/Toronto")

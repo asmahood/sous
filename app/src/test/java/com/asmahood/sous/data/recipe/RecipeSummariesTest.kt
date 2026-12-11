@@ -6,6 +6,7 @@ import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -16,10 +17,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Listing recipes for the Recipes tab. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class RecipeSummariesTest {
 
     private lateinit var db: SousDatabase

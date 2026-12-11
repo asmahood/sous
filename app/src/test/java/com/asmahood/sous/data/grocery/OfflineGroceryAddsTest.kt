@@ -3,6 +3,7 @@ package com.asmahood.sous.data.grocery
 import com.asmahood.sous.data.db.entity.GroceryManualItemEntity
 import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -14,10 +15,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Adding to the grocery list from recipes and items (#33 AC2-AC3, #26 AC4) over a real database. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class OfflineGroceryAddsTest {
 
     private val f = KitchenFixture()

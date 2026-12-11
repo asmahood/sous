@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -28,10 +29,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** The day rollover over a real database (#43 AC1, #40 AC4). Today is 2 Dec, noon UTC. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class DayRolloverTest {
 
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))

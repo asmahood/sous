@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import com.asmahood.sous.data.recipe.SaveRecipeResult
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.tags.FakeTagRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -23,11 +24,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** The recipe form's photo: picking, taking, replacing and removing it, and its file's cleanup. */
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class RecipeFormPhotoTest {
 
     @get:Rule

@@ -2,6 +2,7 @@ package com.asmahood.sous.data.inventory
 
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -9,10 +10,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Thawed items (#216): a move out of the freezer, read from the inventory events. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class ThawedTest {
 
     private val f = InventoryFixture()

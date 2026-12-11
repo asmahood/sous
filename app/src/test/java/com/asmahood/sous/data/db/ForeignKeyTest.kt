@@ -2,6 +2,7 @@ package com.asmahood.sous.data.db
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -9,13 +10,12 @@ import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * ON DELETE behaviour of the non-catalog tables. No DAOs exist for them yet,
  * so rows are written with SQL.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class ForeignKeyTest {
 
     private lateinit var db: SousDatabase

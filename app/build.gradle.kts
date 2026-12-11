@@ -1,5 +1,8 @@
 import java.io.StringReader
+import java.time.Duration
 import java.util.Properties
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
     alias(libs.plugins.android.application)
@@ -130,6 +133,43 @@ tasks.withType<Test>().configureEach {
     // Robolectric tests are slow to start but independent, so spread the test classes across
     // forks (each its own JVM and sandbox): 2 on a 4-core CI runner, 4 on an 8-core machine.
     maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+
+    // Hangs fail fast and name the test (docs/TESTING.md, rule 7). Robolectric tests have a 60 s
+    // limit each (SousTestRunner); runTest gives up after 30 s instead of its default 60 s; and the
+    // task itself stops after 20 minutes, as a backstop for a hang neither can interrupt. A full
+    // local run with 2 forks can take over 10 minutes; CI's job limit is tighter.
+    systemProperty("kotlinx.coroutines.test.default_timeout", "30s")
+    timeout = Duration.ofMinutes(20)
+
+    // Print each failed or skipped test with its full stack trace, so a CI log names it.
+    testLogging {
+        events(TestLogEvent.FAILED, TestLogEvent.SKIPPED)
+        exceptionFormat = TestExceptionFormat.FULL
+    }
+
+    // After the run, print the slowest tests, to spot one creeping towards its limit. One listener
+    // holds the durations: the configuration cache would give separate closures separate copies.
+    addTestListener(object : TestListener {
+        private val durations = mutableListOf<Pair<String, Long>>()
+
+        override fun beforeSuite(suite: TestDescriptor) = Unit
+
+        override fun beforeTest(testDescriptor: TestDescriptor) = Unit
+
+        override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {
+            synchronized(durations) {
+                durations += "${testDescriptor.className}.${testDescriptor.name}" to result.endTime - result.startTime
+            }
+        }
+
+        override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+            if (suite.parent != null) return
+            val slowest = synchronized(durations) { durations.sortedByDescending { it.second }.take(10) }
+            if (slowest.isEmpty()) return
+            println("Slowest tests:")
+            slowest.forEach { (name, millis) -> println("  %6d ms  %s".format(millis, name)) }
+        }
+    })
 }
 
 room {

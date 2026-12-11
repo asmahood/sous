@@ -3,16 +3,16 @@ package com.asmahood.sous.data.inventory
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Bulk add: one transaction, one action id, all-or-nothing. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class AddItemsTest {
 
     private val f = InventoryFixture()

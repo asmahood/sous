@@ -9,6 +9,7 @@ import com.asmahood.sous.data.recipe.RecipeField.MARINATE_MAX_HOURS
 import com.asmahood.sous.data.recipe.RecipeField.MARINATE_MIN_HOURS
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -19,10 +20,9 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** A main or side's seasoning and a marinade's marinating hours: saving, validation, editing and copying. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class RecipeSeasoningTest {
 
     private val now = Instant.parse("2026-12-10T18:00:00Z")

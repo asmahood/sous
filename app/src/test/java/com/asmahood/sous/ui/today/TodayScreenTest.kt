@@ -22,6 +22,7 @@ import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
@@ -31,10 +32,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 // Tall enough that every section fits without scrolling the lazy list.
 @Config(qualifiers = "w411dp-h2000dp")
 class TodayScreenTest {

@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -12,10 +13,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** An item's history: its events with their actions' other events, and a split batch's earlier events. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class ObserveHistoryTest {
 
     private val f = InventoryFixture()

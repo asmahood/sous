@@ -29,6 +29,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.testing.HiltTestActivity
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.testing.registerHiltTestActivity
 import com.asmahood.sous.R
 import androidx.compose.ui.test.hasScrollAction
@@ -79,11 +80,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @HiltAndroidTest
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(application = HiltTestApplication::class)
 class SousNavHostTest {
 

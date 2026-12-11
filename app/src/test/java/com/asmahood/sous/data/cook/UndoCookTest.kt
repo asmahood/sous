@@ -12,6 +12,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
@@ -22,10 +23,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Undoing a cook over a real database: the inventory, the meal and the plan come back as they were. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class UndoCookTest {
 
     private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))

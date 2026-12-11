@@ -15,6 +15,7 @@ import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.engine.model.MealSubstitution
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.cook.CookFixtures.BY_LEEK
 import com.asmahood.sous.ui.cook.CookFixtures.BY_ONION
 import com.asmahood.sous.ui.cook.CookFixtures.CHICKEN_LINE
@@ -50,10 +51,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class MarkCookedViewModelTest {
 
     private companion object {

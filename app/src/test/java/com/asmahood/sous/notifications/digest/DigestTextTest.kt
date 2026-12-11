@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -21,10 +22,9 @@ import java.time.format.FormatStyle
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** How the digest is worded (#52 AC2, AC4, AC5), for the notification and the Today card. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class DigestTextTest {
 
     private val resources: Resources = ApplicationProvider.getApplicationContext<android.content.Context>().resources

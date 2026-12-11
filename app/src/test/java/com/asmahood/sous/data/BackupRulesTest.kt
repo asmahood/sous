@@ -7,15 +7,15 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.recipe.RecipePhotos
+import com.asmahood.sous.testing.SousTestRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.xmlpull.v1.XmlPullParser
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class BackupRulesTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

@@ -12,15 +12,15 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.cook.CookUndoStore
 import com.asmahood.sous.data.cook.PendingCookUndo
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** The shell's cook Undo snackbar, which also says when the cook's note couldn't be saved (#45). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "en-rGB")
 class CookUndoEffectTest {
 

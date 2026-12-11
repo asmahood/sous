@@ -12,6 +12,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.recipes.NutritionFilter
 import com.asmahood.sous.ui.recipes.nutritionChoiceTag
 import com.asmahood.sous.ui.theme.SousTheme
@@ -19,11 +20,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** The Nutrition filter in What can I make's header (#68 AC3). */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp")
 class TodayNutritionFilterScreenTest {
 

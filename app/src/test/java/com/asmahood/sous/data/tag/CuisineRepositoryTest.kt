@@ -6,6 +6,7 @@ import com.asmahood.sous.data.db.assertConstraintViolation
 import com.asmahood.sous.data.db.entity.CuisineEntity
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.engine.model.Cuisine
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -13,10 +14,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Cuisines: the seeded list plus custom ones, assigning them to recipes, rename, merge and delete. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class CuisineRepositoryTest {
 
     private lateinit var db: SousDatabase

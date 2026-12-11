@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.asmahood.sous.data.db.SousDatabase
+import com.asmahood.sous.testing.SousTestRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -14,14 +15,13 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * Guards the rule in `SousDatabase`'s "Changing the schema": every version from 1 to the current
  * one has an exported schema and a migration step, and a version with no migration path fails
  * loudly instead of wiping data.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class MigrationCoverageTest {
 
     @get:Rule

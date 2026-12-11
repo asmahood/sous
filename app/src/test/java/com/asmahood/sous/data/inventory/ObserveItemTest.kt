@@ -2,6 +2,7 @@ package com.asmahood.sous.data.inventory
 
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -10,10 +11,9 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Observing one item with its ingredient, for the item screen. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class ObserveItemTest {
 
     private val f = InventoryFixture()

@@ -18,6 +18,7 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
@@ -30,10 +31,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Marking a meal cooked over a real database, from plans the real deduction planner makes. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class MarkCookedTest {
 
     /** 12:00 UTC: before the default lunch/dinner cut-off (dinner 18:00 minus 3 h). */

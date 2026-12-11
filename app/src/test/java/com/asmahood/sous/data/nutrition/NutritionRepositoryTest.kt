@@ -12,6 +12,7 @@ import com.asmahood.sous.data.seed.TestSeed
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.engine.model.IngredientNutrition
 import com.asmahood.sous.engine.model.NutritionSource
+import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -29,10 +30,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Searching the CNF list, linking and unlinking an ingredient, and how seed merges and resets treat a link. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class NutritionRepositoryTest {
 
     @get:Rule

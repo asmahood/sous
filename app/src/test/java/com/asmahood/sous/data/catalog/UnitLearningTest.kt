@@ -10,6 +10,7 @@ import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.UnitConverter
+import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Clock
 import kotlinx.coroutines.flow.first
@@ -22,10 +23,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Learning the equivalent the user gives for a recipe line's unit ("1 cup ≈ 90 g") as an ingredient unit. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class UnitLearningTest {
 
     @get:Rule

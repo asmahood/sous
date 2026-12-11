@@ -29,6 +29,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import com.asmahood.sous.ui.navigation.NewIngredient
@@ -43,7 +44,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 /** The stand-in calling flow's route. */
@@ -55,7 +55,7 @@ internal data object Caller
  * it back selected, the way the recipe form, add item and grocery list will. Uses the real
  * navigation destination and screen over an in-memory repository.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class NewIngredientRoundTripTest {
 
     @get:Rule
