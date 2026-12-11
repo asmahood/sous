@@ -7,43 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
+Pairings and polish: substitutions, rubs and marinades, reasons on suggestions, per-slot portions and cook notes.
+
 ### Added
 
-- Suggestions now show why they're picked. Cards on Today and an empty slot's suggestions have chips such as "Uses chicken · expires tomorrow", "Not made in 3 weeks", "30 min", "Makes 6 · covers 3 days" and "Liked last time", and any real drawback ("Made 4 days ago", "1 h 30 min on a weeknight") is shown in a different colour. A recipe opened from a Today card lists every reason under Why this.
-- Mark a main or side as rubbed or marinated, and give a marinade how long it needs: at least so many hours, and optionally no more than so many.
-- An optional weekly "Plan your week" reminder, off by default. Turn it on during setup or in Settings › Notifications and pick its day and time (Sunday at 10 am unless you change it). It's skipped when the next 7 days are already planned, goes away once they are, and tapping it opens Plan my week.
-- An ingredient's page lists its substitutions, with ratios and notes ("1 cup buttermilk = 1 cup milk + 1 tbsp lemon juice"). Delete one with undo, and bring back built-in ones you deleted.
-- Add your own ingredient substitutions, or edit any of them, from an ingredient's page: pick one or more ingredients with amounts, add a note such as "baking only", and say whether it works both ways.
-- Substitutes you have in stock now count toward a recipe ("use onion instead of shallot"), and an ingredient a substitute covers drops off the grocery list.
-- A substitute you have in stock now also stands in for a "to taste" ingredient or a pantry staple you're out of in your planned meals, so the grocery list no longer asks you to buy it for that meal.
-- A recipe shows which substitute covers a line, with the amount to use and any note ("Use onion instead · 1 onion"). Tap Switch to use another substitute you have, or the original; for a planned meal the choice is kept for that meal. Today's cards say "Use onion instead of shallot" too.
-- Mark as cooked shows the substitute each ingredient uses ("Onion for shallot · 150 g") and takes it from your kitchen instead. Tap Switch to use another substitute or the original; choices made on the recipe start the review. History and a recipe's cook history say which substitutes each cook used ("Used onion for shallot").
-- The daily digest tells you when to start a marinade ("Start Teriyaki marinade tonight for tomorrow's Salmon"), and the digest screen lists it with how long it marinates and a link to its recipe.
-- A rub or marinade you made ahead and froze now reminds you to thaw it: on the recipe's card, Tonight, the Plan tab's prep line and the daily digest, where Thawed moves it to the fridge.
-- When you plan a rubbed or marinated meal, or accept one from Plan my week, Sous picks its rub or marinade for you: your best-rated pairing first, skipping the one you used last time. Its ingredients count toward the grocery list and what's reserved.
-- What can I make now matches rubbed and marinated mains together with their rub or marinade.
-- A planned meal's sheet lists the substitutes it uses ("Use onion instead of shallot"), with Buy shallot instead to put the original on the grocery list, and Use onion to go back. The grocery list shows the same choice on a meal's line ("(instead of onion)").
-- A rubbed or marinated recipe shows its rub or marinade, with Change to pick another or None this time. The picker shows how each pairing was rated and how ready you are with it, and lists only those that suit the recipe's protein until you turn that off. The rub's ingredients, scaled to your portions, are listed in their own group and count toward the recipe's readiness and Add missing to list. A made-ahead batch is used in their place when you have one, and a marinade says how long to marinate. For a planned meal the choice is saved to the meal, and Cooked it records the rub or marinade with the recipe.
-- Rate a rub or marinade with the dish it seasoned: the rating card asks "How was Roast chicken + Cajun rub?", one tap rates the dish and the pairing alike, and Rate separately gives the pairing its own row. A rub's or marinade's page lists the dishes it has been paired with, how often, and how the latest pairing went.
-- A planned meal's sheet shows its rub or marinade ("Rub: Cajun rub"), with Change to pick another or None this time. If it's already too late to marinate for the time a marinade needs, when you plan the meal or change its marinade, Sous says so and lets you move the meal to another day, pick another marinade, or keep it anyway.
-- Today's cards and Tonight show the rub or marinade a meal is matched with ("with Cajun rub"); open the recipe to change it. The Plan tab's prep line names the marinade ("Start marinating Roast chicken in Teriyaki marinade for Tue dinner").
-- Cook notes: add a note to a recipe any time from its page, from Mark as cooked ("Note for next time") or from the rating card ("Add a note"). The latest note shows at the top of the recipe, the Cook notes section lists them all newest first with the cook each came from, and each cook in the recipe's history shows its notes, with Add note for that cook. Tap a note to edit or delete it.
-- Set how many portions any lunch or dinner is for from its sheet on the Plan tab, empty slots included, for guests or someone away, and reset it to the default. Today's suggestions and an empty slot's suggestions are matched at those portions. If a planned meal's slot now eats more than it cooks, Sous asks whether to cook more; a leftovers slot shows the portions left unassigned and warns when the leftovers no longer cover every slot they're planned for.
+#### Substitutions
+- An ingredient's page lists its substitutions, with ratios and notes ("1 cup buttermilk = 1 cup milk + 1 tbsp lemon juice"). Add your own, edit any of them, say whether one works both ways, and bring back built-in ones you deleted.
+- Substitutes you have in stock count toward a recipe ("Use onion instead of shallot"), including for "to taste" lines and staples you're out of. An ingredient a substitute covers drops off the grocery list.
+- The recipe view, Today's cards and a planned meal's sheet say which substitute covers a line, with the amount and any note. Tap Switch to use another substitute or the original. For a planned meal the choice is kept, and Buy shallot instead puts the original on the grocery list.
+- Mark as cooked takes the substitute from your kitchen instead of the original, and History says which substitutes each cook used.
+
+#### Rubs and marinades
+- Mark a main or side as rubbed or marinated, and give a marinade a minimum (and optional maximum) marinating time.
+- A rubbed or marinated recipe has a rub or marinade slot. Pick one, or None this time. The picker shows how each pairing was rated and how ready you are, and lists only those that suit the recipe's protein until you turn that off. The rub's ingredients, scaled to your portions, count toward the recipe's readiness and Add missing to list.
+- When you plan a rubbed or marinated meal, or accept one from Plan my week, Sous picks the rub or marinade for you: your best-rated pairing first, skipping the one you used last time. Change it from the meal's sheet. Today's cards and Tonight show it ("with Cajun rub").
+- Marinades carry a lead time. The Plan tab's prep line and the daily digest tell you when to start ("Start Teriyaki marinade tonight for tomorrow's Salmon"), and the recipe shows how long to marinate.
+- If it's too late to marinate when you plan a meal, change its marinade or accept a Plan my week draft, Sous says so and lets you move the meal to another day, pick another marinade, or keep it anyway. Moving a marinated meal only offers days with time to marinate.
+- A made-ahead batch of a rub or marinade stands in for its ingredients: in the recipe's readiness, the grocery list and the plan. Cooking uses the batch instead of the spices (a marinade is set to Out, a rub keeps its level unless you change it), and a frozen batch reminds you to thaw it.
+- Rate a rub or marinade with the dish it seasoned from the rating card ("How was Roast chicken + Cajun rub?"). A rub's or marinade's page lists the dishes it has been paired with and how each went.
+
+#### Suggestions
+- Suggestions show why they're picked, as chips such as "Uses chicken · expires tomorrow", "Not made in 3 weeks", "30 min" and "Liked last time", with any real drawback ("Made 4 days ago", "1 h 30 min on a weeknight") in a different colour. A recipe opened from a Today card lists every reason under Why this.
+
+#### Planning
+- Set how many portions any lunch or dinner is for, empty slots included, and reset it to the default. Suggestions match those portions. If a meal now eats more than it cooks, Sous asks whether to cook more, and a leftovers slot warns when the leftovers no longer cover every slot.
+- An optional weekly "Plan your week" reminder, off by default. Turn it on in setup or Settings › Notifications and pick its day and time. It's skipped when the week is already planned.
+
+#### Cook notes
+- Add a note to a recipe from its page, from Mark as cooked ("Note for next time") or from the rating card. The latest note shows at the top of the recipe, all notes are listed newest first with the cook each came from, and you can edit or delete them.
 
 ### Changed
 
 - A planned meal's Change portions is now Change portions cooked, next to the new portions eaten there.
+- Shortfall amounts for counted items read as you'd buy them ("2 cartons short", "⅓ can short") instead of raw decimals.
 
 ### Fixed
 
-- Shortfalls of things you count read as sensible amounts: a planned meal's Missing list, Mark as cooked and the grocery list's meal lines say "2 cartons short" or "⅓ can" instead of "1.11 carton", and a recipe says "have 1 carton of 1¼ cartons".
-- The daily digest no longer stops arriving after a run that takes too long; the next day's digest stays scheduled.
-- The grocery list no longer asks for a rub's or marinade's ingredients when you have a made-ahead batch of it, and now lists a "to taste" ingredient that will be past its use-by by the meal's day (or shows the substitute that covers it).
-- The Plan tab's "Start marinating" reminder now uses the planned marinade's time.
-- Accepting a Plan my week draft now warns when a meal's marinade can't marinate long enough in time: the Plan tab opens the meal so you can move it to another day, pick another marinade, or keep it anyway.
-- A recipe opened from a planned meal now shows the same substitute as the plan and grocery list when an optional ingredient of the recipe uses the same item.
-- Marking a meal cooked with a made-ahead rub or marinade now uses the batch instead of taking its spices from your kitchen. The review lists the batch: a marinade is set to Out and a rub keeps its level unless you tap Low or Out.
-- A recipe's marinate warning no longer says "dinner is in 0 h": under an hour it gives the minutes left, and once there's no time it says it's too late to marinate for tonight's dinner. The Plan tab's prep line says when it's too late to marinate instead of "Start marinating", and moving a marinated meal from its day's details only offers slots with time to marinate.
+- The daily digest no longer stops arriving after a run that takes too long.
+- The grocery list now lists a "to taste" ingredient that will be past its use-by by the meal's day.
 
 ## [1.0.0] - 2026-12-10
 
@@ -134,5 +137,6 @@ The first release. Sous knows what's in your kitchen and what's about to go off,
 - Marinade start reminders in the daily digest.
 - Cook notes.
 
-[Unreleased]: https://github.com/asmahood/sous/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/asmahood/sous/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/asmahood/sous/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/asmahood/sous/releases/tag/v1.0.0
