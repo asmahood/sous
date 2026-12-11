@@ -1,6 +1,11 @@
 package com.asmahood.sous.ui.today
 
 import com.asmahood.sous.engine.score.ScoredRecipe
+import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.engine.model.IngredientNutrition
+import com.asmahood.sous.engine.model.NutritionSource
+import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.ui.recipes.NutritionFilter
 import com.asmahood.sous.ui.recipes.GroceryAddMessage
 import com.asmahood.sous.engine.snapshot.RecipeLine
 import com.asmahood.sous.engine.snapshot.LineAmount
@@ -270,6 +275,87 @@ class TodayViewModelTest {
 
         assertFalse(loaded.section(Bucket.ALMOST).expanded)
         assertEquals(3, loaded.section(Bucket.ALMOST).cards.size)
+    }
+
+    /** [suggestions], with chicken thigh making [chicken] High in iron and protein, ⚠ sodium. */
+    private fun withChickenNutrition(suggestions: List<ScoredRecipe>): KitchenState {
+        val thigh = ingredient(50, "Chicken thigh")
+        val base = kitchenState(suggestions)
+        return base.copy(
+            snapshot = base.snapshot.copy(
+                ingredients = listOf(thigh),
+                recipeIngredients = listOf(RecipeIngredient(1, chicken.id, 1, "thigh", thigh.id, amount = 500.0, unit = "g")),
+                ingredientNutrition = listOf(
+                    IngredientNutrition(thigh.id, proteinG = 25.0, ironMg = 1.2, sodiumMg = 300.0, source = NutritionSource.SEED),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `no nutrition filter by default`() = runWithState {
+        repository.state.value = kitchenState(listOf(suggestion(chicken)))
+
+        assertEquals(NutritionFilter(), loaded.nutrition)
+    }
+
+    @Test
+    fun `the nutrition filter narrows the suggestions`() = runWithState {
+        repository.state.value = withChickenNutrition(listOf(suggestion(chicken), suggestion(salmon)))
+
+        viewModel.onNutritionFilter(NutritionFilter(highIn = setOf(NutritionBadge.HIGH_PROTEIN)))
+        assertEquals(NutritionFilter(highIn = setOf(NutritionBadge.HIGH_PROTEIN)), loaded.nutrition)
+        assertEquals(listOf("Garlic chicken"), loaded.names(Bucket.READY))
+
+        // An exclude leaves out the cautioned chicken but keeps salmon, which has no data.
+        viewModel.onNutritionFilter(NutritionFilter(exclude = setOf(NutritionBadge.CAUTION_SODIUM)))
+        assertEquals(listOf("Salmon"), loaded.names(Bucket.READY))
+
+        viewModel.onNutritionFilter(NutritionFilter())
+        assertEquals(listOf("Garlic chicken", "Salmon"), loaded.names(Bucket.READY))
+    }
+
+    @Test
+    fun `the nutrition filter says when it hides every suggestion`() = runWithState {
+        repository.state.value = kitchenState(listOf(suggestion(chicken)))
+
+        viewModel.onNutritionFilter(NutritionFilter(highIn = setOf(NutritionBadge.HIGH_FIBRE)))
+
+        assertTrue(loaded.hiddenByNutrition)
+    }
+
+    @Test
+    fun `changing the nutrition filter collapses expanded sections`() = runWithState {
+        repository.state.value = kitchenState(almostMains(5))
+        viewModel.onToggleExpanded(Bucket.ALMOST)
+
+        viewModel.onNutritionFilter(NutritionFilter(exclude = setOf(NutritionBadge.CAUTION_SUGARS)))
+
+        assertFalse(loaded.section(Bucket.ALMOST).expanded)
+        assertEquals(3, loaded.section(Bucket.ALMOST).cards.size)
+    }
+
+    @Test
+    fun `setting the same nutrition filter again keeps sections expanded`() = runWithState {
+        repository.state.value = kitchenState(almostMains(5))
+        viewModel.onToggleExpanded(Bucket.ALMOST)
+
+        viewModel.onNutritionFilter(NutritionFilter())
+
+        assertTrue(loaded.section(Bucket.ALMOST).expanded)
+    }
+
+    @Test
+    fun `the nutrition filter survives a new view model`() = runTest {
+        val filter = NutritionFilter(highIn = setOf(NutritionBadge.HIGH_PROTEIN), exclude = setOf(NutritionBadge.CAUTION_SUGARS))
+        TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds, notes)
+            .onNutritionFilter(filter)
+
+        repository.state.value = withChickenNutrition(listOf(suggestion(chicken), suggestion(salmon)))
+        runWithState {
+            assertEquals(filter, loaded.nutrition)
+            assertEquals(listOf("Garlic chicken"), loaded.names(Bucket.READY))
+        }
     }
 
     @Test

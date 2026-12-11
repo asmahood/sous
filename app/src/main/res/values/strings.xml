@@ -1032,6 +1032,8 @@
     <string name="today_empty_ready">Nothing ready to cook right now</string>
     <string name="today_empty_almost">Nothing 1–3 ingredients away</string>
     <string name="today_empty_needs_shopping">Nothing here</string>
+    <string name="today_nutrition_hides_all">No suggestions match your Nutrition filter</string>
+    <string name="today_nutrition_clear">Clear filter</string>
     <!-- %d is how many suggestions the section has in all. -->
     <string name="today_show_all">Show all %d</string>
     <string name="today_show_fewer">Show fewer</string>

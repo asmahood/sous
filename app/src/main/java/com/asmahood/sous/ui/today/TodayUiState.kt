@@ -23,6 +23,7 @@ import com.asmahood.sous.ui.kitchen.UseByDisplay
 import com.asmahood.sous.ui.kitchen.useByDisplay
 import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.mealName
+import com.asmahood.sous.ui.recipes.NutritionFilter
 import com.asmahood.sous.ui.recipes.inSentence
 import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.suggest.cardBadges
@@ -54,7 +55,17 @@ sealed interface TodayUiState {
         val sections: List<TodaySection>,
         /** The slot every suggestion is scored for (today's dinner); a card opens its recipe with it (#32 AC3). */
         val slot: SlotRef? = null,
-    ) : TodayUiState
+        /** The Nutrition filter (#68 AC3), applied before bucketing and ANDed with [filter]. */
+        val nutrition: NutritionFilter = NutritionFilter(),
+        /**
+         * True when [filter] leaves some suggestions but [nutrition] hides every one of them, so the
+         * screen says so instead of showing three empty sections.
+         */
+        val hiddenByNutrition: Boolean = false,
+    ) : TodayUiState {
+        /** How many suggestions are shown in all, for the Nutrition sheet's count. */
+        val shownCount: Int get() = sections.sumOf { it.total }
+    }
 }
 
 /**
@@ -121,16 +132,32 @@ sealed interface CardCaveat {
     data class Marinade(val needHours: Double, val leftHours: Double) : CardCaveat
 }
 
-/** Today's screen for [state], filtered to [filter], with the [expanded] buckets showing everything. */
-internal fun KitchenState?.toTodayUiState(filter: RecipeTypeFilter, expanded: Set<Bucket>): TodayUiState {
+/**
+ * Today's screen for [state], filtered to [filter] and [nutrition], with the [expanded] buckets
+ * showing everything. [nutrition] goes by each recipe's own badges (no rub or marinade), as its
+ * card shows them, so a recipe without nutrition data never matches a High in pick and is never
+ * left out by an exclude.
+ */
+internal fun KitchenState?.toTodayUiState(
+    filter: RecipeTypeFilter,
+    expanded: Set<Bucket>,
+    nutrition: NutritionFilter = NutritionFilter(),
+): TodayUiState {
     if (this == null) return TodayUiState.Loading
     if (snapshot.recipes.none { it.type in RecipeTypeFilter.ALL.types }) return TodayUiState.NoRecipes
-    val shown = suggestions.filter { it.match.recipe.recipe.type in filter.types }
+    val ofType = suggestions.filter { it.match.recipe.recipe.type in filter.types }
+    val shown = if (nutrition.isSet) {
+        ofType.filter { nutrition.matches(snapshot.nutritionOf(it.match.recipe.recipe.id)?.badges.orEmpty()) }
+    } else {
+        ofType
+    }
     val byBucket = shown.groupBy { it.match.bucket }
     return TodayUiState.Loaded(
         portions = portions,
         filter = filter,
         slot = SlotRef(snapshot.today, mealType),
+        nutrition = nutrition,
+        hiddenByNutrition = shown.isEmpty() && ofType.isNotEmpty(),
         sections = Bucket.entries.map { bucket ->
             val all = byBucket[bucket].orEmpty()
             val isExpanded = bucket in expanded
