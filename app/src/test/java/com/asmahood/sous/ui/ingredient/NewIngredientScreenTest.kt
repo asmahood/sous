@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.catalog.newIngredient
+import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import com.asmahood.sous.data.catalog.DuplicateIngredient
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
@@ -53,6 +54,7 @@ class NewIngredientScreenTest {
     private var closes = 0
     private var usedExisting = 0
     private val shelfLifeChanges = mutableListOf<Pair<Location, Int?>>()
+    private var nutritionClicks = 0
 
     private fun show(state: NewIngredientUiState) {
         composeRule.setContent {
@@ -68,6 +70,7 @@ class NewIngredientScreenTest {
                     onShelfLifeChange = { location, days -> shelfLifeChanges += location to days },
                     onUseExisting = { usedExisting++ },
                     onSave = {},
+                    onNutritionClick = { nutritionClicks++ },
                 )
             }
         }
@@ -203,5 +206,35 @@ class NewIngredientScreenTest {
         composeRule.onNodeWithText(string(R.string.action_done)).performClick()
 
         assertEquals(listOf(Location.FRIDGE to 3), shelfLifeChanges)
+    }
+
+    @Test
+    fun `the nutrition field shows once a category is picked`() {
+        show(untouched)
+        composeRule.onNodeWithText(string(R.string.new_ingredient_nutrition_unlinked), substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the nutrition field says not linked and opens the picker`() {
+        show(edited)
+
+        composeRule.onNodeWithText(string(R.string.new_ingredient_nutrition_unlinked), substring = true).performScrollTo().performClick()
+
+        assertEquals(1, nutritionClicks)
+    }
+
+    @Test
+    fun `the nutrition field shows the linked food`() {
+        show(edited.copy(form = edited.form.copy(cnfFood = FakeNutritionRepository.food(1, "Pitaya (dragon fruit), raw"))))
+
+        composeRule.onNodeWithText("Pitaya (dragon fruit), raw", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.new_ingredient_nutrition_unlinked), substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an open picker shows the leave unlinked choice`() {
+        show(edited.copy(picker = CnfPickerView()))
+
+        composeRule.onNodeWithText(string(R.string.cnf_picker_leave_unlinked)).assertIsDisplayed()
     }
 }

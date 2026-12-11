@@ -30,6 +30,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
+import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import com.asmahood.sous.ui.navigation.NewIngredient
 import com.asmahood.sous.ui.navigation.NewIngredientResultEffect
 import com.asmahood.sous.ui.navigation.newIngredientDestination
@@ -117,7 +118,7 @@ class NewIngredientRoundTripTest {
                     }
                     newIngredientDestination(
                         navController,
-                        viewModel = { viewModel { NewIngredientViewModel(createSavedStateHandle(), repository) } },
+                        viewModel = { viewModel { NewIngredientViewModel(createSavedStateHandle(), repository, FakeNutritionRepository()) } },
                     )
                 }
             }

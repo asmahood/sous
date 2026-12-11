@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
 import com.asmahood.sous.data.catalog.DuplicateIngredient
+import com.asmahood.sous.data.seed.CnfFood
 import com.asmahood.sous.engine.catalog.newIngredient
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
@@ -101,6 +102,10 @@ fun NewIngredientScreen(
         onShelfLifeChange = viewModel::onShelfLifeChange,
         onUseExisting = viewModel::useExisting,
         onSave = viewModel::save,
+        onNutritionClick = viewModel::onNutritionClick,
+        onCnfQueryChange = viewModel::onCnfQueryChange,
+        onCnfPicked = viewModel::onCnfPicked,
+        onPickerDismissed = viewModel::onPickerDismissed,
         modifier = modifier,
     )
 }
@@ -118,6 +123,10 @@ internal fun NewIngredientScreen(
     onShelfLifeChange: (Location, Int?) -> Unit,
     onUseExisting: () -> Unit,
     onSave: () -> Unit,
+    onNutritionClick: () -> Unit = {},
+    onCnfQueryChange: (String) -> Unit = {},
+    onCnfPicked: (CnfFood?) -> Unit = {},
+    onPickerDismissed: () -> Unit = {},
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
@@ -134,6 +143,16 @@ internal fun NewIngredientScreen(
                 onClose()
             },
             onKeepEditing = { confirmingDiscard = false },
+        )
+    }
+
+    state.picker?.let { picker ->
+        CnfFoodPicker(
+            picker = picker,
+            currentCode = state.form.cnfFood?.foodCode,
+            onQueryChange = onCnfQueryChange,
+            onPick = onCnfPicked,
+            onDismiss = onPickerDismissed,
         )
     }
 
@@ -211,6 +230,7 @@ internal fun NewIngredientScreen(
                     }
                 }
                 ShelfLifeField(form = state.form, onShelfLifeChange = onShelfLifeChange)
+                NutritionField(food = state.form.cnfFood, onClick = onNutritionClick)
             }
         }
     }
@@ -235,6 +255,23 @@ private fun ShelfLifeField(form: NewIngredientForm, onShelfLifeChange: (Location
             days = form.shelfLifeDays(location),
             onDone = { onShelfLifeChange(location, it) },
             onDismiss = { editing = null },
+        )
+    }
+}
+
+/** The optional CNF food to link (#67 AC3); tapping it opens the CNF food picker. */
+@Composable
+private fun NutritionField(food: CnfFood?, onClick: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ValueRow(
+            label = stringResource(R.string.ingredient_nutrition),
+            value = food?.name ?: stringResource(R.string.new_ingredient_nutrition_unlinked),
+            onClick = onClick,
+        )
+        Text(
+            text = stringResource(R.string.new_ingredient_nutrition_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -352,6 +389,12 @@ private fun NewIngredientFilledPreview() {
                 eachUnitName = "fruit",
                 fridgeDays = 5,
                 freezerDays = 240,
+                cnfFood = CnfFood(
+                    foodCode = 1, name = "Pitaya (dragon fruit), raw", caloriesKcal = null, fatG = null,
+                    satTransFatG = null, cholesterolMg = null, sodiumMg = null, carbohydrateG = null, fibreG = null,
+                    sugarsG = null, proteinG = null, potassiumMg = null, calciumMg = null, ironMg = null,
+                    servingGrams = null, servingLabel = null,
+                ),
             ),
             categories = previewCategories,
             isDirty = true,

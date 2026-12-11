@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.ingredient
 
 import android.database.sqlite.SQLiteException
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.data.catalog.AddIngredientResult
 import com.asmahood.sous.data.catalog.CatalogRepository
+import com.asmahood.sous.data.nutrition.LinkNutritionResult
+import com.asmahood.sous.data.nutrition.NutritionRepository
+import com.asmahood.sous.data.seed.CnfFood
 import com.asmahood.sous.engine.catalog.newIngredient
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
@@ -29,12 +33,14 @@ import kotlinx.coroutines.launch
 /**
  * Adds a custom ingredient. The name comes pre-filled from the route (the text a picker searched
  * for); picking a category fills tracking, unit and shelf lives from its defaults. The name is
- * checked for duplicates as it is typed.
+ * checked for duplicates as it is typed. A Canadian Nutrient File food can be picked to link once
+ * the ingredient is added (#67 AC3).
  */
 @HiltViewModel
 class NewIngredientViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: CatalogRepository,
+    private val nutritionRepository: NutritionRepository,
 ) : ViewModel() {
 
     private val initialForm = NewIngredientForm(name = savedStateHandle.get<String>(NAME_ARG).orEmpty())
@@ -51,6 +57,8 @@ class NewIngredientViewModel @Inject constructor(
     /** The name as typed, for the debounced duplicate check. */
     private val names = MutableStateFlow(initialForm.name)
 
+    private val cnfSearch = CnfSearch(nutritionRepository, viewModelScope)
+
     init {
         viewModelScope.launch {
             repository.observeCatalog().collect { groups ->
@@ -63,6 +71,11 @@ class NewIngredientViewModel @Inject constructor(
                 delay(DUPLICATE_CHECK_DELAY_MILLIS)
                 val duplicate = repository.findDuplicate(name)
                 if (uiState.form.name.trim() == name) uiState = uiState.copy(duplicate = duplicate)
+            }
+        }
+        viewModelScope.launch {
+            cnfSearch.state.collect { search ->
+                if (uiState.picker != null) uiState = uiState.copy(picker = search)
             }
         }
     }
@@ -104,6 +117,24 @@ class NewIngredientViewModel @Inject constructor(
         updateForm(uiState.form.withShelfLife(location, days))
     }
 
+    /** Opens the CNF food picker with an empty search. */
+    fun onNutritionClick() {
+        cnfSearch.clear()
+        uiState = uiState.copy(picker = cnfSearch.state.value)
+    }
+
+    fun onCnfQueryChange(query: String) = cnfSearch.onQueryChange(query)
+
+    fun onPickerDismissed() {
+        uiState = uiState.copy(picker = null)
+    }
+
+    /** A food was picked to link on save; null is "Leave unlinked". */
+    fun onCnfPicked(food: CnfFood?) {
+        uiState = uiState.copy(picker = null)
+        updateForm(uiState.form.copy(cnfFood = food))
+    }
+
     fun save() {
         val state = uiState
         if (!state.canSave) return
@@ -112,7 +143,10 @@ class NewIngredientViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 uiState = when (val result = repository.addIngredient(state.form.toIngredient(category))) {
-                    is AddIngredientResult.Added -> uiState.copy(result = NewIngredientResult.Saved(result.id))
+                    is AddIngredientResult.Added -> {
+                        state.form.cnfFood?.let { linkOrLog(result.id, it.foodCode) }
+                        uiState.copy(result = NewIngredientResult.Saved(result.id))
+                    }
                     is AddIngredientResult.Duplicate -> uiState.copy(duplicate = result.duplicate)
                 }
             } catch (e: SQLiteException) {
@@ -121,6 +155,19 @@ class NewIngredientViewModel @Inject constructor(
             } finally {
                 uiState = uiState.copy(isSaving = false)
             }
+        }
+    }
+
+    /**
+     * Links the just-added ingredient to [foodCode]. A failure leaves it saved but unlinked: the
+     * screen is closing, and the user can link it from its page or the No nutrition data filter.
+     */
+    private suspend fun linkOrLog(ingredientId: Long, foodCode: Int) {
+        try {
+            val linked = nutritionRepository.link(ingredientId, foodCode)
+            if (linked != LinkNutritionResult.Linked) Log.w(TAG, "Couldn't link new ingredient $ingredientId: $linked")
+        } catch (e: SQLiteException) {
+            Log.w(TAG, "Couldn't link new ingredient $ingredientId", e)
         }
     }
 
@@ -136,6 +183,8 @@ class NewIngredientViewModel @Inject constructor(
     }
 
     companion object {
+        private const val TAG = "NewIngredientViewModel"
+
         /** The [com.asmahood.sous.ui.navigation.NewIngredient] route's argument. */
         const val NAME_ARG = "name"
         const val DUPLICATE_CHECK_DELAY_MILLIS = 300L
