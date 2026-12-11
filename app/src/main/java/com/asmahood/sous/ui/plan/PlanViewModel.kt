@@ -81,6 +81,12 @@ class PlanViewModel @Inject constructor(
     private val seasoningPickerOpen = MutableStateFlow(false)
     private val suitsOnly = MutableStateFlow(true)
     private val tooLate = MutableStateFlow<TooLateUi?>(null)
+
+    /**
+     * Too-late meals from an accepted Plan my week draft still to warn about: as the open sheet
+     * closes, the next one opens with its warning. Opening another slot drops them.
+     */
+    private val pendingTooLate = MutableStateFlow<List<TooLateUi>>(emptyList())
     private val slotPortionsPrompt = MutableStateFlow<SlotPortionsPrompt?>(null)
     private val _messages = Channel<PlanMessage>(Channel.BUFFERED)
 
@@ -189,6 +195,7 @@ class PlanViewModel @Inject constructor(
 
     /** Opens [slot]'s detail. */
     fun onSlotClick(slot: SlotRef) {
+        pendingTooLate.value = emptyList()
         close()
         selected.value = slot
     }
@@ -461,6 +468,20 @@ class PlanViewModel @Inject constructor(
     /** Reports what accepting a Plan my week draft wrote (#37 AC9). */
     fun onWeekAccepted(accepted: WeekAccepted) {
         act { PlanMessage.WeekAccepted(accepted) }
+        if (accepted.tooLate.isEmpty()) return
+        pendingTooLate.value = accepted.tooLate
+        close()
+    }
+
+    /**
+     * Opens the next too-late meal from an accepted week with its warning (#15 AC5), which then
+     * offers another day, another marinade or keeping it, as when the marinade is chosen here.
+     */
+    private fun showNextTooLate() {
+        val next = pendingTooLate.value.firstOrNull() ?: return
+        pendingTooLate.value = pendingTooLate.value.drop(1)
+        selected.value = next.slot
+        tooLate.value = next
     }
 
     private fun detail(): SlotDetailUi? = (uiState.value as? PlanUiState.Week)?.detail
@@ -475,6 +496,7 @@ class PlanViewModel @Inject constructor(
         tooLate.value = null
         slotPortionsPrompt.value = null
         selected.value = null
+        showNextTooLate()
     }
 
     private fun removed(result: RemoveMealResult, message: (List<SlotRef>) -> PlanMessage): PlanMessage = when (result) {

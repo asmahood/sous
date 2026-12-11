@@ -9,6 +9,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import com.asmahood.sous.data.week.SkipReason
 import com.asmahood.sous.data.week.SkippedSession
+import com.asmahood.sous.ui.plan.TooLateUi
 import com.asmahood.sous.ui.plan.WeekAccepted
 import java.time.LocalDate
 import kotlinx.serialization.Serializable
@@ -44,14 +45,25 @@ fun NavBackStackEntry.WeekAcceptedResultEffect(onResult: (WeekAccepted) -> Unit)
 
 /** [WeekAccepted] as saved state: dates as ISO dates, enums by name. */
 @Serializable
-private data class WeekAcceptedDto(val sessions: Int, val skipped: List<SkippedDto>, val keptSlots: List<SlotDto>) {
-    fun toWeekAccepted() = WeekAccepted(sessions, skipped.map { it.toSkipped() }, keptSlots.map { it.toSlotRef() })
+private data class WeekAcceptedDto(
+    val sessions: Int,
+    val skipped: List<SkippedDto>,
+    val keptSlots: List<SlotDto>,
+    val tooLate: List<TooLateDto> = emptyList(),
+) {
+    fun toWeekAccepted() = WeekAccepted(
+        sessions,
+        skipped.map { it.toSkipped() },
+        keptSlots.map { it.toSlotRef() },
+        tooLate.map { it.toTooLate() },
+    )
 
     companion object {
         fun of(result: WeekAccepted) = WeekAcceptedDto(
             result.sessions,
             result.skipped.map { SkippedDto(it.date.toString(), it.reason.name) },
             result.keptSlots.map(SlotDto::of),
+            result.tooLate.map(TooLateDto::of),
         )
     }
 }
@@ -59,4 +71,13 @@ private data class WeekAcceptedDto(val sessions: Int, val skipped: List<SkippedD
 @Serializable
 private data class SkippedDto(val date: String, val reason: String) {
     fun toSkipped() = SkippedSession(LocalDate.parse(date), SkipReason.valueOf(reason))
+}
+
+@Serializable
+private data class TooLateDto(val marinade: String, val hours: Double, val slot: SlotDto) {
+    fun toTooLate() = TooLateUi(marinade, hours, slot.toSlotRef())
+
+    companion object {
+        fun of(tooLate: TooLateUi) = TooLateDto(tooLate.marinade, tooLate.hours, SlotDto.of(tooLate.slot))
+    }
 }

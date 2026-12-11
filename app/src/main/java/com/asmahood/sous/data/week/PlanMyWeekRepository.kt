@@ -67,16 +67,24 @@ enum class SkipReason {
 
 data class SkippedSession(val date: LocalDate, val reason: SkipReason)
 
+/**
+ * A meal accepting planned at [slot] with [marinade], which needs [marinateMinHours] h and it's
+ * already too late to start it for that long (#15 AC5).
+ */
+data class TooLateMeal(val slot: SlotRef, val marinade: String, val marinateMinHours: Double)
+
 sealed interface AcceptResult {
     /**
      * Written to the plan: [mealIds] by cook date. [skippedSessions] weren't written at all;
      * [keptSlots] are leftover slots filled on the plan since the draft was built, kept as they
-     * are, by date then lunch before dinner.
+     * are, by date then lunch before dinner. [tooLate] are the meals written with a marinade it's
+     * already too late to marinate long enough, by date.
      */
     data class Accepted(
         val mealIds: Map<LocalDate, Long>,
         val skippedSessions: List<SkippedSession>,
         val keptSlots: List<SlotRef>,
+        val tooLate: List<TooLateMeal> = emptyList(),
     ) : AcceptResult
 
     data object NoDraft : AcceptResult

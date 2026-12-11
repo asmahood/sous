@@ -3,10 +3,12 @@ package com.asmahood.sous.data.week
 import androidx.room.withTransaction
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.MealDishEntity
+import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
 import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.kitchen.toKitchenSettings
 import com.asmahood.sous.data.plan.LeftoverAssignment
 import com.asmahood.sous.data.plan.SLOT_REF_ORDER
 import com.asmahood.sous.data.plan.SlotRef
@@ -18,7 +20,9 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.pairing.SeasoningPicker
+import com.asmahood.sous.engine.snapshot.KitchenSettings
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -100,7 +104,8 @@ class OfflinePlanMyWeekRepository @Inject constructor(
     override suspend fun accept(): AcceptResult = mutex.withLock {
         val draft = current.value ?: return@withLock AcceptResult.NoDraft
         val picks = seasoningPicks(draft)
-        val result = db.withTransaction { write(draft, picks) }
+        val settings = if (picks.isEmpty()) null else settingsRepository.settings.first().toKitchenSettings()
+        val result = db.withTransaction { write(draft, picks, settings) }
         current.value = null
         result
     }
@@ -135,14 +140,16 @@ class OfflinePlanMyWeekRepository @Inject constructor(
 
     /**
      * Writes [draft]'s sessions into the plan, keeping what is there, each with its rub or
-     * marinade in [picks] (one deleted since is left out). Call in a transaction.
+     * marinade in [picks] (one deleted since is left out), noting each marinade it's already too
+     * late to marinate long enough by [settings]' dinner time (#15 AC5). Call in a transaction.
      */
-    private suspend fun write(draft: WeekDraft, picks: Map<LocalDate, Long>): AcceptResult.Accepted {
+    private suspend fun write(draft: WeekDraft, picks: Map<LocalDate, Long>, settings: KitchenSettings?): AcceptResult.Accepted {
         val today = LocalDate.now(clock)
         val createdAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
         val mealIds = linkedMapOf<LocalDate, Long>()
         val skipped = mutableListOf<SkippedSession>()
         val kept = mutableListOf<SlotRef>()
+        val tooLate = mutableListOf<TooLateMeal>()
         for (session in draft.sessions.sortedBy { it.date }) {
             val reason = when {
                 session.date.isBefore(today) -> SkipReason.PAST
@@ -184,9 +191,17 @@ class OfflinePlanMyWeekRepository @Inject constructor(
                 }
                 planDao.insertSlot(slot(leftover.date, leftover.mealType, SlotKind.LEFTOVERS, mealId, leftover.portions))
             }
+            pick?.let { recipes[it] }?.let { seasoning -> tooLate(seasoning, session.date, settings) }?.let { tooLate += it }
             mealIds[session.date] = mealId
         }
-        return AcceptResult.Accepted(mealIds, skipped, kept.sortedWith(SLOT_REF_ORDER))
+        return AcceptResult.Accepted(mealIds, skipped, kept.sortedWith(SLOT_REF_ORDER), tooLate)
+    }
+
+    /** [seasoning] for the dinner on [date] when it's a marinade already too late to start; else null. */
+    private fun tooLate(seasoning: RecipeEntity, date: LocalDate, settings: KitchenSettings?): TooLateMeal? {
+        val timing = MarinadeTiming.of(settings ?: return null, clock.zone, date, MealType.DINNER, seasoning.toModel())
+            ?.takeIf { it.tooLate(clock.instant()) } ?: return null
+        return TooLateMeal(SlotRef(date, MealType.DINNER), seasoning.name, timing.marinateMinHours)
     }
 
     private fun slot(date: LocalDate, mealType: MealType, kind: SlotKind, mealId: Long, portions: Int?) =

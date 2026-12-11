@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The daily digest no longer stops arriving after a run that takes too long; the next day's digest stays scheduled.
 - The grocery list no longer asks for a rub's or marinade's ingredients when you have a made-ahead batch of it, and now lists a "to taste" ingredient that will be past its use-by by the meal's day (or shows the substitute that covers it).
 - The Plan tab's "Start marinating" reminder now uses the planned marinade's time.
+- Accepting a Plan my week draft now warns when a meal's marinade can't marinate long enough in time: the Plan tab opens the meal so you can move it to another day, pick another marinade, or keep it anyway.
 - A recipe opened from a planned meal now shows the same substitute as the plan and grocery list when an optional ingredient of the recipe uses the same item.
 - Marking a meal cooked with a made-ahead rub or marinade now uses the batch instead of taking its spices from your kitchen. The review lists the batch: a marinade is set to Out and a rub keeps its level unless you tap Low or Out.
 

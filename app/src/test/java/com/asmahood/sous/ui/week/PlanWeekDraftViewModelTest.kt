@@ -8,6 +8,7 @@ import com.asmahood.sous.data.week.DraftEditResult
 import com.asmahood.sous.data.week.DraftLeftoversResult
 import com.asmahood.sous.data.week.SkipReason
 import com.asmahood.sous.data.week.SkippedSession
+import com.asmahood.sous.data.week.TooLateMeal
 import com.asmahood.sous.engine.compose.SideSuggestion
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.MealType.DINNER
@@ -18,6 +19,7 @@ import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.plan.FakePlanRepository
 import com.asmahood.sous.ui.plan.TODAY
+import com.asmahood.sous.ui.plan.TooLateUi
 import com.asmahood.sous.ui.plan.WeekAccepted
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -232,6 +234,29 @@ class PlanWeekDraftViewModelTest {
         )
         assertEquals(listOf(listOf<Any>("accept")), repo.calls)
         assertEquals("Beef chili", ready.session(day(0))?.name)
+    }
+
+    @Test
+    fun `accepting hands on the marinades already too late`() = runWithDraft {
+        repo.acceptResult = {
+            AcceptResult.Accepted(
+                mealIds = mapOf(day(0) to 7L),
+                skippedSessions = emptyList(),
+                keptSlots = emptyList(),
+                tooLate = listOf(TooLateMeal(SlotRef(day(0), DINNER), "Overnight marinade", 8.0)),
+            )
+        }
+
+        viewModel.accept()
+
+        assertEquals(
+            listOf<PlanWeekDraftEvent>(
+                PlanWeekDraftEvent.Accepted(
+                    WeekAccepted(1, emptyList(), emptyList(), listOf(TooLateUi("Overnight marinade", 8.0, SlotRef(day(0), DINNER)))),
+                ),
+            ),
+            events,
+        )
     }
 
     @Test
