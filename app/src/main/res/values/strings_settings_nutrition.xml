@@ -9,6 +9,7 @@
     <string name="settings_nutrition_go_easy_hint">Recipes high in these rank lower</string>
     <string name="settings_nutrition_protein_threshold">High in protein from</string>
     <string name="settings_nutrition_protein_threshold_value">%1$d g per serving</string>
+    <string name="settings_nutrition_grams">g</string>
     <string name="settings_nutrition_protein_threshold_field">Grams of protein per serving</string>
     <string name="settings_nutrition_protein_threshold_error">Enter a whole number from %1$d to %2$d</string>
 

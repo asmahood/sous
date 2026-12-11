@@ -567,7 +567,7 @@ private fun ProteinThresholdDialog(current: Int, onDismiss: () -> Unit, onSave: 
                 value = text,
                 onValueChange = { text = it.filter(Char::isDigit).take(MAX_THRESHOLD_DIGITS) },
                 label = { Text(stringResource(R.string.settings_nutrition_protein_threshold_field)) },
-                suffix = { Text("g") },
+                suffix = { Text(stringResource(R.string.settings_nutrition_grams)) },
                 isError = parsed == null,
                 supportingText = if (parsed == null) {
                     { Text(stringResource(R.string.settings_nutrition_protein_threshold_error, range.first, range.last)) }
