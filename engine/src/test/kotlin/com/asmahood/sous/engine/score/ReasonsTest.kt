@@ -35,6 +35,24 @@ class ReasonsTest {
         return Reasons.of(ScoredRecipe(match, score), k, date)
     }
 
+    /**
+     * Lentils (high in fibre and iron) with bacon (high in sodium), the user
+     * favouring [favour] and going easy on [goEasy].
+     */
+    private fun lentilsAndBacon(favour: Set<Nutrient> = emptySet(), goEasy: Set<Nutrient> = emptySet()) = kitchen {
+        val lentils = ingredient("Lentils")
+        val bacon = ingredient("Bacon")
+        nutrition(lentils, fibreG = 10.0, ironMg = 10.0)
+        nutrition(bacon, sodiumMg = 2_000.0)
+        stock(lentils, 400.0)
+        stock(bacon, 400.0)
+        recipe("Lentils and bacon") {
+            line(lentils, 400.0, "g")
+            line(bacon, 400.0, "g")
+        }
+        settings { copy(nutrition = nutrition.copy(favour = favour, goEasy = goEasy)) }
+    }
+
     @Nested
     inner class Kinds {
 
@@ -157,21 +175,20 @@ class ReasonsTest {
         }
 
         @Test
-        fun `nutrition preferences give no reason yet`() {
-            val k = kitchen {
-                val lentils = ingredient("Lentils")
-                val bacon = ingredient("Bacon")
-                nutrition(lentils, fibreG = 10.0)
-                nutrition(bacon, sodiumMg = 2_000.0)
-                stock(lentils, 400.0)
-                stock(bacon, 400.0)
-                recipe("Lentils and bacon") {
-                    line(lentils, 400.0, "g")
-                    line(bacon, 400.0, "g")
-                }
-                settings { copy(nutrition = nutrition.copy(favour = setOf(Nutrient.FIBRE), goEasy = setOf(Nutrient.SODIUM))) }
-            }
-            reasons(k).all shouldContainExactly listOf(Positive.NeverTried(8.0), Positive.Quick(30))
+        fun `a favoured badge is high in, a go-easy badge a caution`() {
+            reasons(lentilsAndBacon(favour = setOf(Nutrient.FIBRE), goEasy = setOf(Nutrient.SODIUM))).all shouldContainExactly listOf(
+                Positive.HighIn(Nutrient.FIBRE, 10.0),
+                Positive.NeverTried(8.0),
+                Positive.Quick(30),
+                Drawback.HighInCaution(Nutrient.SODIUM, -10.0),
+            )
+        }
+
+        @Test
+        fun `badges the user has no preference on give no reason`() {
+            reasons(lentilsAndBacon()).all shouldContainExactly listOf(Positive.NeverTried(8.0), Positive.Quick(30))
+            reasons(lentilsAndBacon(favour = setOf(Nutrient.CALCIUM), goEasy = setOf(Nutrient.SUGARS))).all shouldContainExactly
+                listOf(Positive.NeverTried(8.0), Positive.Quick(30))
         }
 
         @Test
@@ -227,6 +244,13 @@ class ReasonsTest {
         }
 
         @Test
+        fun `nutrition reasons tie in badge order`() {
+            // Iron is picked first, but fibre comes first among the badges.
+            val positives = reasons(lentilsAndBacon(favour = linkedSetOf(Nutrient.IRON, Nutrient.FIBRE))).positives
+            positives.filterIsInstance<Positive.HighIn>().map { it.nutrient } shouldContainExactly listOf(Nutrient.FIBRE, Nutrient.IRON)
+        }
+
+        @Test
         fun `no reasons gives an empty top`() {
             val reasons = Reasons(emptyList())
             reasons.all.shouldBeEmpty()
@@ -270,6 +294,17 @@ class ReasonsTest {
                 Positive.NeverTried(8.0),
                 Drawback.OverTime(90, -25.0),
                 Drawback.ThawNeeded(-20.0),
+            )
+        }
+
+        @Test
+        fun `a high in badge counts among the strongest positives and a caution shows, as it explains the lower rank`() {
+            val k = lentilsAndBacon(favour = setOf(Nutrient.FIBRE, Nutrient.IRON), goEasy = setOf(Nutrient.SODIUM))
+            reasons(k).top() shouldContainExactly listOf(
+                Positive.HighIn(Nutrient.FIBRE, 10.0),
+                Positive.HighIn(Nutrient.IRON, 10.0),
+                Positive.NeverTried(8.0),
+                Drawback.HighInCaution(Nutrient.SODIUM, -10.0),
             )
         }
 

@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.annotation.StringRes
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
@@ -18,6 +19,9 @@ import com.asmahood.sous.R
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Nutrient
+import com.asmahood.sous.engine.nutrition.BadgeKind
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.score.Reason
 import com.asmahood.sous.engine.score.Reasons
 import com.asmahood.sous.engine.score.ScoredRecipe
@@ -56,6 +60,9 @@ sealed interface ReasonUi {
     /** "Never tried". */
     data object NeverTried : ReasonUi
 
+    /** "High in fibre": a favoured nutrient's "High in" [badge] (#69 AC2). */
+    data class HighIn(val badge: NutritionBadge) : ReasonUi
+
     /** "Made 4 days ago" before the day suggested. */
     data class MadeRecently(val days: Int) : ReasonUi {
         override val drawback: Boolean get() = true
@@ -75,6 +82,11 @@ sealed interface ReasonUi {
     data object MarinadeWontFit : ReasonUi {
         override val drawback: Boolean get() = true
     }
+
+    /** "High in sodium": a go-easy nutrient's caution [badge] (#69 AC3). */
+    data class HighInCaution(val badge: NutritionBadge) : ReasonUi {
+        override val drawback: Boolean get() = true
+    }
 }
 
 /**
@@ -87,7 +99,7 @@ internal fun List<Reason>.toReasonUi(kitchen: KitchenState, date: LocalDate): Li
     val snapshot = kitchen.snapshot
     val daysAhead = ChronoUnit.DAYS.between(snapshot.today, date).toInt().coerceAtLeast(0)
     val overTime = any { it is Reason.Drawback.OverTime }
-    return filterNot { it is Reason.Positive.Quick && (overTime || it.minutes <= 0) }.map { reason ->
+    return filterNot { it is Reason.Positive.Quick && (overTime || it.minutes <= 0) }.mapNotNull { reason ->
         when (reason) {
             is Reason.Positive.UsesSoon -> ReasonUi.UsesSoon(reason.ingredient.name.inSentence(), UseByLabel.of(reason.useBy, snapshot.today))
             is Reason.Positive.NotMadeIn -> ReasonUi.NotMadeIn(reason.weeks)
@@ -99,9 +111,15 @@ internal fun List<Reason>.toReasonUi(kitchen: KitchenState, date: LocalDate): Li
             is Reason.Drawback.OverTime -> ReasonUi.OverTime(reason.minutes, snapshot.settings.isWeekend(date))
             is Reason.Drawback.ThawNeeded -> ReasonUi.ThawNeeded
             is Reason.Drawback.MarinadeWontFit -> ReasonUi.MarinadeWontFit
+            is Reason.Positive.HighIn -> badge(reason.nutrient, BadgeKind.HIGH_IN)?.let { ReasonUi.HighIn(it) }
+            is Reason.Drawback.HighInCaution -> badge(reason.nutrient, BadgeKind.CAUTION)?.let { ReasonUi.HighInCaution(it) }
         }
     }
 }
+
+/** The badge of [kind] for [nutrient]; null when it has none (the engine only gives reasons for badges). */
+private fun badge(nutrient: Nutrient, kind: BadgeKind): NutritionBadge? =
+    NutritionBadge.entries.firstOrNull { it.nutrient == nutrient && it.kind == kind }
 
 /**
  * The reasons behind recipe [recipeId] suggested for the [mealType] slot on [date] (#32 AC3). Today's
@@ -192,6 +210,23 @@ internal fun reasonText(reason: ReasonUi): String = when (reason) {
     )
     ReasonUi.ThawNeeded -> stringResource(R.string.reason_thaw_needed)
     ReasonUi.MarinadeWontFit -> stringResource(R.string.reason_marinade_wont_fit)
+    is ReasonUi.HighIn -> stringResource(badgeText(reason.badge))
+    is ReasonUi.HighInCaution -> stringResource(badgeText(reason.badge))
+}
+
+/**
+ * A nutrition badge as a chip: "High in fibre", "High in sodium". Cautions carry no ⚠ here, unlike
+ * the recipe's badges: the drawback colours already mark them.
+ */
+@StringRes
+private fun badgeText(badge: NutritionBadge): Int = when (badge) {
+    NutritionBadge.HIGH_FIBRE -> R.string.reason_high_in_fibre
+    NutritionBadge.HIGH_IRON -> R.string.reason_high_in_iron
+    NutritionBadge.HIGH_CALCIUM -> R.string.reason_high_in_calcium
+    NutritionBadge.HIGH_PROTEIN -> R.string.reason_high_in_protein
+    NutritionBadge.CAUTION_SODIUM -> R.string.reason_high_in_sodium
+    NutritionBadge.CAUTION_SUGARS -> R.string.reason_high_in_sugars
+    NutritionBadge.CAUTION_SAT_FAT -> R.string.reason_high_in_sat_fat
 }
 
 /** "expires today", "expires tomorrow", "expires Thu", "expires 14 Dec"; null once past. */
@@ -224,8 +259,10 @@ private fun ReasonChipsPreview() {
                         ReasonUi.Quick(30),
                         ReasonUi.CoversDays(6, 3),
                         ReasonUi.RatedUp,
+                        ReasonUi.HighIn(NutritionBadge.HIGH_FIBRE),
                         ReasonUi.MadeRecently(4),
                         ReasonUi.OverTime(90, weekend = false),
+                        ReasonUi.HighInCaution(NutritionBadge.CAUTION_SODIUM),
                     ),
                 )
             }

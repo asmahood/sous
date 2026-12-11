@@ -1,6 +1,9 @@
 package com.asmahood.sous.engine.score
 
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.Nutrient
+import com.asmahood.sous.engine.nutrition.BadgeKind
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.shelflife.daysBetween
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import java.time.LocalDate
@@ -34,6 +37,9 @@ sealed interface Reason {
 
         /** Never cooked: worth a try. */
         data class NeverTried(override val points: Double) : Positive
+
+        /** Earns the "High in" badge for [nutrient], which the user favours ("High in fibre", #69 AC2). */
+        data class HighIn(val nutrient: Nutrient, override val points: Double) : Positive
     }
 
     /** Something that counts against the recipe. */
@@ -50,13 +56,16 @@ sealed interface Reason {
 
         /** Tonight: not enough time left to marinate. */
         data class MarinadeWontFit(override val points: Double) : Drawback
+
+        /** Earns the caution badge for [nutrient], which the user goes easy on ("High in sodium", #69 AC3). */
+        data class HighInCaution(val nutrient: Nutrient, override val points: Double) : Drawback
     }
 }
 
 /**
  * The reasons behind a [ScoredRecipe] (#32 AC1-AC3). [all] lists positives by
  * points, highest first, then drawbacks, worst first; ties keep the order the
- * kinds are declared in, then ingredient name and id.
+ * kinds are declared in, then [NutritionBadge] order, then ingredient name and id.
  */
 data class Reasons(val all: List<Reason>) {
 
@@ -116,13 +125,15 @@ data class Reasons(val all: List<Reason>) {
                     ScoreFactor.OVER_TIME -> totalMinutes?.let { reasons += Reason.Drawback.OverTime(it, points) }
                     ScoreFactor.THAW -> reasons += Reason.Drawback.ThawNeeded(points)
                     ScoreFactor.MARINADE -> reasons += Reason.Drawback.MarinadeWontFit(points)
+                    ScoreFactor.NUTRITION_FAVOUR -> score.nutrition.filter { it.badge.kind == BadgeKind.HIGH_IN }
+                        .forEach { reasons += Reason.Positive.HighIn(it.badge.nutrient, it.points) }
+                    ScoreFactor.NUTRITION_GO_EASY -> score.nutrition.filter { it.badge.kind == BadgeKind.CAUTION }
+                        .forEach { reasons += Reason.Drawback.HighInCaution(it.badge.nutrient, it.points) }
                     ScoreFactor.USE_SOON,
                     ScoreFactor.MISSING,
                     ScoreFactor.SLIGHTLY_SHORT,
                     ScoreFactor.CUISINE_REPEAT,
                     ScoreFactor.PROTEIN_REPEAT,
-                    ScoreFactor.NUTRITION_FAVOUR,
-                    ScoreFactor.NUTRITION_GO_EASY,
                     -> Unit
                 }
             }
@@ -150,16 +161,29 @@ data class Reasons(val all: List<Reason>) {
             Reason.Positive.CoversDays::class,
             Reason.Positive.RatedUp::class,
             Reason.Positive.NeverTried::class,
+            Reason.Positive.HighIn::class,
             Reason.Drawback.MadeRecently::class,
             Reason.Drawback.OverTime::class,
             Reason.Drawback.ThawNeeded::class,
             Reason.Drawback.MarinadeWontFit::class,
+            Reason.Drawback.HighInCaution::class,
         )
+
+        /** A nutrition reason's place in [NutritionBadge] order; null for any other reason. */
+        private fun badgeIndex(reason: Reason): Int? = when (reason) {
+            is Reason.Positive.HighIn -> badgeIndex(reason.nutrient, BadgeKind.HIGH_IN)
+            is Reason.Drawback.HighInCaution -> badgeIndex(reason.nutrient, BadgeKind.CAUTION)
+            else -> null
+        }
+
+        private fun badgeIndex(nutrient: Nutrient, kind: BadgeKind): Int =
+            NutritionBadge.entries.indexOfFirst { it.nutrient == nutrient && it.kind == kind }
 
         private val ORDER: Comparator<Reason> =
             compareBy<Reason> { it is Reason.Drawback }
                 .thenByDescending { if (it is Reason.Drawback) -it.points else it.points }
                 .thenBy { KIND_ORDER.indexOf(it::class) }
+                .thenBy(nullsLast()) { badgeIndex(it) }
                 .thenBy(nullsLast()) { (it as? Reason.Positive.UsesSoon)?.ingredient?.name }
                 .thenBy(nullsLast()) { (it as? Reason.Positive.UsesSoon)?.ingredient?.id }
     }

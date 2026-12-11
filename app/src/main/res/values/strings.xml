@@ -1388,6 +1388,14 @@
     <string name="reason_over_time_weekend">%s on a weekend</string>
     <string name="reason_thaw_needed">Thaw needed</string>
     <string name="reason_marinade_wont_fit">No time to marinate</string>
+    <string name="reason_high_in_fibre">High in fibre</string>
+    <string name="reason_high_in_iron">High in iron</string>
+    <string name="reason_high_in_calcium">High in calcium</string>
+    <string name="reason_high_in_protein">High in protein</string>
+    <!-- Caution chips: shown in the drawback colours, so no ⚠ as on the recipe's badges. -->
+    <string name="reason_high_in_sodium">High in sodium</string>
+    <string name="reason_high_in_sugars">High in sugars</string>
+    <string name="reason_high_in_sat_fat">High in saturated fat</string>
     <string name="recipe_why_this">Why this</string>
     <string name="recipe_why_this_none">Nothing stands out</string>
     <string name="plan_msg_leftovers_assigned">%1$s leftovers planned for %2$s</string>
