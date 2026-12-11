@@ -135,6 +135,10 @@ class IngredientDetailNutritionTest {
     @Test
     fun `adds CNF's measure only when the serving is CNF's own`() {
         test { assertEquals("250 ml", section.servingMeasure) }
+        // Rounded to the nearest gram, it's still CNF's serving.
+        nutritionRepository.nutrition.value += lentils.id to
+            cookedLentils.toNutrition(lentils.id, NutritionSource.SEED).copy(servingGrams = 198.4)
+        test { assertEquals("250 ml", section.servingMeasure) }
         // The seed overrides the serving: CNF's 250 ml no longer describes it.
         nutritionRepository.nutrition.value += lentils.id to
             cookedLentils.toNutrition(lentils.id, NutritionSource.SEED).copy(servingGrams = 100.0)

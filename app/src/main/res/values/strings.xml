@@ -111,7 +111,7 @@
     <string name="ingredient_alias_taken">Already used by %1$s</string>
     <string name="ingredient_reset">Reset to default</string>
     <string name="ingredient_reset_title">Reset %1$s to default?</string>
-    <string name="ingredient_reset_body">Its seeded category, tracking, shelf life, aliases and units come back. Aliases and units you added are kept.</string>
+    <string name="ingredient_reset_body">Its seeded category, tracking, shelf life, nutrition link, aliases and units come back. Aliases and units you added are kept.</string>
     <string name="ingredient_reset_discards">Your unsaved changes will be lost.</string>
     <string name="ingredient_reset_confirm">Reset</string>
     <string name="ingredient_delete">Delete ingredient</string>

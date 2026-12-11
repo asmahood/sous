@@ -653,9 +653,9 @@ class IngredientDetailViewModel @Inject constructor(
         val servingGrams = nutrition.servingGrams?.takeIf { serving != null }
         val perServing = activity.perServing && serving != null
         val facts = if (perServing) serving else IngredientFacts.per100g(nutrition)
-        // CNF's measure ("125ml") describes its own default serving only.
+        // CNF's measure ("250ml") describes its own default serving only; the seed may round it (258 g for 257.8).
         val measure = stored.food
-            ?.takeIf { food -> servingGrams != null && food.servingGrams?.let { abs(it - servingGrams) < GRAMS_EPSILON } == true }
+            ?.takeIf { food -> servingGrams != null && food.servingGrams?.let { abs(it - servingGrams) <= SAME_SERVING_GRAMS } == true }
             ?.let { cnfMeasure(it.servingLabel) }
         return NutritionSection(
             food = LinkedFood(nutrition.cnfFoodCode, nutrition.cnfFoodName),
@@ -777,8 +777,8 @@ class IngredientDetailViewModel @Inject constructor(
         const val STOP_TIMEOUT_MILLIS = 5_000L
         const val GRAM_UNIT = "g"
 
-        /** Serving sizes this close are the same serving. */
-        const val GRAMS_EPSILON = 0.01
+        /** Serving sizes this close are the same serving: CNF's to the nearest gram. */
+        const val SAME_SERVING_GRAMS = 0.5
     }
 }
 
