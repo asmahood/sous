@@ -372,6 +372,99 @@ class PlanViewModelTest {
         assertEquals(PlanMessage.WeekAccepted(accepted), nextMessage())
     }
 
+    /** Two marinated meals, as accepting a week planned them: day 1's and day 3's dinners. */
+    private fun planTwoMarinated() {
+        fixture.meal(2, "Pork chops", portions = 2, mainRecipeId = 300)
+        fixture.seasoning(2, 320, "Teriyaki marinade")
+        fixture.cook(2, 1, DINNER)
+        fixture.meal(3, "Chicken thighs", portions = 2, mainRecipeId = 301)
+        fixture.seasoning(3, 321, "Yogurt marinade")
+        fixture.cook(3, 3, DINNER)
+        plan.entries.value = fixture.entries()
+        kitchen.state.value = fixture.kitchen(
+            recipes = listOf(
+                recipe(300, "Pork chops").copy(seasoning = Seasoning.MARINATED),
+                recipe(301, "Chicken thighs").copy(seasoning = Seasoning.MARINATED),
+                recipe(320, "Teriyaki marinade", RecipeType.MARINADE),
+                recipe(321, "Yogurt marinade", RecipeType.MARINADE),
+            ),
+        )
+    }
+
+    private val porkTooLate = TooLateUi("Teriyaki marinade", 36.0, ref(1, DINNER))
+    private val chickenTooLate = TooLateUi("Yogurt marinade", 60.0, ref(3, DINNER))
+
+    @Test
+    fun `an accepted week with no marinade too late opens nothing`() = runWithState {
+        planTwoMarinated()
+
+        viewModel.onWeekAccepted(WeekAccepted(2, emptyList(), emptyList()))
+
+        assertNull(week.detail)
+        assertNull(week.tooLate)
+    }
+
+    @Test
+    fun `an accepted week opens each too-late marinade's meal with the warning in turn`() = runWithState {
+        planTwoMarinated()
+        val accepted = WeekAccepted(2, emptyList(), emptyList(), listOf(porkTooLate, chickenTooLate))
+
+        viewModel.onWeekAccepted(accepted)
+
+        assertEquals(PlanMessage.WeekAccepted(accepted), nextMessage())
+        assertEquals(ref(1, DINNER), cook.ref)
+        assertEquals(porkTooLate, week.tooLate)
+
+        // Keep it: the meal stays open; closing it opens the next.
+        viewModel.onDismissTooLate()
+        assertNull(week.tooLate)
+        assertEquals(ref(1, DINNER), cook.ref)
+        viewModel.onDismissDetail()
+        assertEquals(ref(3, DINNER), cook.ref)
+        assertEquals(chickenTooLate, week.tooLate)
+
+        viewModel.onDismissDetail()
+        assertNull(week.detail)
+        assertNull(week.tooLate)
+    }
+
+    @Test
+    fun `another day on an accepted week's warning moves the meal, then the next one opens`() = runWithState {
+        planTwoMarinated()
+        viewModel.onWeekAccepted(WeekAccepted(2, emptyList(), emptyList(), listOf(porkTooLate, chickenTooLate)))
+        viewModel.onDismissTooLate()
+
+        viewModel.onMove(ref(5, DINNER))
+
+        assertEquals(listOf("moveMeal", 2L, ref(5, DINNER)), plan.calls.last())
+        assertEquals(ref(3, DINNER), cook.ref)
+        assertEquals(chickenTooLate, week.tooLate)
+    }
+
+    @Test
+    fun `another marinade on an accepted week's warning opens the picker`() = runWithState {
+        planTwoMarinated()
+        viewModel.onWeekAccepted(WeekAccepted(1, emptyList(), emptyList(), listOf(porkTooLate)))
+
+        viewModel.onTooLateOtherMarinade()
+
+        assertNull(week.tooLate)
+        assertNotNull(week.seasoningPicker)
+        assertEquals(ref(1, DINNER), cook.ref)
+    }
+
+    @Test
+    fun `opening another slot drops the accepted week's warnings still to come`() = runWithState {
+        planTwoMarinated()
+        viewModel.onWeekAccepted(WeekAccepted(2, emptyList(), emptyList(), listOf(porkTooLate, chickenTooLate)))
+
+        viewModel.onSlotClick(ref(2, LUNCH))
+        viewModel.onDismissDetail()
+
+        assertNull(week.detail)
+        assertNull(week.tooLate)
+    }
+
     @Test
     fun `leftovers fewer than the slot eats fill it with what is left`() = runWithState {
         planWithLeftovers(option(7, "Lasagne", 1))

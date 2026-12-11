@@ -12,6 +12,7 @@ import com.asmahood.sous.data.week.DraftEditResult
 import com.asmahood.sous.data.week.DraftLeftoversResult
 import com.asmahood.sous.data.week.PlanMyWeekRepository
 import com.asmahood.sous.data.week.WeekDraft
+import com.asmahood.sous.ui.plan.TooLateUi
 import com.asmahood.sous.ui.plan.WeekAccepted
 import com.asmahood.sous.ui.today.startedNowWhileSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -274,7 +275,14 @@ class PlanWeekDraftViewModel @Inject constructor(
             try {
                 when (val result = planMyWeek.accept()) {
                     is AcceptResult.Accepted -> _events.send(
-                        PlanWeekDraftEvent.Accepted(WeekAccepted(result.mealIds.size, result.skippedSessions, result.keptSlots)),
+                        PlanWeekDraftEvent.Accepted(
+                            WeekAccepted(
+                                sessions = result.mealIds.size,
+                                skipped = result.skippedSessions,
+                                keptSlots = result.keptSlots,
+                                tooLate = result.tooLate.map { TooLateUi(it.marinade, it.marinateMinHours, it.slot) },
+                            ),
+                        ),
                     )
                     // The draft is gone: show it.
                     AcceptResult.NoDraft -> closing.value = false

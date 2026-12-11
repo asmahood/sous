@@ -6,6 +6,7 @@ import com.asmahood.sous.data.plan.OfflinePlanRepository
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.Seasoning
@@ -366,6 +367,30 @@ class PlanMyWeekRepositoryTest {
             dishes.map { it.role to it.recipeName },
         )
         assertTrue(f.db.planDao().getDishes(result.mealIds.getValue(fri)).none { it.role == DishRole.SEASONING })
+        assertEquals(emptyList<TooLateMeal>(), result.tooLate)
+    }
+
+    @Test
+    fun `accepting reports the marinades already too late to marinate long enough`() = runBlocking {
+        for (main in listOf(f.garlicChicken, f.chickenStew)) {
+            val recipe = f.db.planDao().getRecipes(listOf(main)).single()
+            f.db.recipeDao().update(recipe.copy(seasoning = Seasoning.MARINATED))
+        }
+        val marinade = f.recipe("Overnight marinade", RecipeType.MARINADE)
+        f.lines(marinade, KitchenFixture.Line(f.inventory.salt, null))
+        f.db.recipeDao().update(f.db.planDao().getRecipes(listOf(marinade)).single().copy(marinateMinHours = 8.0))
+        f.awaitState { kitchen ->
+            kitchen.snapshot.recipe(marinade)?.marinateMinHours == 8.0 &&
+                listOf(f.garlicChicken, f.chickenStew).all { kitchen.snapshot.recipe(it)?.seasoning == Seasoning.MARINATED }
+        }
+        val draft = buildWedFri()
+        if (draft.on(wed).main.recipe.id != f.garlicChicken) repository.swap(wed, f.garlicChicken)
+
+        val result = repository.accept() as AcceptResult.Accepted
+
+        // Wednesday's dinner at 18:00 needed it started by 10:00, and it's noon; Friday's has time.
+        assertEquals(marinade, f.db.planDao().getDishes(result.mealIds.getValue(wed)).single { it.role == DishRole.SEASONING }.recipeId)
+        assertEquals(listOf(TooLateMeal(SlotRef(wed, DINNER), "Overnight marinade", 8.0)), result.tooLate)
     }
 
     @Test

@@ -105,9 +105,15 @@ sealed interface PlanMessage {
 /**
  * What accepting a Plan my week draft did (#37 AC9), handed back to the plan for its snackbar:
  * [sessions] cook sessions written; [skipped] sessions weren't; [keptSlots] leftover slots filled on
- * the plan meanwhile were kept as they are.
+ * the plan meanwhile were kept as they are. [tooLate] are the meals planned with a marinade it's
+ * already too late to marinate long enough (#15 AC5), each warned about in turn.
  */
-data class WeekAccepted(val sessions: Int, val skipped: List<SkippedSession>, val keptSlots: List<SlotRef>)
+data class WeekAccepted(
+    val sessions: Int,
+    val skipped: List<SkippedSession>,
+    val keptSlots: List<SlotRef>,
+    val tooLate: List<TooLateUi> = emptyList(),
+)
 
 /** Seven days from [start]; [index] 0 is the week starting today. */
 data class WeekUi(val index: Int, val start: LocalDate, val days: List<DayUi>)
