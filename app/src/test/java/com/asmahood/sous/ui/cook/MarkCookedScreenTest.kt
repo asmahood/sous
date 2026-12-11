@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -60,6 +61,7 @@ class MarkCookedScreenTest {
         onDismissEdit = { calls += "dismiss edit" },
         onOptionalUsedChange = { id, used -> calls += "optional $id $used" },
         onStapleLevelChange = { id, level -> calls += "staple $id $level" },
+        onMadeAheadLevelChange = { id, level -> calls += "made-ahead $id $level" },
         onConfirm = { calls += "confirm" },
         onUseOtherSlot = { calls += "other slot" },
         onDismissDialog = { calls += "dismiss dialog" },
@@ -304,6 +306,19 @@ class MarkCookedScreenTest {
         composeRule.onNodeWithText(string(R.string.level_out)).assertIsSelected().performClick()
         composeRule.onNodeWithText(string(R.string.level_low)).performClick()
         assertEquals(listOf("optional 3 true", "staple 13 null", "staple 13 LOW"), calls)
+    }
+
+    @Test
+    fun `a made-ahead batch shows its level and the default Out, and its chips work like a staple's`() {
+        show(state.copy(staples = emptyList(), madeAhead = listOf(MadeAheadView(40, "Lemon marinade", Level.FULL, chosen = Level.OUT))))
+        scrollTo(string(R.string.cook_made_ahead_hint))
+        composeRule.onNodeWithText(string(R.string.cook_section_made_ahead)).assertIsDisplayed()
+        scrollTo(string(R.string.cook_made_ahead_now, string(R.string.level_full)))
+        composeRule.onNodeWithText("Lemon marinade").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_made_ahead_now, string(R.string.level_full))).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.level_out)).assertIsSelected().performClick()
+        composeRule.onNodeWithText(string(R.string.level_low)).assertIsNotSelected().performClick()
+        assertEquals(listOf("made-ahead 40 null", "made-ahead 40 LOW"), calls)
     }
 
     @Test

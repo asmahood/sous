@@ -50,6 +50,12 @@ internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val 
         )
     }
 
+    /**
+     * The made-ahead batches used, each at the level chosen for it by batch id in [chosen] (null:
+     * unchanged), else its default.
+     */
+    fun madeAhead(chosen: Map<Long, Level?>): List<MadeAheadView> = madeAheadViews(plan, chosen)
+
     /** The edit dialog for line [lineId]; null when the plan no longer has it. */
     fun editing(lineId: Long): EditAmountView? {
         val line = (plan.lines + plan.optionalLines).firstOrNull { it.recipeLineId == lineId } ?: return null
@@ -121,4 +127,18 @@ internal fun baseUnitLabel(ingredient: Ingredient): String = when (ingredient.ba
     BaseUnit.GRAM -> "g"
     BaseUnit.MILLILITRE -> "ml"
     BaseUnit.EACH -> ingredient.eachUnitName.orEmpty()
+}
+
+/**
+ * [plan]'s made-ahead batches, each at the level chosen for it by batch id in [chosen] (null:
+ * unchanged), else its default.
+ */
+internal fun madeAheadViews(plan: DeductionPlan, chosen: Map<Long, Level?>): List<MadeAheadView> = plan.madeAhead.map { use ->
+    val id = use.batch.id
+    MadeAheadView(
+        batchId = id,
+        name = use.batch.name ?: use.recipe.name,
+        current = checkNotNull(use.batch.level) { "made-ahead batch $id has no level" },
+        chosen = if (id in chosen) chosen[id] else use.defaultLevel,
+    )
 }

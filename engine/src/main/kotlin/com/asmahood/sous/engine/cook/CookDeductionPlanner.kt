@@ -1,11 +1,14 @@
 package com.asmahood.sous.engine.cook
 
 import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.match.MadeAhead
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.plan.PlanSimulator
@@ -46,6 +49,12 @@ import java.time.LocalDate
  * [CookEdits.substitutions], else the meal's saved choice, else the in-stock
  * one with the earliest use-by.
  *
+ * A rub or marinade cooked with a main or side, whose made-ahead batch is in
+ * date today ([MadeAhead], #14 AC6), doesn't deduct its lines: the batch stands
+ * in for them, as on the recipe view, and is listed in [DeductionPlan.madeAhead]
+ * with the level to set it to by default (Out for a marinade, unchanged for a
+ * rub). A rub or marinade cooked on its own is a new batch: its lines deduct.
+ *
  * Level-tracked staples (and substitute parts) are listed with their level, never deducted. Optional
  * lines deduct only when the user says they used them; until then they carry
  * would-be deductions. "To taste" and unconverted lines don't deduct.
@@ -69,7 +78,9 @@ object CookDeductionPlanner {
         simulation: PlanSimulation = PlanSimulator.simulate(kitchen),
         edits: CookEdits = CookEdits.NONE,
     ): DeductionPlan {
-        val lines = classify(kitchen, simulation, dishes, mealId, edits)
+        val madeAhead = madeAheadUses(kitchen, dishes)
+        val covered = madeAhead.map { it.dish }.toSet()
+        val lines = classify(kitchen, simulation, dishes.filter { it !in covered }, mealId, edits)
         val pools = Pools(kitchen, simulation, mealId)
         val drawn = HashMap<Pending, DeductionLine>()
         lines.pending.sortedBy { it.drawRank }.forEach { drawn[it] = pools.draw(it, commit = it.used) }
@@ -88,7 +99,23 @@ object CookDeductionPlanner {
             notDeducted = lines.skipped,
             batches = batches,
             substitutions = lines.substitutions,
+            madeAhead = madeAhead,
         )
+    }
+
+    /** The seasoning dishes of [dishes] a made-ahead batch covers: only with a main or side cooked too. */
+    private fun madeAheadUses(kitchen: KitchenSnapshot, dishes: List<CookDish>): List<MadeAheadUse> {
+        val recipes = dishes.mapNotNull { dish -> kitchen.recipe(dish.recipeId)?.let { dish to it } }
+        if (recipes.none { (_, recipe) -> recipe.type in BASE_TYPES }) return emptyList()
+        return recipes.mapNotNull { (dish, recipe) ->
+            val defaultLevel = when (recipe.type) {
+                RecipeType.MARINADE -> Level.OUT
+                RecipeType.SPICE_RUB -> null
+                else -> return@mapNotNull null
+            }
+            val batch = MadeAhead.batchFor(kitchen, recipe.id, kitchen.today) ?: return@mapNotNull null
+            MadeAheadUse(dish = dish, recipe = recipe, batch = batch, defaultLevel = defaultLevel)
+        }.distinctBy { it.dish }
     }
 
     /**
@@ -373,6 +400,9 @@ object CookDeductionPlanner {
                 .thenByDescending { it.mealId }
                 .thenComparator { a, b -> BATCH_ORDER.compare(batches.getValue(a.batchId), batches.getValue(b.batchId)) }
     }
+
+    /** The dishes a rub or marinade is cooked with: only then does a made-ahead batch stand in. */
+    private val BASE_TYPES = setOf(RecipeType.MAIN, RecipeType.SIDE)
 
     /** Unfrozen before freezer, then earliest use-by (none last), then id: the simulator's order. */
     private val BATCH_ORDER: Comparator<InventoryItem> =

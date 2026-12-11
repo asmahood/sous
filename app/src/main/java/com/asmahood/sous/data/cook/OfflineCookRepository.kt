@@ -52,9 +52,10 @@ class OfflineCookRepository @Inject constructor(
 
     override suspend fun markCooked(request: MarkCooked): MarkCookedResult {
         val plan = request.plan
-        val stapleBatches = plan.staples.flatMap { it.batches }.associateBy { it.id }
+        // Made-ahead batches standing in for a seasoning are level-tracked too: their level is set the same way.
+        val stapleBatches = (plan.staples.flatMap { it.batches } + plan.madeAhead.map { it.batch }).associateBy { it.id }
         request.stapleLevels.keys.forEach { id ->
-            require(id in stapleBatches) { "item $id is not one of the plan's staples" }
+            require(id in stapleBatches) { "item $id is not one of the plan's staples or made-ahead batches" }
         }
         val settings = settingsRepository.settings.first()
 

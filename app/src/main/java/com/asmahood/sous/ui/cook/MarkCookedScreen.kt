@@ -134,6 +134,7 @@ fun MarkCookedScreen(
             onDismissEdit = viewModel::onDismissEdit,
             onOptionalUsedChange = viewModel::onOptionalUsedChange,
             onStapleLevelChange = viewModel::onStapleLevelChange,
+            onMadeAheadLevelChange = viewModel::onMadeAheadLevelChange,
             onOpenSwitch = viewModel::onOpenSwitch,
             onDismissSwitch = viewModel::onDismissSwitch,
             onSwitchSubstitute = viewModel::onSwitchSubstitute,
@@ -160,6 +161,8 @@ internal data class MarkCookedActions(
     val onDismissEdit: () -> Unit = {},
     val onOptionalUsedChange: (Long, Boolean) -> Unit = { _, _ -> },
     val onStapleLevelChange: (Long, Level?) -> Unit = { _, _ -> },
+    /** Made-ahead batch [Long] is set to [Level] (Low or Out), or left as it is when null. */
+    val onMadeAheadLevelChange: (Long, Level?) -> Unit = { _, _ -> },
     /** Opens line [Long]'s substitute sheet. */
     val onOpenSwitch: (Long) -> Unit = {},
     val onDismissSwitch: () -> Unit = {},
@@ -248,6 +251,7 @@ internal fun MarkCookedScreen(
             item(key = "portions") { Portions(loaded, actions) }
             ingredients(loaded, actions)
             if (loaded.optional.isNotEmpty()) optional(loaded.optional, loaded.substitutes, actions)
+            if (loaded.madeAhead.isNotEmpty()) madeAhead(loaded.madeAhead, actions)
             if (loaded.staples.isNotEmpty()) staples(loaded.staples, actions)
             if (loaded.notDeducted.isNotEmpty()) notDeducted(loaded.notDeducted, loaded.substitutes, actions)
             loaded.noteRecipe?.let { recipe ->
@@ -570,16 +574,49 @@ private fun LazyListScope.staples(staples: List<StapleView>, actions: MarkCooked
 
 @Composable
 private fun Staple(staple: StapleView, actions: MarkCookedActions) {
+    LevelRow(
+        name = staple.name,
+        status = staple.current?.let { stringResource(R.string.cook_staple_now, levelLabel(it)) }
+            ?: stringResource(R.string.cook_staple_not_in_stock),
+        current = staple.current,
+        chosen = staple.chosen,
+        onChange = { actions.onStapleLevelChange(staple.ingredientId, it) },
+    )
+}
+
+private fun LazyListScope.madeAhead(batches: List<MadeAheadView>, actions: MarkCookedActions) {
+    item(key = "made-ahead-title") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SectionTitle(stringResource(R.string.cook_section_made_ahead))
+            Text(
+                stringResource(R.string.cook_made_ahead_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    items(batches, key = { "made-ahead-${it.batchId}" }) { batch ->
+        LevelRow(
+            name = batch.name,
+            status = stringResource(R.string.cook_made_ahead_now, levelLabel(batch.current)),
+            current = batch.current,
+            chosen = batch.chosen,
+            onChange = { actions.onMadeAheadLevelChange(batch.batchId, it) },
+        )
+    }
+}
+
+/**
+ * A level-tracked item at [current] (null: none in stock) with Low and Out chips: tapping one
+ * selects it, tapping the selected one clears it ([onChange] gets null, leaving the level as it is).
+ */
+@Composable
+private fun LevelRow(name: String, status: String, current: Level?, chosen: Level?, onChange: (Level?) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
-            Text(staple.name, style = MaterialTheme.typography.bodyLarge)
-            val current = staple.current
+            Text(name, style = MaterialTheme.typography.bodyLarge)
             Text(
-                if (current == null) {
-                    stringResource(R.string.cook_staple_not_in_stock)
-                } else {
-                    stringResource(R.string.cook_staple_now, levelLabel(current))
-                },
+                status,
                 style = MaterialTheme.typography.bodySmall,
                 color = when (current) {
                     null, Level.OUT -> MaterialTheme.colorScheme.error
@@ -588,12 +625,12 @@ private fun Staple(staple: StapleView, actions: MarkCookedActions) {
                 },
             )
         }
-        if (staple.current != null) {
+        if (current != null) {
             listOf(Level.LOW, Level.OUT).forEach { level ->
-                val selected = staple.chosen == level
+                val selected = chosen == level
                 FilterChip(
                     selected = selected,
-                    onClick = { actions.onStapleLevelChange(staple.ingredientId, if (selected) null else level) },
+                    onClick = { onChange(if (selected) null else level) },
                     label = { Text(levelLabel(level)) },
                     modifier = Modifier.padding(start = 8.dp),
                 )

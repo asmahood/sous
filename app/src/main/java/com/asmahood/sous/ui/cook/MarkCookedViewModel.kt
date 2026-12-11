@@ -65,6 +65,11 @@ internal data class CookChoices(
     val stapleLevels: Map<Long, Level> = emptyMap(),
     /** Substitutes chosen per recipe line, over the meal's saved choices: null is the original. */
     val substitutions: Map<Long, Long?> = emptyMap(),
+    /**
+     * Levels set for made-ahead batches, by batch id: [Level.LOW], [Level.OUT], or null to leave
+     * it as it is. A batch not in it takes its default (Out for a marinade, unchanged for a rub).
+     */
+    val madeAheadLevels: Map<Long, Level?> = emptyMap(),
 ) {
     val edits: CookEdits get() = CookEdits(amounts, usedOptional, substitutions)
 }
@@ -215,6 +220,12 @@ class MarkCookedViewModel @Inject constructor(
         c.copy(stapleLevels = if (level == null) c.stapleLevels - ingredientId else c.stapleLevels + (ingredientId to level))
     }
 
+    /** Sets made-ahead batch [batchId] to [level] (Low or Out), or leaves it as it is when null. */
+    fun onMadeAheadLevelChange(batchId: Long, level: Level?) = updateChoices { c ->
+        require(level != Level.FULL) { "a made-ahead batch can only be set Low or Out" }
+        c.copy(madeAheadLevels = c.madeAheadLevels + (batchId to level))
+    }
+
     // ---- Substitutes ----
 
     fun onOpenSwitch(lineId: Long) = transient.update { it.copy(switching = lineId) }
@@ -310,7 +321,8 @@ class MarkCookedViewModel @Inject constructor(
         val stapleLevels = plan.staples.flatMap { staple ->
             val level = choices.stapleLevels[staple.ingredient.id] ?: return@flatMap emptyList()
             staple.batches.filter { it.level != level }.map { it.id to level }
-        }.toMap()
+        }.toMap() + madeAheadViews(plan, choices.madeAheadLevels)
+            .mapNotNull { batch -> batch.chosen?.takeIf { it != batch.current }?.let { batch.batchId to it } }
         val leftovers = if (target.leftoversAllowed) Leftovers(choices.leftovers, choices.toFreezer) else Leftovers.NONE
         return MarkCookedRequest(
             plan = plan,
@@ -432,11 +444,13 @@ class MarkCookedViewModel @Inject constructor(
             lines = views.required,
             optional = views.optional,
             staples = views.staples(choices.stapleLevels),
+            madeAhead = views.madeAhead(choices.madeAheadLevels),
             notDeducted = views.notDeducted,
             substitutes = cookSubstitutes(
                 snapshot = state.snapshot,
                 simulation = state.simulation,
-                dishes = plan.dishes,
+                // A dish a made-ahead batch covers deducts nothing, so it has no substitutes to switch.
+                dishes = plan.dishes - plan.madeAhead.map { it.dish }.toSet(),
                 mealId = target.mealId,
                 chosen = choices.substitutions,
             ),
