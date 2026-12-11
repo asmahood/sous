@@ -15,6 +15,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.plan.LeftoverAllocator
 import com.asmahood.sous.engine.score.Score
 import com.asmahood.sous.engine.score.ScoreFactor
 import com.asmahood.sous.engine.score.Scorer
@@ -32,7 +33,8 @@ sealed interface SlotDetailUi {
      * them, [eatsHere] as on the slot. A planned meal has a [bucket], its [missing] ingredients and
      * the [substitutes] the plan uses for it; [canCookNow] when the slot is today. [moveTargets]
      * are the empty slots it can move to. [pairing] is the rub or marinade of a rubbed or
-     * marinated main (#38 AC2), null for any other.
+     * marinated main (#38 AC2), null for any other. [slotPortions] are the portions eaten here,
+     * which a planned meal can change (#39 AC1); null once cooked.
      */
     data class Cook(
         override val ref: SlotRef,
@@ -49,30 +51,53 @@ sealed interface SlotDetailUi {
         val moveTargets: List<SlotRef>,
         val substitutes: List<SubstituteUi> = emptyList(),
         val pairing: PairingUi? = null,
+        val slotPortions: SlotPortionsUi? = null,
     ) : SlotDetailUi
 
-    /** [portions] of meal [mealId]'s leftovers ([dishes]) are eaten at [ref]; cooked at [from]. */
+    /**
+     * [portions] of meal [mealId]'s leftovers ([dishes]) are eaten at [ref]; cooked at [from]. The
+     * meal has [unassigned] portions no slot eats (#39 AC3). [slotPortions] can change them while
+     * the slot isn't eaten; null once it is.
+     */
     data class Leftovers(
         override val ref: SlotRef,
         val mealId: Long,
         val dishes: List<String>,
         val from: SessionRef,
         val portions: Int,
+        val unassigned: Int = 0,
+        val slotPortions: SlotPortionsUi? = null,
     ) : SlotDetailUi
 
     data class Skip(override val ref: SlotRef) : SlotDetailUi
 
     /**
      * Nothing planned; the sheet offers Add meal and Skip, then [leftovers] that can fill it
-     * (#36 AC4) and [suggestions] for it (#35 AC6). The slot eats [portions].
+     * (#36 AC4) and [suggestions] for it (#35 AC6). The slot eats [portions], which
+     * [slotPortions] can change (#39 AC1).
      */
     data class Empty(
         override val ref: SlotRef,
         val portions: Int,
         val leftovers: List<LeftoverOptionUi> = emptyList(),
         val suggestions: List<SuggestionUi> = emptyList(),
+        val slotPortions: SlotPortionsUi = SlotPortionsUi(portions, portions, overridden = false),
     ) : SlotDetailUi
 }
+
+/** The portions eaten at the slot, when they can be changed. */
+internal fun SlotDetailUi.editablePortions(): SlotPortionsUi? = when (this) {
+    is SlotDetailUi.Empty -> slotPortions
+    is SlotDetailUi.Cook -> slotPortions
+    is SlotDetailUi.Leftovers -> slotPortions
+    is SlotDetailUi.Skip -> null
+}
+
+/**
+ * The portions eaten at a slot (#39 AC1): [portions] now, [default] for its meal type (lunch or
+ * dinner portions in Settings), and whether [portions] is the slot's own ([overridden]).
+ */
+data class SlotPortionsUi(val portions: Int, val default: Int, val overridden: Boolean)
 
 /**
  * Meal [mealId]'s unassigned leftovers ([name]) that can fill an empty slot: [portions] whole
@@ -163,10 +188,16 @@ internal fun buildSlotDetail(
     val days = weeks.flatMap { it.days }
     val day = days.firstOrNull { it.date == ref.date } ?: return null
     val slot = if (ref.mealType == MealType.LUNCH) day.lunch else day.dinner
+    val defaultPortions = kitchen.snapshot.settings.defaultPortions(ref.mealType)
     return when (slot) {
         is SlotUi.Empty -> SlotDetailUi.Empty(
             ref = ref,
             portions = kitchen.snapshot.portionsFor(ref.date, ref.mealType),
+            slotPortions = SlotPortionsUi(
+                portions = kitchen.snapshot.portionsFor(ref.date, ref.mealType),
+                default = defaultPortions,
+                overridden = kitchen.snapshot.slotPortionOverrides.any { it.date == ref.date && it.mealType == ref.mealType },
+            ),
             leftovers = leftovers.map {
                 LeftoverOptionUi(it.mealId, it.name, it.portions, it.lastDate, it.frozen, toCook = it.status == MealStatus.PLANNED)
             },
@@ -175,14 +206,19 @@ internal fun buildSlotDetail(
         is SlotUi.Skip -> SlotDetailUi.Skip(ref)
         is SlotUi.Leftovers -> {
             val entry = entries.firstOrNull { it.slot.date == ref.date && it.slot.mealType == ref.mealType }
-            val settings = kitchen.snapshot.settings
+            val portions = entry?.slot?.portions ?: defaultPortions
             SlotDetailUi.Leftovers(
                 ref = ref,
                 mealId = slot.mealId,
                 dishes = slot.dishes,
                 from = slot.from,
-                portions = entry?.slot?.portions
-                    ?: if (ref.mealType == MealType.LUNCH) settings.lunchPortions else settings.dinnerPortions,
+                portions = portions,
+                unassigned = LeftoverAllocator.unassignedPortions(kitchen.snapshot, slot.mealId),
+                slotPortions = if (entry?.slot?.consumedAt == null) {
+                    SlotPortionsUi(portions, defaultPortions, overridden = entry?.slot?.portions != null)
+                } else {
+                    null
+                },
             )
         }
         is SlotUi.Cook -> {
@@ -210,6 +246,11 @@ internal fun buildSlotDetail(
                 },
                 substitutes = if (slot.cooked) emptyList() else substitutesOf(slot.mealId, kitchen),
                 pairing = pairingOf(entry, kitchen.snapshot),
+                slotPortions = if (slot.cooked) {
+                    null
+                } else {
+                    SlotPortionsUi(slot.eatsHere ?: defaultPortions, defaultPortions, overridden = slot.eatsHere != null)
+                },
             )
         }
     }

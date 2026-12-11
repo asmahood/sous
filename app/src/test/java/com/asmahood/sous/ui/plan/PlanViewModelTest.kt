@@ -3,12 +3,15 @@ package com.asmahood.sous.ui.plan
 import android.database.sqlite.SQLiteConstraintException
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.plan.AssignLeftoversResult
+import com.asmahood.sous.data.plan.CookPortions
 import com.asmahood.sous.data.plan.LeftoverAssignment
 import com.asmahood.sous.data.plan.LeftoverOption
+import com.asmahood.sous.data.plan.LeftoverPortions
 import com.asmahood.sous.data.plan.MoveMealResult
 import com.asmahood.sous.data.plan.PlanChangeResult
 import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.data.plan.SetSeasoningResult
+import com.asmahood.sous.data.plan.SetSlotPortionsResult
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.plan.SwapDishResult
 import com.asmahood.sous.engine.grocery.BuyOriginal
@@ -21,6 +24,7 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.model.SlotPortions
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.grocery.FakeGroceryRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
@@ -633,5 +637,149 @@ class PlanViewModelTest {
         assertEquals(PlanMessage.MealGone, nextMessage())
         assertNull(week.detail)
     }
-}
 
+    // ---- Portions eaten at a slot (#39) ----
+
+    @Test
+    fun `an empty slot's portions are set, and reset only once overridden`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(3, DINNER))
+
+        viewModel.onSetSlotPortions(2)
+        viewModel.onSetSlotPortions(null)
+        viewModel.onSetSlotPortions(0)
+        assertTrue(plan.calls.isEmpty())
+
+        viewModel.onSetSlotPortions(5)
+
+        assertEquals(listOf("setSlotPortions", ref(3, DINNER), 5), plan.calls.single())
+        assertTrue(week.detail is SlotDetailUi.Empty)
+        assertNull(week.slotPortionsPrompt)
+
+        kitchen.state.value = fixture.kitchen(slotPortions = listOf(SlotPortions(TODAY.plusDays(3), DINNER, 5)))
+        assertEquals(5, (week.detail as SlotDetailUi.Empty).portions)
+        viewModel.onSetSlotPortions(null)
+        assertEquals(listOf("setSlotPortions", ref(3, DINNER), "default"), plan.calls.last())
+    }
+
+    @Test
+    fun `a cook slot that now eats more than is cooked asks to cook more, and yes scales it`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(0, DINNER))
+        plan.setSlotPortionsResult = SetSlotPortionsResult.Set(cook = CookPortions(1, cooks = 6, eaten = 7), uncoveredSlots = listOf(ref(1, LUNCH)))
+        plan.portionsResult = PlanChangeResult.Changed()
+
+        viewModel.onSetSlotPortions(6)
+
+        assertEquals(listOf("setSlotPortions", ref(0, DINNER), 6), plan.calls.single())
+        assertEquals(SlotPortionsPrompt.ScaleCook(ref(0, DINNER), 1, 6, 7, listOf(ref(1, LUNCH))), week.slotPortionsPrompt)
+        assertTrue(week.detail is SlotDetailUi.Cook)
+
+        viewModel.onScaleCook()
+
+        assertEquals(listOf("setPortions", 1L, 7), plan.calls.last())
+        assertNull(week.detail)
+        assertNull(week.slotPortionsPrompt)
+        assertEquals(PlanMessage.PortionsChanged(7, emptyList()), nextMessage())
+    }
+
+    @Test
+    fun `keeping the cooked portions leaves the sheet open, and a cook that still covers what's eaten asks nothing`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(0, DINNER))
+        plan.setSlotPortionsResult = SetSlotPortionsResult.Set(cook = CookPortions(1, cooks = 6, eaten = 7))
+        viewModel.onSetSlotPortions(6)
+
+        viewModel.onDismissSlotPortionsPrompt()
+
+        assertNull(week.slotPortionsPrompt)
+        assertTrue(week.detail is SlotDetailUi.Cook)
+
+        plan.setSlotPortionsResult = SetSlotPortionsResult.Set(cook = CookPortions(1, cooks = 6, eaten = 4))
+        viewModel.onSetSlotPortions(1)
+        assertNull(week.slotPortionsPrompt)
+        assertTrue(plan.calls.none { it.first() == "setPortions" })
+    }
+
+    @Test
+    fun `a leftovers slot warns of the slots its leftovers no longer cover`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(1, LUNCH))
+        plan.setSlotPortionsResult = SetSlotPortionsResult.Set(leftovers = LeftoverPortions(1, 0), uncoveredSlots = listOf(ref(4, LUNCH)))
+
+        viewModel.onSetSlotPortions(3)
+
+        assertEquals(listOf("setSlotPortions", ref(1, LUNCH), 3), plan.calls.single())
+        assertEquals(SlotPortionsPrompt.Uncovered(ref(1, LUNCH), listOf("Chili", "Rice"), listOf(ref(4, LUNCH))), week.slotPortionsPrompt)
+
+        // The prompt belongs to the slot: another slot doesn't show it, and coming back doesn't bring it back.
+        viewModel.onSlotClick(ref(0, DINNER))
+        assertNull(week.slotPortionsPrompt)
+        viewModel.onSlotClick(ref(1, LUNCH))
+        assertNull(week.slotPortionsPrompt)
+    }
+
+    @Test
+    fun `a leftovers slot shows its meal's unassigned portions`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(1, LUNCH))
+
+        // 6 cooked, 2 eaten at dinner, 1 at tomorrow's lunch.
+        assertEquals(3, (week.detail as SlotDetailUi.Leftovers).unassigned)
+    }
+
+    @Test
+    fun `skip slots and cooked meals have no portions to set`() = runWithState {
+        planChili()
+        fixture.meal(2, "Stew", status = MealStatus.COOKED, leftoverPortions = 0)
+        fixture.cook(2, 0, LUNCH)
+        plan.entries.value = fixture.entries()
+        kitchen.state.value = fixture.kitchen()
+
+        viewModel.onSlotClick(ref(2, DINNER))
+        viewModel.onSetSlotPortions(3)
+        viewModel.onSlotClick(ref(0, LUNCH))
+        viewModel.onSetSlotPortions(3)
+
+        assertTrue(plan.calls.isEmpty())
+    }
+
+    @Test
+    fun `a slot changed meanwhile closes the detail and says so`() = runWithState {
+        planChili()
+        viewModel.onSlotClick(ref(1, LUNCH))
+        plan.setSlotPortionsResult = SetSlotPortionsResult.NotEditable
+
+        viewModel.onSetSlotPortions(3)
+
+        assertNull(week.detail)
+        assertEquals(PlanMessage.SlotTaken, nextMessage())
+    }
+
+    @Test
+    fun `portions that can't be saved close the detail and say so`() = runWithState {
+        planChili()
+        plan.failing = setOf("setSlotPortions")
+        viewModel.onSlotClick(ref(3, DINNER))
+
+        viewModel.onSetSlotPortions(4)
+
+        assertNull(week.detail)
+        assertEquals(PlanMessage.SaveFailed, nextMessage())
+    }
+
+    @Test
+    fun `cooking more that can't be saved says so`() = runWithState {
+        planChili()
+        plan.failing = setOf("setPortions")
+        viewModel.onSlotClick(ref(0, DINNER))
+        plan.setSlotPortionsResult = SetSlotPortionsResult.Set(cook = CookPortions(1, cooks = 6, eaten = 7))
+        viewModel.onSetSlotPortions(6)
+
+        viewModel.onScaleCook()
+
+        assertEquals(listOf("setPortions", 1L, 7), plan.calls.last())
+        assertNull(week.detail)
+        assertEquals(PlanMessage.SaveFailed, nextMessage())
+    }
+}

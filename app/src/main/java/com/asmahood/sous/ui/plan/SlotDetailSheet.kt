@@ -90,6 +90,12 @@ internal data class SlotDetailActions(
     val onDismissTooLate: () -> Unit = {},
     /** Another marinade on the too-late warning. */
     val onTooLateOtherMarinade: () -> Unit = {},
+    /** The portions eaten at the open slot (#39 AC1), or back to the default when null. */
+    val onSetSlotPortions: (Int?) -> Unit = {},
+    /** Cook what's eaten, on the scale prompt (#39 AC2). */
+    val onScaleCook: () -> Unit = {},
+    /** Keep the portions cooked, or OK on the leftovers warning. */
+    val onDismissSlotPortionsPrompt: () -> Unit = {},
 )
 
 /** The most portions the stepper offers. */
@@ -97,7 +103,8 @@ private const val MAX_PORTIONS = 99
 
 /**
  * The tapped slot's sheet (#35 AC7), or the recipe picker in it while a swap is picked. The
- * [seasoningPicker] opens over it while set, and the [tooLate] warning on a planned meal.
+ * [seasoningPicker] opens over it while set, the [tooLate] warning on a planned meal, and the
+ * [slotPortionsPrompt] after the slot's portions change.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,11 +115,13 @@ internal fun SlotDetailSheet(
     actions: SlotDetailActions,
     seasoningPicker: SeasoningPickerView? = null,
     tooLate: TooLateUi? = null,
+    slotPortionsPrompt: SlotPortionsPrompt? = null,
 ) {
     val sheetState = rememberModalBottomSheetState()
     ModalBottomSheet(onDismissRequest = actions.onDismiss, sheetState = sheetState) {
         SheetContent(detail, picker, today, actions, tooLate)
     }
+    slotPortionsPrompt?.let { SlotPortionsPromptDialog(it, today, actions) }
     seasoningPicker?.let {
         SeasoningPickerSheet(
             picker = it,
@@ -197,6 +206,7 @@ private fun ColumnScope.EmptyDetail(detail: SlotDetailUi.Empty, actions: SlotDet
     Headline(stringResource(R.string.plan_detail_nothing_planned))
     Action(R.drawable.ic_add, stringResource(R.string.plan_detail_add_meal)) { actions.onAddMeal(detail.ref) }
     Action(R.drawable.ic_remove, stringResource(R.string.plan_detail_skip_slot), actions.onSkipSlot)
+    SlotPortionsRow(detail.slotPortions, R.string.plan_slot_portions, actions)
 
     if (detail.leftovers.isNotEmpty()) {
         SectionTitle(stringResource(R.string.plan_leftovers))
@@ -319,6 +329,7 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
         }
     }
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    detail.slotPortions?.let { SlotPortionsRow(it, R.string.plan_slot_eaten_here, actions) }
     Action(R.drawable.ic_edit, stringResource(R.string.plan_detail_change_portions)) { dialog = CookDialog.PORTIONS }
     Action(R.drawable.ic_calendar_month, stringResource(R.string.plan_detail_move)) { dialog = CookDialog.MOVE }
     Action(R.drawable.ic_remove, stringResource(R.string.plan_detail_skip)) { dialog = CookDialog.SKIP }
@@ -326,7 +337,7 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
 
     val dismiss = { dialog = null }
     when (dialog) {
-        CookDialog.PORTIONS -> PortionsDialog(detail.portions, onDismiss = dismiss) {
+        CookDialog.PORTIONS -> PortionsDialog(stringResource(R.string.plan_portions_title), detail.portions, onDismiss = dismiss) {
             dialog = null
             actions.onSetPortions(it)
         }
@@ -488,7 +499,11 @@ private fun ColumnScope.LeftoversDetail(detail: SlotDetailUi.Leftovers, today: L
         Detail(from)
     }
     Detail(pluralStringResource(R.plurals.plan_portions, detail.portions, detail.portions))
+    if (detail.unassigned > 0) {
+        Detail(pluralStringResource(R.plurals.plan_unassigned, detail.unassigned, detail.unassigned))
+    }
     HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    detail.slotPortions?.let { SlotPortionsRow(it, R.string.plan_slot_portions, actions) }
     Action(R.drawable.ic_close, stringResource(R.string.plan_detail_unassign), actions.onUnassign)
 }
 
@@ -553,20 +568,43 @@ internal fun RecipeSearch(
     }
 }
 
+/**
+ * A portions stepper titled [title], from [current]. With [defaultPortions] it says what the default
+ * is, and offers Reset to default ([onReset]) when [current] overrides it.
+ */
 @Composable
-private fun PortionsDialog(current: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+private fun PortionsDialog(
+    title: String,
+    current: Int,
+    onDismiss: () -> Unit,
+    defaultPortions: Int? = null,
+    onReset: (() -> Unit)? = null,
+    onSave: (Int) -> Unit,
+) {
     var portions by rememberSaveable { mutableIntStateOf(current) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.plan_portions_title)) },
+        title = { Text(title) },
         text = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
-                IconButton(onClick = { portions-- }, enabled = portions > 1) {
-                    Icon(painterResource(R.drawable.ic_remove), contentDescription = stringResource(R.string.plan_portions_decrease))
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+                    IconButton(onClick = { portions-- }, enabled = portions > 1) {
+                        Icon(painterResource(R.drawable.ic_remove), contentDescription = stringResource(R.string.plan_portions_decrease))
+                    }
+                    Text("$portions", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 16.dp))
+                    IconButton(onClick = { portions++ }, enabled = portions < MAX_PORTIONS) {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.plan_portions_increase))
+                    }
                 }
-                Text("$portions", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 16.dp))
-                IconButton(onClick = { portions++ }, enabled = portions < MAX_PORTIONS) {
-                    Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.plan_portions_increase))
+                defaultPortions?.let {
+                    Text(
+                        stringResource(R.string.plan_portions_default, it),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                onReset?.let { reset ->
+                    TextButton(onClick = reset) { Text(stringResource(R.string.plan_portions_reset)) }
                 }
             }
         },
@@ -575,6 +613,82 @@ private fun PortionsDialog(current: Int, onDismiss: () -> Unit, onSave: (Int) ->
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
+}
+
+/**
+ * "Portions here: 6 · Default 4" (#39 AC1): [label] takes the portions. Tapping it opens the
+ * stepper with the default and, when overridden, Reset to default.
+ */
+@Composable
+private fun SlotPortionsRow(portions: SlotPortionsUi, label: Int, actions: SlotDetailActions) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    ListItem(
+        headlineContent = { Text(stringResource(label, portions.portions)) },
+        supportingContent = {
+            Text(
+                if (portions.overridden) {
+                    stringResource(R.string.plan_slot_portions_default_is, portions.default)
+                } else {
+                    stringResource(R.string.plan_slot_portions_default)
+                },
+            )
+        },
+        leadingContent = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.clickable { editing = true }.padding(horizontal = 8.dp),
+    )
+    if (editing) {
+        PortionsDialog(
+            title = stringResource(R.string.plan_slot_portions_title),
+            current = portions.portions,
+            onDismiss = { editing = false },
+            defaultPortions = portions.default,
+            onReset = if (portions.overridden) {
+                {
+                    editing = false
+                    actions.onSetSlotPortions(null)
+                }
+            } else {
+                null
+            },
+        ) {
+            editing = false
+            actions.onSetSlotPortions(it)
+        }
+    }
+}
+
+/** After a slot's portions change: cook more to match (#39 AC2), or the leftovers no longer cover slots (AC3). */
+@Composable
+private fun SlotPortionsPromptDialog(prompt: SlotPortionsPrompt, today: LocalDate, actions: SlotDetailActions) {
+    when (prompt) {
+        is SlotPortionsPrompt.ScaleCook -> AlertDialog(
+            onDismissRequest = actions.onDismissSlotPortionsPrompt,
+            title = { Text(pluralStringResource(R.plurals.plan_scale_title, prompt.eaten, prompt.eaten, prompt.cooks)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(pluralStringResource(R.plurals.plan_scale_message, prompt.eaten, prompt.eaten))
+                    if (prompt.uncovered.isNotEmpty()) {
+                        Text(stringResource(R.string.plan_scale_uncovered, slotsText(prompt.uncovered, today)))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = actions.onScaleCook) { Text(stringResource(R.string.plan_scale_confirm, prompt.eaten)) }
+            },
+            dismissButton = {
+                TextButton(onClick = actions.onDismissSlotPortionsPrompt) { Text(stringResource(R.string.plan_scale_keep, prompt.cooks)) }
+            },
+        )
+        is SlotPortionsPrompt.Uncovered -> AlertDialog(
+            onDismissRequest = actions.onDismissSlotPortionsPrompt,
+            title = { Text(stringResource(R.string.plan_uncovered_title)) },
+            text = { Text(stringResource(R.string.plan_uncovered_message, dishesText(prompt.dishes), slotsText(prompt.uncovered, today))) },
+            confirmButton = {
+                TextButton(onClick = actions.onDismissSlotPortionsPrompt) { Text(stringResource(R.string.action_ok)) }
+            },
+        )
+    }
 }
 
 @Composable
@@ -660,6 +774,7 @@ internal fun messageText(message: PlanMessage, today: LocalDate): String {
         PlanMessage.MealGone -> withCleared(stringResource(R.string.plan_msg_meal_gone), emptyList())
         PlanMessage.RecipeGone -> withCleared(stringResource(R.string.plan_msg_recipe_gone), emptyList())
         PlanMessage.SlotTaken -> withCleared(stringResource(R.string.plan_msg_slot_taken), emptyList())
+        PlanMessage.SaveFailed -> withCleared(stringResource(R.string.plan_msg_save_failed), emptyList())
         is PlanMessage.MealAdded -> {
             val dishes = dishesText(message.dishes)
             val slot = slotRefLabel(message.slot, today)

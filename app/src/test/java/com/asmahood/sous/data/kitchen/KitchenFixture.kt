@@ -214,6 +214,14 @@ class KitchenFixture(now: Instant = Instant.parse("2026-12-02T12:00:00Z")) {
         )
     }
 
+    /** The portions the empty slot at [date] eats (#39), with no plan row there. */
+    fun emptySlotPortions(date: LocalDate, portions: Int, type: MealType = MealType.DINNER) = db.runInTransaction {
+        db.openHelper.writableDatabase.execSQL(
+            "INSERT INTO plan_slot_portions (date, meal_type, portions) VALUES (?, ?, ?)",
+            arrayOf<Any>(date.toEpochDay(), type.name, portions),
+        )
+    }
+
     fun setSettings(update: (Settings) -> Settings) {
         settings.settings.value = update(settings.settings.value)
     }

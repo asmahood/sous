@@ -1231,7 +1231,7 @@
     <string name="plan_detail_missing_short">%1$s: %2$s short</string>
     <string name="plan_detail_missing_out">%s: out</string>
     <string name="plan_detail_cook_now">Cook now</string>
-    <string name="plan_detail_change_portions">Change portions</string>
+    <string name="plan_detail_change_portions">Change portions cooked</string>
     <string name="plan_detail_move">Move</string>
     <string name="plan_detail_skip">Skip</string>
     <string name="plan_detail_remove">Remove</string>
@@ -1243,6 +1243,31 @@
     <string name="plan_portions_title">Portions</string>
     <string name="plan_portions_decrease">Fewer portions</string>
     <string name="plan_portions_increase">More portions</string>
+    <!-- %d is the default portions for the slot's meal type (lunch or dinner portions in Settings). -->
+    <string name="plan_portions_default">Default: %d</string>
+    <string name="plan_portions_reset">Reset to default</string>
+    <string name="plan_slot_portions_title">Portions eaten here</string>
+    <!-- %d is the portions eaten at the slot. -->
+    <string name="plan_slot_portions">Portions here: %d</string>
+    <string name="plan_slot_eaten_here">Eaten here: %d</string>
+    <string name="plan_slot_portions_default">Default</string>
+    <string name="plan_slot_portions_default_is">Default is %d</string>
+    <!-- %1$d is the portions eaten, %2$d the portions the meal cooks now. -->
+    <plurals name="plan_scale_title">
+        <item quantity="one">Cook %1$d portion instead of %2$d?</item>
+        <item quantity="other">Cook %1$d portions instead of %2$d?</item>
+    </plurals>
+    <plurals name="plan_scale_message">
+        <item quantity="one">%d is eaten here and in its leftover slots.</item>
+        <item quantity="other">%d are eaten here and in its leftover slots.</item>
+    </plurals>
+    <!-- %s lists slots ("Fri lunch and Sat lunch"). -->
+    <string name="plan_scale_uncovered">Otherwise its leftovers won’t cover %s.</string>
+    <string name="plan_scale_confirm">Cook %d</string>
+    <string name="plan_scale_keep">Keep %d</string>
+    <string name="plan_uncovered_title">Not enough leftovers</string>
+    <!-- %1$s is the meal ("Chili with Rice"), %2$s lists slots ("Fri lunch and Sat lunch"). -->
+    <string name="plan_uncovered_message">There aren’t enough leftovers of %1$s for %2$s.</string>
     <string name="plan_move_title">Move to</string>
     <string name="plan_move_none">No empty slots in the weeks shown</string>
     <string name="plan_skip_title">Skip %s?</string>
@@ -1269,6 +1294,7 @@
     <string name="plan_msg_meal_gone">That meal is no longer on the plan</string>
     <string name="plan_msg_recipe_gone">That recipe was deleted</string>
     <string name="plan_msg_slot_taken">That slot has changed</string>
+    <string name="plan_msg_save_failed">Couldn’t change the plan. Try again.</string>
     <string name="plan_msg_cleared">%1$s · cleared leftovers on %2$s</string>
     <string name="plan_msg_meal_added">%1$s planned for %2$s</string>
     <string name="plan_msg_meal_added_leftovers">%1$s planned for %2$s · leftovers on %3$s</string>

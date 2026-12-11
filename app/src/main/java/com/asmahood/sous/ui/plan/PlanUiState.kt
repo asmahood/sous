@@ -22,6 +22,7 @@ sealed interface PlanUiState {
      * the tapped slot's sheet, and [picker] the recipe picker open over it for a swap.
      * [seasoningPicker] is the rub or marinade picker open over a planned meal's sheet (#38 AC2),
      * and [tooLate] the warning that the marinade just chosen can't marinate long enough (#15 AC5).
+     * [slotPortionsPrompt] follows a change to the open slot's portions (#39 AC2, AC3).
      */
     data class Week(
         val today: LocalDate,
@@ -31,7 +32,28 @@ sealed interface PlanUiState {
         val picker: RecipePickerUi? = null,
         val seasoningPicker: SeasoningPickerView? = null,
         val tooLate: TooLateUi? = null,
+        val slotPortionsPrompt: SlotPortionsPrompt? = null,
     ) : PlanUiState
+}
+
+/** What a change to the portions eaten at [slot] asks or warns about, over its sheet. */
+sealed interface SlotPortionsPrompt {
+    val slot: SlotRef
+
+    /**
+     * Planned meal [mealId] now cooks [cooks] portions, fewer than the [eaten] at its cook and
+     * leftover slots (#39 AC2): cook [eaten] instead? Its leftovers no longer cover [uncovered].
+     */
+    data class ScaleCook(
+        override val slot: SlotRef,
+        val mealId: Long,
+        val cooks: Int,
+        val eaten: Int,
+        val uncovered: List<SlotRef>,
+    ) : SlotPortionsPrompt
+
+    /** The leftovers of the meal of [dishes] no longer cover [uncovered] (#39 AC3). */
+    data class Uncovered(override val slot: SlotRef, val dishes: List<String>, val uncovered: List<SlotRef>) : SlotPortionsPrompt
 }
 
 /** What a plan change did, for a snackbar. [cleared] are leftover slots it emptied. */
@@ -63,6 +85,9 @@ sealed interface PlanMessage {
 
     /** The slot was filled meanwhile, so nothing changed. */
     data object SlotTaken : PlanMessage
+
+    /** The change couldn't be written, so nothing changed. */
+    data object SaveFailed : PlanMessage
 
     /** Leftovers of [name] were planned for [slot]. */
     data class LeftoversAssigned(val name: String, val slot: SlotRef) : PlanMessage

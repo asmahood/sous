@@ -58,6 +58,9 @@ class SlotDetailSheetTest {
         onChooseSeasoning = { calls += "chooseSeasoning" to it },
         onDismissTooLate = { calls += "dismissTooLate" },
         onTooLateOtherMarinade = { calls += "otherMarinade" },
+        onSetSlotPortions = { calls += "slotPortions" to (it ?: "default") },
+        onScaleCook = { calls += "scaleCook" },
+        onDismissSlotPortionsPrompt = { calls += "dismissPrompt" },
     )
 
     private val week = WeekUi(
@@ -72,6 +75,7 @@ class SlotDetailSheetTest {
         message: PlanMessage? = null,
         seasoningPicker: SeasoningPickerView? = null,
         tooLate: TooLateUi? = null,
+        slotPortionsPrompt: SlotPortionsPrompt? = null,
     ) {
         composeRule.setContent {
             SousTheme {
@@ -84,6 +88,7 @@ class SlotDetailSheetTest {
                         picker = picker,
                         seasoningPicker = seasoningPicker,
                         tooLate = tooLate,
+                        slotPortionsPrompt = slotPortionsPrompt,
                     ),
                     onSlotClick = {},
                     onLoadMore = {},
@@ -102,6 +107,7 @@ class SlotDetailSheetTest {
         bucket: Bucket? = Bucket.READY,
         substitutes: List<SubstituteUi> = emptyList(),
         pairing: PairingUi? = null,
+        slotPortions: SlotPortionsUi? = null,
     ) = SlotDetailUi.Cook(
         ref = ref,
         mealId = 1,
@@ -117,6 +123,7 @@ class SlotDetailSheetTest {
         moveTargets = listOf(ref(3, DINNER)),
         substitutes = substitutes,
         pairing = pairing,
+        slotPortions = slotPortions,
     )
 
     @Test
@@ -241,12 +248,107 @@ class SlotDetailSheetTest {
     fun `portions are changed with a stepper`() {
         show(cook())
 
-        composeRule.onNodeWithText("Change portions").performClick()
+        composeRule.onNodeWithText("Change portions cooked").performClick()
         composeRule.onNodeWithContentDescription("Fewer portions").performClick()
         composeRule.onNodeWithContentDescription("Fewer portions").performClick()
         composeRule.onNodeWithText("Save").performClick()
 
         assertEquals(listOf<Any>("portions" to 4), calls)
+    }
+
+    // ---- Portions eaten at a slot (#39) ----
+
+    @Test
+    fun `an empty slot's portions start at the default, with no reset`() {
+        show(SlotDetailUi.Empty(ref(2, DINNER), portions = 2, slotPortions = SlotPortionsUi(2, 2, overridden = false)))
+
+        composeRule.onNodeWithText("Portions here: 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Default").assertIsDisplayed()
+        composeRule.onNodeWithText("Portions here: 2").performClick()
+        composeRule.onNodeWithText("Portions eaten here").assertIsDisplayed()
+        composeRule.onNodeWithText("Default: 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Reset to default").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("More portions").performClick()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf<Any>("slotPortions" to 3), calls)
+    }
+
+    @Test
+    fun `an overridden slot says its default and can be reset`() {
+        show(SlotDetailUi.Empty(ref(2, DINNER), portions = 6, slotPortions = SlotPortionsUi(6, 2, overridden = true)))
+
+        composeRule.onNodeWithText("Default is 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Portions here: 6").performClick()
+        composeRule.onNodeWithText("Reset to default").performClick()
+
+        assertEquals(listOf<Any>("slotPortions" to "default"), calls)
+        composeRule.onNodeWithText("Portions eaten here").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a planned meal sets the portions eaten here apart from those it cooks`() {
+        show(cook(slotPortions = SlotPortionsUi(2, 2, overridden = false)))
+
+        composeRule.onNodeWithText("Eaten here: 2").performClick()
+        composeRule.onNodeWithContentDescription("More portions").performClick()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf<Any>("slotPortions" to 3), calls)
+    }
+
+    @Test
+    fun `a leftovers slot shows the meal's unassigned portions and sets its own`() {
+        show(
+            SlotDetailUi.Leftovers(
+                ref(1, LUNCH), 1, listOf("Chili"), SessionRef.Slot(ref(0, DINNER)), portions = 2, unassigned = 1,
+                slotPortions = SlotPortionsUi(2, 1, overridden = true),
+            ),
+        )
+
+        composeRule.onNodeWithText("1 portion unassigned").assertIsDisplayed()
+        composeRule.onNodeWithText("Portions here: 2").performClick()
+        composeRule.onNodeWithContentDescription("Fewer portions").performClick()
+        composeRule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf<Any>("slotPortions" to 1), calls)
+    }
+
+    @Test
+    fun `the scale prompt offers to cook what's eaten, naming the slots otherwise short`() {
+        show(
+            cook(slotPortions = SlotPortionsUi(6, 2, overridden = true)),
+            slotPortionsPrompt = SlotPortionsPrompt.ScaleCook(ref(0, DINNER), 1, cooks = 6, eaten = 7, uncovered = listOf(ref(1, LUNCH))),
+        )
+
+        composeRule.onNodeWithText("Cook 7 portions instead of 6?").assertIsDisplayed()
+        composeRule.onNodeWithText("7 are eaten here and in its leftover slots.").assertIsDisplayed()
+        composeRule.onNodeWithText("Otherwise its leftovers won’t cover tomorrow’s lunch.").assertIsDisplayed()
+        composeRule.onNodeWithText("Keep 6").performClick()
+        composeRule.onNodeWithText("Cook 7").performClick()
+
+        assertEquals(listOf<Any>("dismissPrompt", "scaleCook"), calls)
+    }
+
+    @Test
+    fun `the leftovers warning names the slots no longer covered`() {
+        show(
+            SlotDetailUi.Leftovers(ref(1, LUNCH), 1, listOf("Chili", "Rice"), SessionRef.Slot(ref(0, DINNER)), portions = 3),
+            slotPortionsPrompt = SlotPortionsPrompt.Uncovered(ref(1, LUNCH), listOf("Chili", "Rice"), listOf(ref(2, LUNCH), ref(3, LUNCH))),
+        )
+
+        composeRule.onNodeWithText("Not enough leftovers").assertIsDisplayed()
+        composeRule.onNodeWithText("There aren’t enough leftovers of Chili with Rice for ${day(2)} lunch and ${day(3)} lunch.").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+
+        assertEquals(listOf<Any>("dismissPrompt"), calls)
+    }
+
+    @Test
+    fun `a failed save says so`() {
+        show(cook(), message = PlanMessage.SaveFailed)
+
+        composeRule.onNodeWithText("Couldn’t change the plan. Try again.").assertIsDisplayed()
     }
 
     @Test
