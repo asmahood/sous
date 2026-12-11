@@ -37,6 +37,7 @@ import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.recipes.GroceryAddMessage
 import com.asmahood.sous.ui.recipes.GroceryAddUndo
 import com.asmahood.sous.ui.recipes.GroceryShortfall
+import com.asmahood.sous.ui.recipes.NutritionFilter
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import com.asmahood.sous.ui.usesoon.toSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -70,8 +71,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 
 /**
- * The Today tab: "What can I make" from the shared kitchen state (#29). The type switch is kept in
- * [SavedStateHandle] so it survives process death; expanded sections close when it changes.
+ * The Today tab: "What can I make" from the shared kitchen state (#29). The type switch and the
+ * Nutrition filter (#68 AC3) are kept in [SavedStateHandle] so they survive process death; expanded
+ * sections close when either changes.
  *
  * Above it, the use-soon list in brief (#24 AC4), following the date from [DayTicker] so it moves
  * on at midnight, and the Leftovers card (#29 AC3) with each leftover's portions and use-by. The
@@ -126,6 +128,12 @@ class TodayViewModel @Inject constructor(
 
     private val filter: StateFlow<RecipeTypeFilter> =
         savedStateHandle.getStateFlow(KEY_FILTER, RecipeTypeFilter.MAINS)
+
+    private val nutrition: Flow<NutritionFilter> = combine(
+        savedStateHandle.getStateFlow(KEY_NUTRITION_HIGH_IN, emptyArray<String>()),
+        savedStateHandle.getStateFlow(KEY_NUTRITION_EXCLUDE, emptyArray<String>()),
+        NutritionFilter::fromNames,
+    )
 
     private val expanded = MutableStateFlow<Set<Bucket>>(emptySet())
 
@@ -190,8 +198,8 @@ class TodayViewModel @Inject constructor(
         }
 
     val uiState: StateFlow<TodayUiState> =
-        combine(kitchenState.state, cardsLoaded, filter, expanded) { state, loaded, filter, expanded ->
-            if (!loaded) TodayUiState.Loading else state.toTodayUiState(filter, expanded)
+        combine(kitchenState.state, cardsLoaded, filter, nutrition, expanded) { state, loaded, filter, nutrition, expanded ->
+            if (!loaded) TodayUiState.Loading else state.toTodayUiState(filter, expanded, nutrition)
         }.stateIn(sharingScope, started, TodayUiState.Loading)
 
     /** The Tonight card; null (hidden) until it loads and while nothing is left to eat today. */
@@ -272,6 +280,18 @@ class TodayViewModel @Inject constructor(
     fun onFilter(value: RecipeTypeFilter) {
         if (value == filter.value) return
         savedStateHandle[KEY_FILTER] = value
+        expanded.value = emptySet()
+    }
+
+    /** Sets What can I make's Nutrition filter (#68 AC3). */
+    fun onNutritionFilter(value: NutritionFilter) {
+        val current = NutritionFilter.fromNames(
+            savedStateHandle[KEY_NUTRITION_HIGH_IN] ?: emptyArray(),
+            savedStateHandle[KEY_NUTRITION_EXCLUDE] ?: emptyArray(),
+        )
+        if (value == current) return
+        savedStateHandle[KEY_NUTRITION_HIGH_IN] = value.highIn.map { it.name }.toTypedArray()
+        savedStateHandle[KEY_NUTRITION_EXCLUDE] = value.exclude.map { it.name }.toTypedArray()
         expanded.value = emptySet()
     }
 
@@ -490,6 +510,8 @@ class TodayViewModel @Inject constructor(
 
     internal companion object {
         const val KEY_FILTER = "filter"
+        const val KEY_NUTRITION_HIGH_IN = "today_nutrition_high_in"
+        const val KEY_NUTRITION_EXCLUDE = "today_nutrition_exclude"
         const val KEY_UNDO_MESSAGE = "today_undo_message"
         const val KEY_UNDO_ACTION_ID = "today_undo_action_id"
         private const val STOP_TIMEOUT_MILLIS = 5_000L

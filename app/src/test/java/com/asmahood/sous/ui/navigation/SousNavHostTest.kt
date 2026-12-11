@@ -305,7 +305,8 @@ class SousNavHostTest {
             (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
         }
         val card = hasText("Garlic chicken") and hasClickAction()
-        waitForNode(card)
+        // The Almost card sits below the fold of the small test screen.
+        scrollTodayTo(card)
         composeRule.onNode(card).performClick()
 
         waitForNode(hasText("Garlic chicken") and isHeading())
@@ -429,6 +430,11 @@ class SousNavHostTest {
     private fun addItemButton() =
         // The extended FAB keeps its label out of the merged tree, so click the label itself.
         composeRule.onNodeWithText(string(R.string.kitchen_action_add_item), useUnmergedTree = true)
+
+    /** Waits for Today's list to load, then scrolls it to [matcher], which may start below the fold. */
+    private fun scrollTodayTo(matcher: SemanticsMatcher) = composeRule.waitUntil(timeoutMillis = 5_000) {
+        runCatching { composeRule.onNode(hasScrollAction()).performScrollToNode(matcher) }.isSuccess
+    }
 
     private fun waitForNode(matcher: SemanticsMatcher, timeoutMillis: Long = 5_000) = composeRule.waitUntil(timeoutMillis = timeoutMillis) {
         composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
@@ -816,9 +822,8 @@ class SousNavHostTest {
             (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
         }
         val cookedIt = hasContentDescription(string(R.string.today_cooked_it_card, "Garlic chicken")) and hasClickAction()
-        waitForNode(cookedIt)
-        // The card sits low on the small test screen, partly under the bottom bar.
-        composeRule.onNode(hasScrollAction()).performScrollToNode(cookedIt)
+        // The card sits low on the small test screen, below the fold or partly under the bottom bar.
+        scrollTodayTo(cookedIt)
         composeRule.onNode(cookedIt).performClick()
 
         waitForNode(title(R.string.cook_title))
@@ -917,9 +922,8 @@ class SousNavHostTest {
             (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
         }
         val addToPlan = hasContentDescription(string(R.string.today_add_to_plan_card, "Garlic chicken")) and hasClickAction()
-        waitForNode(addToPlan)
-        // The card sits low on the small test screen, partly under the bottom bar.
-        composeRule.onNode(hasScrollAction()).performScrollToNode(addToPlan)
+        // The card sits low on the small test screen, below the fold or partly under the bottom bar.
+        scrollTodayTo(addToPlan)
         composeRule.onNode(addToPlan).performClick()
 
         pickTonightIn(id, TodayHome::class)

@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -72,6 +74,9 @@ import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.messageText
 import com.asmahood.sous.ui.plan.slotsText
 import com.asmahood.sous.ui.recipes.GroceryAddSnackbarEffect
+import com.asmahood.sous.ui.recipes.NutritionFilter
+import com.asmahood.sous.ui.recipes.NutritionFilterChip
+import com.asmahood.sous.ui.recipes.NutritionFilterSheet
 import com.asmahood.sous.ui.suggest.ReasonChips
 import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.theme.SousTheme
@@ -210,6 +215,7 @@ fun TodayScreen(
         ratingBusy = viewModel.ratingBusy,
         snackbarHostState = snackbarHostState,
         onFilter = viewModel::onFilter,
+        onNutritionFilter = viewModel::onNutritionFilter,
         onToggleExpanded = viewModel::onToggleExpanded,
         onOpenRecipe = onOpenRecipe,
         onNewRecipe = onNewRecipe,
@@ -308,8 +314,19 @@ internal fun TodayScreen(
     /** The daily digest's prompt or card (#52 AC7), at the top; hidden by default. */
     digest: TodayDigestUi = TodayDigestUi(),
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    /** What can I make's Nutrition filter changed (#68 AC3). */
+    onNutritionFilter: (NutritionFilter) -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    var nutritionSheetOpen by rememberSaveable { mutableStateOf(false) }
+    if (nutritionSheetOpen && state is TodayUiState.Loaded) {
+        NutritionFilterSheet(
+            filter = state.nutrition,
+            resultCount = state.shownCount,
+            onFilterChange = onNutritionFilter,
+            onDismiss = { nutritionSheetOpen = false },
+        )
+    }
     var removing by remember { mutableStateOf<MissedMeal?>(null) }
     removing?.let { meal ->
         RemoveMissedDialog(meal, onDismiss = { removing = null }) {
@@ -417,16 +434,24 @@ internal fun TodayScreen(
                 if (past != null && past.rolled.isNotEmpty()) {
                     item(key = "rolled") { rolledCard(Modifier) }
                 }
-                whatCanIMake(state, onFilter, onToggleExpanded, onOpenRecipe, onOpenSuggestion, onCookedIt, onAddToPlan, onAddMissingToList)
+                whatCanIMake(
+                    state, onFilter, { nutritionSheetOpen = true }, onNutritionFilter, onToggleExpanded, onOpenRecipe,
+                    onOpenSuggestion, onCookedIt, onAddToPlan, onAddMissingToList,
+                )
             }
         }
     }
 }
 
-/** The "What can I make" header, type switch and the three bucket sections. */
+/**
+ * The "What can I make" header, type switch, Nutrition chip and the three bucket sections, or one
+ * line saying the Nutrition filter hides every suggestion.
+ */
 private fun LazyListScope.whatCanIMake(
     state: TodayUiState.Loaded,
     onFilter: (RecipeTypeFilter) -> Unit,
+    onOpenNutrition: () -> Unit,
+    onNutritionFilter: (NutritionFilter) -> Unit,
     onToggleExpanded: (Bucket) -> Unit,
     onOpenRecipe: (Long) -> Unit,
     onOpenSuggestion: (Long, SlotRef) -> Unit,
@@ -449,6 +474,14 @@ private fun LazyListScope.whatCanIMake(
         }
     }
     item(key = "filter") { FilterSwitch(state.filter, onFilter) }
+    item(key = "nutrition-filter") {
+        NutritionFilterChip(state.nutrition, onClick = onOpenNutrition, modifier = Modifier.testTag(TODAY_NUTRITION_CHIP_TAG))
+    }
+    if (state.hiddenByNutrition) {
+        // The sections' own empty text would blame the kitchen, not the filter.
+        item(key = "nutrition-empty") { NutritionHidesAll(onClear = { onNutritionFilter(NutritionFilter()) }) }
+        return
+    }
     state.sections.forEach { section ->
         item(key = "header-${section.bucket}") { SectionHeader(section) }
         if (section.cards.isEmpty()) {
@@ -483,6 +516,20 @@ private fun LazyListScope.whatCanIMake(
                 }
             }
         }
+    }
+}
+
+internal const val TODAY_NUTRITION_CHIP_TAG = "today_nutrition_chip"
+
+@Composable
+private fun NutritionHidesAll(onClear: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text(
+            text = stringResource(R.string.today_nutrition_hides_all),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = onClear) { Text(stringResource(R.string.today_nutrition_clear)) }
     }
 }
 
