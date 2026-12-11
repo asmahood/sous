@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A recipe has a Nutrition section with the 12 nutrients per serving and their % Daily Value, plus High in and ⚠ caution badges at the top. It stays per serving whatever portions you pick, includes the rub or marinade you chose, and says which ingredients aren't counted and why, which optional ingredients are left out, and that sodium doesn't include salt added to taste. A recipe with no nutrition data yet lists the ingredients to link.
 - The catalog has a No nutrition data filter that lists the ingredients without nutrition yet, so you can find the ones to link. It works with the category chips and search.
 - Every seeded ingredient linked to the Canadian Nutrient File now has a typical serving size (for example 125 g of chicken, 140 g of apple or 15 ml of ketchup), ready for per-serving nutrition.
 - Sauces, vinegars, cream, broths and canned and jarred goods now convert to and from grams, so a recipe can measure them either way. A can of chickpeas or kidney beans counts as its drained beans, so a millilitre amount of them now needs more cans than before (500 ml is about 1.3 cans, not 0.9).
