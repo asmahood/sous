@@ -52,4 +52,10 @@ class KitchenSettingsTest {
         shouldThrow<IllegalArgumentException> { settings.copy(maxCookMinutesWeekend = 0) }
         settings.copy(useSoonWindowDays = 0, maxLeftoverDays = 0).useSoonWindowDays shouldBe 0
     }
+
+    @Test
+    fun `a protein threshold under 1 g is rejected`() {
+        shouldThrow<IllegalArgumentException> { settings.nutrition.copy(proteinThresholdGrams = 0) }
+        settings.nutrition.copy(proteinThresholdGrams = 1).proteinThresholdGrams shouldBe 1
+    }
 }

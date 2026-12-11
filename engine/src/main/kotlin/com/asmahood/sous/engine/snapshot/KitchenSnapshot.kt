@@ -1,6 +1,7 @@
 package com.asmahood.sous.engine.snapshot
 
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.IngredientNutrition
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
@@ -21,12 +22,15 @@ import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.SlotPortions
 import com.asmahood.sous.engine.model.Substitution
 import com.asmahood.sous.engine.model.SubstitutionPart
+import com.asmahood.sous.engine.nutrition.RecipeNutrition
+import com.asmahood.sous.engine.nutrition.RecipeNutritionCalculator
 import com.asmahood.sous.engine.substitution.SubstituteChoice
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Everything the engine reads, as one immutable value: the input to plan
@@ -63,6 +67,8 @@ data class KitchenSnapshot(
     val recipeSuits: List<RecipeSuits> = emptyList(),
     /** Portions overrides of empty slots (1.1); a filled slot's are on its [PlanSlot]. */
     val slotPortionOverrides: List<SlotPortions> = emptyList(),
+    /** Nutrition per 100 g of the ingredients that have it (1.2). */
+    val ingredientNutrition: List<IngredientNutrition> = emptyList(),
 ) {
 
     // ---- Time ----
@@ -202,6 +208,39 @@ data class KitchenSnapshot(
 
     /** The proteins the rub or marinade suits; empty if it sets none. */
     fun suitsOf(recipeId: Long): Set<Protein> = suitsByRecipe[recipeId].orEmpty()
+
+    // ---- Nutrition ----
+
+    private val nutritionByIngredient: Map<Long, IngredientNutrition> by lazy {
+        ingredientNutrition.associateBy { it.ingredientId }
+    }
+
+    /** Every recipe's own nutrition, worked out once per snapshot on first use. */
+    private val nutritionByRecipe: Map<Long, RecipeNutrition> by lazy {
+        recipes.associate { recipe ->
+            recipe.id to RecipeNutritionCalculator.calculate(
+                recipe = recipe,
+                lines = linesOf(recipe.id),
+                nutritionOf = nutritionByIngredient::get,
+                unitsOf = ::unitsOf,
+                proteinThresholdGrams = settings.nutrition.proteinThresholdGrams,
+            )
+        }
+    }
+
+    /** Recipe and rub or marinade pairs already combined by [nutritionOf]; safe for concurrent readers. */
+    private val pairedNutrition = ConcurrentHashMap<Pair<Long, Long>, RecipeNutrition>()
+
+    /**
+     * The recipe's nutrition per serving, with the snapshot's protein threshold, or null if the
+     * recipe is unknown. With [seasoningId], the rub or marinade's nutrition is added to it; an
+     * unknown seasoning is skipped, giving the recipe's own. Cached per snapshot.
+     */
+    fun nutritionOf(recipeId: Long, seasoningId: Long? = null): RecipeNutrition? {
+        val base = nutritionByRecipe[recipeId] ?: return null
+        val seasoning = seasoningId?.let { nutritionByRecipe[it] } ?: return base
+        return pairedNutrition.computeIfAbsent(recipeId to seasoningId) { base + seasoning }
+    }
 
     // ---- Inventory ----
 

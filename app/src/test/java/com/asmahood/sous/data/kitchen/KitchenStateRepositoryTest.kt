@@ -3,16 +3,23 @@ package com.asmahood.sous.data.kitchen
 import com.asmahood.sous.data.db.entity.CuisineEntity
 import com.asmahood.sous.data.db.entity.GroceryBuyOriginalEntity
 import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
+import com.asmahood.sous.data.db.mapper.toEntity
+import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.engine.grocery.BuyOriginal
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.model.IngredientNutrition
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.Nutrient
+import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.score.ScoreFactor
+import com.asmahood.sous.engine.snapshot.NutritionPreferences
 import java.time.Instant
 import java.util.Collections
 import kotlinx.coroutines.Dispatchers
@@ -250,6 +257,42 @@ class KitchenStateRepositoryTest {
         f.setSettings { it.copy(dinnerPortions = 1) }
         f.awaitState { it.portions == 1 && it.bucketOf(f.garlicChicken) == Bucket.READY }
         Unit
+    }
+
+    private fun KitchenState.proteinOf(recipeId: Long) = snapshot.nutritionOf(recipeId)?.perServing?.amount(Nutrient.PROTEIN)
+
+    @Test
+    fun `linking and unlinking an ingredient's nutrition recomputes the state`() = runBlocking {
+        val first = f.awaitState()
+        assertNull(first.proteinOf(f.garlicChicken))
+
+        // 500 g chicken at 25 g protein per 100 g, over 2 servings.
+        val chicken = IngredientNutrition(ingredientId = f.inventory.chicken, proteinG = 25.0, source = NutritionSource.SEED).toEntity()
+        f.db.ingredientNutritionDao().upsert(chicken)
+        val linked = f.awaitState { it.proteinOf(f.garlicChicken) != null }
+        assertEquals(62.5, linked.proteinOf(f.garlicChicken)!!, 1e-9)
+        assertEquals(listOf(chicken.toModel()), linked.snapshot.ingredientNutrition)
+        assertEquals(listOf(NutritionBadge.HIGH_PROTEIN), linked.snapshot.nutritionOf(f.garlicChicken)!!.badges)
+
+        f.db.ingredientNutritionDao().delete(chicken)
+        f.awaitState { it.proteinOf(f.garlicChicken) == null && it.snapshot.ingredientNutrition.isEmpty() }
+        Unit
+    }
+
+    @Test
+    fun `nutrition preference changes recompute the state`() = runBlocking {
+        f.db.ingredientNutritionDao().upsert(
+            IngredientNutrition(ingredientId = f.inventory.chicken, proteinG = 25.0, source = NutritionSource.SEED).toEntity(),
+        )
+        f.awaitState { it.proteinOf(f.garlicChicken) != null }
+
+        f.setSettings {
+            it.copy(favourNutrients = setOf(Nutrient.FIBRE), goEasyNutrients = setOf(Nutrient.SODIUM), proteinThresholdGrams = 70)
+        }
+
+        val state = f.awaitState { it.snapshot.settings.nutrition.proteinThresholdGrams == 70 }
+        assertEquals(NutritionPreferences(setOf(Nutrient.FIBRE), setOf(Nutrient.SODIUM), 70), state.snapshot.settings.nutrition)
+        assertEquals(emptyList<NutritionBadge>(), state.snapshot.nutritionOf(f.garlicChicken)!!.badges)
     }
 
     @Test

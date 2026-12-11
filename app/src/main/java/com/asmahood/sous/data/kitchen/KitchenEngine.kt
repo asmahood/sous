@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.scaling.RecipeScaler
 import com.asmahood.sous.engine.score.Scorer
 import com.asmahood.sous.engine.snapshot.KitchenSettings
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.engine.snapshot.NutritionPreferences
 import java.time.Instant
 import java.time.ZoneId
 
@@ -40,6 +41,7 @@ internal object KitchenEngine {
         substitutionParts = rows.substitutionParts.map { it.toModel() },
         mealSubstitutions = rows.mealSubstitutions.map { it.toModel() },
         slotPortionOverrides = rows.slotPortions.map { it.toModel() },
+        ingredientNutrition = rows.ingredientNutrition.map { it.toModel() },
     )
 
     /** The "buy the original instead" choices in [rows], for [run]. */
@@ -87,4 +89,10 @@ internal fun Settings.toKitchenSettings() = KitchenSettings(
     maxCookMinutesWeeknight = maxCookMinutesWeeknight,
     maxCookMinutesWeekend = maxCookMinutesWeekend,
     weekendDays = weekendDays,
+    nutrition = NutritionPreferences(
+        favour = favourNutrients,
+        goEasy = goEasyNutrients,
+        // Clamped so a bad stored or imported value can't make the kitchen state throw.
+        proteinThresholdGrams = proteinThresholdGrams.coerceAtLeast(1),
+    ),
 )
