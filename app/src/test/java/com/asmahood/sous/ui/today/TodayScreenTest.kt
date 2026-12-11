@@ -21,6 +21,7 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
@@ -152,6 +153,24 @@ class TodayScreenTest {
         composeRule.onNodeWithText("Omelette").performClick()
         assertEquals(listOf(1L to slot), openedSuggestions)
         assertEquals(emptyList<Long>(), opened)
+    }
+
+    @Test
+    fun `a card shows its nutrition badges beside its reasons`() {
+        val badged = card(1, "Bean chili", Bucket.READY).copy(
+            reasons = listOf(ReasonUi.HighIn(NutritionBadge.HIGH_FIBRE), ReasonUi.RatedUp),
+            badges = listOf(NutritionBadge.HIGH_IRON, NutritionBadge.CAUTION_SODIUM),
+        )
+        val plain = card(2, "Omelette", Bucket.READY).copy(badges = listOf(NutritionBadge.HIGH_PROTEIN))
+        show(loaded(TodaySection(Bucket.READY, listOf(badged, plain), 2, expanded = false), *emptySections.drop(1).toTypedArray()))
+
+        listOf(
+            R.string.nutrition_badge_high_iron,
+            R.string.nutrition_badge_caution_sodium,
+            R.string.nutrition_badge_high_protein,
+            R.string.reason_high_in_fibre,
+            R.string.reason_rated_up,
+        ).forEach { composeRule.onNodeWithText(context.getString(it), useUnmergedTree = true).assertIsDisplayed() }
     }
 
     @Test

@@ -12,6 +12,7 @@ import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.score.Reason
 import com.asmahood.sous.engine.score.Reasons
 import com.asmahood.sous.engine.score.ScoredRecipe
@@ -24,6 +25,7 @@ import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.mealName
 import com.asmahood.sous.ui.recipes.inSentence
 import com.asmahood.sous.ui.suggest.ReasonUi
+import com.asmahood.sous.ui.suggest.cardBadges
 import com.asmahood.sous.ui.suggest.toReasonUi
 import java.time.LocalDate
 
@@ -94,6 +96,11 @@ data class RecipeCard(
      * the card's [caveats] already say them, with what to thaw and the hours.
      */
     val reasons: List<ReasonUi> = emptyList(),
+    /**
+     * Up to two of the recipe's own nutrition badges (no rub or marinade), High in first (#66 AC6),
+     * leaving out any [reasons] already show.
+     */
+    val badges: List<NutritionBadge> = emptyList(),
 ) {
     /**
      * Whether a chip already shows the total time ("30 min", "1 h 15 min on a weeknight"), so the
@@ -144,6 +151,9 @@ private fun ScoredRecipe.toCard(kitchen: KitchenState): RecipeCard {
     } else {
         (recipe.prepMinutes ?: 0) + (recipe.cookMinutes ?: 0)
     }
+    val reasons = Reasons.of(this, kitchen.snapshot, kitchen.snapshot.today).top()
+        .filterNot { it is Reason.Drawback.ThawNeeded || it is Reason.Drawback.MarinadeWontFit }
+        .toReasonUi(kitchen, kitchen.snapshot.today)
     return RecipeCard(
         recipeId = recipe.id,
         name = recipe.name,
@@ -168,9 +178,8 @@ private fun ScoredRecipe.toCard(kitchen: KitchenState): RecipeCard {
             }
             .distinct(),
         seasoning = match.seasoning?.recipe?.name,
-        reasons = Reasons.of(this, kitchen.snapshot, kitchen.snapshot.today).top()
-            .filterNot { it is Reason.Drawback.ThawNeeded || it is Reason.Drawback.MarinadeWontFit }
-            .toReasonUi(kitchen, kitchen.snapshot.today),
+        reasons = reasons,
+        badges = cardBadges(kitchen.snapshot.nutritionOf(recipe.id)?.badges.orEmpty(), reasons),
     )
 }
 

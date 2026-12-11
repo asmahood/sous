@@ -237,7 +237,11 @@ private fun ColumnScope.EmptyDetail(detail: SlotDetailUi.Empty, actions: SlotDet
         detail.suggestions.forEach { suggestion ->
             ListItem(
                 headlineContent = { Text(suggestion.name) },
-                supportingContent = if (suggestion.reasons.isEmpty()) null else { { ReasonChips(suggestion.reasons, Modifier.padding(top = 4.dp)) } },
+                supportingContent = if (suggestion.reasons.isEmpty() && suggestion.badges.isEmpty()) {
+                    null
+                } else {
+                    { ReasonChips(suggestion.reasons, Modifier.padding(top = 4.dp), badges = suggestion.badges) }
+                },
                 trailingContent = { RecipeBucketBadge(suggestion.bucket) },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.clickable { actions.onSuggest(detail.ref, suggestion.recipeId) }.padding(horizontal = 8.dp),

@@ -63,6 +63,7 @@ import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.ui.components.RecipeThumbnail
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.kitchen.toUndoable
@@ -535,7 +536,7 @@ private fun RecipeCardItem(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = if (card.reasons.isEmpty()) 12.dp else 8.dp),
+            modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = if (card.reasons.isEmpty() && card.badges.isEmpty()) 12.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RecipeThumbnail(card.photoPath)
@@ -591,9 +592,9 @@ private fun RecipeCardItem(
                 )
             }
         }
-        // Why it's suggested (#32 AC1-AC2), across the card's width so a few chips fit on a line or
-        // two beside nothing; they wrap rather than cut their text.
-        ReasonChips(card.reasons, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+        // Its nutrition badges (#66 AC6), then why it's suggested (#32 AC1-AC2), across the card's
+        // width so a few chips fit on a line or two beside nothing; they wrap rather than cut their text.
+        ReasonChips(card.reasons, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), badges = card.badges)
     }
 }
 
@@ -726,9 +727,10 @@ private fun previewCard(
     caveats: List<CardCaveat> = emptyList(),
     substitutes: List<CardSubstitute> = emptyList(),
     reasons: List<ReasonUi> = emptyList(),
+    badges: List<NutritionBadge> = emptyList(),
 ) = RecipeCard(
     id, name, photoPath = null, totalMinutes = minutes, bucket = bucket, missing = missing, caveats = caveats,
-    substitutes = substitutes, reasons = reasons,
+    substitutes = substitutes, reasons = reasons, badges = badges,
 )
 
 private val previewState = TodayUiState.Loaded(
@@ -742,6 +744,7 @@ private val previewState = TodayUiState.Loaded(
                     1, "Garlic chicken thighs", Bucket.READY, 45,
                     caveats = listOf(CardCaveat.Thaw(listOf("chicken thighs"))),
                     reasons = listOf(ReasonUi.UsesSoon("chicken thighs", null), ReasonUi.NotMadeIn(3), ReasonUi.CoversDays(6, 3)),
+                    badges = listOf(NutritionBadge.HIGH_PROTEIN, NutritionBadge.CAUTION_SODIUM),
                 ),
                 previewCard(
                     2, "Teriyaki salmon", Bucket.READY, 30,
@@ -756,7 +759,11 @@ private val previewState = TodayUiState.Loaded(
             Bucket.ALMOST,
             listOf(
                 previewCard(3, "Lemon risotto with a long name that wraps onto a second line", Bucket.ALMOST, 35, listOf("lemon", "parsley")),
-                previewCard(4, "Bean chili", Bucket.ALMOST, 75, listOf("kidney beans"), reasons = listOf(ReasonUi.RatedUp, ReasonUi.MadeRecently(4))),
+                previewCard(
+                    4, "Bean chili", Bucket.ALMOST, 75, listOf("kidney beans"),
+                    reasons = listOf(ReasonUi.HighIn(NutritionBadge.HIGH_FIBRE), ReasonUi.RatedUp, ReasonUi.MadeRecently(4)),
+                    badges = listOf(NutritionBadge.HIGH_IRON),
+                ),
                 previewCard(5, "Pad thai", Bucket.ALMOST, null, listOf("rice noodles", "bean sprouts", "lime")),
             ),
             total = 5,
