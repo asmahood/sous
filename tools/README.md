@@ -19,7 +19,7 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements-dev.txt
 .venv/bin/pytest tools/
 ```
 
-The tests build the seed from `seed/` and check the result: required fields, shelf-life rules, Health Canada overrides, alias and seed_key uniqueness, unit factors, CNF links and nutrients, substitutions and their units, search, reproducibility, and that the committed database is up to date. `test_room_schema.py` compares `seed_schema.sql` with Room's exported schema under `app/schemas/` and fails on any drift in the catalog tables.
+The tests build the seed from `seed/` and check the result: required fields, shelf-life rules, Health Canada overrides, alias and seed_key uniqueness, unit factors and plausible densities, CNF links and nutrients, a way to grams for every linked ingredient, substitutions and their units, search, reproducibility, and that the committed database is up to date. `test_room_schema.py` compares `seed_schema.sql` with Room's exported schema under `app/schemas/` and fails on any drift in the catalog tables.
 
 ## How the database is built
 

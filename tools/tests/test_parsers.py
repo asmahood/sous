@@ -37,12 +37,12 @@ def test_parse_duration_rejects_bad_text(text):
         bs.parse_duration(text, "here")
 
 
-@pytest.mark.parametrize("text, value", [("250", 250.0), ("0.53", 0.53), ("1/10", 0.1)])
+@pytest.mark.parametrize("text, value", [("250", 250.0), ("0.53", 0.53), ("1/10", 0.1), ("1/10.5", 1 / 10.5), (" 2/0.5 ", 4.0)])
 def test_parse_positive_number(text, value):
     assert bs.parse_positive_number(text, "here") == pytest.approx(value)
 
 
-@pytest.mark.parametrize("text", ["0", "-1", "abc", "1/0", ""])
+@pytest.mark.parametrize("text", ["0", "-1", "abc", "1/0", "", "1/", "1/2/3", "/2"])
 def test_parse_positive_number_rejects(text):
     with pytest.raises(SeedError):
         bs.parse_positive_number(text, "here")
