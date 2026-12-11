@@ -18,6 +18,7 @@ import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -142,6 +143,26 @@ class RecipesScreenTest {
         composeRule.onNodeWithText(text(R.string.rating_up), useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText(text(R.string.rating_meh), useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithText(text(R.string.rating_down), useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `each card shows its nutrition badges`() {
+        show(
+            library(
+                listOf(
+                    RecipeRow(2, "Baked beans", RecipeType.SIDE, badges = listOf(NutritionBadge.HIGH_FIBRE, NutritionBadge.CAUTION_SODIUM)),
+                    RecipeRow(1, "Garlic chicken", RecipeType.MAIN, badges = listOf(NutritionBadge.HIGH_PROTEIN)),
+                    RecipeRow(3, "Smoky rub", RecipeType.SPICE_RUB),
+                ),
+            ),
+        )
+
+        listOf(
+            R.string.nutrition_badge_high_fibre,
+            R.string.nutrition_badge_caution_sodium,
+            R.string.nutrition_badge_high_protein,
+        ).forEach { composeRule.onNodeWithText(text(it), useUnmergedTree = true).assertIsDisplayed() }
+        composeRule.onNodeWithText(text(R.string.nutrition_badge_high_iron), useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
