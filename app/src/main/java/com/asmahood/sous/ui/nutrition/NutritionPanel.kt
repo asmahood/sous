@@ -146,12 +146,13 @@ fun NutritionPanel(view: NutritionView, modifier: Modifier = Modifier) {
 @Composable
 private fun NutrientRowItem(row: NutrientRow) {
     val sub = row.nutrient in SUB_ROWS
-    Row(modifier = Modifier.padding(start = if (sub) 16.dp else 0.dp, top = 6.dp, bottom = 6.dp)) {
+    // Only the label is indented, so the amount and % DV columns line up on every row.
+    Row(modifier = Modifier.padding(vertical = 6.dp)) {
         Text(
             text = nutrientLabel(row.nutrient),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (sub) FontWeight.Normal else FontWeight.Medium,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).padding(start = if (sub) 16.dp else 0.dp),
         )
         Text(
             text = row.amount?.let { amountText(row.nutrient, it) } ?: stringResource(R.string.nutrition_not_reported),
