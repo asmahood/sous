@@ -107,7 +107,7 @@ class MarkCookedScreenTest {
     fun `the note for next time says which recipe it's saved to, and passes on what's typed`() {
         show(state.copy(noteRecipe = "Stew"))
 
-        scrollTo(context.getString(R.string.cook_note_supporting, "Stew"))
+        scrollTo("Saved to the cook notes for Stew")
         composeRule.onNodeWithText(context.getString(R.string.cook_note_label)).assertIsDisplayed()
         composeRule.onNodeWithTag(COOK_NOTE_TAG).performTextInput("Less salt")
 

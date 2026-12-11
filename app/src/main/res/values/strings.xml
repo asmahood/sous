@@ -1077,7 +1077,7 @@
     <string name="cook_undo_msg_note_failed">Marked %s cooked · Couldn’t save your note</string>
     <string name="cook_note_label">Note for next time (optional)</string>
     <!-- %s is the recipe the note is filed under. -->
-    <string name="cook_note_supporting">Saved to %s’s cook notes</string>
+    <string name="cook_note_supporting">Saved to the cook notes for %s</string>
     <string name="cook_undo_msg_superseded">Can’t undo: the kitchen or the meal has changed since</string>
     <string name="meal_type_lunch_lower">lunch</string>
     <string name="meal_type_dinner_lower">dinner</string>

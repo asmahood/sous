@@ -607,8 +607,7 @@ private fun noteDateText(note: NoteView, format: DateTimeFormatter): String {
  */
 private fun LazyListScope.cookNotes(notes: List<NoteView>, onAdd: () -> Unit, onEdit: (Long) -> Unit) {
     item(key = "cookNotes") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SectionTitle(stringResource(R.string.recipe_detail_notes)) }
+        SectionTitle(stringResource(R.string.recipe_detail_notes)) {
             TextButton(onClick = onAdd) {
                 Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
                 Text(stringResource(R.string.note_add), modifier = Modifier.padding(start = 8.dp))
@@ -1102,10 +1101,18 @@ private val Rating.label: Int
     }
 
 @Composable
-private fun SectionTitle(text: String) {
+private fun SectionTitle(text: String, trailing: (@Composable () -> Unit)? = null) {
     Column {
-        Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        HorizontalDivider(Modifier.padding(top = 8.dp))
+        if (trailing == null) {
+            Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        } else {
+            // The action sits on the title's row, above the full-width divider.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
+                trailing()
+            }
+        }
+        HorizontalDivider(Modifier.padding(top = if (trailing == null) 8.dp else 0.dp))
     }
 }
 
