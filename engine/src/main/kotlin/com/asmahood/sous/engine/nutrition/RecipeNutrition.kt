@@ -22,11 +22,13 @@ data class UncountedLine(val line: RecipeLine, val reason: UncountedReason)
  * A recipe's nutrition per serving (of the recipe's own servings, never the
  * chosen portions); see [RecipeNutritionCalculator].
  *
- * [perServing] holds all 12 nutrients, summed over the counted lines only. A
- * nutrient's value is complete only when no line is [uncounted] and every
- * counted line's food reports it. A nutrient that no counted line reports has
- * amount 0 and is incomplete: show it as not reported, not as "0 g". A real 0
- * (every line counted and reporting 0) is complete.
+ * [perServing] sums each nutrient over the counted lines only:
+ * - A nutrient no counted line reports is absent: show it as not reported.
+ * - A present nutrient is complete only when no line is [uncounted] and every
+ *   counted line's food reports it. Present but incomplete: show the amount
+ *   with the Incomplete note, since the real value may be higher.
+ *
+ * A 0 that is present is a real 0 (a vegan recipe's cholesterol).
  *
  * @property uncounted Non-optional lines not counted, in line order. Any makes the result Incomplete.
  * @property optional Optional lines, in line order: "Optional, not included". They don't make it Incomplete.
@@ -55,18 +57,22 @@ data class RecipeNutrition(
 
     /**
      * This recipe with a paired rub or marinade: its per-serving values added
-     * nutrient by nutrient (complete only if both are), its uncounted and
+     * nutrient by nutrient (present if either side has it; complete only if
+     * both sides have it complete and neither has uncounted lines), its uncounted and
      * optional lines after these, and its salt to taste. Keeps this recipe's
      * [isMain] and [proteinThresholdGrams].
      */
     operator fun plus(seasoning: RecipeNutrition): RecipeNutrition = copy(
         perServing = NutritionFacts(
-            Nutrient.entries.associateWith { nutrient ->
-                NutrientValue(
-                    amount = (perServing.amount(nutrient) ?: 0.0) + (seasoning.perServing.amount(nutrient) ?: 0.0),
-                    complete = perServing.isComplete(nutrient) && seasoning.perServing.isComplete(nutrient),
-                )
-            },
+            Nutrient.entries
+                .filter { it in perServing.values || it in seasoning.perServing.values }
+                .associateWith { nutrient ->
+                    NutrientValue(
+                        amount = (perServing.amount(nutrient) ?: 0.0) + (seasoning.perServing.amount(nutrient) ?: 0.0),
+                        complete = !isIncomplete && !seasoning.isIncomplete &&
+                            perServing.isComplete(nutrient) && seasoning.perServing.isComplete(nutrient),
+                    )
+                },
         ),
         uncounted = uncounted + seasoning.uncounted,
         optional = optional + seasoning.optional,

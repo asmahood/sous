@@ -43,7 +43,7 @@ object RecipeNutritionCalculator {
         require(lines.all { it.line.recipeId == recipe.id }) { "lines must belong to recipe ${recipe.id}" }
         require(proteinThresholdGrams >= 1) { "proteinThresholdGrams must be at least 1, was $proteinThresholdGrams" }
 
-        val totals = Nutrient.entries.associateWith { 0.0 }.toMutableMap()
+        val totals = mutableMapOf<Nutrient, Double>()
         val unreported = mutableSetOf<Nutrient>()
         val uncounted = mutableListOf<UncountedLine>()
         val optional = mutableListOf<RecipeLine>()
@@ -64,16 +64,16 @@ object RecipeNutritionCalculator {
                     if (per100g == null) {
                         unreported += nutrient
                     } else {
-                        totals[nutrient] = totals.getValue(nutrient) + grams * per100g / 100
+                        totals[nutrient] = (totals[nutrient] ?: 0.0) + grams * per100g / 100
                     }
                 }
             }
         }
 
         val perServing = NutritionFacts(
-            totals.mapValues { (nutrient, total) ->
+            Nutrient.entries.filter { it in totals }.associateWith { nutrient ->
                 NutrientValue(
-                    amount = total / recipe.servings,
+                    amount = totals.getValue(nutrient) / recipe.servings,
                     complete = uncounted.isEmpty() && nutrient !in unreported,
                 )
             },

@@ -284,26 +284,35 @@ class RecipeNutritionCalculatorTest {
     }
 
     @Test
-    fun `a nutrient no counted line reports is 0 and incomplete, unlike a real 0`() {
+    fun `a nutrient no counted line reports is absent`() {
         val sauce = ingredient("Sauce", per100g = facts(calories = 100.0).copy(ironMg = null))
 
         val result = calculate(recipe(servings = 1), line(sauce, 100.0, "g"))
 
-        result.amount(Nutrient.IRON) shouldBe 0.0
-        result.perServing.isComplete(Nutrient.IRON).shouldBeFalse()
+        (Nutrient.IRON in result.perServing.values).shouldBeFalse()
+        result.perServing.amount(Nutrient.IRON) shouldBe null
         result.amount(Nutrient.FIBRE) shouldBe 0.0
         result.perServing.isComplete(Nutrient.FIBRE).shouldBeTrue()
     }
 
     @Test
-    fun `a recipe with no lines is 0 and complete`() {
-        val result = calculate(recipe())
+    fun `a reported 0 stays a real 0 when lines aren't counted`() {
+        val lentils = ingredient("Lentils", per100g = facts(calories = 350.0)) // 0 mg cholesterol
+        val salt = ingredient("Salt", seedKey = "salt")
 
-        Nutrient.entries.forEach {
-            result.amount(it) shouldBe 0.0
-            result.perServing.isComplete(it).shouldBeTrue()
-        }
-        result.badges.shouldBeEmpty()
+        val result = calculate(recipe(servings = 1), line(lentils, 100.0, "g"), line(salt))
+
+        result.isIncomplete.shouldBeTrue()
+        result.amount(Nutrient.CHOLESTEROL) shouldBe 0.0
+        result.perServing.isComplete(Nutrient.CHOLESTEROL).shouldBeFalse()
+    }
+
+    @Test
+    fun `nothing counted reports nothing`() {
+        calculate(recipe()).perServing.values.keys.shouldBeEmpty()
+        calculate(recipe()).badges.shouldBeEmpty()
+        val mystery = ingredient("Mystery spice")
+        calculate(recipe(), line(mystery, 1.0, "g")).perServing.values.keys.shouldBeEmpty()
     }
 
     @Test
