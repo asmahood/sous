@@ -269,8 +269,9 @@ interface CatalogRepository {
      *   catalog doesn't tell them apart) are kept, except a unit with the same name as a seeded
      *   one, which the seed's replaces. When the reset changes the base unit, the user's units are
      *   dropped too: their factors are in the old base unit.
-     * - Nutrition the user entered or linked ([com.asmahood.sous.engine.model.NutritionSource.USER])
-     *   is kept, as the seed merge does; otherwise the seed's nutrition is restored.
+     * - The seed's nutrition is restored: a CNF link or values the user set
+     *   ([com.asmahood.sous.engine.model.NutritionSource.USER]) are replaced by the seeded link, or
+     *   removed if the seed has none.
      * - When the reset changes the tracking mode, or an exact-tracked base unit, while the
      *   ingredient is in stock, [stock] must give every batch its new count, as for
      *   [updateIngredient]. Without them the result is [ResetIngredientResult.NeedsStock].

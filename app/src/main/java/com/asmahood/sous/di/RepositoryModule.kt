@@ -15,6 +15,8 @@ import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.kitchen.OfflineKitchenStateRepository
 import com.asmahood.sous.data.note.CookNoteRepository
 import com.asmahood.sous.data.note.OfflineCookNoteRepository
+import com.asmahood.sous.data.nutrition.NutritionRepository
+import com.asmahood.sous.data.nutrition.OfflineNutritionRepository
 import com.asmahood.sous.data.inventory.OfflineInventoryRepository
 import com.asmahood.sous.data.plan.DayRollover
 import com.asmahood.sous.data.plan.OfflineDayRollover
@@ -99,4 +101,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindSubstitutionRepository(impl: OfflineSubstitutionRepository): SubstitutionRepository
+
+    @Binds
+    abstract fun bindNutritionRepository(impl: OfflineNutritionRepository): NutritionRepository
 }

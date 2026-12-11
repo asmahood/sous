@@ -249,14 +249,33 @@ class IngredientResetTest {
     }
 
     @Test
-    fun `nutrition the user entered is kept`() = runTest {
+    fun `nutrition the user entered or linked is replaced by the seed's`() = runTest {
         val id = editGreenOnion()
-        val own = nutrition(id)!!.copy(caloriesKcal = 40.0, source = NutritionSource.USER)
-        db.ingredientNutritionDao().upsert(own)
+        val seeded = nutrition(id)
+        db.ingredientNutritionDao().upsert(
+            seeded!!.copy(cnfFoodCode = 42, cnfFoodName = "Leek, raw", caloriesKcal = 40.0, source = NutritionSource.USER),
+        )
 
         repository.resetIngredient(id)
 
-        assertEquals(own, nutrition(id))
+        assertEquals(seeded, nutrition(id))
+        assertEquals(NutritionSource.SEED, nutrition(id)!!.source)
+    }
+
+    @Test
+    fun `nutrition the user added is removed when the seed has none`() = runTest {
+        val id = idOf("cilantro")
+        db.ingredientDao().markUserModified(id)
+        db.ingredientNutritionDao().upsert(IngredientNutritionEntity(
+            ingredientId = id, cnfFoodCode = 42, cnfFoodName = "Coriander, raw", servingGrams = 5.0,
+            caloriesKcal = 23.0, fatG = null, satTransFatG = null, cholesterolMg = null, sodiumMg = null,
+            carbohydrateG = null, fibreG = null, sugarsG = null, proteinG = null, potassiumMg = null,
+            calciumMg = null, ironMg = null, source = NutritionSource.USER,
+        ))
+
+        assertEquals(ResetIngredientResult.Reset, repository.resetIngredient(id))
+
+        assertNull(nutrition(id))
     }
 
     @Test
