@@ -300,6 +300,68 @@ def test_nutrition_golden_values(db):
     assert row["serving_grams"] == 30
 
 
+GRAM_UNITS = {"mg": 0.001, "g": 1.0, "kg": 1000.0, "oz": 28.349523125, "lb": 453.59237}
+
+
+def seeded_units(db):
+    units: dict[str, dict[str, float]] = {}
+    for key, unit, factor in db.execute(
+        "SELECT i.seed_key, u.unit, u.factor FROM ingredient_unit u JOIN ingredient i ON i.id = u.ingredient_id"
+    ):
+        units.setdefault(key, {})[unit] = factor
+    return units
+
+
+def test_every_linked_ingredient_has_a_gram_path(db):
+    units = seeded_units(db)
+    rows = db.execute(
+        "SELECT i.seed_key, i.base_unit FROM ingredient_nutrition n JOIN ingredient i ON i.id = n.ingredient_id"
+    ).fetchall()
+    assert rows
+    missing = [key for key, base in rows if base != "GRAM" and not GRAM_UNITS.keys() & units.get(key, {}).keys()]
+    assert missing == []
+
+
+def test_implied_densities_are_plausible(db):
+    # Grams per millilitre wherever an ingredient converts both ways; an
+    # inverted factor (g per ml where ml per g is meant) lands far outside.
+    units = seeded_units(db)
+    densities = {}
+    for key, base in db.execute("SELECT seed_key, base_unit FROM ingredient"):
+        own = units.get(key, {})
+        if base == "GRAM" and "ml" in own:
+            densities[key] = own["ml"]
+        elif base == "MILLILITRE" and "g" in own:
+            densities[key] = 1 / own["g"]
+        elif base == "EACH" and "ml" in own and "g" in own:
+            densities[key] = own["ml"] / own["g"]
+    assert len(densities) > 100
+    implausible = {k: round(d, 3) for k, d in densities.items() if not 0.1 <= d <= 1.5}
+    assert implausible == {}
+
+
+@pytest.mark.parametrize("key, amount, unit, grams", [
+    ("soy-sauce", 250, "ml", 269.4),  # CNF 250ml measure
+    ("canned-tomatoes", 1, "can", 807.4),  # 796 ml can at CNF's 250ml density
+    ("chicken-bouillon", 1, "cube", 10.5),
+    ("cooking-spray", 250, "ml", 230.4),  # canola oil's density
+    ("canned-chickpeas", 1, "can", 253),  # CNF "1 can" of drained chickpeas
+    ("canned-chickpeas", 250, "ml", 164),  # CNF 250ml of drained chickpeas
+    ("canned-kidney-beans", 1, "can", 266),  # CNF "1 can, drained"
+    ("canned-kidney-beans", 250, "ml", 166.9),
+])
+def test_gram_conversion_golden_values(db, key, amount, unit, grams):
+    base, each = db.execute("SELECT base_unit, each_unit_name FROM ingredient WHERE seed_key = ?", (key,)).fetchone()
+    own = seeded_units(db)[key]
+    if unit == each:
+        in_base = amount
+    elif unit == {"GRAM": "g", "MILLILITRE": "ml"}.get(base):
+        in_base = amount
+    else:
+        in_base = amount * own[unit]
+    assert in_base / own["g"] == pytest.approx(grams, abs=0.1)
+
+
 def test_every_linked_ingredient_has_a_serving(db):
     missing = db.execute(
         "SELECT i.seed_key FROM ingredient_nutrition n JOIN ingredient i ON i.id = n.ingredient_id "
@@ -481,6 +543,21 @@ def test_ingredient_missing_from_cnf_links_fails(tmp_path):
     append_line(seed / "ingredients.csv", "fiddleheads,Fiddleheads,Produce,,GRAM,,,,,287")
     with pytest.raises(SeedError, match="no row for fiddleheads"):
         bs.load_seed(seed)
+
+
+def test_linked_ingredient_without_gram_path_fails(tmp_path):
+    seed = copy_seed(tmp_path)
+    path = seed / "units.csv"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    path.write_text("".join(l for l in lines if not l.startswith(("soy-sauce,g,", "ketchup,g,"))), encoding="utf-8")
+    with pytest.raises(SeedError, match=re.escape("no gram conversion for ketchup, soy-sauce")):
+        bs.load_seed(seed)
+
+
+def test_unlinked_ingredient_needs_no_gram_path():
+    seed = bs.load_seed(SEED_DIR)
+    assert seed.cnf_links["vegetable-bouillon"].food_code is None
+    assert not bs.has_gram_path(seed.ingredients["vegetable-bouillon"], seed.units)
 
 
 def test_unknown_cnf_code_fails(tmp_path):

@@ -150,9 +150,12 @@ def parse_enum(text: str, allowed: tuple[str, ...], where: str) -> str:
 
 def parse_positive_number(text: str, where: str) -> float:
     try:
-        value = float(Fraction(text.strip()))
+        parts = text.strip().split("/")
+        if len(parts) > 2:
+            raise ValueError
+        value = float(Fraction(parts[0]) / Fraction(parts[1] if len(parts) == 2 else "1"))
     except (ValueError, ZeroDivisionError, OverflowError):
-        raise SeedError(f"{where}: can't read number {text!r} (use e.g. 250, 0.53 or 1/10)") from None
+        raise SeedError(f"{where}: can't read number {text!r} (use e.g. 250, 0.53, 1/10 or 1/10.5)") from None
     if not (math.isfinite(value) and value > 0):
         raise SeedError(f"{where}: {text!r} must be greater than 0")
     return value
@@ -931,6 +934,31 @@ class Seed:
     substitutions: dict[str, Substitution]
 
 
+def has_gram_path(ingredient: IngredientSource, units: dict[tuple[str, str], float]) -> bool:
+    """Whether an amount of `ingredient` converts to grams: a GRAM base, or an own g/kg/oz/lb unit."""
+    if ingredient.base_unit == "GRAM":
+        return True
+    return any(
+        key == ingredient.seed_key and GLOBAL_UNITS.get(unit, (None,))[0] == "GRAM"
+        for (key, unit) in units
+    )
+
+
+def check_gram_paths(
+    ingredients: dict[str, IngredientSource], units: dict[tuple[str, str], float], cnf_links: dict[str, CnfLink],
+) -> None:
+    """Every CNF-linked ingredient must convert to grams; nutrition is per 100 g and has no 1 g/ml fallback."""
+    missing = sorted(
+        key for key, link in cnf_links.items()
+        if link.food_code is not None and not has_gram_path(ingredients[key], units)
+    )
+    if missing:
+        raise SeedError(
+            f"units.csv: no gram conversion for {', '.join(missing)} "
+            "(linked to a CNF food, so it needs base unit GRAM or a g/kg/oz/lb row)"
+        )
+
+
 def load_seed(seed_dir: Path) -> Seed:
     categories = load_categories(seed_dir / "categories.csv")
     ingredients = load_ingredients(seed_dir / "ingredients.csv", categories)
@@ -947,6 +975,7 @@ def load_seed(seed_dir: Path) -> Seed:
         if link.food_code is not None and link.food_code not in cnf_foods:
             raise SeedError(f"cnf-links.csv: {key!r} links CNF food code {link.food_code}, which isn't in the CNF files")
     units = load_units(seed_dir / "units.csv", ingredients)
+    check_gram_paths(ingredients, units, cnf_links)
     return Seed(
         version=load_seed_version(seed_dir / "VERSION"),
         categories=categories,
