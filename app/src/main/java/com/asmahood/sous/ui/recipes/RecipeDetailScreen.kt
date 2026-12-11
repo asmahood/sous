@@ -89,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import coil3.compose.SubcomposeAsyncImage
 import com.asmahood.sous.R
+import com.asmahood.sous.ui.nutrition.NutritionPanel
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.MatchedDish
 import com.asmahood.sous.engine.model.Level
@@ -520,6 +521,14 @@ private fun RecipeDetailContent(
             item(key = "steps") { SectionTitle(stringResource(R.string.recipe_detail_steps)) }
             itemsIndexed(recipe.steps, key = { index, _ -> "step$index" }) { index, step -> Step(index + 1, step) }
         }
+        recipe.nutrition?.let { nutrition ->
+            item(key = "nutrition") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionTitle(stringResource(R.string.recipe_detail_nutrition))
+                    NutritionPanel(nutrition)
+                }
+            }
+        }
         // Keep [notesSectionIndex] in step with the items above.
         cookNotes(recipe.notes, onAdd = { onAdd(null) }, onEdit = { editingNote = it })
         cookHistory(
@@ -546,6 +555,7 @@ internal fun notesSectionIndex(recipe: RecipeDetailView, whyThis: Boolean = fals
         1 + baseLines, // the Ingredients title and the base's lines
         if (seasoningLines > 0 && recipe.seasoning?.name != null) 1 + seasoningLines else 0,
         if (recipe.steps.isNotEmpty()) 1 + recipe.steps.size else 0,
+        if (recipe.nutrition != null) 1 else 0,
     ).sum()
 }
 

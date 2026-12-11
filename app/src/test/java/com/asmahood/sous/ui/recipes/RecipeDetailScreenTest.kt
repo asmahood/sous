@@ -26,6 +26,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.engine.model.Nutrient
+import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.engine.nutrition.UncountedReason
+import com.asmahood.sous.ui.nutrition.NutrientRow
+import com.asmahood.sous.ui.nutrition.NutritionView
+import com.asmahood.sous.ui.nutrition.UncountedView
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.MatchedDish
 import com.asmahood.sous.engine.model.Level
@@ -816,5 +822,48 @@ class RecipeDetailScreenTest {
         }
         composeRule.onNodeWithText(string(R.string.recipe_action_cooked_it)).performClick()
         assertEquals(12L, cooked)
+    }
+
+    // ---- Nutrition ----
+
+    private val nutrition = NutritionView(
+        rows = Nutrient.entries.map { NutrientRow(it, if (it == Nutrient.CHOLESTEROL) null else 2.0, null) }
+            .map { if (it.nutrient == Nutrient.SODIUM) NutrientRow(Nutrient.SODIUM, 750.0, 33) else it },
+        badges = listOf(NutritionBadge.HIGH_FIBRE, NutritionBadge.CAUTION_SODIUM),
+        uncounted = listOf(UncountedView("Garlic", UncountedReason.NO_NUTRITION), UncountedView("Salt", UncountedReason.TO_TASTE)),
+        optional = listOf("Parsley"),
+        saltToTaste = true,
+        seasoningName = "Cajun rub",
+    )
+
+    @Test
+    fun `the Nutrition section shows badges, amounts with % DV, a dash for not reported, and the notes`() {
+        show(recipe.copy(nutrition = nutrition))
+
+        scrollTo(string(R.string.nutrition_salt_to_taste))
+        composeRule.onNodeWithText(string(R.string.recipe_detail_nutrition)).assertExists()
+        composeRule.onNodeWithText(string(R.string.nutrition_badge_high_fibre)).assertExists()
+        composeRule.onNodeWithText(string(R.string.nutrition_badge_caution_sodium)).assertExists()
+        composeRule.onNodeWithText(string(R.string.nutrition_per_serving_with, "Cajun rub")).assertExists()
+        composeRule.onNodeWithText("750 mg").assertExists()
+        composeRule.onNodeWithText(string(R.string.nutrition_percent_dv, 33)).assertExists()
+        composeRule.onNodeWithText(string(R.string.nutrition_not_reported)).assertExists()
+        composeRule.onNodeWithText("Incomplete — 2 ingredients not counted").assertExists()
+        composeRule.onNodeWithText("Garlic · no nutrition data").assertExists()
+        composeRule.onNodeWithText("Salt · to taste").assertExists()
+        composeRule.onNodeWithText(string(R.string.nutrition_optional_not_included, "Parsley")).assertExists()
+        composeRule.onNodeWithText(string(R.string.nutrition_salt_to_taste)).assertExists()
+    }
+
+    @Test
+    fun `with no nutrition data, one line and the lines not counted instead of rows`() {
+        show(recipe.copy(nutrition = nutrition.copy(rows = emptyList(), badges = emptyList(), optional = emptyList(), saltToTaste = false)))
+
+        scrollTo(string(R.string.nutrition_no_data))
+        composeRule.onNodeWithText(string(R.string.nutrition_no_data)).assertExists()
+        composeRule.onNodeWithText("2 ingredients not counted").assertExists()
+        composeRule.onNodeWithText("Garlic · no nutrition data").assertExists()
+        composeRule.onNodeWithText(string(R.string.nutrient_calories)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.nutrition_badge_high_fibre)).assertDoesNotExist()
     }
 }

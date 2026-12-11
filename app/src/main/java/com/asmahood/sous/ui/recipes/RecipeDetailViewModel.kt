@@ -30,6 +30,7 @@ import com.asmahood.sous.engine.pairing.SeasoningOption
 import com.asmahood.sous.engine.recipes.IngredientLineParser
 import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.ui.nutrition.toView
 import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.SubstituteOption
 import com.asmahood.sous.engine.snapshot.RecipeCook
@@ -644,6 +645,10 @@ class RecipeDetailViewModel @Inject constructor(
             seasoning = seasoningSlot(match),
             steps = extras.steps,
             today = at.today,
+            // From the same snapshot as the match, so it follows recipe and nutrition link edits (#66 AC7).
+            nutrition = match.seasoning?.recipe.let { seasoning ->
+                shown.snapshot.nutritionOf(recipe.id, seasoning?.id)?.toView(seasoning?.name)
+            },
         )
     }
 

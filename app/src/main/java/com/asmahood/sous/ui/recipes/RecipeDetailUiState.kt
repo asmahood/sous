@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.plan.MealAdded
 import com.asmahood.sous.ui.history.UsedSubstituteView
+import com.asmahood.sous.ui.nutrition.NutritionView
 import com.asmahood.sous.ui.suggest.ReasonUi
 import java.time.LocalDate
 
@@ -97,6 +98,11 @@ data class RecipeDetailView(
     val today: LocalDate,
     /** The seasoning slot of a rubbed or marinated recipe (#14 AC3); null otherwise. */
     val seasoning: SeasoningSlotView? = null,
+    /**
+     * Nutrition per serving of the recipe's own servings, whatever the portions (#66 AC5), with the
+     * chosen rub or marinade; null if the kitchen state doesn't know the recipe yet.
+     */
+    val nutrition: NutritionView? = null,
 )
 
 /**
