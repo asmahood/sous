@@ -37,6 +37,9 @@ interface NutritionRepository {
      */
     suspend fun searchCnf(query: String): List<CnfFood>
 
+    /** The CNF food with [foodCode] from the bundled list, or null if there is none. */
+    suspend fun cnfFood(foodCode: Int): CnfFood?
+
     /**
      * Links the ingredient with [ingredientId] to the CNF food with [foodCode]: its nutrition
      * becomes the food's values per 100 g with the food's typical serving, as the user's own

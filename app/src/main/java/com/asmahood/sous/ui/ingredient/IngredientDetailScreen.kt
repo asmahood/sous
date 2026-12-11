@@ -73,10 +73,12 @@ import com.asmahood.sous.R
 import com.asmahood.sous.data.catalog.IngredientUsage
 import com.asmahood.sous.data.catalog.RecipeRef
 import com.asmahood.sous.data.catalog.StockCount
+import com.asmahood.sous.data.seed.CnfFood
 import com.asmahood.sous.data.substitution.NamedAmount
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.catalog.SourceBadge
@@ -85,6 +87,10 @@ import com.asmahood.sous.ui.components.SourceBadgeLabel
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
 import com.asmahood.sous.ui.components.UndoableAction
 import com.asmahood.sous.ui.cook.sentenceName
+import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.ui.nutrition.NutrientRow
+import com.asmahood.sous.ui.nutrition.NutritionPanel
+import com.asmahood.sous.ui.nutrition.NutritionView
 import com.asmahood.sous.ui.theme.SousTheme
 import kotlinx.coroutines.launch
 
@@ -142,6 +148,13 @@ fun IngredientDetailScreen(
             onUndoDeleteSubstitution = viewModel::onUndoDeleteSubstitution,
             onUndoSubstitutionDismissed = viewModel::onUndoSubstitutionDismissed,
             onRestoreHiddenSubstitutions = viewModel::onRestoreHiddenSubstitutions,
+            onNutritionBasisChange = viewModel::onNutritionBasisChange,
+            onChangeLinkClick = viewModel::onChangeLinkClick,
+            onRemoveLink = viewModel::onRemoveLink,
+            onCnfQueryChange = viewModel::onCnfQueryChange,
+            onCnfPicked = viewModel::onCnfPicked,
+            onPickerDismissed = viewModel::onPickerDismissed,
+            onSaveGrams = viewModel::onSaveGrams,
         ),
         onBack = onBack,
         snackbarHostState = snackbarHostState,
@@ -180,6 +193,13 @@ internal data class DetailActions(
     val onUndoDeleteSubstitution: (token: Long) -> Unit = {},
     val onUndoSubstitutionDismissed: (token: Long) -> Unit = {},
     val onRestoreHiddenSubstitutions: () -> Unit = {},
+    val onNutritionBasisChange: (perServing: Boolean) -> Unit = {},
+    val onChangeLinkClick: () -> Unit = {},
+    val onRemoveLink: () -> Unit = {},
+    val onCnfQueryChange: (String) -> Unit = {},
+    val onCnfPicked: (CnfFood?) -> Unit = {},
+    val onPickerDismissed: () -> Unit = {},
+    val onSaveGrams: (String) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -272,6 +292,17 @@ internal fun IngredientDetailScreen(
         )
     }
     loaded?.dialog?.let { ViewModelDialog(it, loaded, actions) }
+    loaded?.nutrition?.let { nutrition ->
+        nutrition.picker?.let { picker ->
+            CnfFoodPicker(
+                picker = picker,
+                currentCode = nutrition.food?.code,
+                onQueryChange = actions.onCnfQueryChange,
+                onPick = actions.onCnfPicked,
+                onDismiss = actions.onPickerDismissed,
+            )
+        }
+    }
 
     val pendingUndo = loaded?.substitutions?.pendingUndo
     val undoMessage = stringResource(
@@ -376,6 +407,7 @@ private fun DetailContent(state: IngredientDetailUiState.Loaded, actions: Detail
         ShelfLifeSection(state, onEdit = { localDialog = LocalDialog.ShelfLife(it) })
         if (form.trackingMode == TrackingMode.EXACT) KeepStockedSection(state, actions)
         UnitsSection(state, actions, onAdd = { localDialog = LocalDialog.AddUnit })
+        state.nutrition?.let { NutritionSection(it, actions) }
         AliasesSection(state, actions)
         state.substitutions?.let { SubstitutionsSection(it, actions) }
     }
@@ -562,6 +594,101 @@ private fun UnitsSection(state: IngredientDetailUiState.Loaded, actions: DetailA
             Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.ingredient_add_unit))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NutritionSection(section: NutritionSection, actions: DetailActions) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.ingredient_nutrition))
+        val food = section.food
+        val view = section.view
+        if (food == null || view == null) {
+            Text(stringResource(R.string.ingredient_nutrition_none), style = MaterialTheme.typography.bodyMedium, color = muted)
+            OutlinedButton(onClick = actions.onChangeLinkClick, enabled = !section.isBusy) {
+                Text(stringResource(R.string.ingredient_nutrition_link))
+            }
+            return@Column
+        }
+        Text(
+            food.name?.let { stringResource(R.string.ingredient_nutrition_linked_to, it) }
+                ?: stringResource(R.string.ingredient_nutrition_own_values),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        section.gramPrompt?.let { GramPromptRow(it, enabled = !section.isBusy, onSave = actions.onSaveGrams) }
+        if (section.hasServing) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(true, false).forEachIndexed { index, perServing ->
+                    SegmentedButton(
+                        selected = section.perServing == perServing,
+                        onClick = { actions.onNutritionBasisChange(perServing) },
+                        shape = SegmentedButtonDefaults.itemShape(index, 2),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (perServing) R.string.ingredient_nutrition_toggle_serving else R.string.ingredient_nutrition_toggle_100g,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        NutritionPanel(view, heading = nutritionHeading(section))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = actions.onChangeLinkClick, enabled = !section.isBusy) {
+                Text(stringResource(R.string.ingredient_nutrition_change))
+            }
+            TextButton(onClick = actions.onRemoveLink, enabled = !section.isBusy) {
+                Text(stringResource(R.string.ingredient_nutrition_remove))
+            }
+        }
+    }
+}
+
+/** "Per serving (125 ml, 129 g)", "Per serving (78 g)", or "Per 100 g". */
+@Composable
+private fun nutritionHeading(section: NutritionSection): String {
+    val grams = section.servingGrams
+    return when {
+        !section.perServing || grams == null -> stringResource(R.string.ingredient_nutrition_per_100g)
+        section.servingMeasure != null ->
+            stringResource(R.string.ingredient_nutrition_per_serving_measure, section.servingMeasure, formatAmount(grams))
+        else -> stringResource(R.string.ingredient_nutrition_per_serving_grams, formatAmount(grams))
+    }
+}
+
+/** "Recipes can't count this yet" with "1 egg = ___ g" and Save. */
+@Composable
+private fun GramPromptRow(prompt: GramPrompt, enabled: Boolean, onSave: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val valid = parseAmount(text)?.let { it > 0 } == true
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.ingredient_gram_prompt_why), style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(R.string.ingredient_gram_prompt_one, unitLabel(prompt.baseUnit, prompt.eachUnitName)),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    suffix = { Text(stringResource(R.string.catalog_unit_gram)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        onSave(text)
+                        text = ""
+                    },
+                    enabled = enabled && valid,
+                ) { Text(stringResource(R.string.action_save)) }
+            }
         }
     }
 }
@@ -1030,6 +1157,8 @@ private fun DetailMessage.textRes(): Int = when (this) {
     is DetailMessage.SubstitutionsRestored -> R.plurals.ingredient_msg_substitutions_restored
     DetailMessage.SubstitutionUndoFailed -> R.string.ingredient_msg_substitution_undo_failed
     DetailMessage.SubstitutionChangeFailed -> R.string.ingredient_msg_substitution_change_failed
+    DetailMessage.NutritionChangeFailed -> R.string.ingredient_msg_nutrition_change_failed
+    DetailMessage.GramsSaved -> R.string.ingredient_msg_grams_saved
 }
 
 // ---- Previews ----------------------------------------------------------------------------
@@ -1217,5 +1346,35 @@ private fun IngredientDetailCountedUnitsPreview() {
             actions = DetailActions(),
             onBack = {},
         )
+    }
+}
+
+private val previewNutrition = NutritionSection(
+    food = LinkedFood(129, "Egg, chicken, whole, raw"),
+    perServing = true,
+    servingGrams = 50.0,
+    servingMeasure = null,
+    view = NutritionView(
+        rows = Nutrient.entries.map { NutrientRow(it, if (it == Nutrient.SUGARS) null else 4.2, 6) },
+        badges = listOf(NutritionBadge.HIGH_PROTEIN),
+        uncounted = emptyList(),
+        optional = emptyList(),
+        saltToTaste = false,
+    ),
+)
+
+@PreviewLightDark
+@Composable
+private fun IngredientDetailNutritionPreview() {
+    SousTheme {
+        Surface {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                NutritionSection(previewNutrition.copy(gramPrompt = GramPrompt(BaseUnit.EACH, "egg")), DetailActions())
+                NutritionSection(
+                    previewNutrition.copy(food = null, perServing = false, servingGrams = null, view = null),
+                    DetailActions(),
+                )
+            }
+        }
     }
 }

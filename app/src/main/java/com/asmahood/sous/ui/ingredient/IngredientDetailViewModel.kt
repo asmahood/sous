@@ -9,29 +9,44 @@ import androidx.navigation.toRoute
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.catalog.DeleteIngredientResult
 import com.asmahood.sous.data.catalog.IngredientDetail
+import com.asmahood.sous.data.catalog.LearnUnitResult
 import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
+import com.asmahood.sous.data.nutrition.LinkNutritionResult
+import com.asmahood.sous.data.nutrition.NutritionRepository
+import com.asmahood.sous.data.seed.CnfFood
+import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.data.substitution.DeleteSubstitutionResult
 import com.asmahood.sous.data.substitution.IngredientSubstitution
 import com.asmahood.sous.data.substitution.IngredientSubstitutions
 import com.asmahood.sous.data.substitution.SubstitutionRepository
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.IngredientNutrition
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.nutrition.IngredientFacts
+import com.asmahood.sous.engine.units.ConversionResult
+import com.asmahood.sous.engine.units.UnitConverter
+import com.asmahood.sous.engine.units.UnitNames
 import com.asmahood.sous.ui.catalog.SourceBadge
+import com.asmahood.sous.ui.nutrition.NutritionView
+import com.asmahood.sous.ui.nutrition.toRows
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlin.math.abs
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -45,13 +60,15 @@ import com.asmahood.sous.ui.navigation.IngredientDetail as IngredientDetailRoute
  * only by [onSave]; later changes to the stored ingredient don't overwrite them.
  *
  * Its substitutions are listed too; deleting (with undo) and restoring them saves at once,
- * apart from the form.
+ * apart from the form. So do changes to its nutrition link and the weight of one unit.
  */
 @HiltViewModel
 class IngredientDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: CatalogRepository,
     private val substitutionRepository: SubstitutionRepository,
+    private val nutritionRepository: NutritionRepository,
+    settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     private val ingredientId = savedStateHandle.toRoute<IngredientDetailRoute>().ingredientId
@@ -108,6 +125,38 @@ class IngredientDetailViewModel @Inject constructor(
             }
         }
 
+    /** The stored nutrition and the CNF food it's linked to (for its serving measure); null until loaded. */
+    private data class StoredNutrition(val nutrition: IngredientNutrition?, val food: CnfFood?)
+
+    private val storedNutrition = MutableStateFlow<StoredNutrition?>(null)
+
+    /** What the Nutrition section is doing: the basis shown, a change running, the picker open. */
+    private data class NutritionActivity(
+        val perServing: Boolean = true,
+        val busy: Boolean = false,
+        val pickerOpen: Boolean = false,
+    )
+
+    private val nutritionActivity = MutableStateFlow(NutritionActivity())
+
+    private val cnfSearch = CnfSearch(nutritionRepository, viewModelScope)
+
+    private val proteinThreshold = settingsRepository.settings
+        .map { it.proteinThresholdGrams.coerceAtLeast(1) }
+        .distinctUntilChanged()
+
+    private val nutritionSection: Flow<NutritionSection?> = combine(
+        storedNutrition,
+        stored,
+        proteinThreshold,
+        nutritionActivity,
+        cnfSearch.state,
+    ) { nutrition, stored, threshold, activity, search ->
+        val detail = (stored as? Stored.Found)?.detail
+        if (nutrition == null || detail == null) return@combine null
+        nutritionSection(nutrition, detail, threshold, activity, search)
+    }
+
     init {
         viewModelScope.launch {
             repository.observeIngredient(ingredientId).collect { detail ->
@@ -122,6 +171,19 @@ class IngredientDetailViewModel @Inject constructor(
         viewModelScope.launch {
             substitutionRepository.observeFor(ingredientId).collect { substitutions.value = it }
         }
+        viewModelScope.launch {
+            nutritionRepository.observeFor(ingredientId).collectLatest { nutrition ->
+                val food = nutrition?.cnfFoodCode?.let { code -> cnfFoodOrNull(code) }
+                storedNutrition.value = StoredNutrition(nutrition, food)
+            }
+        }
+    }
+
+    /** The CNF food with [code], or null if the bundled list can't be read: the measure is only a label. */
+    private suspend fun cnfFoodOrNull(code: Int): CnfFood? = try {
+        nutritionRepository.cnfFood(code)
+    } catch (e: SQLiteException) {
+        null
     }
 
     private val categories = repository.observeCatalog().map { groups ->
@@ -133,14 +195,15 @@ class IngredientDetailViewModel @Inject constructor(
         editor,
         stock,
         categories,
-        substitutionsSection,
-    ) { stored, editor, stock, categories, substitutions ->
+        combine(substitutionsSection, nutritionSection, ::Pair),
+    ) { stored, editor, stock, categories, (substitutions, nutrition) ->
         when {
             stored == null -> IngredientDetailUiState.Loading
             stored is Stored.Missing -> IngredientDetailUiState.NotFound
             // Edits that depend on stock (the tracking switch, saving it) wait until stock is known.
             editor == null || stock == null -> IngredientDetailUiState.Loading
-            else -> loaded((stored as Stored.Found).detail, editor, categories).copy(substitutions = substitutions)
+            else -> loaded((stored as Stored.Found).detail, editor, categories)
+                .copy(substitutions = substitutions, nutrition = nutrition)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), IngredientDetailUiState.Loading)
 
@@ -564,8 +627,158 @@ class IngredientDetailViewModel @Inject constructor(
         }
     }
 
+    // ---- Nutrition --------------------------------------------------------------------------
+
+    private fun nutritionSection(
+        stored: StoredNutrition,
+        detail: IngredientDetail,
+        proteinThreshold: Int,
+        activity: NutritionActivity,
+        search: CnfPickerView,
+    ): NutritionSection {
+        val nutrition = stored.nutrition
+        val picker = search.takeIf { activity.pickerOpen }
+        if (nutrition == null) {
+            return NutritionSection(
+                food = null,
+                perServing = false,
+                servingGrams = null,
+                servingMeasure = null,
+                view = null,
+                picker = picker,
+                isBusy = activity.busy,
+            )
+        }
+        val serving = IngredientFacts.perServing(nutrition)
+        val servingGrams = nutrition.servingGrams?.takeIf { serving != null }
+        val perServing = activity.perServing && serving != null
+        val facts = if (perServing) serving else IngredientFacts.per100g(nutrition)
+        // CNF's measure ("250ml") describes its own default serving only; the seed may round it (258 g for 257.8).
+        val measure = stored.food
+            ?.takeIf { food -> servingGrams != null && food.servingGrams?.let { abs(it - servingGrams) <= SAME_SERVING_GRAMS } == true }
+            ?.let { cnfMeasure(it.servingLabel) }
+        return NutritionSection(
+            food = LinkedFood(nutrition.cnfFoodCode, nutrition.cnfFoodName),
+            perServing = perServing,
+            servingGrams = servingGrams,
+            servingMeasure = measure,
+            view = NutritionView(
+                rows = facts.toRows(),
+                badges = IngredientFacts.badges(nutrition, proteinThreshold),
+                uncounted = emptyList(),
+                optional = emptyList(),
+                saltToTaste = false,
+            ),
+            gramPrompt = gramPrompt(detail),
+            picker = picker,
+            isBusy = activity.busy,
+        )
+    }
+
+    /**
+     * Asks for one unit's weight when the stored ingredient is counted in each or ml and has no
+     * conversion to grams, the same test recipe nutrition uses to count a line.
+     */
+    private fun gramPrompt(detail: IngredientDetail): GramPrompt? {
+        val ingredient = detail.ingredient
+        if (ingredient.baseUnit == BaseUnit.GRAM) return null
+        val converts = UnitConverter.toBase(1.0, GRAM_UNIT, ingredient, detail.units) is ConversionResult.Converted
+        return if (converts) null else GramPrompt(ingredient.baseUnit, ingredient.eachUnitName)
+    }
+
+    /** Shows the nutrients per typical serving ([perServing]) or per 100 g. */
+    fun onNutritionBasisChange(perServing: Boolean) = nutritionActivity.update { it.copy(perServing = perServing) }
+
+    /** Opens the CNF food picker with an empty search. */
+    fun onChangeLinkClick() {
+        if (nutritionActivity.value.busy) return
+        cnfSearch.clear()
+        nutritionActivity.update { it.copy(pickerOpen = true) }
+    }
+
+    fun onCnfQueryChange(query: String) = cnfSearch.onQueryChange(query)
+
+    fun onPickerDismissed() = nutritionActivity.update { it.copy(pickerOpen = false) }
+
+    /**
+     * A food was picked: link it. Null is "Leave unlinked", which removes the link if there is one.
+     * Picking the food already linked changes nothing.
+     */
+    fun onCnfPicked(food: CnfFood?) {
+        nutritionActivity.update { it.copy(pickerOpen = false) }
+        val linked = storedNutrition.value?.nutrition
+        when {
+            food == null -> if (linked != null) onRemoveLink()
+            food.foodCode == linked?.cnfFoodCode -> Unit
+            else -> changeNutrition {
+                if (nutritionRepository.link(ingredientId, food.foodCode) != LinkNutritionResult.Linked) {
+                    _events.send(DetailEvent.Message(DetailMessage.NutritionChangeFailed))
+                }
+            }
+        }
+    }
+
+    /** Removes the ingredient's nutrition; a seeded one shows as edited and Reset brings it back. */
+    fun onRemoveLink() = changeNutrition { nutritionRepository.unlink(ingredientId) }
+
+    /**
+     * Saves "1 <unit> = [text] g" as the ingredient's g unit, so its recipe lines can be counted.
+     * Ignored unless [text] is a positive amount.
+     */
+    fun onSaveGrams(text: String) {
+        val grams = parseAmount(text)?.takeIf { it > 0 } ?: return
+        val factor = 1 / grams
+        changeNutrition {
+            if (repository.learnUnit(ingredientId, GRAM_UNIT, factor) is LearnUnitResult.Learned) {
+                addSavedUnit(GRAM_UNIT, factor)
+                _events.send(DetailEvent.Message(DetailMessage.GramsSaved))
+            }
+        }
+    }
+
+    /**
+     * Adds a unit saved outside the form to the form as loaded and as edited, so the form isn't
+     * dirty and a later Save keeps it. A form with another base unit gets it back with the saved one.
+     */
+    private fun addSavedUnit(unit: String, factor: Double) {
+        val row = UnitRow(unit, factor, learned = storedIngredient()?.isSeeded == true)
+        val key = UnitNames.normalise(unit)
+        fun List<UnitRow>.with() = if (any { UnitNames.normalise(it.unit) == key }) this else this + row
+        editor.update { current ->
+            current?.copy(
+                initial = current.initial.copy(units = current.initial.units.with()),
+                form = if (current.form.baseUnit == current.initial.baseUnit) {
+                    current.form.copy(units = current.form.units.with())
+                } else {
+                    current.form
+                },
+            )
+        }
+    }
+
+    /** Runs a nutrition change unless one is running; a failure says nothing changed. */
+    private fun changeNutrition(change: suspend () -> Unit) {
+        if (nutritionActivity.value.busy) return
+        nutritionActivity.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            try {
+                change()
+            } catch (e: SQLiteException) {
+                _events.send(DetailEvent.Message(DetailMessage.NutritionChangeFailed))
+            } catch (e: IllegalArgumentException) {
+                _events.send(DetailEvent.Message(DetailMessage.NutritionChangeFailed))
+            } finally {
+                nutritionActivity.update { it.copy(busy = false) }
+            }
+        }
+    }
+
     private companion object {
         const val STOP_TIMEOUT_MILLIS = 5_000L
+        const val GRAM_UNIT = "g"
+
+        /** Serving sizes this close are the same serving: CNF's to the nearest gram. */
+        const val SAME_SERVING_GRAMS = 0.5
     }
 }
 

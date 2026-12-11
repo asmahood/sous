@@ -128,6 +128,14 @@ class NutritionRepositoryTest {
     }
 
     @Test
+    fun `cnfFood finds a food by its code, or null for an unknown code`() = runTest {
+        val cheddar = repository.cnfFood(CHEDDAR)
+        assertEquals("Cheese, cheddar", cheddar?.name)
+        assertEquals("30g", cheddar?.servingLabel)
+        assertEquals(null, repository.cnfFood(999_999))
+    }
+
+    @Test
     fun `search returns at most the limit`() = runTest {
         val many = (1..60).fold(seed(1)) { s, n -> s.cnfFood(5000 + n, "Apple, variety $n") }
         seedFile = many.writeTo(File(tmp.root, "many.db"))

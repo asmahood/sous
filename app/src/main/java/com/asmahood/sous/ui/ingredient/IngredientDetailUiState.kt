@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.ui.catalog.SourceBadge
+import com.asmahood.sous.ui.nutrition.NutritionView
 
 /** What the ingredient detail screen shows. */
 sealed interface IngredientDetailUiState {
@@ -44,6 +45,8 @@ sealed interface IngredientDetailUiState {
         val unitsClearedFrom: SavedUnit? = null,
         /** The ingredient's substitutions; null until they've loaded. Changes to them save at once. */
         val substitutions: SubstitutionsSection? = null,
+        /** The ingredient's nutrition and CNF link; null until loaded. Changes to the link save at once. */
+        val nutrition: NutritionSection? = null,
     ) : IngredientDetailUiState {
         /** The base unit as the form has it. */
         val baseUnit: BaseUnit get() = form.baseUnit
@@ -52,6 +55,40 @@ sealed interface IngredientDetailUiState {
         val eachUnitName: String? get() = form.eachUnitNameToSave
     }
 }
+
+/**
+ * The Nutrition section (#67 AC1, AC2, AC4): the linked CNF food, its badges per typical serving
+ * and its nutrients per serving or per 100 g.
+ *
+ * @property food What the nutrition comes from; null when the ingredient has none.
+ * @property perServing True when [view] is per typical serving, false per 100 g. Always false
+ *   without a typical serving.
+ * @property servingGrams The typical serving; null when there's none (per 100 g only, no badges).
+ * @property servingMeasure CNF's measure for the serving ("125 ml"), when the grams are CNF's own.
+ * @property view The nutrients for the basis shown, with the badges per serving; null when unlinked.
+ * @property gramPrompt Asks how much one unit weighs, so recipes can count it; null when not needed.
+ * @property picker The CNF food picker while it's open.
+ * @property isBusy True while a link change or the gram answer saves.
+ */
+data class NutritionSection(
+    val food: LinkedFood?,
+    val perServing: Boolean,
+    val servingGrams: Double?,
+    val servingMeasure: String?,
+    val view: NutritionView?,
+    val gramPrompt: GramPrompt? = null,
+    val picker: CnfPickerView? = null,
+    val isBusy: Boolean = false,
+) {
+    /** True when there's a typical serving to switch to: shows the Per serving / Per 100 g toggle. */
+    val hasServing: Boolean get() = servingGrams != null
+}
+
+/** The CNF food an ingredient's nutrition comes from; [name] is null for values not from CNF. */
+data class LinkedFood(val code: Int?, val name: String?)
+
+/** "1 egg = ___ g": an ingredient counted in [baseUnit] has no weight to count its recipe lines by. */
+data class GramPrompt(val baseUnit: BaseUnit, val eachUnitName: String?)
 
 /** The substitutions section: what replaces this ingredient (and two-way ones it can replace). */
 data class SubstitutionsSection(
@@ -190,4 +227,10 @@ sealed interface DetailMessage {
 
     /** Deleting or restoring substitutions failed; nothing changed. */
     data object SubstitutionChangeFailed : DetailMessage
+
+    /** Linking, unlinking or saving the weight failed; nothing changed. */
+    data object NutritionChangeFailed : DetailMessage
+
+    /** The weight of one unit was saved: recipes can count the ingredient now. */
+    data object GramsSaved : DetailMessage
 }
