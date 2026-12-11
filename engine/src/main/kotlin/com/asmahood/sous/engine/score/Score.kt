@@ -1,6 +1,7 @@
 package com.asmahood.sous.engine.score
 
 import com.asmahood.sous.engine.match.RecipeMatch
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import java.time.LocalDate
 
 /*
@@ -48,6 +49,12 @@ enum class ScoreFactor {
 
     /** Tonight: not enough time left to marinate. */
     MARINADE,
+
+    /** "High in" badges for nutrients the user favours (#69 AC2). */
+    NUTRITION_FAVOUR,
+
+    /** Caution badges for nutrients the user goes easy on (#69 AC3). */
+    NUTRITION_GO_EASY,
 }
 
 /** [points] a [factor] adds to the score; negative when it lowers it. */
@@ -66,6 +73,13 @@ data class UseSoonUse(
     val points: Double,
 )
 
+/**
+ * A nutrition badge the recipe earns that matches the user's preferences,
+ * worth [points]: positive for a favoured "High in", negative for a go-easy
+ * caution.
+ */
+data class NutritionPoints(val badge: NutritionBadge, val points: Double)
+
 /** A recipe's score: [total] is the sum of [breakdown]. */
 data class Score(
     val total: Double,
@@ -73,6 +87,11 @@ data class Score(
     val breakdown: List<FactorScore>,
     /** The use-soon batches behind [ScoreFactor.USE_SOON], by batch id. */
     val useSoon: List<UseSoonUse>,
+    /**
+     * The badges behind [ScoreFactor.NUTRITION_FAVOUR] and
+     * [ScoreFactor.NUTRITION_GO_EASY], in [NutritionBadge] order.
+     */
+    val nutrition: List<NutritionPoints> = emptyList(),
 ) {
     /** The points from [factor]; 0 when it didn't apply. */
     fun pointsFor(factor: ScoreFactor): Double = breakdown.firstOrNull { it.factor == factor }?.points ?: 0.0

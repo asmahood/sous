@@ -121,6 +121,8 @@ data class Reasons(val all: List<Reason>) {
                     ScoreFactor.SLIGHTLY_SHORT,
                     ScoreFactor.CUISINE_REPEAT,
                     ScoreFactor.PROTEIN_REPEAT,
+                    ScoreFactor.NUTRITION_FAVOUR,
+                    ScoreFactor.NUTRITION_GO_EASY,
                     -> Unit
                 }
             }

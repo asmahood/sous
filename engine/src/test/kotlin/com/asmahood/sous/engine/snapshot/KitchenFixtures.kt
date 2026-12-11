@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.IngredientNutrition
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
@@ -14,6 +15,7 @@ import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealSubstitution
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
@@ -106,6 +108,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
     private val substitutionParts = mutableListOf<SubstitutionPart>()
     private val mealSubstitutions = mutableListOf<MealSubstitution>()
     private val recipeSuits = mutableListOf<RecipeSuits>()
+    private val ingredientNutrition = mutableListOf<IngredientNutrition>()
 
     /** Changes the settings: `settings { copy(maxCookMinutesWeeknight = 30) }`. */
     fun settings(change: KitchenSettings.() -> KitchenSettings) {
@@ -144,6 +147,28 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         protein = protein,
         keepStockedMin = keepStockedMin,
     ).also { ingredients += it }
+
+    /** Nutrition per 100 g of [ingredient]; a nutrient left null isn't reported. */
+    fun nutrition(
+        ingredient: Ingredient,
+        proteinG: Double? = null,
+        fibreG: Double? = null,
+        ironMg: Double? = null,
+        calciumMg: Double? = null,
+        sodiumMg: Double? = null,
+        sugarsG: Double? = null,
+        satTransFatG: Double? = null,
+    ): IngredientNutrition = IngredientNutrition(
+        ingredientId = ingredient.id,
+        proteinG = proteinG,
+        fibreG = fibreG,
+        ironMg = ironMg,
+        calciumMg = calciumMg,
+        sodiumMg = sodiumMg,
+        sugarsG = sugarsG,
+        satTransFatG = satTransFatG,
+        source = NutritionSource.SEED,
+    ).also { ingredientNutrition += it }
 
     /** A level-tracked pantry staple that never expires (salt, oil, spices). */
     fun staple(name: String): Ingredient = ingredient(
@@ -470,5 +495,6 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         substitutionParts = substitutionParts.toList(),
         mealSubstitutions = mealSubstitutions.toList(),
         recipeSuits = recipeSuits.toList(),
+        ingredientNutrition = ingredientNutrition.toList(),
     )
 }
