@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings: nutrition preferences (#275, #69 AC1). -->
+<resources>
+    <string name="settings_section_nutrition">Nutrition</string>
+    <string name="settings_nutrition_hint">These nudge What can I make and Plan my week toward meals that fit how you want to eat. Sous doesn’t track what you eat.</string>
+    <string name="settings_nutrition_favour">Favour</string>
+    <string name="settings_nutrition_favour_hint">Recipes high in these rank higher</string>
+    <string name="settings_nutrition_go_easy">Go easy on</string>
+    <string name="settings_nutrition_go_easy_hint">Recipes high in these rank lower</string>
+    <string name="settings_nutrition_protein_threshold">High in protein from</string>
+    <string name="settings_nutrition_protein_threshold_value">%1$d g per serving</string>
+    <string name="settings_nutrition_protein_threshold_field">Grams of protein per serving</string>
+    <string name="settings_nutrition_protein_threshold_error">Enter a whole number from %1$d to %2$d</string>
+
+    <string name="settings_nutrient_fibre">Fibre</string>
+    <string name="settings_nutrient_iron">Iron</string>
+    <string name="settings_nutrient_calcium">Calcium</string>
+    <string name="settings_nutrient_protein">Protein</string>
+    <string name="settings_nutrient_sodium">Sodium</string>
+    <string name="settings_nutrient_sugars">Sugars</string>
+    <string name="settings_nutrient_sat_trans_fat">Saturated fat</string>
+</resources>

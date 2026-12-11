@@ -1,11 +1,15 @@
 package com.asmahood.sous.ui.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -116,6 +120,36 @@ internal fun SwitchRow(
 private fun Modifier.dimmedUnless(enabled: Boolean): Modifier = if (enabled) this else alpha(DISABLED_ALPHA)
 
 private const val DISABLED_ALPHA = 0.38f
+
+/** A setting picked as any number of [options] shown as chips under [label]; tapping a chip toggles it. */
+@Composable
+internal fun <T> ChipGroupRow(
+    label: String,
+    options: Collection<T>,
+    selected: Set<T>,
+    optionLabel: @Composable (T) -> String,
+    onToggle: (T) -> Unit,
+    supporting: String? = null,
+) {
+    Column {
+        ListItem(
+            headlineContent = { Text(label) },
+            supportingContent = supporting?.let { { Text(it) } },
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        ) {
+            options.forEach { option ->
+                FilterChip(
+                    selected = option in selected,
+                    onClick = { onToggle(option) },
+                    label = { Text(optionLabel(option)) },
+                )
+            }
+        }
+    }
+}
 
 /** Opens another screen. */
 @Composable

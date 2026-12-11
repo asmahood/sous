@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Settings has a Nutrition section: pick nutrients to favour (fibre, iron, calcium, protein) and to go easy on (sodium, sugars, saturated fat), and set how much protein per serving counts as High in protein (20 g to start). What can I make and Plan my week rank recipes high in a favoured nutrient higher and ones high in a go-easy nutrient lower. Nothing is picked to start, so rankings stay as they were until you choose, and a recipe is never marked down for nutrients it has no data for. Sous doesn’t track what you eat.
 - The catalog has a No nutrition data filter that lists the ingredients without nutrition yet, so you can find the ones to link. It works with the category chips and search.
 - Every seeded ingredient linked to the Canadian Nutrient File now has a typical serving size (for example 125 g of chicken, 140 g of apple or 15 ml of ketchup), ready for per-serving nutrition.
 - Sauces, vinegars, cream, broths and canned and jarred goods now convert to and from grams, so a recipe can measure them either way. A can of chickpeas or kidney beans counts as its drained beans, so a millilitre amount of them now needs more cans than before (500 ml is about 1.3 cans, not 0.9).

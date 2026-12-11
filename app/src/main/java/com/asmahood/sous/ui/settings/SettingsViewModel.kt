@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.data.settings.SettingsRepository
+import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.notifications.digest.DigestNotifications
 import com.asmahood.sous.notifications.digest.DigestScheduler
 import com.asmahood.sous.notifications.digest.DigestStateStore
@@ -136,6 +137,28 @@ class SettingsViewModel @Inject constructor(
         repository.setWeekendDays(if (day in days) days - day else days + day)
     }
 
+    // ---- Nutrition ----
+
+    /** Adds [nutrient] to the nutrients to favour, or takes it out (#69 AC1). */
+    fun onToggleFavourNutrient(nutrient: Nutrient) = update { current ->
+        if (nutrient !in Settings.FAVOURABLE_NUTRIENTS) return@update
+        val nutrients = current.favourNutrients
+        repository.setFavourNutrients(if (nutrient in nutrients) nutrients - nutrient else nutrients + nutrient)
+    }
+
+    /** Adds [nutrient] to the nutrients to go easy on, or takes it out (#69 AC1). */
+    fun onToggleGoEasyNutrient(nutrient: Nutrient) = update { current ->
+        if (nutrient !in Settings.GO_EASY_NUTRIENTS) return@update
+        val nutrients = current.goEasyNutrients
+        repository.setGoEasyNutrients(if (nutrient in nutrients) nutrients - nutrient else nutrients + nutrient)
+    }
+
+    /** Saves the "High in protein" threshold; values outside [PROTEIN_THRESHOLD_RANGE] are ignored. */
+    fun onProteinThresholdChange(grams: Int) {
+        if (grams !in PROTEIN_THRESHOLD_RANGE) return
+        update { current -> if (current.proteinThresholdGrams != grams) repository.setProteinThresholdGrams(grams) }
+    }
+
     // ---- Notifications ----
 
     /**
@@ -235,6 +258,16 @@ class SettingsViewModel @Inject constructor(
     companion object {
         /** Cook-time limits offered besides No limit, in minutes. */
         val COOK_TIME_CHOICES = listOf(15, 20, 30, 45, 60, 90, 120)
+
+        /** Protein per serving, in grams, the "High in protein" threshold can be set to. */
+        val PROTEIN_THRESHOLD_RANGE = 1..100
+
+        /** [text] as a protein threshold: a whole number of grams in [PROTEIN_THRESHOLD_RANGE], else null. */
+        fun parseProteinThreshold(text: String): Int? {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty() || !trimmed.all { it in '0'..'9' }) return null
+            return trimmed.toIntOrNull()?.takeIf { it in PROTEIN_THRESHOLD_RANGE }
+        }
 
         private const val STOP_TIMEOUT_MILLIS = 5_000L
     }
