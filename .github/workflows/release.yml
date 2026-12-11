@@ -24,7 +24,7 @@ jobs:
   release:
     name: Build and publish
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     permissions:
       contents: write
       # To check the tagged commit's CI runs.
