@@ -71,11 +71,15 @@ class SlotDetailMappingTest {
 
     @Test
     fun `an empty slot's portions are its override or the default for its meal type`() {
-        val kitchen = plan.kitchen(slotPortions = listOf(SlotPortions(TODAY.plusDays(1), DINNER, 6)))
+        val kitchen = plan.kitchen(
+            slotPortions = listOf(SlotPortions(TODAY.plusDays(1), DINNER, 6), SlotPortions(TODAY.plusDays(3), DINNER, 2)),
+        )
 
         assertEquals(SlotPortionsUi(6, 2, overridden = true), (detail(ref(1, DINNER), kitchen) as SlotDetailUi.Empty).slotPortions)
         assertEquals(SlotPortionsUi(2, 2, overridden = false), (detail(ref(2, DINNER), kitchen) as SlotDetailUi.Empty).slotPortions)
         assertEquals(SlotPortionsUi(1, 1, overridden = false), (detail(ref(2, LUNCH), kitchen) as SlotDetailUi.Empty).slotPortions)
+        // Stored at the default: nothing to reset.
+        assertEquals(SlotPortionsUi(2, 2, overridden = false), (detail(ref(3, DINNER), kitchen) as SlotDetailUi.Empty).slotPortions)
     }
 
     @Test
@@ -97,7 +101,7 @@ class SlotDetailMappingTest {
         plan.meal(1, "Chili", portions = 6)
         plan.cook(1, 0, DINNER)
         plan.leftovers(1, 1, LUNCH, portions = 2)
-        plan.leftovers(1, 2, LUNCH)
+        plan.leftovers(1, 2, LUNCH, portions = 1)
         plan.slots += plan.slots.last().copy(date = TODAY, mealType = LUNCH, consumedAt = TODAY.atStartOfDay().toInstant(ZoneOffset.UTC))
 
         val leftovers = detail(ref(1, LUNCH)) as SlotDetailUi.Leftovers

@@ -95,7 +95,9 @@ internal fun SlotDetailUi.editablePortions(): SlotPortionsUi? = when (this) {
 
 /**
  * The portions eaten at a slot (#39 AC1): [portions] now, [default] for its meal type (lunch or
- * dinner portions in Settings), and whether [portions] is the slot's own ([overridden]).
+ * dinner portions in Settings), and whether [portions] is the slot's own ([overridden]). Portions
+ * the slot stores that equal the default (leftover slots filled at their default) aren't overridden:
+ * there's nothing to reset.
  */
 data class SlotPortionsUi(val portions: Int, val default: Int, val overridden: Boolean)
 
@@ -196,7 +198,7 @@ internal fun buildSlotDetail(
             slotPortions = SlotPortionsUi(
                 portions = kitchen.snapshot.portionsFor(ref.date, ref.mealType),
                 default = defaultPortions,
-                overridden = kitchen.snapshot.slotPortionOverrides.any { it.date == ref.date && it.mealType == ref.mealType },
+                overridden = kitchen.snapshot.portionsFor(ref.date, ref.mealType) != defaultPortions,
             ),
             leftovers = leftovers.map {
                 LeftoverOptionUi(it.mealId, it.name, it.portions, it.lastDate, it.frozen, toCook = it.status == MealStatus.PLANNED)
@@ -215,7 +217,7 @@ internal fun buildSlotDetail(
                 portions = portions,
                 unassigned = LeftoverAllocator.unassignedPortions(kitchen.snapshot, slot.mealId),
                 slotPortions = if (entry?.slot?.consumedAt == null) {
-                    SlotPortionsUi(portions, defaultPortions, overridden = entry?.slot?.portions != null)
+                    SlotPortionsUi(portions, defaultPortions, overridden = portions != defaultPortions)
                 } else {
                     null
                 },
@@ -249,7 +251,7 @@ internal fun buildSlotDetail(
                 slotPortions = if (slot.cooked) {
                     null
                 } else {
-                    SlotPortionsUi(slot.eatsHere ?: defaultPortions, defaultPortions, overridden = slot.eatsHere != null)
+                    SlotPortionsUi(slot.eatsHere ?: defaultPortions, defaultPortions, overridden = (slot.eatsHere ?: defaultPortions) != defaultPortions)
                 },
             )
         }
