@@ -2,7 +2,6 @@ package com.asmahood.sous.engine.grocery
 
 import com.asmahood.sous.engine.match.MadeAhead
 import com.asmahood.sous.engine.match.Matcher
-import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Level
@@ -13,10 +12,8 @@ import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.PlannedMeal
-import com.asmahood.sous.engine.units.Plurals
-import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.engine.units.ShortfallFormatter
 import java.time.LocalDate
-import kotlin.math.ceil
 
 /**
  * Works out what the plan and the kitchen need to buy: the grocery list's
@@ -204,12 +201,6 @@ object GroceryAutoItemBuilder {
         (planned.dishes.firstOrNull { it.role == DishRole.MAIN } ?: planned.dishes.firstOrNull())?.recipeName.orEmpty()
 
     /** [amount] base units of [ingredient] for reading; counts round up to whole ones ("2 eggs"). */
-    internal fun displayAmount(amount: Double, ingredient: Ingredient): String = when (ingredient.baseUnit) {
-        BaseUnit.GRAM -> UnitFormatter.format(amount, "g")
-        BaseUnit.MILLILITRE -> UnitFormatter.format(amount, "ml")
-        BaseUnit.EACH -> {
-            val count = ceil(amount - EPSILON)
-            UnitFormatter.format(count, ingredient.eachUnitName?.let { Plurals.forCount(it, count) })
-        }
-    }
+    internal fun displayAmount(amount: Double, ingredient: Ingredient): String =
+        ShortfallFormatter.format(amount, ingredient.baseUnit, ingredient.eachUnitName, ShortfallFormatter.Rounding.WHOLE)
 }

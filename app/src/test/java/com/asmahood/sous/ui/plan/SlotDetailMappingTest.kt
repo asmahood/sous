@@ -5,6 +5,7 @@ import com.asmahood.sous.data.plan.LeftoverOption
 import com.asmahood.sous.engine.grocery.BuyOriginal
 import com.asmahood.sous.engine.grocery.SubstituteCover
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
@@ -151,6 +152,29 @@ class SlotDetailMappingTest {
 
         assertEquals(listOf(MissingUi.Short("Chicken", "300 g"), MissingUi.Out("Olive oil")), cook.missing)
         assertEquals(Bucket.ALMOST, cook.bucket)
+    }
+
+    @Test
+    fun `a counted shortfall reads as whole cartons from one and a fraction below`() {
+        val broth = ingredient(1, "Vegetable broth").copy(baseUnit = BaseUnit.EACH, eachUnitName = "carton")
+        val tomatoes = ingredient(2, "Tomatoes").copy(baseUnit = BaseUnit.EACH, eachUnitName = "can")
+        plan.meal(1, "Soup", mainRecipeId = 100)
+        plan.cook(1, 1, DINNER)
+        val kitchen = plan.kitchen(
+            recipes = listOf(recipe(100, "Soup")),
+            ingredients = listOf(broth, tomatoes),
+            shortfalls = listOf(
+                Shortfall(mealId = 1, ingredientId = 1, needed = 2.0, missing = 1.11),
+                Shortfall(mealId = 1, ingredientId = 2, needed = 1.0, missing = 0.3),
+            ),
+        )
+
+        val cook = detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook
+
+        assertEquals(
+            listOf(MissingUi.Short("Vegetable broth", "2 cartons"), MissingUi.Short("Tomatoes", "⅓ can")),
+            cook.missing,
+        )
     }
 
     @Test
