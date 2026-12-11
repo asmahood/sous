@@ -16,8 +16,10 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.ui.recipes.SeasoningOptionView
 import com.asmahood.sous.ui.recipes.SeasoningPickerView
+import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -459,22 +461,27 @@ class SlotDetailSheetTest {
     }
 
     @Test
-    fun `an empty slot suggests mains with their bucket and reason, opening Add meal`() {
+    fun `an empty slot suggests mains with their bucket and reason chips, opening Add meal`() {
         show(
             SlotDetailUi.Empty(
                 ref(2, DINNER),
                 portions = 2,
                 suggestions = listOf(
-                    SuggestionUi(100, "Chicken curry", Bucket.READY, SuggestionReason.UsesSoon(listOf("Chicken", "Spinach"))),
-                    SuggestionUi(101, "Beef stew", Bucket.ALMOST, SuggestionReason.NeverCooked),
-                    SuggestionUi(102, "Pasta", Bucket.NEEDS_SHOPPING, null),
+                    SuggestionUi(
+                        100, "Chicken curry", Bucket.READY,
+                        listOf(ReasonUi.UsesSoon("chicken", UseByLabel.of(TODAY.plusDays(1), TODAY)), ReasonUi.NotMadeIn(3)),
+                    ),
+                    SuggestionUi(101, "Beef stew", Bucket.ALMOST, listOf(ReasonUi.NeverTried, ReasonUi.OverTime(90, weekend = false))),
+                    SuggestionUi(102, "Pasta", Bucket.NEEDS_SHOPPING),
                 ),
             ),
         )
 
         composeRule.onNodeWithText("Suggestions for 2 portions").assertIsDisplayed()
-        composeRule.onNodeWithText("Uses Chicken and Spinach soon").assertIsDisplayed()
-        composeRule.onNodeWithText("Never cooked").assertIsDisplayed()
+        composeRule.onNodeWithText("Uses chicken · expires tomorrow").assertIsDisplayed()
+        composeRule.onNodeWithText("Not made in 3 weeks").assertIsDisplayed()
+        composeRule.onNodeWithText("Never tried").assertIsDisplayed()
+        composeRule.onNodeWithText("1 h 30 min on a weeknight").assertIsDisplayed()
         composeRule.onNodeWithText("Ready").assertIsDisplayed()
         composeRule.onNodeWithText("Beef stew").performClick()
 

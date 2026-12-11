@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Suggestions now show why they're picked. Cards on Today and an empty slot's suggestions have chips such as "Uses chicken · expires tomorrow", "Not made in 3 weeks", "30 min", "Makes 6 · covers 3 days" and "Liked last time", and any real drawback ("Made 4 days ago", "1 h 30 min on a weeknight") is shown in a different colour. A recipe opened from a Today card lists every reason under Why this.
 - Mark a main or side as rubbed or marinated, and give a marinade how long it needs: at least so many hours, and optionally no more than so many.
 - An optional weekly "Plan your week" reminder, off by default. Turn it on during setup or in Settings › Notifications and pick its day and time (Sunday at 10 am unless you change it). It's skipped when the next 7 days are already planned, goes away once they are, and tapping it opens Plan my week.
 - An ingredient's page lists its substitutions, with ratios and notes ("1 cup buttermilk = 1 cup milk + 1 tbsp lemon juice"). Delete one with undo, and bring back built-in ones you deleted.

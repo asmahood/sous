@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.recipes
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -35,6 +36,7 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.components.NOTE_FIELD_TAG
 import com.asmahood.sous.ui.history.UsedSubstituteView
+import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -136,6 +138,36 @@ class RecipeDetailScreenTest {
         composeRule.onNodeWithText(string(R.string.recipe_detail_main_protein, "Chicken")).assertIsDisplayed()
         composeRule.onNodeWithText("Italian").assertIsDisplayed()
         composeRule.onNodeWithText("weeknight").assertIsDisplayed()
+    }
+
+    @Test
+    fun `opened from a suggestion, Why this lists every reason`() {
+        show(
+            RecipeDetailUiState.Loaded(
+                recipe,
+                whyThis = listOf(ReasonUi.NotMadeIn(3), ReasonUi.RatedUp, ReasonUi.MadeRecently(1), ReasonUi.ThawNeeded),
+            ),
+        )
+
+        scrollTo("Thaw needed")
+        composeRule.onNodeWithText("Why this").assertIsDisplayed()
+        composeRule.onNodeWithText("Not made in 3 weeks").assertIsDisplayed()
+        composeRule.onNodeWithText("Liked last time").assertIsDisplayed()
+        composeRule.onNodeWithText("Made yesterday").assertIsDisplayed()
+        composeRule.onNodeWithText("Thaw needed").assertIsDisplayed()
+    }
+
+    @Test
+    fun `Why this with no reasons says nothing stands out`() {
+        show(RecipeDetailUiState.Loaded(recipe, whyThis = emptyList()))
+        scrollTo("Nothing stands out")
+        composeRule.onNodeWithText("Nothing stands out").assertIsDisplayed()
+    }
+
+    @Test
+    fun `no Why this when not opened from a suggestion`() {
+        show(recipe)
+        composeRule.onAllNodesWithText("Why this").assertCountEquals(0)
     }
 
     @Test

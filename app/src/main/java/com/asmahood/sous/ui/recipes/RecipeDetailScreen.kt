@@ -105,6 +105,8 @@ import com.asmahood.sous.ui.plan.PlanMessage
 import com.asmahood.sous.ui.plan.messageText
 import com.asmahood.sous.ui.plan.slotsText
 import com.asmahood.sous.ui.kitchen.label
+import com.asmahood.sous.ui.suggest.ReasonChips
+import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
 import java.io.File
@@ -340,7 +342,7 @@ internal fun RecipeDetailScreen(
                 onDismiss = actions.onDismissSeasoningPicker,
             )
         }
-        RecipeDetailContent(loaded.recipe, loaded.portions, actions, Modifier.padding(innerPadding))
+        RecipeDetailContent(loaded.recipe, loaded.portions, actions, Modifier.padding(innerPadding), whyThis = loaded.whyThis)
     }
 }
 
@@ -419,6 +421,7 @@ private fun RecipeDetailContent(
     portions: Int,
     actions: RecipeDetailActions,
     modifier: Modifier = Modifier,
+    whyThis: List<ReasonUi>? = null,
 ) {
     var showAllCooks by rememberSaveable(recipe.id) { mutableStateOf(false) }
     // The note dialog: adding (to the cook of [addingFor] when set), or editing note [editingNote].
@@ -477,6 +480,7 @@ private fun RecipeDetailContent(
                 onAddMissingToList = actions.onAddMissingToList,
             )
         }
+        whyThis?.let { reasons -> item(key = "whyThis") { WhyThis(reasons) } }
         recipe.seasoning?.let { slot ->
             item(key = "seasoning") { SeasoningSlot(slot, onChange = actions.onOpenSeasoningPicker) }
         }
@@ -486,7 +490,7 @@ private fun RecipeDetailContent(
                     recipe,
                     onEditNote = { editingNote = it },
                     onAddNote = { onAdd(null) },
-                    onSeeAllNotes = { scope.launch { listState.animateScrollToItem(notesSectionIndex(recipe)) } },
+                    onSeeAllNotes = { scope.launch { listState.animateScrollToItem(notesSectionIndex(recipe, whyThis != null)) } },
                 )
             }
         }
@@ -529,12 +533,13 @@ private fun RecipeDetailContent(
 }
 
 /** The index of the Cook notes section's title in [RecipeDetailContent]'s list, for See all notes. */
-internal fun notesSectionIndex(recipe: RecipeDetailView): Int {
+internal fun notesSectionIndex(recipe: RecipeDetailView, whyThis: Boolean = false): Int {
     val seasoningLines = recipe.lines.count { it.dish == MatchedDish.SEASONING }
     val baseLines = recipe.lines.size - seasoningLines
     return listOf(
         if (recipe.photoPath != null) 1 else 0,
         3, // header, portions, readiness
+        if (whyThis) 1 else 0,
         if (recipe.seasoning != null) 1 else 0,
         if (recipe.lastCooked != null || recipe.notes.isNotEmpty()) 1 else 0,
         1 + baseLines, // the Ingredients title and the base's lines
@@ -1099,6 +1104,23 @@ private val Rating.label: Int
         Rating.MEH -> R.string.rating_meh
         Rating.DOWN -> R.string.rating_down
     }
+
+/** Why the recipe is suggested (#32 AC3): every reason as a chip, or that nothing stands out. */
+@Composable
+private fun WhyThis(reasons: List<ReasonUi>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle(stringResource(R.string.recipe_why_this))
+        if (reasons.isEmpty()) {
+            Text(
+                stringResource(R.string.recipe_why_this_none),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            ReasonChips(reasons)
+        }
+    }
+}
 
 @Composable
 private fun SectionTitle(text: String, trailing: (@Composable () -> Unit)? = null) {

@@ -11,6 +11,8 @@ import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.plan.PlanSimulator
+import com.asmahood.sous.engine.score.Reasons
+import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
 import java.time.LocalDate
@@ -84,7 +86,7 @@ class SlotSuggestionsTest {
     }
 
     @Test
-    fun `the reason names what is due soon first, else that it was never cooked`() {
+    fun `each suggestion carries its top reasons there, due-soon ingredients first`() {
         val kitchen = kitchen(
             recipes = listOf(recipe(100, "Chicken and spinach"), recipe(101, "Plain pasta")),
             inventory = listOf(stock(1, 1, 500.0, TODAY.plusDays(1)), stock(2, 2, 500.0, TODAY.plusDays(1))),
@@ -93,9 +95,27 @@ class SlotSuggestionsTest {
 
         val suggestions = buildSlotSuggestions(ref(0, DINNER), kitchen).associateBy { it.recipeId }
 
-        val usesSoon = suggestions.getValue(100).reason as SuggestionReason.UsesSoon
-        assertEquals(setOf("Chicken", "Spinach"), usesSoon.ingredients.toSet())
-        assertEquals(SuggestionReason.NeverCooked, suggestions.getValue(101).reason)
+        val curry = suggestions.getValue(100).reasons
+        assertEquals(
+            setOf("chicken", "spinach"),
+            curry.filterIsInstance<ReasonUi.UsesSoon>().map { it.name }.toSet(),
+        )
+        assertTrue(curry.first() is ReasonUi.UsesSoon)
+        assertTrue(curry.size <= Reasons.TOP_POSITIVES)
+        assertEquals(listOf<ReasonUi>(ReasonUi.NeverTried), suggestions.getValue(101).reasons)
+    }
+
+    @Test
+    fun `a significant drawback shows with the suggestion`() {
+        // 90 minutes, over a 45-minute weeknight limit; the fixture's today is a Tuesday.
+        val slow = recipe(100, "Slow stew", prepMinutes = 30, cookMinutes = 60)
+        val base = kitchen(recipes = listOf(slow))
+        val limited = base.copy(snapshot = base.snapshot.copy(settings = base.snapshot.settings.copy(maxCookMinutesWeeknight = 45)))
+
+        val reasons = buildSlotSuggestions(ref(0, DINNER), limited).single().reasons
+
+        assertTrue(ReasonUi.OverTime(90, weekend = false) in reasons)
+        assertTrue(reasons.last().drawback)
     }
 
     @Test

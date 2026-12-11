@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.plan.MealAdded
 import com.asmahood.sous.ui.history.UsedSubstituteView
+import com.asmahood.sous.ui.suggest.ReasonUi
 import java.time.LocalDate
 
 /** What the recipe detail screen shows. */
@@ -43,6 +44,11 @@ sealed interface RecipeDetailUiState {
         val seasoningId: Long? = null,
         /** The seasoning picker, while it's open. */
         val picker: SeasoningPickerView? = null,
+        /**
+         * Opened from a suggestion: every reason it's suggested, positives then drawbacks, for the
+         * "Why this" section (#32 AC3); null hides the section.
+         */
+        val whyThis: List<ReasonUi>? = null,
     ) : RecipeDetailUiState
 }
 

@@ -44,6 +44,9 @@ import com.asmahood.sous.ui.history.usedSubstitutes
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.navigation.RecipeDetail
 import com.asmahood.sous.ui.plan.MealAdded
+import com.asmahood.sous.ui.suggest.ReasonUi
+import com.asmahood.sous.ui.suggest.suggestionReasons
+import com.asmahood.sous.ui.suggest.toReasonUi
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.ZoneId
@@ -115,6 +118,9 @@ class RecipeDetailViewModel @Inject constructor(
 
     /** The planned meal the recipe was opened from, whose own reservations count as available. */
     private val mealId = route.mealId
+
+    /** The slot the recipe was suggested for, when opened from a suggestion (#32 AC3). */
+    private val suggestedSlot = route.suggestedSlot
 
     /** The portions to match at; null for the recipe's own servings. */
     private val portions: StateFlow<Int?> = savedStateHandle.getStateFlow(PORTIONS_KEY, null)
@@ -296,6 +302,16 @@ class RecipeDetailViewModel @Inject constructor(
      */
     private val actions: Flow<Actions> = combine(busy, confirmDelete, chosenPortions, pickerOptions, ::Actions)
 
+    /**
+     * Every reason the recipe is suggested for [suggestedSlot], scored there as the kitchen changes
+     * (#32 AC3); null when it wasn't opened from a suggestion, or can't be scored.
+     */
+    private val whyThis: Flow<List<ReasonUi>?> =
+        suggestedSlot?.let { slot ->
+            states.map { state -> suggestionReasons(state, recipeId, slot.date, slot.mealType)?.all?.toReasonUi(state, slot.date) }
+                .distinctUntilChanged()
+        } ?: flowOf(null)
+
     val uiState: StateFlow<RecipeDetailUiState> =
         combine(recipes.observeRecipeExtras(recipeId), shown, history, labels, actions) { extras, m, h, (cuisines, tagNames), a ->
             when {
@@ -315,7 +331,8 @@ class RecipeDetailViewModel @Inject constructor(
                     )
                 }
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipeDetailUiState.Loading)
+        }.combine(whyThis) { state, why -> if (state is RecipeDetailUiState.Loaded) state.copy(whyThis = why) else state }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipeDetailUiState.Loading)
 
     private val loaded: RecipeDetailUiState.Loaded? get() = uiState.value as? RecipeDetailUiState.Loaded
 
