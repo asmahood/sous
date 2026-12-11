@@ -153,6 +153,30 @@
     </plurals>
     <string name="ingredient_msg_substitution_undo_failed">Couldn’t put it back. An ingredient it uses may have been deleted.</string>
     <string name="ingredient_msg_substitution_change_failed">Couldn’t change substitutions. Nothing was changed.</string>
+    <string name="ingredient_msg_nutrition_change_failed">Couldn’t change the nutrition. Nothing was changed.</string>
+    <string name="ingredient_msg_grams_saved">Weight saved. Recipes can count this ingredient now.</string>
+    <string name="ingredient_nutrition">Nutrition</string>
+    <string name="ingredient_nutrition_none">No nutrition data yet. Link a food from the Canadian Nutrient File so recipes can count it.</string>
+    <string name="ingredient_nutrition_link">Link to a food</string>
+    <string name="ingredient_nutrition_linked_to">From the Canadian Nutrient File: %1$s</string>
+    <string name="ingredient_nutrition_own_values">Your own values</string>
+    <string name="ingredient_nutrition_toggle_serving">Per serving</string>
+    <string name="ingredient_nutrition_toggle_100g">Per 100 g</string>
+    <string name="ingredient_nutrition_per_100g">Per 100 g</string>
+    <string name="ingredient_nutrition_per_serving_grams">Per serving (%1$s g)</string>
+    <string name="ingredient_nutrition_per_serving_measure">Per serving (%1$s, %2$s g)</string>
+    <string name="ingredient_nutrition_change">Change link</string>
+    <string name="ingredient_nutrition_remove">Remove link</string>
+    <string name="ingredient_gram_prompt_why">Recipes can’t count this yet: how much does one weigh?</string>
+    <string name="ingredient_gram_prompt_one">1 %1$s =</string>
+    <string name="cnf_picker_title">Link to a food</string>
+    <string name="cnf_picker_search">Search the Canadian Nutrient File</string>
+    <string name="cnf_picker_leave_unlinked">Leave unlinked</string>
+    <string name="cnf_picker_hint">Type a food, like “cheddar” or “egg”.</string>
+    <string name="cnf_picker_no_matches">No matches. Try fewer or shorter words.</string>
+    <string name="cnf_picker_current">Linked now</string>
+    <string name="cnf_picker_serving">Serving %1$s g</string>
+    <string name="cnf_picker_serving_with_measure">Serving %1$s · %2$s g</string>
     <string name="title_add_substitution">Add substitution</string>
     <string name="title_edit_substitution">Edit substitution</string>
     <string name="substitution_form_replaces">Replaces</string>

@@ -20,6 +20,7 @@ import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.engine.model.NutrientUnit
 import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.engine.nutrition.NutritionFacts
 import com.asmahood.sous.engine.nutrition.RecipeNutrition
 import com.asmahood.sous.engine.nutrition.UncountedReason
 import com.asmahood.sous.ui.theme.SousTheme
@@ -82,11 +83,7 @@ fun RecipeNutrition.toView(seasoningName: String? = null): NutritionView {
     val facts = perServing
     val hasData = facts.values.isNotEmpty()
     return NutritionView(
-        rows = if (hasData) {
-            ROW_ORDER.map { NutrientRow(it, facts.amount(it), facts.percentDv(it)?.roundToInt()) }
-        } else {
-            emptyList()
-        },
+        rows = if (hasData) facts.toRows() else emptyList(),
         badges = if (hasData) badges else emptyList(),
         uncounted = uncounted.map { UncountedView(it.line.ingredient.name, it.reason) },
         optional = optional.map { it.ingredient.name }.distinct(),
@@ -94,6 +91,10 @@ fun RecipeNutrition.toView(seasoningName: String? = null): NutritionView {
         seasoningName = seasoningName,
     )
 }
+
+/** All 12 nutrients of these facts as rows, in Nutrition Facts order, with % DV rounded. */
+fun NutritionFacts.toRows(): List<NutrientRow> =
+    ROW_ORDER.map { NutrientRow(it, amount(it), percentDv(it)?.roundToInt()) }
 
 /**
  * [amount] of [nutrient] as shown, without its unit: calories and milligrams whole, grams to one
@@ -106,16 +107,18 @@ fun formatNutrientAmount(nutrient: Nutrient, amount: Double): String = when (nut
 
 /**
  * The Nutrition section's body (its title is the screen's): badges, the per-serving rows with
- * % DV, then the Incomplete list, the optional line and the salt note.
+ * % DV, then the Incomplete list, the optional line and the salt note. [heading] replaces the
+ * "Per serving" line above the rows (an ingredient's "Per serving (78 g)" or "Per 100 g").
  */
 @Composable
-fun NutritionPanel(view: NutritionView, modifier: Modifier = Modifier) {
+fun NutritionPanel(view: NutritionView, modifier: Modifier = Modifier, heading: String? = null) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (view.hasData) {
             NutritionBadgeRow(view.badges)
             Text(
-                text = view.seasoningName?.let { stringResource(R.string.nutrition_per_serving_with, it) }
+                text = heading
+                    ?: view.seasoningName?.let { stringResource(R.string.nutrition_per_serving_with, it) }
                     ?: stringResource(R.string.nutrition_per_serving),
                 style = MaterialTheme.typography.labelLarge,
                 color = muted,

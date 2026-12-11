@@ -49,6 +49,8 @@ class OfflineNutritionRepository @Inject constructor(
         return withContext(Dispatchers.Default) { cnfIndex().search(words) }
     }
 
+    override suspend fun cnfFood(foodCode: Int): CnfFood? = cnfIndex().byCode[foodCode]
+
     override suspend fun link(ingredientId: Long, foodCode: Int): LinkNutritionResult {
         val food = cnfIndex().byCode[foodCode] ?: return LinkNutritionResult.FoodNotFound
         return db.withTransaction {

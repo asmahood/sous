@@ -31,7 +31,9 @@ import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
+import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import com.asmahood.sous.ui.catalog.SourceBadge
+import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -115,7 +117,13 @@ class IngredientDetailViewModelTest {
     }
 
     private fun open(id: Long) {
-        viewModel = IngredientDetailViewModel(SavedStateHandle(mapOf("ingredientId" to id)), repository, substitutions)
+        viewModel = IngredientDetailViewModel(
+            SavedStateHandle(mapOf("ingredientId" to id)),
+            repository,
+            substitutions,
+            FakeNutritionRepository(),
+            FakeSettingsRepository(),
+        )
     }
 
     /** Opens ingredient [id] and runs [block] with the state and events collected. */
