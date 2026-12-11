@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.plan.LeftoverAllocator
 import com.asmahood.sous.engine.score.Reasons
@@ -22,6 +23,7 @@ import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.units.ShortfallFormatter
 import com.asmahood.sous.ui.recipes.inSentence
 import com.asmahood.sous.ui.suggest.ReasonUi
+import com.asmahood.sous.ui.suggest.cardBadges
 import com.asmahood.sous.ui.suggest.toReasonUi
 import java.time.LocalDate
 
@@ -118,9 +120,16 @@ data class LeftoverOptionUi(
 
 /**
  * A main suggested for an empty slot, with its [bucket] there and its top [reasons] (#32 AC1-AC2):
- * the strongest positives, then any significant drawback.
+ * the strongest positives, then any significant drawback. [badges] are up to two of the recipe's
+ * own nutrition badges, High in first (#66 AC6), leaving out any [reasons] already show.
  */
-data class SuggestionUi(val recipeId: Long, val name: String, val bucket: Bucket, val reasons: List<ReasonUi> = emptyList())
+data class SuggestionUi(
+    val recipeId: Long,
+    val name: String,
+    val bucket: Bucket,
+    val reasons: List<ReasonUi> = emptyList(),
+    val badges: List<NutritionBadge> = emptyList(),
+)
 
 /**
  * The rub or marinade of a meal whose main [baseId] is seasoned as [kind]: recipe [recipeId] named
@@ -346,7 +355,8 @@ internal fun buildSlotSuggestions(ref: SlotRef, kitchen: KitchenState, limit: In
         .map { scored ->
             val recipe = scored.match.recipe.recipe
             val reasons = Reasons.of(scored, snapshot, ref.date).top().toReasonUi(kitchen, ref.date)
-            SuggestionUi(recipe.id, recipe.name, scored.match.bucket, reasons)
+            val badges = cardBadges(snapshot.nutritionOf(recipe.id)?.badges.orEmpty(), reasons)
+            SuggestionUi(recipe.id, recipe.name, scored.match.bucket, reasons, badges)
         }
 }
 

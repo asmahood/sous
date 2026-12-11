@@ -16,6 +16,7 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.ui.recipes.SeasoningOptionView
 import com.asmahood.sous.ui.recipes.SeasoningPickerView
@@ -471,8 +472,11 @@ class SlotDetailSheetTest {
                         100, "Chicken curry", Bucket.READY,
                         listOf(ReasonUi.UsesSoon("chicken", UseByLabel.of(TODAY.plusDays(1), TODAY)), ReasonUi.NotMadeIn(3)),
                     ),
-                    SuggestionUi(101, "Beef stew", Bucket.ALMOST, listOf(ReasonUi.NeverTried, ReasonUi.OverTime(90, weekend = false))),
-                    SuggestionUi(102, "Pasta", Bucket.NEEDS_SHOPPING),
+                    SuggestionUi(
+                        101, "Beef stew", Bucket.ALMOST, listOf(ReasonUi.NeverTried, ReasonUi.OverTime(90, weekend = false)),
+                        badges = listOf(NutritionBadge.HIGH_IRON, NutritionBadge.CAUTION_SODIUM),
+                    ),
+                    SuggestionUi(102, "Pasta", Bucket.NEEDS_SHOPPING, badges = listOf(NutritionBadge.HIGH_FIBRE)),
                 ),
             ),
         )
@@ -482,6 +486,10 @@ class SlotDetailSheetTest {
         composeRule.onNodeWithText("Not made in 3 weeks").assertIsDisplayed()
         composeRule.onNodeWithText("Never tried").assertIsDisplayed()
         composeRule.onNodeWithText("1 h 30 min on a weeknight").assertIsDisplayed()
+        composeRule.onNodeWithText("High in iron", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("⚠ High in sodium", useUnmergedTree = true).assertIsDisplayed()
+        // Badges alone still show, without reason chips.
+        composeRule.onNodeWithText("High in fibre", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("Ready").assertIsDisplayed()
         composeRule.onNodeWithText("Beef stew").performClick()
 

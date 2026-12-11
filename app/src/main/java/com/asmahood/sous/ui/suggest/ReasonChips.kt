@@ -27,6 +27,8 @@ import com.asmahood.sous.engine.score.Reasons
 import com.asmahood.sous.engine.score.ScoredRecipe
 import com.asmahood.sous.engine.score.Scorer
 import com.asmahood.sous.engine.shelflife.UseByLabel
+import com.asmahood.sous.ui.nutrition.NutritionBadgeChip
+import com.asmahood.sous.ui.nutrition.cardBadges
 import com.asmahood.sous.ui.recipes.inSentence
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.formatDuration
@@ -143,17 +145,34 @@ internal fun suggestionReasons(kitchen: KitchenState, recipeId: Long, date: Loca
 }
 
 /**
+ * The nutrition badges a suggestion card shows beside its [reasons] (#66 AC6): up to two of
+ * [badges], High in first, leaving out any a reason chip already says ("High in fibre" for a
+ * favoured nutrient, "High in sodium" for a go-easy one), so the next badge takes its place.
+ */
+internal fun cardBadges(badges: List<NutritionBadge>, reasons: List<ReasonUi>): List<NutritionBadge> {
+    val inReasons = reasons.mapNotNull {
+        when (it) {
+            is ReasonUi.HighIn -> it.badge
+            is ReasonUi.HighInCaution -> it.badge
+            else -> null
+        }
+    }.toSet()
+    return cardBadges(badges.filterNot { it in inReasons })
+}
+
+/**
  * [reasons] as chips that wrap onto more lines rather than cut their text: positives tonal,
- * drawbacks in the error container colours.
+ * drawbacks in the error container colours. Any nutrition [badges] come first, in their own colours.
  */
 @Composable
-internal fun ReasonChips(reasons: List<ReasonUi>, modifier: Modifier = Modifier) {
-    if (reasons.isEmpty()) return
+internal fun ReasonChips(reasons: List<ReasonUi>, modifier: Modifier = Modifier, badges: List<NutritionBadge> = emptyList()) {
+    if (reasons.isEmpty() && badges.isEmpty()) return
     FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        badges.forEach { NutritionBadgeChip(it) }
         reasons.forEach { ReasonChip(it) }
     }
 }
