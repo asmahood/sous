@@ -1,6 +1,8 @@
 package com.asmahood.sous.ui.suggest
 
 import com.asmahood.sous.engine.model.MealType.DINNER
+import com.asmahood.sous.engine.model.Nutrient
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.score.Reason
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.ui.plan.PlanFixture
@@ -28,10 +30,12 @@ class ReasonUiTest {
             Reason.Positive.CoversDays(6, 3, 8.0),
             Reason.Positive.RatedUp(5.0),
             Reason.Positive.NeverTried(2.0),
+            Reason.Positive.HighIn(Nutrient.FIBRE, 10.0),
             Reason.Drawback.MadeRecently(4, -20.0),
             Reason.Drawback.OverTime(90, -25.0),
             Reason.Drawback.ThawNeeded(-20.0),
             Reason.Drawback.MarinadeWontFit(-15.0),
+            Reason.Drawback.HighInCaution(Nutrient.SODIUM, -10.0),
         )
 
         val ui = reasons.toReasonUi(kitchen, TODAY)
@@ -43,15 +47,17 @@ class ReasonUiTest {
                 ReasonUi.CoversDays(6, 3),
                 ReasonUi.RatedUp,
                 ReasonUi.NeverTried,
+                ReasonUi.HighIn(NutritionBadge.HIGH_FIBRE),
                 ReasonUi.MadeRecently(4),
                 ReasonUi.OverTime(90, weekend = false),
                 ReasonUi.ThawNeeded,
                 ReasonUi.MarinadeWontFit,
+                ReasonUi.HighInCaution(NutritionBadge.CAUTION_SODIUM),
             ),
             ui,
         )
         assertEquals(UseByLabel.Kind.TOMORROW, (ui.first() as ReasonUi.UsesSoon).useBy!!.kind)
-        assertEquals(listOf(false, false, false, false, false, true, true, true, true), ui.map { it.drawback })
+        assertEquals(listOf(false, false, false, false, false, false, true, true, true, true, true), ui.map { it.drawback })
     }
 
     @Test

@@ -4,7 +4,10 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.Nutrient
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.score.FactorScore
+import com.asmahood.sous.engine.score.NutritionPoints
 import com.asmahood.sous.engine.score.Score
 import com.asmahood.sous.engine.score.ScoreFactor
 import com.asmahood.sous.ui.suggest.ReasonUi
@@ -53,6 +56,19 @@ class TodayCardReasonsTest {
             .sections.first().cards.single()
 
         assertEquals(listOf<ReasonUi>(ReasonUi.NeverTried), card.reasons)
+    }
+
+    @Test
+    fun `a card shows a favoured nutrient's high in chip and a go-easy nutrient's caution`() {
+        val nutrition = listOf(NutritionPoints(NutritionBadge.HIGH_FIBRE, 10.0), NutritionPoints(NutritionBadge.CAUTION_SODIUM, -10.0))
+        val base = scored(recipe(10, "Lentils and bacon"), ScoreFactor.NUTRITION_FAVOUR to 10.0, ScoreFactor.NUTRITION_GO_EASY to -10.0)
+        val card = loaded(base.copy(score = base.score.copy(nutrition = nutrition))).sections.first().cards.single()
+
+        assertEquals(
+            listOf(ReasonUi.HighIn(NutritionBadge.HIGH_FIBRE), ReasonUi.HighInCaution(NutritionBadge.CAUTION_SODIUM)),
+            card.reasons,
+        )
+        assertEquals(listOf(false, true), card.reasons.map { it.drawback })
     }
 
     @Test
