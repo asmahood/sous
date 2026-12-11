@@ -28,6 +28,7 @@ import com.asmahood.sous.ui.cook.CookFixtures.RUB
 import com.asmahood.sous.ui.cook.CookFixtures.SALT
 import com.asmahood.sous.ui.cook.CookFixtures.SALT_BATCH_A
 import com.asmahood.sous.ui.cook.CookFixtures.SALT_BATCH_B
+import com.asmahood.sous.ui.cook.CookFixtures.SALT_LINE
 import com.asmahood.sous.ui.cook.CookFixtures.SOUR_CREAM_LINE
 import com.asmahood.sous.ui.cook.CookFixtures.STEW
 import com.asmahood.sous.ui.cook.CookFixtures.TODAY
@@ -54,6 +55,10 @@ import org.robolectric.RobolectricTestRunner
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class MarkCookedViewModelTest {
+
+    private companion object {
+        const val JAR = 400L
+    }
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
@@ -283,6 +288,65 @@ class MarkCookedViewModelTest {
     fun `a seasoning that isn't a rub or marinade, or is gone, is left out`() = runTest(mainDispatcherRule.dispatcher) {
         assertEquals("Stew", viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = SOUP)).loaded.title)
         assertEquals("Stew", viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = 999L)).loaded.title)
+    }
+
+    // ---- Made-ahead batch (#257) ----
+
+    @Test
+    fun `a made-ahead rub stands in for its salt and is left as it is by default`() = runTest(mainDispatcherRule.dispatcher) {
+        val stock = CookFixtures.defaultStock() + CookFixtures.prepared(JAR, RUB, "Cajun rub")
+        val viewModel = viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = RUB), state = CookFixtures.state(stock = stock))
+        assertEquals(listOf(MadeAheadView(JAR, "Cajun rub", Level.FULL, null)), viewModel.loaded.madeAhead)
+
+        viewModel.onConfirm()
+        val request = cooks.requests.single()
+        assertEquals(listOf(SALT_LINE), request.plan.staples.single().recipeLineIds)
+        assertEquals(listOf(JAR), request.plan.madeAhead.map { it.batch.id })
+        assertEquals(emptyMap<Long, Level>(), request.stapleLevels)
+    }
+
+    @Test
+    fun `a planned meal's made-ahead marinade is set Out by default`() = runTest(mainDispatcherRule.dispatcher) {
+        val (meal, main, slot) = CookFixtures.plannedStew(id = 7, portions = 2)
+        val marinade = MealDish(id = 8, mealId = 7, recipeId = CookFixtures.MARINADE, recipeName = "Lemon marinade", role = DishRole.SEASONING)
+        val state = CookFixtures.state(
+            stock = CookFixtures.defaultStock() + CookFixtures.prepared(JAR, CookFixtures.MARINADE, "Lemon marinade"),
+            meals = listOf(meal),
+            mealDishes = listOf(main, marinade),
+            planSlots = listOf(slot),
+            recipes = CookFixtures.recipesWithMarinade(),
+        )
+        val viewModel = viewModel(route = MarkCooked(mealId = 7), state = state)
+        assertEquals(listOf(MadeAheadView(JAR, "Lemon marinade", Level.FULL, Level.OUT)), viewModel.loaded.madeAhead)
+
+        viewModel.onConfirm()
+        assertEquals(mapOf(JAR to Level.OUT), cooks.requests.single().stapleLevels)
+    }
+
+    @Test
+    fun `tapping the selected chip keeps the batch as it is, and Low can be picked instead`() = runTest(mainDispatcherRule.dispatcher) {
+        val stock = CookFixtures.defaultStock() + CookFixtures.prepared(JAR, CookFixtures.MARINADE, "Lemon marinade")
+        val state = CookFixtures.state(stock = stock, recipes = CookFixtures.recipesWithMarinade())
+        val route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = CookFixtures.MARINADE)
+
+        val kept = viewModel(route = route, state = state)
+        kept.onMadeAheadLevelChange(JAR, null)
+        assertNull(kept.loaded.madeAhead.single().chosen)
+        kept.onConfirm()
+        assertEquals(emptyMap<Long, Level>(), cooks.requests.single().stapleLevels)
+
+        val low = viewModel(route = route, state = state)
+        low.onMadeAheadLevelChange(JAR, Level.LOW)
+        assertEquals(Level.LOW, low.loaded.madeAhead.single().chosen)
+        low.onConfirm()
+        assertEquals(mapOf(JAR to Level.LOW), cooks.requests.last().stapleLevels)
+    }
+
+    @Test
+    fun `a rub cooked on its own lists no made-ahead batch`() = runTest(mainDispatcherRule.dispatcher) {
+        val stock = CookFixtures.defaultStock() + CookFixtures.prepared(JAR, RUB, "Cajun rub")
+        val viewModel = viewModel(route = MarkCooked(recipeId = RUB, portions = 1), state = CookFixtures.state(stock = stock))
+        assertTrue(viewModel.loaded.madeAhead.isEmpty())
     }
 
     // ---- Results ----

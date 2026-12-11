@@ -39,7 +39,10 @@ data class MarkCooked(
      * for a planned meal and for a made-ahead rub or marinade, which take no slot.
      */
     val mealType: MealType? = null,
-    /** New levels the user set for staples, keyed by level item id (from the plan's staple batches). */
+    /**
+     * New levels for staples and made-ahead batches, keyed by level item id: from the plan's
+     * staple batches and [DeductionPlan.madeAhead] batches.
+     */
     val stapleLevels: Map<Long, Level> = emptyMap(),
     val leftovers: Leftovers = Leftovers.NONE,
 ) {
@@ -142,7 +145,8 @@ interface CookRepository {
      *   amount after (a COOK event with the delta and whether it was in the use-soon window),
      *   removed when used up. A batch to mark Opened becomes opened now with the estimate's
      *   use-by, moved to where the estimate says (an OPEN event after the COOK one).
-     * - Staples: each changed level in [MarkCooked.stapleLevels] is set (a COOK event).
+     * - Staples and made-ahead batches: each changed level in [MarkCooked.stapleLevels] is set (a
+     *   COOK event), so undo puts it back.
      * - Leftovers: a LEFTOVER item named after the meal's main and side dishes ("Chili & Rice"),
      *   with the meal's id: in the fridge for the lowest "leftovers keep" days of its recipes
      *   ([com.asmahood.sous.data.recipe.RecipeDefaults.LEFTOVERS_KEEP_DAYS] when none is set),
@@ -154,7 +158,8 @@ interface CookRepository {
      *   [com.asmahood.sous.data.recipe.RecipeDefaults.MARINADE_KEEP_DAYS] (ADD events).
      *
      * @throws IllegalArgumentException for input the screen never sends: leftovers when no dish
-     *   is a main or side, or a staple level for an item that isn't one of the plan's staples
+     *   is a main or side, or a level for an item that isn't one of the plan's staples or
+     *   made-ahead batches
      */
     suspend fun markCooked(request: MarkCooked): MarkCookedResult
 

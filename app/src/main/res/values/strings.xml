@@ -1021,6 +1021,10 @@
     <string name="cook_ingredients_hint">Tap an ingredient to change how much you used.</string>
     <string name="cook_ingredients_none">Nothing exact to deduct.</string>
     <string name="cook_staples_hint">Unchanged unless you tap Low or Out.</string>
+    <string name="cook_section_made_ahead">Made-ahead batch</string>
+    <string name="cook_made_ahead_hint">Used instead of its ingredients. Tap Low or Out to set what’s left.</string>
+    <!-- %s is the batch's level now ("Full"). -->
+    <string name="cook_made_ahead_now">Made ahead · now %s</string>
     <string name="cook_edited">Edited</string>
     <!-- %s is the amount to deduct ("400 g"). -->
     <string name="cook_line_amount">Uses %s</string>

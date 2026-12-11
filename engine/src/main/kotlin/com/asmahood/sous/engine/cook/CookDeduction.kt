@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.shelflife.OpenedEstimate
 import com.asmahood.sous.engine.snapshot.SubstituteOption
@@ -155,6 +156,20 @@ data class SkippedLine(
     val optional: Boolean get() = scaled.source.optional
 }
 
+/**
+ * A rub or marinade [dish] cooked with a main or side whose made-ahead [batch] stands in for it
+ * (#14 AC6): its lines don't deduct, and the batch's level can be set instead. [defaultLevel] is
+ * the level the batch is set to unless the user changes it: [Level.OUT] for a marinade, which
+ * goes on one meal; null for a rub, a jar that lasts several cooks, which stays as it is.
+ */
+data class MadeAheadUse(
+    val dish: CookDish,
+    val recipe: Recipe,
+    /** The PREPARED item, as it is now. */
+    val batch: InventoryItem,
+    val defaultLevel: Level?,
+)
+
 /** What the used lines take from one batch: what applying the plan changes. */
 data class BatchDeduction(
     /** The batch as it is now. */
@@ -189,6 +204,8 @@ data class DeductionPlan(
      * (those are in [optionalLines]).
      */
     val substitutions: Map<Long, Long> = emptyMap(),
+    /** The seasoning dishes a made-ahead batch covers, in dish order: their lines are in no other list. */
+    val madeAhead: List<MadeAheadUse> = emptyList(),
 ) {
     /** Any line comes up short. */
     val hasShortfall: Boolean get() = lines.any { it.short > 0 }

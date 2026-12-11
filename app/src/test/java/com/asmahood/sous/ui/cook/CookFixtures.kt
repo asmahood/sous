@@ -205,6 +205,29 @@ object CookFixtures {
         batch(207, LEEK, amount = 500.0, useBy = TODAY.plusDays(4)),
     )
 
+    /** Recipe id of a marinade with no lines, in [state] only when added to its recipes. */
+    const val MARINADE = 4L
+
+    /** The default recipes plus [MARINADE]. */
+    fun recipesWithMarinade() = listOf(
+        recipe(STEW, "Stew", RecipeType.MAIN, 2),
+        recipe(RUB, "Cajun rub", RecipeType.SPICE_RUB, 1),
+        recipe(SOUP, "Soup", RecipeType.MAIN, 2),
+        recipe(MARINADE, "Lemon marinade", RecipeType.MARINADE, 1),
+    )
+
+    /** A made-ahead batch [id] of recipe [recipeId] named [name], at [level]. */
+    fun prepared(id: Long, recipeId: Long, name: String, level: Level = Level.FULL) = InventoryItem(
+        id = id,
+        kind = InventoryKind.PREPARED,
+        recipeId = recipeId,
+        name = name,
+        location = Location.PANTRY,
+        level = level,
+        useBy = TODAY.plusDays(30),
+        addedAt = EVENING,
+    )
+
     /** A planned dinner of the stew (or [recipeId]) on [date] (today by default) for [portions], as meal [id]. */
     fun plannedStew(
         id: Long,

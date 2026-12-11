@@ -27,6 +27,8 @@ sealed interface MarkCookedUiState {
         /** Optional lines, used or not, with what they take or would take. */
         val optional: List<OptionalLineView>,
         val staples: List<StapleView>,
+        /** Made-ahead rubs and marinades used instead of their ingredients (#257), with the level to set. */
+        val madeAhead: List<MadeAheadView> = emptyList(),
         /** "To taste" and unconverted lines of exact ingredients: listed, never deducted. */
         val notDeducted: List<NotDeductedView>,
         /**
@@ -140,6 +142,18 @@ data class StapleView(
     val name: String,
     val current: Level?,
     /** [Level.LOW] or [Level.OUT] once tapped; null leaves it unchanged. */
+    val chosen: Level?,
+)
+
+/**
+ * A made-ahead rub or marinade batch standing in for its recipe's ingredients (#257): [name] at
+ * [current], and the level it will be set to ([Level.LOW] or [Level.OUT]; null leaves it as it
+ * is). A marinade starts at Out, a rub unchanged; the chips change it as on a [StapleView].
+ */
+data class MadeAheadView(
+    val batchId: Long,
+    val name: String,
+    val current: Level,
     val chosen: Level?,
 )
 

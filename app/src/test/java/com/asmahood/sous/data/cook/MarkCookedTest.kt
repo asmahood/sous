@@ -344,6 +344,39 @@ class MarkCookedTest {
         assertNotNull(cookDao.getSlot(f.today, MealType.LUNCH))
     }
 
+    @Test
+    fun `a made-ahead batch standing in for the rub takes its level, and undo puts it back`() = runBlocking {
+        val jar = cook(MarkCooked(plan(CookDish(f.cajunRub, 2)), portions = 2)).preparedItemIds.single()
+        val plan = plan(CookDish(f.garlicChicken, 2), CookDish(f.cajunRub, 2))
+        assertEquals(listOf(jar), plan.madeAhead.map { it.batch.id })
+        assertNull(plan.madeAhead.single().defaultLevel)
+
+        val result = cook(MarkCooked(plan, portions = 2, stapleLevels = mapOf(jar to Level.OUT)))
+        assertEquals(Level.OUT, item(jar)?.level)
+        val event = inv.actionEvents(result.actionId).single { it.inventoryItemId == jar }
+        assertEquals(EventType.COOK, event.type)
+        assertEquals(Level.OUT, event.levelAfter)
+        assertEquals(Level.FULL, event.itemSnapshot?.level)
+
+        assertEquals(UndoResult.Undone, repository.undoCook(result))
+        assertEquals(Level.FULL, item(jar)?.level)
+    }
+
+    @Test
+    fun `a made-ahead batch changed since planning makes the plan stale`() = runBlocking {
+        val jar = cook(MarkCooked(plan(CookDish(f.cajunRub, 2)), portions = 2)).preparedItemIds.single()
+        val plan = plan(CookDish(f.garlicChicken, 2), CookDish(f.cajunRub, 2))
+        inv.repository.setLevel(jar, Level.LOW)
+
+        assertEquals(MarkCookedResult.Stale, repository.markCooked(MarkCooked(plan, portions = 2, stapleLevels = mapOf(jar to Level.OUT))))
+        assertEquals(Level.LOW, item(jar)?.level)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `a level for an item that is neither a staple nor a made-ahead batch is refused`(): Unit = runBlocking {
+        repository.markCooked(MarkCooked(plan(CookDish(f.garlicChicken, 2)), portions = 2, stapleLevels = mapOf(chickenBatch to Level.OUT)))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `leftovers from a rub alone are refused`(): Unit = runBlocking {
         repository.markCooked(MarkCooked(plan(CookDish(f.cajunRub, 2)), portions = 2, leftovers = Leftovers(1)))
