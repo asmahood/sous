@@ -12,11 +12,15 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.test.core.app.ApplicationProvider
@@ -29,6 +33,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.ui.components.NOTE_FIELD_TAG
 import com.asmahood.sous.ui.history.UsedSubstituteView
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
@@ -108,6 +113,9 @@ class RecipeDetailScreenTest {
                         onOpenSeasoningPicker = { calls += "openPicker" },
                         onSuitsOnlyChange = { calls += "suitsOnly($it)" },
                         onChooseSeasoning = { calls += "chooseSeasoning($it)" },
+                        onAddNote = { text, mealId -> calls += "addNote($text, $mealId)" },
+                        onEditNote = { id, text -> calls += "editNote($id, $text)" },
+                        onDeleteNote = { calls += "deleteNote($it)" },
                     ),
                 )
             }
@@ -226,14 +234,71 @@ class RecipeDetailScreenTest {
         show(
             recipe.copy(
                 lastCooked = LastCooked(LocalDate.of(2026, 11, 28), Rating.UP),
-                notes = listOf(NoteView("Less salt next time.", LocalDate.of(2026, 11, 28))),
+                notes = listOf(NoteView(1, "Less salt next time.", LocalDate.of(2026, 11, 28))),
             ),
         )
 
-        scrollTo("Less salt next time.")
+        scrollTo(string(R.string.recipe_detail_latest_note))
         composeRule.onNodeWithText("Last cooked Sat 28 Nov 2026 · Loved it").assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.recipe_detail_notes)).assertIsDisplayed()
-        composeRule.onNodeWithText("Less salt next time.").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_detail_latest_note)).assertIsDisplayed()
+        composeRule.onAllNodesWithText("Less salt next time.").onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the latest note shows at the top, and all notes newest first in Cook notes with their cook dates`() {
+        show(
+            recipe.copy(
+                notes = listOf(
+                    NoteView(2, "Rest it longer.", LocalDate.of(2026, 12, 2), cookedOn = LocalDate.of(2026, 12, 1)),
+                    NoteView(1, "Less salt.", LocalDate.of(2026, 11, 20), edited = true),
+                ),
+            ),
+        )
+
+        scrollTo(string(R.string.recipe_detail_latest_note))
+        composeRule.onNodeWithText(string(R.string.recipe_detail_latest_note)).assertIsDisplayed()
+        composeRule.onAllNodesWithText("Rest it longer.").onFirst().assertIsDisplayed()
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.recipe_detail_see_all_notes, 2, 2)).performClick()
+        scrollTo("Added Fri 20 Nov 2026 · edited")
+        composeRule.onNodeWithText("Less salt.").assertIsDisplayed()
+        composeRule.onAllNodesWithText("From the Tue 1 Dec 2026 cook").onLast().assertIsDisplayed()
+    }
+
+    @Test
+    fun `Add note saves a new note, and a cook's Add note links it to that cook`() {
+        show(recipe.copy(cookHistory = CookHistoryView(1, listOf(CookEntryView(7, LocalDate.of(2026, 12, 1), MealType.DINNER, 2, null, emptyList())))))
+
+        scrollTo(string(R.string.recipe_detail_no_notes))
+        composeRule.onAllNodesWithText(string(R.string.note_add)).onFirst().performClick()
+        composeRule.onNodeWithTag(NOTE_FIELD_TAG).performTextInput("Less salt")
+        composeRule.onNodeWithText(string(R.string.action_save)).performClick()
+
+        val addToCook = string(R.string.recipe_detail_add_cook_note, "Tue 1 Dec 2026")
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasContentDescription(addToCook))
+        composeRule.onNodeWithContentDescription(addToCook).performClick()
+        composeRule.onNodeWithText("From the Tue 1 Dec 2026 cook").assertExists()
+        composeRule.onNodeWithTag(NOTE_FIELD_TAG).performTextInput("Rest it")
+        composeRule.onNodeWithText(string(R.string.action_save)).performClick()
+
+        assertEquals(listOf("addNote(Less salt, null)", "addNote(Rest it, 7)"), calls)
+    }
+
+    @Test
+    fun `tapping a note edits it, and Delete asks before deleting`() {
+        show(recipe.copy(notes = listOf(NoteView(4, "Less salt.", LocalDate.of(2026, 11, 20)))))
+
+        scrollTo(string(R.string.recipe_detail_latest_note))
+        composeRule.onAllNodesWithText("Less salt.").onFirst().performClick()
+        composeRule.onNodeWithText(string(R.string.note_edit_title)).assertIsDisplayed()
+        composeRule.onNodeWithTag(NOTE_FIELD_TAG).performTextReplacement("Half the salt.")
+        composeRule.onNodeWithText(string(R.string.action_save)).performClick()
+
+        composeRule.onAllNodesWithText("Less salt.").onFirst().performClick()
+        composeRule.onNodeWithText(string(R.string.action_delete)).performClick()
+        composeRule.onNodeWithText(string(R.string.note_delete_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.action_delete)).performClick()
+
+        assertEquals(listOf("editNote(4, Half the salt.)", "deleteNote(4)"), calls)
     }
 
     @Test
@@ -278,8 +343,9 @@ class RecipeDetailScreenTest {
             ),
         )
 
-        scrollTo("Mon 2 Nov 2026")
+        scrollTo("Cooked 2 times")
         composeRule.onNodeWithText("Cooked 2 times").assertIsDisplayed()
+        scrollTo("Mon 2 Nov 2026")
         composeRule.onNodeWithText("Thu 3 Dec 2026 · Dinner · 4 portions").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.rating_up)).assertIsDisplayed()
         composeRule.onNodeWithText("With Garlic rub, Rice").assertIsDisplayed()

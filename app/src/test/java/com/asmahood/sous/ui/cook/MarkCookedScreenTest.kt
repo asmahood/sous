@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Level
@@ -64,6 +66,7 @@ class MarkCookedScreenTest {
         onOpenSwitch = { calls += "switch $it" },
         onDismissSwitch = { calls += "dismiss switch" },
         onSwitchSubstitute = { id, substitutionId -> calls += "substitute $id $substitutionId" },
+        onNoteChange = { calls += "note $it" },
     )
 
     private val friday = ReservedMealView(mealId = 9, date = LocalDate.of(2026, 12, 11), daysAway = 3, mealType = MealType.DINNER, name = "Tray bake")
@@ -96,8 +99,19 @@ class MarkCookedScreenTest {
         notDeducted = listOf(NotDeductedView("pepper, to taste", toTaste = true)),
     )
 
-    private fun show(state: MarkCookedUiState) = composeRule.setContent {
-        SousTheme { MarkCookedScreen(state = state, actions = actions) }
+    private fun show(state: MarkCookedUiState, note: String = "") = composeRule.setContent {
+        SousTheme { MarkCookedScreen(state = state, actions = actions, note = note) }
+    }
+
+    @Test
+    fun `the note for next time says which recipe it's saved to, and passes on what's typed`() {
+        show(state.copy(noteRecipe = "Stew"))
+
+        scrollTo("Saved to the cook notes for Stew")
+        composeRule.onNodeWithText(context.getString(R.string.cook_note_label)).assertIsDisplayed()
+        composeRule.onNodeWithTag(COOK_NOTE_TAG).performTextInput("Less salt")
+
+        assertEquals(listOf("note Less salt"), calls)
     }
 
     private fun scrollTo(text: String) {

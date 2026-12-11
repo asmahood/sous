@@ -11,6 +11,9 @@ import com.asmahood.sous.data.grocery.OfflineGroceryAdds
 import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.data.kitchen.KitchenFixture.Line
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.note.CookNoteRepository
+import com.asmahood.sous.data.note.NoteResult
+import com.asmahood.sous.data.note.OfflineCookNoteRepository
 import com.asmahood.sous.data.plan.OfflinePlanRepository
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.SetSubstitutionResult
@@ -114,7 +117,8 @@ class RecipeDetailViewModelTest {
         adds: GroceryAdds = groceryAdds,
         planRepository: PlanRepository = plans,
         handle: SavedStateHandle = SavedStateHandle(mapOf("recipeId" to id) + saved),
-    ) = RecipeDetailViewModel(handle, repository, f.repository, tags, adds, planRepository)
+        notes: CookNoteRepository = OfflineCookNoteRepository(f.db, f.clock),
+    ) = RecipeDetailViewModel(handle, repository, f.repository, tags, adds, planRepository, notes)
 
     /** Runs [block] while the state is collected, as the screen would. */
     private fun withState(vm: RecipeDetailViewModel, block: suspend CoroutineScope.() -> Unit) = runBlocking {
@@ -254,7 +258,8 @@ class RecipeDetailViewModelTest {
 
             assertEquals(LastCooked(f.today.minusDays(3), Rating.UP), recipe.lastCooked)
             assertEquals(listOf("Less salt", "Older note"), recipe.notes.map { it.text })
-            assertEquals(f.today.minusDays(1), recipe.notes.first().date)
+            assertEquals(f.today.minusDays(1), recipe.notes.first().addedOn)
+            assertNull(recipe.notes.first().cookedOn)
             assertEquals(listOf("Brown the chicken.", "Serve."), recipe.steps)
             assertEquals(listOf(Protein.CHICKEN, Protein.PORK), recipe.suits)
             assertEquals(listOf("Italian", "Thai"), recipe.cuisines)
@@ -285,6 +290,79 @@ class RecipeDetailViewModelTest {
                 ),
                 history.entries,
             )
+        }
+    }
+
+    @Test
+    fun `a note linked to a cook carries the cook's date and shows under that cook`() {
+        val cooked = f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(4), Rating.UP)
+        val now = f.clock.now.toEpochMilli()
+        runBlocking {
+            f.meals.note(recipeId, "Unlinked", createdAt = now - 86_400_000L * 6)
+            f.meals.note(recipeId, "From that cook", createdAt = now - 86_400_000L * 2, mealId = cooked)
+            f.db.openHelper.writableDatabase.execSQL("UPDATE cook_note SET updated_at = ? WHERE text = 'Unlinked'", arrayOf<Any>(now))
+        }
+        val vm = viewModel()
+        withState(vm) {
+            val recipe = vm.awaitLoaded { it.notes.size == 2 && it.cookHistory.timesCooked == 1 }.recipe
+
+            val (linked, unlinked) = recipe.notes
+            assertEquals("From that cook", linked.text)
+            assertEquals(f.today.minusDays(4), linked.cookedOn)
+            assertEquals(f.today.minusDays(2), linked.addedOn)
+            assertFalse(linked.edited)
+            assertNull(unlinked.cookedOn)
+            assertTrue(unlinked.edited)
+            assertEquals(listOf(linked), recipe.cookHistory.entries.single().notes)
+        }
+    }
+
+    @Test
+    fun `notes are added, linked to a cook, edited and deleted from the recipe view`() {
+        val cooked = f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(4))
+        val vm = viewModel()
+        withState(vm) {
+            vm.awaitLoaded()
+
+            vm.onAddNote("  Less salt  ")
+            val added = vm.awaitLoaded { it.notes.size == 1 }.recipe.notes.single()
+            assertEquals("Less salt", added.text)
+            assertNull(added.cookedOn)
+
+            f.clock.now = f.clock.now.plusSeconds(60)
+            vm.onAddNote("Rest it longer", mealId = cooked)
+            val recipe = vm.awaitLoaded { it.notes.size == 2 }.recipe
+            assertEquals("Rest it longer", recipe.notes.first().text)
+            assertEquals(f.today.minusDays(4), recipe.notes.first().cookedOn)
+            assertEquals(listOf("Rest it longer"), recipe.cookHistory.entries.single().notes.map { it.text })
+
+            f.clock.now = f.clock.now.plusSeconds(60)
+            vm.onEditNote(added.id, "Half the salt")
+            val edited = vm.awaitLoaded { r -> r.notes.any { it.text == "Half the salt" } }.recipe.notes.first { it.id == added.id }
+            assertTrue(edited.edited)
+
+            vm.onDeleteNote(added.id)
+            assertEquals(listOf("Rest it longer"), vm.awaitLoaded { it.notes.size == 1 }.recipe.notes.map { it.text })
+        }
+    }
+
+    @Test
+    fun `a note that can't be saved says so`() {
+        val failing = object : CookNoteRepository {
+            override suspend fun add(recipeId: Long, text: String, mealId: Long?): NoteResult = throw SQLiteException("disk I/O error")
+            override suspend fun update(id: Long, text: String): NoteResult = throw SQLiteException("disk I/O error")
+            override suspend fun delete(id: Long) = throw SQLiteException("disk I/O error")
+        }
+        val vm = viewModel(notes = failing)
+        withState(vm) {
+            vm.awaitLoaded()
+
+            vm.onAddNote("Less salt")
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.NOTE), withTimeout(5.seconds) { vm.events.first() })
+            vm.onEditNote(1, "More salt")
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.NOTE), withTimeout(5.seconds) { vm.events.first() })
+            vm.onDeleteNote(1)
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.NOTE), withTimeout(5.seconds) { vm.events.first() })
         }
     }
 
@@ -386,7 +464,7 @@ class RecipeDetailViewModelTest {
             override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?, chosen: Map<Long, Long?>, seasoningId: Long?): Flow<RecipeMatch?> =
                 if (portions == 2) f.repository.observeMatch(recipeId, portions, forMealId, chosen, seasoningId) else emptyFlow()
         }
-        val vm = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, stalled, tags, groceryAdds, plans)
+        val vm = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, stalled, tags, groceryAdds, plans, OfflineCookNoteRepository(f.db, f.clock))
         withState(vm) {
             vm.awaitLoaded()
 

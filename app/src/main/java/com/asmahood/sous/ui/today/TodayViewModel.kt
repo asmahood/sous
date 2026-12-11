@@ -12,6 +12,8 @@ import com.asmahood.sous.data.inventory.AdjustResult
 import com.asmahood.sous.data.inventory.InventoryRepository
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.note.CookNoteRepository
+import com.asmahood.sous.data.note.NoteResult
 import com.asmahood.sous.data.plan.DayRollover
 import com.asmahood.sous.data.plan.MoveMealResult
 import com.asmahood.sous.data.plan.NotEatenResult
@@ -116,6 +118,7 @@ class TodayViewModel @Inject constructor(
     private val clock: Clock,
     private val dayRollover: DayRollover,
     private val groceryAdds: GroceryAdds,
+    private val notes: CookNoteRepository,
 ) : ViewModel() {
 
     private val sharingScope = viewModelScope + dispatcher
@@ -391,6 +394,24 @@ class TodayViewModel @Inject constructor(
     /** Closes meal [mealId]'s card without rating; it can still be rated from History. */
     fun onDismissRating(mealId: Long) {
         saveRating { ratings.dismiss(mealId).also { if (it == RateResult.Saved) _messages.send(TodayMessage.RatingDismissed) } }
+    }
+
+    /**
+     * The rating card's Add a note (#45 AC1, AC2): adds [text] to recipe [recipeId] ([name]),
+     * linked to cooked meal [mealId]. The card stays up for its rating.
+     */
+    fun onAddRatingNote(mealId: Long, recipeId: Long, name: String, text: String) {
+        viewModelScope.launch {
+            val message = try {
+                when (notes.add(recipeId, text, mealId)) {
+                    is NoteResult.Saved -> TodayMessage.NoteAdded(name)
+                    else -> TodayMessage.NoteFailed
+                }
+            } catch (_: SQLiteException) {
+                TodayMessage.NoteFailed
+            }
+            _messages.send(message)
+        }
     }
 
     /** Runs [save] unless one is already running. A meal that's gone or not cooked just leaves the card. */

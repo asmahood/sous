@@ -63,7 +63,7 @@ class TodayPastMealsTest {
     private val viewModel by lazy {
         TodayViewModel(
             kitchenState, SavedStateHandle(), inventory, DayTicker { days }, settings, ratings,
-            mainDispatcherRule.dispatcher, plan, clock, rollover, FakeGroceryAdds(),
+            mainDispatcherRule.dispatcher, plan, clock, rollover, FakeGroceryAdds(), com.asmahood.sous.data.note.FakeCookNoteRepository(),
         )
     }
 
@@ -255,7 +255,7 @@ class TodayPastMealsTest {
         }
         val vm = TodayViewModel(
             kitchenState, SavedStateHandle(), inventory, DayTicker { days }, settings, ratings,
-            mainDispatcherRule.dispatcher, plan, clock, failing, FakeGroceryAdds(),
+            mainDispatcherRule.dispatcher, plan, clock, failing, FakeGroceryAdds(), com.asmahood.sous.data.note.FakeCookNoteRepository(),
         )
 
         vm.onNotEaten(RolledLeftovers(ref(-1, MealType.DINNER), 1, listOf("Chili")))

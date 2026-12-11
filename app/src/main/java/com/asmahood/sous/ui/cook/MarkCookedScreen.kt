@@ -48,6 +48,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
@@ -119,6 +121,7 @@ fun MarkCookedScreen(
     }
     MarkCookedScreen(
         state = state,
+        note = viewModel.note,
         actions = MarkCookedActions(
             onClose = onClose,
             onCookedChange = viewModel::onCookedChange,
@@ -137,6 +140,7 @@ fun MarkCookedScreen(
             onConfirm = viewModel::onConfirm,
             onUseOtherSlot = viewModel::onUseOtherSlot,
             onDismissDialog = viewModel::onDismissDialog,
+            onNoteChange = viewModel::onNoteChange,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -164,6 +168,8 @@ internal data class MarkCookedActions(
     val onConfirm: () -> Unit = {},
     val onUseOtherSlot: () -> Unit = {},
     val onDismissDialog: () -> Unit = {},
+    /** The note for next time as typed. */
+    val onNoteChange: (String) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -173,6 +179,8 @@ internal fun MarkCookedScreen(
     actions: MarkCookedActions,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    /** The note for next time as typed. */
+    note: String = "",
 ) {
     val loaded = state as? MarkCookedUiState.Loaded
     loaded?.editing?.let { EditAmountDialog(it, actions) }
@@ -242,6 +250,9 @@ internal fun MarkCookedScreen(
             if (loaded.optional.isNotEmpty()) optional(loaded.optional, loaded.substitutes, actions)
             if (loaded.staples.isNotEmpty()) staples(loaded.staples, actions)
             if (loaded.notDeducted.isNotEmpty()) notDeducted(loaded.notDeducted, loaded.substitutes, actions)
+            loaded.noteRecipe?.let { recipe ->
+                item(key = "note") { NoteForNextTime(note, recipe, enabled = !loaded.saving, onChange = actions.onNoteChange) }
+            }
         }
     }
 }
@@ -634,6 +645,28 @@ private fun SubstituteAvailable(choices: SubstituteChoices, onSwitch: () -> Unit
         }
     }
 }
+
+// ---- Note ----
+
+/** The optional note for next time (#45 AC1), saved to [recipe]'s cook notes with the cook. */
+@Composable
+private fun NoteForNextTime(note: String, recipe: String, enabled: Boolean, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = note,
+        onValueChange = onChange,
+        enabled = enabled,
+        label = { Text(stringResource(R.string.cook_note_label)) },
+        placeholder = { Text(stringResource(R.string.note_hint)) },
+        supportingText = { Text(stringResource(R.string.cook_note_supporting, recipe)) },
+        minLines = 2,
+        maxLines = 6,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        modifier = Modifier.fillMaxWidth().testTag(COOK_NOTE_TAG),
+    )
+}
+
+/** The note for next time's test tag. */
+internal const val COOK_NOTE_TAG = "cookNote"
 
 // ---- Dialogs ----
 

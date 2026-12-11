@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.recipes
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -53,6 +55,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,6 +78,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -93,6 +97,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.ui.components.NoteDialog
 import com.asmahood.sous.ui.cook.shortDayText
 import com.asmahood.sous.ui.history.usedSubstituteText
 import com.asmahood.sous.ui.plan.MealAdded
@@ -162,6 +167,7 @@ fun RecipeDetailScreen(
                         RecipeMenuAction.ADD_TO_LIST -> R.string.grocery_add_failed
                         RecipeMenuAction.SUBSTITUTE -> R.string.recipe_substitute_failed
                         RecipeMenuAction.SEASONING -> R.string.recipe_seasoning_failed
+                        RecipeMenuAction.NOTE -> R.string.recipe_note_failed
                     }
                     launch { snackbarHostState.showSnackbar(resources.getString(message)) }
                 }
@@ -215,6 +221,9 @@ fun RecipeDetailScreen(
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
             onChooseSeasoning = viewModel::onChooseSeasoning,
+            onAddNote = viewModel::onAddNote,
+            onEditNote = viewModel::onEditNote,
+            onDeleteNote = viewModel::onDeleteNote,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -252,6 +261,12 @@ internal data class RecipeDetailActions(
     val onSuitsOnlyChange: (Boolean) -> Unit = {},
     /** The picker's choice: a rub or marinade's id, null for None this time. */
     val onChooseSeasoning: (Long?) -> Unit = {},
+    /** A new note's text, and the meal of the cook it's linked to (null for none). */
+    val onAddNote: (String, Long?) -> Unit = { _, _ -> },
+    /** An edited note: its id and new text. */
+    val onEditNote: (Long, String) -> Unit = { _, _ -> },
+    /** A note to delete, by id. */
+    val onDeleteNote: (Long) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -406,6 +421,28 @@ private fun RecipeDetailContent(
     modifier: Modifier = Modifier,
 ) {
     var showAllCooks by rememberSaveable(recipe.id) { mutableStateOf(false) }
+    // The note dialog: adding (to the cook of [addingFor] when set), or editing note [editingNote].
+    var adding by rememberSaveable(recipe.id) { mutableStateOf(false) }
+    var addingFor by rememberSaveable(recipe.id) { mutableStateOf<Long?>(null) }
+    var editingNote by rememberSaveable(recipe.id) { mutableStateOf<Long?>(null) }
+    val onAdd: (Long?) -> Unit = { mealId ->
+        adding = true
+        addingFor = mealId
+    }
+    RecipeNoteDialogs(
+        recipe = recipe,
+        adding = adding,
+        addingFor = addingFor,
+        editing = editingNote,
+        actions = actions,
+        onClose = {
+            adding = false
+            addingFor = null
+            editingNote = null
+        },
+    )
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     // The line whose substitute sheet is open.
     var switching by rememberSaveable(recipe.id) { mutableStateOf<Long?>(null) }
     val switchingLine = recipe.lines.firstOrNull { it.lineId == switching }
@@ -417,6 +454,7 @@ private fun RecipeDetailContent(
         )
     }
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         // Room under the last row for the Cooked it button.
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
@@ -443,7 +481,14 @@ private fun RecipeDetailContent(
             item(key = "seasoning") { SeasoningSlot(slot, onChange = actions.onOpenSeasoningPicker) }
         }
         if (recipe.lastCooked != null || recipe.notes.isNotEmpty()) {
-            item(key = "history") { History(recipe) }
+            item(key = "history") {
+                History(
+                    recipe,
+                    onEditNote = { editingNote = it },
+                    onAddNote = { onAdd(null) },
+                    onSeeAllNotes = { scope.launch { listState.animateScrollToItem(notesSectionIndex(recipe)) } },
+                )
+            }
         }
         // Indexed in the whole list, as a line's add to list expects; the seasoning's lines follow the base's.
         val indexed = recipe.lines.withIndex()
@@ -470,11 +515,134 @@ private fun RecipeDetailContent(
             item(key = "steps") { SectionTitle(stringResource(R.string.recipe_detail_steps)) }
             itemsIndexed(recipe.steps, key = { index, _ -> "step$index" }) { index, step -> Step(index + 1, step) }
         }
+        // Keep [notesSectionIndex] in step with the items above.
+        cookNotes(recipe.notes, onAdd = { onAdd(null) }, onEdit = { editingNote = it })
         cookHistory(
             recipe.cookHistory,
             showAll = showAllCooks,
             onToggleShowAll = { showAllCooks = !showAllCooks },
             onOpenHistory = { actions.onOpenHistory(recipe.id) },
+            onAddNote = { mealId -> onAdd(mealId) },
+            onEditNote = { editingNote = it },
+        )
+    }
+}
+
+/** The index of the Cook notes section's title in [RecipeDetailContent]'s list, for See all notes. */
+internal fun notesSectionIndex(recipe: RecipeDetailView): Int {
+    val seasoningLines = recipe.lines.count { it.dish == MatchedDish.SEASONING }
+    val baseLines = recipe.lines.size - seasoningLines
+    return listOf(
+        if (recipe.photoPath != null) 1 else 0,
+        3, // header, portions, readiness
+        if (recipe.seasoning != null) 1 else 0,
+        if (recipe.lastCooked != null || recipe.notes.isNotEmpty()) 1 else 0,
+        1 + baseLines, // the Ingredients title and the base's lines
+        if (seasoningLines > 0 && recipe.seasoning?.name != null) 1 + seasoningLines else 0,
+        if (recipe.steps.isNotEmpty()) 1 + recipe.steps.size else 0,
+    ).sum()
+}
+
+/** The note dialog while adding or editing a note, for the screen's [actions]. */
+@Composable
+private fun RecipeNoteDialogs(
+    recipe: RecipeDetailView,
+    adding: Boolean,
+    addingFor: Long?,
+    editing: Long?,
+    actions: RecipeDetailActions,
+    onClose: () -> Unit,
+) {
+    val format = rememberNoteDateFormat()
+    if (adding) {
+        val cookDate = addingFor?.let { id -> recipe.cookHistory.entries.firstOrNull { it.mealId == id }?.date }
+        NoteDialog(
+            title = stringResource(R.string.note_add_title),
+            subtitle = cookDate?.let { stringResource(R.string.recipe_detail_note_from_cook, it.format(format)) },
+            onSave = { text ->
+                actions.onAddNote(text, addingFor)
+                onClose()
+            },
+            onDismiss = onClose,
+        )
+        return
+    }
+    val note = editing?.let { id -> recipe.notes.firstOrNull { it.id == id } } ?: return
+    // Keyed by note, so another note's edit starts from its own text.
+    key(note.id) {
+        NoteDialog(
+            title = stringResource(R.string.note_edit_title),
+            subtitle = noteDateText(note, format),
+            initial = note.text,
+            onSave = { text ->
+                actions.onEditNote(note.id, text)
+                onClose()
+            },
+            onDismiss = onClose,
+            onDelete = {
+                actions.onDeleteNote(note.id)
+                onClose()
+            },
+        )
+    }
+}
+
+@Composable
+private fun rememberNoteDateFormat(): DateTimeFormatter {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM yyyy", locale) }
+}
+
+/** "From the Tue 8 Dec 2026 cook", or "Added Wed 9 Dec 2026"; " · edited" once edited. */
+@Composable
+private fun noteDateText(note: NoteView, format: DateTimeFormatter): String {
+    val date = note.cookedOn?.let { stringResource(R.string.recipe_detail_note_from_cook, it.format(format)) }
+        ?: stringResource(R.string.recipe_detail_note_added, note.addedOn.format(format))
+    return if (note.edited) stringResource(R.string.recipe_detail_note_edited, date) else date
+}
+
+/**
+ * The Cook notes section (#45 AC3, AC4): Add note, then every note newest first, each opening its
+ * edit; "No notes yet" when there are none.
+ */
+private fun LazyListScope.cookNotes(notes: List<NoteView>, onAdd: () -> Unit, onEdit: (Long) -> Unit) {
+    item(key = "cookNotes") {
+        SectionTitle(stringResource(R.string.recipe_detail_notes)) {
+            TextButton(onClick = onAdd) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.note_add), modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+    }
+    if (notes.isEmpty()) {
+        item(key = "noNotes") {
+            Text(
+                stringResource(R.string.recipe_detail_no_notes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    items(notes, key = { "note${it.id}" }) { note -> NoteRow(note, onClick = { onEdit(note.id) }) }
+}
+
+/** A note's text and its date line; tapping it opens its edit. */
+@Composable
+private fun NoteRow(note: NoteView, onClick: () -> Unit, modifier: Modifier = Modifier, textStyle: TextStyle = MaterialTheme.typography.bodyMedium) {
+    val format = rememberNoteDateFormat()
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = stringResource(R.string.note_edit_title), onClick = onClick)
+            .padding(vertical = 4.dp),
+    ) {
+        Text(note.text, style = textStyle)
+        Text(
+            noteDateText(note, format),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -492,6 +660,8 @@ private fun LazyListScope.cookHistory(
     showAll: Boolean,
     onToggleShowAll: () -> Unit,
     onOpenHistory: () -> Unit,
+    onAddNote: (Long) -> Unit,
+    onEditNote: (Long) -> Unit,
 ) {
     item(key = "cookHistory") { SectionTitle(stringResource(R.string.recipe_detail_cook_history)) }
     if (history.entries.isEmpty()) {
@@ -529,7 +699,9 @@ private fun LazyListScope.cookHistory(
         }
     }
     val shown = if (showAll) history.entries else history.entries.take(COOKS_SHOWN)
-    items(shown, key = { "cook${it.mealId}" }) { CookEntry(it) }
+    items(shown, key = { "cook${it.mealId}" }) { entry ->
+        CookEntry(entry, onAddNote = { onAddNote(entry.mealId) }, onEditNote = onEditNote)
+    }
     item(key = "cookHistoryActions") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (history.entries.size > COOKS_SHOWN) {
@@ -570,9 +742,12 @@ private fun PairingRow(pairing: PairingView) {
     }
 }
 
-/** One cook: when and for how many, its rating at the end, and what it was paired with underneath. */
+/**
+ * One cook: when and for how many, its rating at the end, and what it was paired with underneath,
+ * then its notes (#45 AC2), each opening its edit, and Add note for a note linked to it.
+ */
 @Composable
-private fun CookEntry(entry: CookEntryView) {
+private fun CookEntry(entry: CookEntryView, onAddNote: () -> Unit, onEditNote: (Long) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val format = remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM yyyy", locale) }
     val date = entry.date.format(format)
@@ -590,6 +765,22 @@ private fun CookEntry(entry: CookEntryView) {
             }
             entry.substitutions.forEach { used ->
                 Text(usedSubstituteText(used), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            entry.notes.forEach { note ->
+                NoteRow(
+                    note.copy(cookedOn = null),
+                    onClick = { onEditNote(note.id) },
+                    modifier = Modifier.padding(top = 4.dp),
+                    textStyle = MaterialTheme.typography.bodySmall,
+                )
+            }
+            val addLabel = stringResource(R.string.recipe_detail_add_cook_note, date)
+            TextButton(
+                onClick = onAddNote,
+                contentPadding = PaddingValues(horizontal = 0.dp),
+                modifier = Modifier.semantics { contentDescription = addLabel },
+            ) {
+                Text(stringResource(R.string.note_add), style = MaterialTheme.typography.labelMedium)
             }
         }
         entry.rating?.let { rating ->
@@ -856,10 +1047,13 @@ private fun seasoningSetText(event: RecipeDetailEvent.SeasoningSet, today: Local
 private fun hours(value: Double): String =
     BigDecimal.valueOf(value).setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
 
+/**
+ * Last cooked, then the latest note at the top (#45 AC3): tapping it opens its edit, "See all N
+ * notes" scrolls to the Cook notes section, and Add note starts one.
+ */
 @Composable
-private fun History(recipe: RecipeDetailView) {
-    val locale = LocalConfiguration.current.locales[0]
-    val format = remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM yyyy", locale) }
+private fun History(recipe: RecipeDetailView, onEditNote: (Long) -> Unit, onAddNote: () -> Unit, onSeeAllNotes: () -> Unit) {
+    val format = rememberNoteDateFormat()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         recipe.lastCooked?.let { last ->
             val date = last.date.format(format)
@@ -872,23 +1066,26 @@ private fun History(recipe: RecipeDetailView) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        if (recipe.notes.isNotEmpty()) {
+        recipe.notes.firstOrNull()?.let { latest ->
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.recipe_detail_notes), style = MaterialTheme.typography.titleSmall)
-                    recipe.notes.forEach { note ->
-                        Column {
-                            Text(note.text, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                note.date.format(format),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 4.dp)) {
+                    Text(
+                        stringResource(R.string.recipe_detail_latest_note),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    NoteRow(latest, onClick = { onEditNote(latest.id) }, modifier = Modifier.padding(top = 4.dp, end = 8.dp))
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        if (recipe.notes.size > 1) {
+                            TextButton(onClick = onSeeAllNotes) {
+                                Text(pluralStringResource(R.plurals.recipe_detail_see_all_notes, recipe.notes.size, recipe.notes.size))
+                            }
                         }
+                        TextButton(onClick = onAddNote) { Text(stringResource(R.string.note_add)) }
                     }
                 }
             }
@@ -904,10 +1101,18 @@ private val Rating.label: Int
     }
 
 @Composable
-private fun SectionTitle(text: String) {
+private fun SectionTitle(text: String, trailing: (@Composable () -> Unit)? = null) {
     Column {
-        Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        HorizontalDivider(Modifier.padding(top = 8.dp))
+        if (trailing == null) {
+            Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        } else {
+            // The action sits on the title's row, above the full-width divider.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
+                trailing()
+            }
+        }
+        HorizontalDivider(Modifier.padding(top = if (trailing == null) 8.dp else 0.dp))
     }
 }
 
@@ -1142,12 +1347,18 @@ internal val previewRecipe = RecipeDetailView(
     cookHistory = CookHistoryView(
         timesCooked = 3,
         entries = listOf(
-            CookEntryView(3, previewDay.minusDays(9), MealType.DINNER, 4, Rating.UP, listOf("Rice")),
+            CookEntryView(
+                3, previewDay.minusDays(9), MealType.DINNER, 4, Rating.UP, listOf("Rice"),
+                notes = listOf(NoteView(2, "Less salt next time.", previewDay.minusDays(8), cookedOn = previewDay.minusDays(9))),
+            ),
             CookEntryView(2, previewDay.minusDays(30), MealType.LUNCH, 2, null, emptyList()),
             CookEntryView(1, previewDay.minusDays(60), MealType.DINNER, 4, Rating.MEH, emptyList()),
         ),
     ),
-    notes = listOf(NoteView("Less salt next time.", previewDay.minusDays(9))),
+    notes = listOf(
+        NoteView(2, "Less salt next time.", previewDay.minusDays(8), cookedOn = previewDay.minusDays(9)),
+        NoteView(1, "Thighs work better than breasts.", previewDay.minusDays(40), edited = true),
+    ),
     lines = listOf(
         DetailLine(1, "800 g chicken thighs, diced", "Chicken thigh", LineStatusView.Short("300 g", "800 g"), false, true, emptyList()),
         DetailLine(2, "4 cloves garlic, minced", "Garlic", LineStatusView.InStock, false, false, listOf(ReservedView("2 cloves", previewDay.plusDays(3), MealType.DINNER))),

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.asmahood.sous.data.grocery.GroceryAdds
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.note.CookNoteRepository
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.plan.SetSubstitutionResult
@@ -106,6 +107,7 @@ class RecipeDetailViewModel @Inject constructor(
     tags: TagRepository,
     private val groceryAdds: GroceryAdds,
     private val plans: PlanRepository,
+    private val notes: CookNoteRepository,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<RecipeDetail>()
@@ -455,6 +457,29 @@ class RecipeDetailViewModel @Inject constructor(
         confirmDelete.value = null
     }
 
+    /** Adds a cook note with [text], linked to the cook of meal [mealId] if given (#45 AC1, AC2). */
+    fun onAddNote(text: String, mealId: Long? = null) = saveNote { notes.add(recipeId, text, mealId) }
+
+    /** Sets note [id]'s text to [text] (#45 AC4). */
+    fun onEditNote(id: Long, text: String) = saveNote { notes.update(id, text) }
+
+    /** Deletes note [id] (#45 AC4). */
+    fun onDeleteNote(id: Long) = saveNote { notes.delete(id) }
+
+    /**
+     * Runs a note change, telling the screen if the database fails. A recipe or note found gone
+     * needs nothing more: the recipe view follows the database.
+     */
+    private fun saveNote(change: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                change()
+            } catch (_: SQLiteException) {
+                _events.send(RecipeDetailEvent.Failed(RecipeMenuAction.NOTE))
+            }
+        }
+    }
+
     /** Runs [action] with the menu off, telling the screen if the database fails. */
     private fun run(which: RecipeMenuAction, action: suspend () -> Unit) {
         if (busy.value) return
@@ -553,6 +578,17 @@ class RecipeDetailViewModel @Inject constructor(
         shownPlanned = shown.matched.request.planned
         val recipe = match.recipe.recipe
         val history = at.history
+        val cookDates = at.cooks.associate { it.mealId to it.date }
+        val noteViews = extras.notes.map { note ->
+            NoteView(
+                id = note.id,
+                text = note.text,
+                addedOn = note.createdAt.atZone(at.zone).toLocalDate(),
+                cookedOn = note.mealId?.let { cookDates[it] },
+                edited = note.updatedAt.isAfter(note.createdAt),
+            )
+        }
+        val notesByCook = extras.notes.zip(noteViews).filter { it.first.mealId != null }.groupBy({ it.first.mealId }, { it.second })
         return RecipeDetailView(
             id = recipe.id,
             name = recipe.name,
@@ -573,10 +609,15 @@ class RecipeDetailViewModel @Inject constructor(
             lastCooked = history.lastCookedOn?.let { LastCooked(it, history.latestRating) },
             cookHistory = CookHistoryView(
                 timesCooked = history.timesCooked,
-                entries = at.cooks.map { CookEntryView(it.mealId, it.date, it.mealType, it.portions, it.rating, it.pairedWith, usedSubstitutes(it.substitutions)) },
+                entries = at.cooks.map {
+                    CookEntryView(
+                        it.mealId, it.date, it.mealType, it.portions, it.rating, it.pairedWith, usedSubstitutes(it.substitutions),
+                        notesByCook[it.mealId].orEmpty(),
+                    )
+                },
                 pairings = at.pairings.map { PairingView(it.baseName, it.timesPaired, it.latestRating) },
             ),
-            notes = extras.notes.map { NoteView(it.text, it.createdAt.atZone(at.zone).toLocalDate()) },
+            notes = noteViews,
             lines = match.lines.mapIndexed { index, line ->
                 val onOriginal = line.line.source.line.id in originals
                 val factor = if (line.dish == MatchedDish.SEASONING) match.seasoning?.factor ?: 1.0 else match.recipe.factor

@@ -39,6 +39,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import com.asmahood.sous.data.note.FakeCookNoteRepository
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealDish
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,11 +61,13 @@ class MarkCookedViewModelTest {
     private val kitchen = FakeKitchenStateRepository()
     private val cooks = FakeCookRepository()
     private val store = CookUndoStore()
+    private val notes = FakeCookNoteRepository()
     private val events = mutableListOf<MarkCookedEvent>()
 
     private fun TestScope.viewModel(
         route: MarkCooked = MarkCooked(recipeId = STEW, portions = 4),
         state: KitchenState? = CookFixtures.state(),
+        saved: Map<String, Any?> = emptyMap(),
     ): MarkCookedViewModel {
         kitchen.state.value = state
         val viewModel = MarkCookedViewModel(
@@ -73,12 +78,13 @@ class MarkCookedViewModelTest {
                     route.mealId?.let { "mealId" to it },
                     route.substitutes?.let { "substitutes" to it },
                     route.seasoningId?.let { "seasoningId" to it },
-                ).toMap(),
+                ).toMap() + saved,
             ),
             kitchen,
             cooks,
             store,
             mainDispatcherRule.dispatcher,
+            notes,
         )
         backgroundScope.launch { viewModel.uiState.collect {} }
         backgroundScope.launch { viewModel.events.collect { events += it } }
@@ -294,6 +300,81 @@ class MarkCookedViewModelTest {
         assertEquals(800.0, request.plan.lines.single { it.recipeLineId == CHICKEN_LINE }.needed, 0.0)
         assertEquals("Stew", store.pending.value?.title)
         assertEquals(listOf<MarkCookedEvent>(MarkCookedEvent.Done), events)
+    }
+
+    // ---- Note for next time (#45) ----
+
+    @Test
+    fun `a note for next time is saved to the recipe, linked to the cooked meal`() = runTest(mainDispatcherRule.dispatcher) {
+        cooks.results += CookFixtures.cooked(mealId = 61)
+        val viewModel = viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = RUB))
+        assertEquals("Stew", viewModel.loaded.noteRecipe)
+        viewModel.onNoteChange("  Less salt  ")
+        viewModel.onConfirm()
+        assertEquals(listOf(FakeCookNoteRepository.Added(STEW, "Less salt", 61)), notes.added)
+        assertFalse(store.pending.value!!.noteFailed)
+        assertEquals(listOf<MarkCookedEvent>(MarkCookedEvent.Done), events)
+    }
+
+    @Test
+    fun `no note, or a blank one, saves none`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onNoteChange("   ")
+        viewModel.onConfirm()
+        assertTrue(notes.added.isEmpty())
+        assertFalse(store.pending.value!!.noteFailed)
+    }
+
+    @Test
+    fun `a planned meal's note goes to its main, not its sides or rub`() = runTest(mainDispatcherRule.dispatcher) {
+        val (meal, _, slot) = CookFixtures.plannedStew(id = 7, portions = 2)
+        val dishes = listOf(
+            MealDish(id = 1, mealId = 7, recipeId = SOUP, recipeName = "Soup", role = DishRole.SIDE),
+            MealDish(id = 2, mealId = 7, recipeId = RUB, recipeName = "Cajun rub", role = DishRole.SEASONING),
+            MealDish(id = 3, mealId = 7, recipeId = STEW, recipeName = "Stew", role = DishRole.MAIN),
+        )
+        cooks.results += CookFixtures.cooked(mealId = 7)
+        val viewModel = viewModel(
+            route = MarkCooked(mealId = 7),
+            state = CookFixtures.state(meals = listOf(meal), mealDishes = dishes, planSlots = listOf(slot)),
+        )
+        assertEquals("Stew", viewModel.loaded.noteRecipe)
+        viewModel.onNoteChange("Good with soup")
+        viewModel.onConfirm()
+        assertEquals(listOf(FakeCookNoteRepository.Added(STEW, "Good with soup", 7)), notes.added)
+    }
+
+    @Test
+    fun `a meal of sides only files its note under the first side`() = runTest(mainDispatcherRule.dispatcher) {
+        val (meal, _, slot) = CookFixtures.plannedStew(id = 7, portions = 2)
+        val dishes = listOf(
+            MealDish(id = 1, mealId = 7, recipeId = SOUP, recipeName = "Soup", role = DishRole.SIDE),
+            MealDish(id = 2, mealId = 7, recipeId = STEW, recipeName = "Stew", role = DishRole.SIDE),
+        )
+        val viewModel = viewModel(
+            route = MarkCooked(mealId = 7),
+            state = CookFixtures.state(meals = listOf(meal), mealDishes = dishes, planSlots = listOf(slot)),
+        )
+        assertEquals("Soup", viewModel.loaded.noteRecipe)
+    }
+
+    @Test
+    fun `a note that can't be saved leaves the cook saved, closes, and the undo snackbar says so`() = runTest(mainDispatcherRule.dispatcher) {
+        notes.failing = true
+        val viewModel = viewModel()
+        viewModel.onNoteChange("Less salt")
+        viewModel.onConfirm()
+        assertEquals(1, cooks.requests.size)
+        assertTrue(store.pending.value!!.noteFailed)
+        assertEquals(listOf<MarkCookedEvent>(MarkCookedEvent.Done), events)
+    }
+
+    @Test
+    fun `the note survives in the saved state`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(saved = mapOf("note" to "Half the chili"))
+        assertEquals("Half the chili", viewModel.note)
+        viewModel.onNoteChange("Half the chili, more garlic")
+        assertEquals("Half the chili, more garlic", viewModel.note)
     }
 
     @Test

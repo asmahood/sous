@@ -222,7 +222,7 @@ class TodayPastMealsScreenTest {
         return TodayViewModel(
             FakeKitchenStateRepository().apply { state.value = PlanFixture().kitchen() }, SavedStateHandle(), inventory,
             DayTicker { MutableStateFlow(TODAY) }, FakeSettingsRepository(), ratings,
-            Dispatchers.Main, plan, MutableClock(TODAY.atTime(20, 0).toInstant(ZoneOffset.UTC)), FakeDayRollover(), FakeGroceryAdds(),
+            Dispatchers.Main, plan, MutableClock(TODAY.atTime(20, 0).toInstant(ZoneOffset.UTC)), FakeDayRollover(), FakeGroceryAdds(), com.asmahood.sous.data.note.FakeCookNoteRepository(),
         )
     }
 }
