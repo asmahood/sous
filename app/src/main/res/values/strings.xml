@@ -390,6 +390,8 @@
     </plurals>
     <string name="recipe_detail_thaw">Thaw first: %1$s</string>
     <string name="recipe_detail_marinade">Needs %1$s h to marinate; dinner is in %2$s h</string>
+    <string name="recipe_detail_marinade_minutes">Needs %1$s h to marinate; dinner is in %2$d min</string>
+    <string name="recipe_detail_marinade_too_late">Too late to marinate for tonight’s dinner</string>
     <string name="recipe_detail_last_cooked">Last cooked %1$s</string>
     <string name="recipe_detail_last_cooked_rated">Last cooked %1$s · %2$s</string>
     <string name="rating_up">Loved it</string>
@@ -1124,6 +1126,7 @@
     <string name="plan_empty">Empty</string>
     <string name="plan_prep_thaw">Thaw %1$s for %2$s</string>
     <string name="plan_prep_marinate">Start marinating %1$s in %2$s for %3$s</string>
+    <string name="plan_prep_marinate_too_late">Too late to marinate %1$s in %2$s for %3$s</string>
     <string name="plan_prep_label">Prep</string>
     <string name="plan_ref_today_lunch">today’s lunch</string>
     <string name="plan_ref_today_dinner">tonight</string>

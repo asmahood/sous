@@ -226,6 +226,19 @@ class PlanWeekMappingTest {
 
         val weeks = weeks(kitchen = plan.kitchen(recipes = listOf(base, marinade)))
 
-        assertEquals(listOf(PrepUi.Marinate("Bulgogi", "Soy-pear marinade", ref(1, LUNCH))), weeks.day(0).prep)
+        assertEquals(listOf(PrepUi.Marinate("Bulgogi", "Soy-pear marinade", ref(1, LUNCH), tooLate = true)), weeks.day(0).prep)
+    }
+
+    @Test
+    fun `prep due later today isn't too late yet`() {
+        val base = recipe(20, "Bulgogi").copy(seasoning = Seasoning.MARINATED)
+        val marinade = recipe(30, "Soy-pear marinade").copy(type = RecipeType.MARINADE, marinateMinHours = 30.0)
+        plan.meal(1, "Bulgogi", mainRecipeId = 20)
+        plan.seasoning(1, 30, "Soy-pear marinade")
+        plan.cook(1, 1, DINNER) // 18:00 - 30 h: today at 12:00, and it's 09:00
+
+        val weeks = weeks(kitchen = plan.kitchen(recipes = listOf(base, marinade)))
+
+        assertEquals(listOf(PrepUi.Marinate("Bulgogi", "Soy-pear marinade", ref(1, DINNER), tooLate = false)), weeks.day(0).prep)
     }
 }

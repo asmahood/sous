@@ -200,6 +200,22 @@ class RecipeDetailScreenTest {
     }
 
     @Test
+    fun `the marinade caveat counts minutes under an hour to dinner`() {
+        show(recipe.copy(bucket = Bucket.ALMOST, missingCount = 1, caveats = listOf(CaveatView.MarinadeWontFit(2.0, 40 / 60.0))))
+
+        scrollTo("Needs 2 h to marinate")
+        composeRule.onNodeWithText("Needs 2 h to marinate; dinner is in 40 min").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the marinade caveat says it's too late once there's no time left`() {
+        show(recipe.copy(bucket = Bucket.ALMOST, missingCount = 1, caveats = listOf(CaveatView.MarinadeWontFit(2.0, 0.0))))
+
+        scrollTo("Too late to marinate")
+        composeRule.onNodeWithText("Too late to marinate for tonight’s dinner").assertIsDisplayed()
+    }
+
+    @Test
     fun `the banner says Needs shopping with the missing count`() {
         show(recipe.copy(bucket = Bucket.NEEDS_SHOPPING, missingCount = 5))
 

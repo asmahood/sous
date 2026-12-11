@@ -106,6 +106,7 @@ class PlanScreenTest {
                     prep = listOf(
                         PrepUi.Thaw(listOf("Chicken thighs", "Peas"), ref(1, DINNER)),
                         PrepUi.Marinate("Bulgogi", "Soy-pear marinade", ref(3, DINNER)),
+                        PrepUi.Marinate("Tandoori", "Yogurt marinade", ref(0, DINNER), tooLate = true),
                     ),
                 ),
             ),
@@ -113,6 +114,7 @@ class PlanScreenTest {
 
         composeRule.onNodeWithText("Thaw Chicken thighs and Peas for tomorrow’s dinner").assertIsDisplayed()
         composeRule.onNodeWithText("Start marinating Bulgogi in Soy-pear marinade for Fri dinner").assertIsDisplayed()
+        composeRule.onNodeWithText("Too late to marinate Tandoori in Yogurt marinade for tonight").assertIsDisplayed()
     }
 
     @Test

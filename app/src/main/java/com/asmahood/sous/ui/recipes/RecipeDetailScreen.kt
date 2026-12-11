@@ -114,6 +114,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
@@ -986,9 +987,17 @@ internal fun bucketText(bucket: Bucket, missing: Int): String = when (bucket) {
 @Composable
 private fun caveatText(caveat: CaveatView): String = when (caveat) {
     is CaveatView.Thaw -> stringResource(R.string.recipe_detail_thaw, caveat.names.joinToString(", "))
-    is CaveatView.MarinadeWontFit ->
-        stringResource(R.string.recipe_detail_marinade, hours(caveat.minHours), hours(caveat.hoursLeft))
+    is CaveatView.MarinadeWontFit -> {
+        val minutesLeft = (caveat.hoursLeft * MINUTES_PER_HOUR).roundToInt()
+        when {
+            minutesLeft <= 0 -> stringResource(R.string.recipe_detail_marinade_too_late)
+            minutesLeft < MINUTES_PER_HOUR -> stringResource(R.string.recipe_detail_marinade_minutes, hours(caveat.minHours), minutesLeft)
+            else -> stringResource(R.string.recipe_detail_marinade, hours(caveat.minHours), hours(caveat.hoursLeft))
+        }
+    }
 }
+
+private const val MINUTES_PER_HOUR = 60
 
 /**
  * The seasoning slot (#14 AC3): "Rub: Smoky paprika" or "Marinade: None this time" with Change,

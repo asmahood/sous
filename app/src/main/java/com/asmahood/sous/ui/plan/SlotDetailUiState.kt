@@ -15,6 +15,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.plan.LeftoverAllocator
 import com.asmahood.sous.engine.score.Reasons
 import com.asmahood.sous.engine.score.Scorer
@@ -236,6 +237,7 @@ internal fun buildSlotDetail(
                     emptyList()
                 } else {
                     days.flatMap { listOf(it.lunch, it.dinner) }.filterIsInstance<SlotUi.Empty>().map { it.ref }
+                        .filter { marinateFits(slot.mealId, it, kitchen.snapshot) }
                 },
                 substitutes = if (slot.cooked) emptyList() else substitutesOf(slot.mealId, kitchen),
                 pairing = pairingOf(entry, kitchen.snapshot),
@@ -247,6 +249,16 @@ internal fun buildSlotDetail(
             )
         }
     }
+}
+
+/**
+ * Whether planned meal [mealId]'s marinade still has its lead time if the meal moves to [target]:
+ * the same check as Add meal's Another day, so Move never makes a meal too late to marinate. True
+ * for a meal without a marinade with a minimum time.
+ */
+private fun marinateFits(mealId: Long, target: SlotRef, snapshot: KitchenSnapshot): Boolean {
+    val marinade = MarinadeTiming.forMeal(snapshot, mealId)?.let { snapshot.recipe(it.marinadeId) } ?: return true
+    return MarinadeTiming.of(snapshot.settings, snapshot.zone, target.date, target.mealType, marinade)?.tooLate(snapshot.now) != true
 }
 
 /**
