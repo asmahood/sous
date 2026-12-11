@@ -475,6 +475,17 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
+    fun `a counted line short of stock says what's there in cans`() {
+        // Three quarters of a can, not "0.75 can"; the line needs 1.
+        runBlocking { f.batch(f.inventory.cannedTomatoes, 0.75, useBy = f.today.plusDays(300)) }
+        val vm = viewModel()
+        withState(vm) {
+            val recipe = vm.awaitLoaded { it.lines[4].status is LineStatusView.Short }.recipe
+            assertEquals(LineStatusView.Short("¾ can", "1 can"), recipe.lines[4].status)
+        }
+    }
+
+    @Test
     fun `changing portions recalculates the statuses and the banner`() {
         runBlocking { f.batch(f.inventory.salsa, 500.0, useBy = f.today.plusDays(30)) }
         val vm = viewModel()

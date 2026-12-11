@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.grocery.GroceryListItem
 import com.asmahood.sous.engine.grocery.GrocerySubstitution
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.IngredientUnit
+import com.asmahood.sous.engine.units.ShortfallFormatter
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.engine.units.UnitNames
 import com.asmahood.sous.ui.kitchen.addItemUnits
@@ -75,7 +76,7 @@ internal fun GroceryListItem.toRow(
                     date = source.date,
                     mealType = source.mealType,
                     name = source.name,
-                    amount = source.amount?.takeIf { it > 0 }?.let { formatAmount(it, ingredient.baseUnit, ingredient.eachUnitName) },
+                    amount = source.amount?.takeIf { it > 0 }?.let { ShortfallFormatter.format(it, ingredient.baseUnit, ingredient.eachUnitName) },
                     instead = boughtInstead[source.mealId],
                 )
             },

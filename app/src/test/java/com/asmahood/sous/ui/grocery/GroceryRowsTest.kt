@@ -62,6 +62,17 @@ class GroceryRowsTest {
     }
 
     @Test
+    fun `a meal short of a counted item reads in whole eggs from one and a fraction below`() {
+        val r = row(
+            ingredientItem(
+                eggs,
+                auto = auto(eggs, 2.0, "2 eggs", sources = listOf(source(7, TODAY.plusDays(1), "Frittata", 1.11), source(8, TODAY.plusDays(3), "Cake", 0.3))),
+            ),
+        )
+        assertEquals(listOf("2 eggs", "⅓ egg"), r.meals.map { it.amount })
+    }
+
+    @Test
     fun `notes and recipe names come from manual items`() {
         val r = row(
             ingredientItem(chicken, manualItems = listOf(manual(5, ingredientId = 1, note = "skin on", recipeId = 9), manual(6, ingredientId = 1, recipeId = 10))),

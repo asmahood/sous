@@ -38,6 +38,7 @@ import com.asmahood.sous.engine.snapshot.SeasoningPairing
 import com.asmahood.sous.engine.substitution.SubstituteChoice
 import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.Plurals
+import com.asmahood.sous.engine.units.ShortfallFormatter
 import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.ui.history.usedSubstitutes
@@ -811,8 +812,8 @@ internal fun String.inSentence(): String =
 
 private fun LineStatus.toView(ingredient: Ingredient): LineStatusView = when (this) {
     is LineStatus.InStock -> LineStatusView.InStock
-    is LineStatus.SlightlyShort -> LineStatusView.SlightlyShort(ingredient.amount(have), ingredient.amount(needed))
-    is LineStatus.Short -> LineStatusView.Short(ingredient.amount(have), ingredient.amount(needed))
+    is LineStatus.SlightlyShort -> LineStatusView.SlightlyShort(ingredient.have(have), ingredient.need(needed))
+    is LineStatus.Short -> LineStatusView.Short(ingredient.have(have), ingredient.need(needed))
     LineStatus.Missing -> LineStatusView.Missing
     is LineStatus.Staple -> LineStatusView.Staple(level)
     is LineStatus.Present -> LineStatusView.Present(toTaste = reason == PresenceCheck.TO_TASTE)
@@ -838,3 +839,11 @@ internal fun detailLineText(line: ScaledLine, factor: Double): String {
 }
 
 private fun Ingredient.amount(base: Double): String = formatAmount(base, baseUnit, eachUnitName)
+
+/** What there is of this ingredient, rounded down so it never reads as more ("¾ carton"). */
+private fun Ingredient.have(base: Double): String =
+    ShortfallFormatter.format(base, baseUnit, eachUnitName, ShortfallFormatter.Rounding.DOWN)
+
+/** What a line needs of this ingredient, rounded up ("1¼ cartons"). */
+private fun Ingredient.need(base: Double): String =
+    ShortfallFormatter.format(base, baseUnit, eachUnitName, ShortfallFormatter.Rounding.UP)

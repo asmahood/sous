@@ -6,7 +6,6 @@ import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.Matcher
-import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealStatus
@@ -20,7 +19,7 @@ import com.asmahood.sous.engine.plan.LeftoverAllocator
 import com.asmahood.sous.engine.score.Reasons
 import com.asmahood.sous.engine.score.Scorer
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
-import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.engine.units.ShortfallFormatter
 import com.asmahood.sous.ui.recipes.inSentence
 import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.suggest.toReasonUi
@@ -290,12 +289,8 @@ private fun missingOf(mealId: Long, entry: PlanEntry?, kitchen: KitchenState): L
         .groupBy { it.ingredientId }
         .mapNotNull { (id, shortfalls) ->
             val ingredient = snapshot.ingredient(id) ?: return@mapNotNull null
-            val unit = when (ingredient.baseUnit) {
-                BaseUnit.GRAM -> "g"
-                BaseUnit.MILLILITRE -> "ml"
-                BaseUnit.EACH -> ingredient.eachUnitName
-            }
-            MissingUi.Short(ingredient.name, UnitFormatter.format(shortfalls.sumOf { it.missing }, unit))
+            val missing = shortfalls.sumOf { it.missing }
+            MissingUi.Short(ingredient.name, ShortfallFormatter.format(missing, ingredient.baseUnit, ingredient.eachUnitName))
         }
     val shortIds = kitchen.simulation.shortfallsOf(mealId).map { it.ingredientId }.toSet()
     val covered = kitchen.substitutesOf(mealId).map { it.ingredientId }.toSet()

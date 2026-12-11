@@ -12,6 +12,7 @@ import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.SubstituteOption
+import com.asmahood.sous.engine.units.ShortfallFormatter
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.recipes.detailLineText
 
@@ -93,7 +94,7 @@ internal class CookPlanViews(private val snapshot: KitchenSnapshot, private val 
                 opens = allocation.marksOpened,
             )
         },
-        short = short.takeIf { it > SHORT_EPSILON }?.let { ingredient.amount(it) },
+        short = short.takeIf { it > SHORT_EPSILON }?.let { ShortfallFormatter.format(it, ingredient.baseUnit, ingredient.eachUnitName) },
         reserved = allocations
             .mapNotNull { allocation -> (allocation.source as? AllocationSource.OtherMeal)?.let { it to allocation.amount } }
             .groupBy({ it.first }, { it.second })
