@@ -28,11 +28,13 @@ object NutritionBadges {
 
     /**
      * The badges [facts] earn, in [NutritionBadge] declaration order (High in
-     * first). [isMain] is true for a Main recipe; pass false for other recipes
-     * and for ingredients.
+     * first), uncapped: cards show up to two, so they take the first two.
+     * [isMain] is true for a Main recipe; pass false for other recipes and for
+     * ingredients. [proteinThresholdGrams] must be at least 1.
      */
-    fun of(facts: NutritionFacts, isMain: Boolean, proteinThresholdGrams: Int): List<NutritionBadge> =
-        NutritionBadge.entries.filter { badge ->
+    fun of(facts: NutritionFacts, isMain: Boolean, proteinThresholdGrams: Int): List<NutritionBadge> {
+        require(proteinThresholdGrams >= 1) { "proteinThresholdGrams must be at least 1, was $proteinThresholdGrams" }
+        return NutritionBadge.entries.filter { badge ->
             when {
                 badge.nutrient == Nutrient.PROTEIN ->
                     facts.amount(Nutrient.PROTEIN)?.let { it >= proteinThresholdGrams - EPSILON } == true
@@ -46,4 +48,5 @@ object NutritionBadges {
                 }
             }
         }
+    }
 }

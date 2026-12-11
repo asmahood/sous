@@ -14,10 +14,11 @@ object IngredientFacts {
 
     /**
      * Facts per typical serving ([IngredientNutrition.servingGrams]), or null
-     * if the ingredient has no typical serving.
+     * if the ingredient has no typical serving (a serving of 0 g or less
+     * counts as none).
      */
     fun perServing(nutrition: IngredientNutrition): NutritionFacts? =
-        nutrition.servingGrams?.let { scaled(nutrition, it / 100) }
+        nutrition.servingGrams?.takeIf { it > 0 }?.let { scaled(nutrition, it / 100) }
 
     /**
      * Badges per typical serving, using the 15% rule for cautions; empty if

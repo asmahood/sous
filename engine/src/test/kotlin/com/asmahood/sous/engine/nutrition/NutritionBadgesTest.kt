@@ -1,6 +1,7 @@
 package com.asmahood.sous.engine.nutrition
 
 import com.asmahood.sous.engine.model.Nutrient
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
@@ -132,5 +133,10 @@ class NutritionBadgesTest {
         facts.amount(Nutrient.IRON).shouldBeNull()
         facts.isComplete(Nutrient.IRON) shouldBe false
         facts.percentDv(Nutrient.IRON).shouldBeNull()
+    }
+
+    @Test
+    fun `a protein threshold below 1 g is rejected`() {
+        shouldThrow<IllegalArgumentException> { badges(Nutrient.PROTEIN to 0.0, threshold = 0) }
     }
 }

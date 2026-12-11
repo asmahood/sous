@@ -55,6 +55,15 @@ class IngredientFactsTest {
     }
 
     @Test
+    fun `a serving of 0 g or less counts as no serving`() {
+        listOf(0.0, -50.0).forEach { grams ->
+            val bad = broccoli.copy(servingGrams = grams, fibreG = 20.0)
+            IngredientFacts.perServing(bad).shouldBeNull()
+            IngredientFacts.badges(bad, proteinThresholdGrams = 20).shouldBeEmpty()
+        }
+    }
+
+    @Test
     fun `badges use the per serving amounts`() {
         // 8.4 g fibre per 100 g is 4.2 g (exactly 15% DV) per 50 g serving.
         val fibreAt15 = broccoli.copy(fibreG = 8.4)
