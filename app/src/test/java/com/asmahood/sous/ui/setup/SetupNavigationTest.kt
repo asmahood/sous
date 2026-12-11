@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Looper
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -38,7 +39,6 @@ import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -159,8 +159,16 @@ class SetupNavigationTest {
 
     private fun digestStore() = runBlocking { digestState.state.first() }
 
-    /** Waits for the prompt to be saved as answered (written in the background). */
-    private fun awaitPromptAnswered() = runBlocking { withTimeout(5_000) { digestState.state.first { it.promptAnswered } } }
+    /**
+     * Waits for the prompt to be saved as answered. DataStore runs the edit on its caller's context,
+     * the view model's main thread, so this runs the main looper while it waits: blocking it
+     * (runBlocking) would stop the write from ever finishing, and the compose rule's waits don't
+     * run tasks posted to it.
+     */
+    private fun awaitPromptAnswered() = composeRule.waitUntil(timeoutMillis = 5_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        digestStore().promptAnswered
+    }
 
     /** From the welcome, through portions and the digest (notifications already allowed) to the kitchen step. */
     private fun goToKitchenStep() {

@@ -63,10 +63,16 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * The detail screen's state over a real database and the real kitchen state, so statuses come
- * from the engine. Runs on real dispatchers, so waits are wall-clock with timeouts.
+ * from the engine. Runs on real dispatchers (Room's executors and [Dispatchers.Default]), so each
+ * wait ends when the state or event it waits for arrives, usually well under a second. [HANG_GUARD]
+ * only stops a real hang: a cold first test can take seconds on a loaded machine.
  */
 @RunWith(RobolectricTestRunner::class)
 class RecipeDetailViewModelTest {
+
+    private companion object {
+        val HANG_GUARD = 60.seconds
+    }
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
@@ -132,7 +138,9 @@ class RecipeDetailViewModelTest {
     }
 
     private suspend fun RecipeDetailViewModel.await(predicate: (RecipeDetailUiState) -> Boolean): RecipeDetailUiState =
-        withTimeout(5.seconds) { uiState.first(predicate) }
+        withTimeout(HANG_GUARD) { uiState.first(predicate) }
+
+    private suspend fun RecipeDetailViewModel.awaitEvent(): RecipeDetailEvent = withTimeout(HANG_GUARD) { events.first() }
 
     private suspend fun RecipeDetailViewModel.awaitLoaded(predicate: (RecipeDetailView) -> Boolean = { true }): RecipeDetailUiState.Loaded =
         await { it is RecipeDetailUiState.Loaded && predicate(it.recipe) } as RecipeDetailUiState.Loaded
@@ -398,11 +406,11 @@ class RecipeDetailViewModelTest {
             vm.awaitLoaded()
 
             vm.onAddNote("Less salt")
-            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.NOTE), withTimeout(5.seconds) { vm.events.first() })
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.NOTE), vm.awaitEvent())
             vm.onEditNote(1, "More salt")
-            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.NOTE), withTimeout(5.seconds) { vm.events.first() })
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.NOTE), vm.awaitEvent())
             vm.onDeleteNote(1)
-            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.NOTE), withTimeout(5.seconds) { vm.events.first() })
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.NOTE), vm.awaitEvent())
         }
     }
 
@@ -591,7 +599,7 @@ class RecipeDetailViewModelTest {
 
             vm.onMealAdded(added)
 
-            assertEquals(RecipeDetailEvent.Planned(added), withTimeout(5.seconds) { vm.events.first() })
+            assertEquals(RecipeDetailEvent.Planned(added), vm.awaitEvent())
         }
     }
 
@@ -604,7 +612,7 @@ class RecipeDetailViewModelTest {
             vm.awaitLoaded()
 
             vm.onDuplicate()
-            val event = withTimeout(5.seconds) { vm.events.first() } as RecipeDetailEvent.Duplicated
+            val event = vm.awaitEvent() as RecipeDetailEvent.Duplicated
 
             assertNotEquals(recipeId, event.copyId)
             assertEquals("Chicken dinner (copy)", recipes.getRecipeDraft(event.copyId)?.name)
@@ -658,12 +666,12 @@ class RecipeDetailViewModelTest {
             vm.awaitLoaded()
 
             vm.onDuplicate()
-            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.DUPLICATE), withTimeout(5.seconds) { vm.events.first() })
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.DUPLICATE), vm.awaitEvent())
 
             vm.onDelete()
             vm.await { (it as? RecipeDetailUiState.Loaded)?.confirmDelete != null }
             vm.onConfirmDelete()
-            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.DELETE), withTimeout(5.seconds) { vm.events.first() })
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.DELETE), vm.awaitEvent())
 
             val loaded = vm.await { it is RecipeDetailUiState.Loaded && !it.busy } as RecipeDetailUiState.Loaded
             assertFalse(loaded.busy)
@@ -677,13 +685,13 @@ class RecipeDetailViewModelTest {
 
     /** Waits for the grocery list's manual items to match [predicate]. */
     private suspend fun awaitRows(predicate: (List<com.asmahood.sous.data.db.entity.GroceryManualItemEntity>) -> Boolean) =
-        withTimeout(5.seconds) {
+        withTimeout(HANG_GUARD) {
             while (!predicate(groceryRows())) delay(10)
             groceryRows()
         }
 
     private suspend fun RecipeDetailViewModel.awaitOffer(after: GroceryAddOffer? = null): GroceryAddOffer =
-        withTimeout(5.seconds) {
+        withTimeout(HANG_GUARD) {
             while (groceryAdd.offer == null || groceryAdd.offer == after) delay(10)
             groceryAdd.offer!!
         }
@@ -785,7 +793,7 @@ class RecipeDetailViewModelTest {
 
             vm.onAddMissingToList()
 
-            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.ADD_TO_LIST), withTimeout(5.seconds) { vm.events.first() })
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.ADD_TO_LIST), vm.awaitEvent())
             assertNull(vm.groceryAdd.offer)
             assertFalse(vm.groceryAdd.busy)
         }
@@ -879,7 +887,7 @@ class RecipeDetailViewModelTest {
     }
 
     private suspend fun RecipeDetailViewModel.awaitSubstitutes(expected: Map<Long, Long?>) =
-        withTimeout(5.seconds) { uiState.first { (it as? RecipeDetailUiState.Loaded)?.substitutes == expected } }
+        withTimeout(HANG_GUARD) { uiState.first { (it as? RecipeDetailUiState.Loaded)?.substitutes == expected } }
 
     @Test
     fun `Cooked it starts the review with the substitutes chosen here off the plan`() {
@@ -942,7 +950,7 @@ class RecipeDetailViewModelTest {
         withState(vm) {
             vm.awaitLoaded { it.salsa().status is LineStatusView.Substitute }
             vm.onSwitchSubstitute(salsaLine, bySoy)
-            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.SUBSTITUTE), withTimeout(5.seconds) { vm.events.first() })
+            assertEquals(RecipeDetailEvent.Failed(RecipeMenuAction.SUBSTITUTE), vm.awaitEvent())
         }
     }
 
