@@ -17,6 +17,7 @@ import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SlotPortions
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.Shortfall
 import com.asmahood.sous.ui.today.ingredient
@@ -64,6 +65,51 @@ class SlotDetailMappingTest {
         assertFalse(ref(1, LUNCH) in cook.moveTargets)
         assertFalse(ref(2, DINNER) in cook.moveTargets)
         assertTrue(ref(0, LUNCH) in cook.moveTargets)
+    }
+
+    // ---- Portions eaten at a slot (#39 AC1) ----
+
+    @Test
+    fun `an empty slot's portions are its override or the default for its meal type`() {
+        val kitchen = plan.kitchen(
+            slotPortions = listOf(SlotPortions(TODAY.plusDays(1), DINNER, 6), SlotPortions(TODAY.plusDays(3), DINNER, 2)),
+        )
+
+        assertEquals(SlotPortionsUi(6, 2, overridden = true), (detail(ref(1, DINNER), kitchen) as SlotDetailUi.Empty).slotPortions)
+        assertEquals(SlotPortionsUi(2, 2, overridden = false), (detail(ref(2, DINNER), kitchen) as SlotDetailUi.Empty).slotPortions)
+        assertEquals(SlotPortionsUi(1, 1, overridden = false), (detail(ref(2, LUNCH), kitchen) as SlotDetailUi.Empty).slotPortions)
+        // Stored at the default: nothing to reset.
+        assertEquals(SlotPortionsUi(2, 2, overridden = false), (detail(ref(3, DINNER), kitchen) as SlotDetailUi.Empty).slotPortions)
+    }
+
+    @Test
+    fun `a planned cook slot's portions are those eaten there, which a cooked one can't change`() {
+        plan.meal(1, "Chili", portions = 6)
+        plan.cook(1, 0, DINNER, portions = 3)
+        plan.meal(2, "Soup", portions = 4)
+        plan.cook(2, 1, DINNER)
+        plan.meal(3, "Stew", portions = 4, status = MealStatus.COOKED, leftoverPortions = 2)
+        plan.cook(3, 0, LUNCH)
+
+        assertEquals(SlotPortionsUi(3, 2, overridden = true), (detail(ref(0, DINNER)) as SlotDetailUi.Cook).slotPortions)
+        assertEquals(SlotPortionsUi(2, 2, overridden = false), (detail(ref(1, DINNER)) as SlotDetailUi.Cook).slotPortions)
+        assertNull((detail(ref(0, LUNCH)) as SlotDetailUi.Cook).slotPortions)
+    }
+
+    @Test
+    fun `a leftovers slot has its portions and the meal's unassigned ones, which an eaten one can't change`() {
+        plan.meal(1, "Chili", portions = 6)
+        plan.cook(1, 0, DINNER)
+        plan.leftovers(1, 1, LUNCH, portions = 2)
+        plan.leftovers(1, 2, LUNCH, portions = 1)
+        plan.slots += plan.slots.last().copy(date = TODAY, mealType = LUNCH, consumedAt = TODAY.atStartOfDay().toInstant(ZoneOffset.UTC))
+
+        val leftovers = detail(ref(1, LUNCH)) as SlotDetailUi.Leftovers
+        assertEquals(SlotPortionsUi(2, 1, overridden = true), leftovers.slotPortions)
+        // 6 cooked, 2 eaten at dinner, 2 + 1 + 1 on its leftover slots.
+        assertEquals(0, leftovers.unassigned)
+        assertEquals(SlotPortionsUi(1, 1, overridden = false), (detail(ref(2, LUNCH)) as SlotDetailUi.Leftovers).slotPortions)
+        assertNull((detail(ref(0, LUNCH)) as SlotDetailUi.Leftovers).slotPortions)
     }
 
     @Test
@@ -184,7 +230,10 @@ class SlotDetailMappingTest {
         plan.leftovers(1, 1, DINNER, portions = 3)
 
         assertEquals(
-            SlotDetailUi.Leftovers(ref(1, LUNCH), 1, listOf("Chili", "Rice"), SessionRef.Slot(ref(0, DINNER)), portions = 1),
+            SlotDetailUi.Leftovers(
+                ref(1, LUNCH), 1, listOf("Chili", "Rice"), SessionRef.Slot(ref(0, DINNER)), portions = 1,
+                slotPortions = SlotPortionsUi(1, 1, overridden = false),
+            ),
             detail(ref(1, LUNCH)),
         )
         assertEquals(3, (detail(ref(1, DINNER)) as SlotDetailUi.Leftovers).portions)

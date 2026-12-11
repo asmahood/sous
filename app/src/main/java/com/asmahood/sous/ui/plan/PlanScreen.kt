@@ -126,6 +126,9 @@ fun PlanScreen(
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onDismissTooLate = viewModel::onDismissTooLate,
             onTooLateOtherMarinade = viewModel::onTooLateOtherMarinade,
+            onSetSlotPortions = viewModel::onSetSlotPortions,
+            onScaleCook = viewModel::onScaleCook,
+            onDismissSlotPortionsPrompt = viewModel::onDismissSlotPortionsPrompt,
             onSuggest = { slot, recipeId ->
                 viewModel.onDismissDetail()
                 onAddMeal(slot, recipeId)
@@ -185,7 +188,9 @@ internal fun PlanScreen(
             is PlanUiState.Week -> WeekList(state, onSlotClick, onLoadMore, contentModifier)
         }
     }
-    week?.detail?.let { SlotDetailSheet(it, week.picker, week.today, actions, week.seasoningPicker, week.tooLate) }
+    week?.detail?.let {
+        SlotDetailSheet(it, week.picker, week.today, actions, week.seasoningPicker, week.tooLate, week.slotPortionsPrompt)
+    }
 }
 
 /** Loads more weeks when the last of the list comes within this many items of the screen. */

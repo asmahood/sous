@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A planned meal's sheet shows its rub or marinade ("Rub: Cajun rub"), with Change to pick another or None this time. If it's already too late to marinate for the time a marinade needs, when you plan the meal or change its marinade, Sous says so and lets you move the meal to another day, pick another marinade, or keep it anyway.
 - Today's cards and Tonight show the rub or marinade a meal is matched with ("with Cajun rub"); open the recipe to change it. The Plan tab's prep line names the marinade ("Start marinating Roast chicken in Teriyaki marinade for Tue dinner").
 - Cook notes: add a note to a recipe any time from its page, from Mark as cooked ("Note for next time") or from the rating card ("Add a note"). The latest note shows at the top of the recipe, the Cook notes section lists them all newest first with the cook each came from, and each cook in the recipe's history shows its notes, with Add note for that cook. Tap a note to edit or delete it.
+- Set how many portions any lunch or dinner is for from its sheet on the Plan tab, empty slots included, for guests or someone away, and reset it to the default. Today's suggestions and an empty slot's suggestions are matched at those portions. If a planned meal's slot now eats more than it cooks, Sous asks whether to cook more; a leftovers slot shows the portions left unassigned and warns when the leftovers no longer cover every slot they're planned for.
+
+### Changed
+
+- A planned meal's Change portions is now Change portions cooked, next to the new portions eaten there.
 
 ### Fixed
 

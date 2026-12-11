@@ -131,6 +131,17 @@ class KitchenStateRepositoryTest {
     }
 
     @Test
+    fun `today's empty dinner slot's portions override the household portions`() = runBlocking {
+        f.emptySlotPortions(f.today, portions = 6)
+
+        val state = f.awaitState()
+
+        assertEquals(6, state.portions)
+        assertEquals(6, state.matches.getValue(f.garlicChicken).recipe.portions)
+        assertEquals(Bucket.ALMOST, state.bucketOf(f.garlicChicken))
+    }
+
+    @Test
     fun `a planned meal reserves stock so recipes cooked now can't use it`() = runBlocking {
         f.awaitState { it.bucketOf(f.garlicChicken) == Bucket.READY }
 

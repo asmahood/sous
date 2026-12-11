@@ -15,6 +15,7 @@ import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.data.plan.SetSeasoningResult
+import com.asmahood.sous.data.plan.SetSlotPortionsResult
 import com.asmahood.sous.data.plan.SkipResult
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.plan.SwapDishResult
@@ -80,6 +81,7 @@ class PlanViewModel @Inject constructor(
     private val seasoningPickerOpen = MutableStateFlow(false)
     private val suitsOnly = MutableStateFlow(true)
     private val tooLate = MutableStateFlow<TooLateUi?>(null)
+    private val slotPortionsPrompt = MutableStateFlow<SlotPortionsPrompt?>(null)
     private val _messages = Channel<PlanMessage>(Channel.BUFFERED)
 
     /** What each plan change did, once each, for a snackbar. */
@@ -140,8 +142,11 @@ class PlanViewModel @Inject constructor(
             }
             .onStart { emit(null) }
 
-    /** What opens over the sheet: the swap picker, the seasoning picker's options and the too-late warning. */
-    private val overlays: Flow<Overlays> = combine(picking, pickerOptions, tooLate, ::Overlays)
+    /**
+     * What opens over the sheet: the swap picker, the seasoning picker's options, the too-late
+     * warning and what a portions change asks.
+     */
+    private val overlays: Flow<Overlays> = combine(picking, pickerOptions, tooLate, slotPortionsPrompt, ::Overlays)
 
     val uiState: StateFlow<PlanUiState> =
         combine(slots, kitchenState.state, selected, overlays, leftoverOptions) { slots, kitchen, selected, overlays, leftovers ->
@@ -171,6 +176,7 @@ class PlanViewModel @Inject constructor(
                     picker = picker,
                     seasoningPicker = seasoningPicker,
                     tooLate = overlays.tooLate?.takeIf { planned != null && it.slot == planned.ref },
+                    slotPortionsPrompt = overlays.slotPortionsPrompt?.takeIf { detail != null && it.slot == detail.ref },
                 )
             }
         }.stateIn(viewModelScope + dispatcher, startedNowWhileSubscribed(STOP_TIMEOUT_MILLIS), PlanUiState.Loading)
@@ -239,6 +245,75 @@ class PlanViewModel @Inject constructor(
                 PlanChangeResult.NotFound, PlanChangeResult.NotPlanned -> PlanMessage.MealGone
             }
         }
+    }
+
+    /**
+     * Sets the portions eaten at the open Empty, planned Cook or uneaten Leftovers slot (#39 AC1),
+     * or back to the default when [portions] is null. The sheet stays open on the slot. A meal that
+     * now cooks fewer portions than are eaten asks to cook more (AC2); leftover slots no longer
+     * covered are warned about (AC3).
+     */
+    fun onSetSlotPortions(portions: Int?) {
+        val detail = detail() ?: return
+        val current = detail.editablePortions() ?: return
+        when {
+            portions == null -> if (!current.overridden) return
+            portions < 1 || portions == current.portions -> return
+        }
+        val ref = detail.ref
+        val dishes = when (detail) {
+            is SlotDetailUi.Cook -> detail.dishes.map { it.name }
+            is SlotDetailUi.Leftovers -> detail.dishes
+            else -> emptyList()
+        }
+        slotPortionsPrompt.value = null
+        viewModelScope.launch {
+            val result = try {
+                plan.setSlotPortions(ref, portions)
+            } catch (e: SQLiteException) {
+                close()
+                _messages.send(PlanMessage.SaveFailed)
+                return@launch
+            }
+            when (result) {
+                is SetSlotPortionsResult.Set -> {
+                    if (selected.value != ref) return@launch
+                    val cook = result.cook
+                    slotPortionsPrompt.value = when {
+                        cook != null && cook.fewerThanEaten ->
+                            SlotPortionsPrompt.ScaleCook(ref, cook.mealId, cook.cooks, cook.eaten, result.uncoveredSlots)
+                        result.uncoveredSlots.isNotEmpty() -> SlotPortionsPrompt.Uncovered(ref, dishes, result.uncoveredSlots)
+                        else -> null
+                    }
+                }
+                SetSlotPortionsResult.InPast, SetSlotPortionsResult.NotEditable -> {
+                    close()
+                    _messages.send(PlanMessage.SlotTaken)
+                }
+            }
+        }
+    }
+
+    /** Cook what's eaten: the scale prompt's yes (#39 AC2). Closes the sheet and reports it. */
+    fun onScaleCook() {
+        val prompt = slotPortionsPrompt.value as? SlotPortionsPrompt.ScaleCook ?: return
+        close()
+        viewModelScope.launch {
+            val message = try {
+                when (val result = plan.setPortions(prompt.mealId, prompt.eaten)) {
+                    is PlanChangeResult.Changed -> PlanMessage.PortionsChanged(prompt.eaten, result.clearedSlots)
+                    PlanChangeResult.NotFound, PlanChangeResult.NotPlanned -> PlanMessage.MealGone
+                }
+            } catch (e: SQLiteException) {
+                PlanMessage.SaveFailed
+            }
+            _messages.send(message)
+        }
+    }
+
+    /** Keeps the portions cooked, or closes the leftovers warning; the sheet stays open. */
+    fun onDismissSlotPortionsPrompt() {
+        slotPortionsPrompt.value = null
     }
 
     /** Replaces the open meal with a Skip. */
@@ -398,6 +473,7 @@ class PlanViewModel @Inject constructor(
         picking.value = null
         seasoningPickerOpen.value = false
         tooLate.value = null
+        slotPortionsPrompt.value = null
         selected.value = null
     }
 
@@ -419,7 +495,12 @@ class PlanViewModel @Inject constructor(
     /** The picker's options: [suiting] the main's protein when [suitsOnly], and [all] of them. */
     private data class PickerOptions(val suitsOnly: Boolean, val suiting: List<SeasoningOption>, val all: List<SeasoningOption>)
 
-    private data class Overlays(val picking: Picking?, val options: PickerOptions?, val tooLate: TooLateUi?)
+    private data class Overlays(
+        val picking: Picking?,
+        val options: PickerOptions?,
+        val tooLate: TooLateUi?,
+        val slotPortionsPrompt: SlotPortionsPrompt?,
+    )
 
     /** The leftover [options] for empty [slot]. */
     private data class LeftoverOptions(val slot: SlotRef, val options: List<LeftoverOption>)
