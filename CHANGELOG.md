@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Every seeded ingredient linked to the Canadian Nutrient File now has a typical serving size (for example 125 g of chicken, 140 g of apple or 15 ml of ketchup), ready for per-serving nutrition.
+
 ## [1.1.0] - 2026-12-10
 
 Pairings and polish: substitutions, rubs and marinades, reasons on suggestions, per-slot portions and cook notes.

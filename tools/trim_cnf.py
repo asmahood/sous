@@ -2,9 +2,10 @@
 """Copy the Canadian Nutrient File CSVs the seed build needs, trimmed down.
 
 The full CNF download is ~30 MB, mostly NUTRIENT AMOUNT.csv with ~150
-nutrients per food. The seed only uses the 12 Nutrition Facts nutrients, so
-this keeps FOOD NAME.csv, NUTRIENT NAME.csv and NUTRIENT AMOUNT.csv with
-just those nutrient rows. The output keeps the original columns and encoding,
+nutrients per food. The seed only uses the 12 Nutrition Facts nutrients and
+the household measures (for typical servings), so this keeps FOOD NAME.csv,
+NUTRIENT NAME.csv and NUTRIENT AMOUNT.csv with just those nutrient rows, and
+CONVERSION FACTOR.csv and MEASURE NAME.csv with just the kept foods' measures. The output keeps the original columns and encoding,
 so build_seed.py reads it the same way as the full download.
 
 Usage:
@@ -23,8 +24,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_seed import (  # noqa: E402
+    CNF_CONVERSION_FACTOR_FILE,
     CNF_ENCODING,
     CNF_FOOD_FILE,
+    CNF_MEASURE_NAME_FILE,
     CNF_NUTRIENT_AMOUNT_FILE,
     CNF_NUTRIENT_IDS,
     CNF_NUTRIENT_NAME_FILE,
@@ -71,7 +74,18 @@ def main(argv: list[str] | None = None) -> int:
           lambda r: r["NutrientID"] in wanted)
     amounts = _copy(args.source / CNF_NUTRIENT_AMOUNT_FILE, args.dest / CNF_NUTRIENT_AMOUNT_FILE,
                     lambda r: r["NutrientID"] in wanted and r["FoodID"] in food_ids)
-    print(f"kept {foods} foods, {amounts} nutrient amounts")
+    measure_ids: set[str] = set()
+
+    def keep_factor(row: dict[str, str]) -> bool:
+        if row["FoodID"] in food_ids:
+            measure_ids.add(row["MeasureID"])
+            return True
+        return False
+
+    factors = _copy(args.source / CNF_CONVERSION_FACTOR_FILE, args.dest / CNF_CONVERSION_FACTOR_FILE, keep_factor)
+    measures = _copy(args.source / CNF_MEASURE_NAME_FILE, args.dest / CNF_MEASURE_NAME_FILE,
+                     lambda r: r["MeasureID"] in measure_ids)
+    print(f"kept {foods} foods, {amounts} nutrient amounts, {factors} conversion factors, {measures} measures")
     return 0
 
 

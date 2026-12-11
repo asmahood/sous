@@ -176,9 +176,9 @@ squid,3125,,
 milk,61,258,2% M.F.
 buttermilk,124,,1% M.F.
 whipping-cream,138,,35% M.F.
-table-cream,136,,18% M.F.
-half-and-half,150,,10% M.F.
-sour-cream,139,,14% M.F.
+table-cream,136,15,18% M.F.
+half-and-half,150,15,10% M.F.
+sour-cream,139,29,14% M.F.
 plain-yogurt,6961,,2-3.9% M.F.
 greek-yogurt,7469,,2% M.F.
 cottage-cheese,120,,2% M.F.
@@ -229,8 +229,8 @@ vanilla-extract,216,,
 gelatin,4234,,
 shredded-coconut,2559,,Unsweetened
 shortening,5316,,
-molasses,4299,,Fancy
-corn-syrup,4323,,Light
+molasses,4299,21,Fancy
+corn-syrup,4323,21,Light
 white-rice,4471,,
 basmati-rice,4471,,Long-grain white rice
 jasmine-rice,4471,,Long-grain white rice
@@ -350,42 +350,42 @@ coconut-oil,420,,
 avocado-oil,450,,
 peanut-oil,418,,
 cooking-spray,6465,,
-white-vinegar,14,,
-apple-cider-vinegar,13,,
-red-wine-vinegar,6195,,
-white-wine-vinegar,6195,,Red wine vinegar
-balsamic-vinegar,6196,,
-rice-vinegar,14,,Distilled vinegar
+white-vinegar,14,15,
+apple-cider-vinegar,13,15,
+red-wine-vinegar,6195,15,
+white-wine-vinegar,6195,15,Red wine vinegar
+balsamic-vinegar,6196,16,
+rice-vinegar,14,15,Distilled vinegar
 soy-sauce,3403,,Shoyu
 fish-sauce,4731,,
 oyster-sauce,4730,,
-hoisin-sauce,4729,,
+hoisin-sauce,4729,16,
 teriyaki-sauce,997,,
-sriracha,1029,,Hot pepper sauce
-hot-sauce,1029,,
-chili-garlic-sauce,5354,,Red chili sauce
-sambal-oelek,5354,,Red chili sauce
+sriracha,1029,14,Hot pepper sauce
+hot-sauce,1029,14,
+chili-garlic-sauce,5354,15,Red chili sauce
+sambal-oelek,5354,15,Red chili sauce
 gochujang,,,No gochujang in the Canadian Nutrient File
 black-bean-sauce,,,No black bean sauce in the Canadian Nutrient File
 miso,3319,,
 red-curry-paste,,,No curry paste in the Canadian Nutrient File
 green-curry-paste,,,No curry paste in the Canadian Nutrient File
-ketchup,2494,,
+ketchup,2494,15,
 yellow-mustard,4970,,
 dijon-mustard,1135,,Brown mustard
 mayonnaise,531,,
-worcestershire-sauce,1133,,
+worcestershire-sauce,1133,17,
 bbq-sauce,1017,,
 relish,2340,,Sweet
 horseradish,4891,,
-tahini,2593,,Roasted kernels
+tahini,2593,15,Roasted kernels
 peanut-butter,3414,,"Smooth, fat and sugar added"
 jam,4295,,
 honey,4294,,
-maple-syrup,6175,,
+maple-syrup,6175,20,
 canned-tomatoes,2462,125,
 crushed-tomatoes,4736,,
-tomato-paste,6579,,
+tomato-paste,6579,35,
 tomato-sauce,2465,,
 pasta-sauce,4735,,
 canned-chickpeas,7060,,Drained
@@ -432,13 +432,13 @@ french-fries,2434,,
 hash-browns,2430,,
 puff-pastry,3973,,
 phyllo,3974,,
-pie-shells,4034,,"Homemade, unbaked"
+pie-shells,4034,24,"Homemade, unbaked"
 ice-cream,4163,,"Vanilla, 11% M.F."
 pierogies,,,No pierogies in the Canadian Nutrient File
 tofu,3404,,
 silken-tofu,4911,,Firm
 tempeh,3321,,
-hummus,4870,,
+hummus,4870,31,
 crackers,3872,,Saltine
 red-wine,2850,,
 white-wine,2852,,

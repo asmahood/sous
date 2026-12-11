@@ -44,7 +44,7 @@ class SeedDatabaseTest {
                 "chives",
                 parts = listOf(Triple("green-onion", 1.0, "stalk"), Triple("chicken-thigh", 2.0, "g")),
             )
-            .cnfFood(2394, "Onion, green, raw")
+            .cnfFood(2394, "Onion, green, raw", servingGrams = 30.0, servingLabel = "30g")
             .cnfFood(841, "Chicken, thigh, raw")
             .writeTo(File(tmp.root, "seed.db"))
         return SeedDatabase { file }
@@ -110,6 +110,16 @@ class SeedDatabaseTest {
     }
 
     @Test
+    fun `reads each CNF food's typical serving`() {
+        val foods = seed().cnfFoods().associateBy { it.foodCode }
+
+        assertEquals(30.0, foods.getValue(2394).servingGrams!!, 0.0)
+        assertEquals("30g", foods.getValue(2394).servingLabel)
+        assertNull(foods.getValue(841).servingGrams)
+        assertNull(foods.getValue(841).servingLabel)
+    }
+
+    @Test
     fun `the bundled seed asset merges completely`() = runTest {
         val seed = SeedDatabase(AssetSeedFile(ApplicationProvider.getApplicationContext()))
         val db = inMemoryDatabase()
@@ -128,6 +138,10 @@ class SeedDatabaseTest {
             val substitutions = seed.substitutions()
             assertTrue(substitutions.isNotEmpty())
             assertEquals(substitutions.size, db.seedMergeDao().seededSubstitutions().size)
+            val nutrition = expected.mapNotNull { it.nutrition }
+            assertTrue(nutrition.isNotEmpty())
+            assertTrue(nutrition.all { (it.servingGrams ?: 0.0) > 0.0 })
+            assertTrue(seed.cnfFoods().count { it.servingGrams != null && it.servingLabel != null } > 5_000)
         } finally {
             db.close()
         }

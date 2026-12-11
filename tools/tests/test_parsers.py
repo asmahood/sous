@@ -2,6 +2,7 @@
 
 import json
 import re
+from decimal import Decimal
 
 import pytest
 
@@ -261,8 +262,12 @@ NUTRIENT_NAMES = {
 }
 
 
-def write_cnf(directory, amounts, units=None, foods=((10, 20, "Test food"),)):
-    """Write a minimal CNF directory. amounts: [(FoodID, NutrientID, value)]."""
+def write_cnf(directory, amounts, units=None, foods=((10, 20, "Test food"),), measures=(), factors=()):
+    """Write a minimal CNF directory.
+
+    amounts: [(FoodID, NutrientID, value)]; measures: [(MeasureID, description)];
+    factors: [(FoodID, MeasureID, ConversionFactorValue)].
+    """
     directory.mkdir(exist_ok=True)
     units = {**NUTRIENT_NAMES, **(units or {})}
     (directory / bs.CNF_NUTRIENT_NAME_FILE).write_text(
@@ -271,6 +276,12 @@ def write_cnf(directory, amounts, units=None, foods=((10, 20, "Test food"),)):
         "FoodID,FoodCode,FoodDescription\r\n" + "".join(f"{i},{c},{n}\r\n" for i, c, n in foods), encoding="cp1252")
     (directory / bs.CNF_NUTRIENT_AMOUNT_FILE).write_text(
         "FoodID,NutrientID,NutrientValue\r\n" + "".join(f"{f},{n},{v}\r\n" for f, n, v in amounts), encoding="cp1252")
+    (directory / bs.CNF_MEASURE_NAME_FILE).write_text(
+        "MeasureID,MeasureDescription,MeasureDescriptionF,,\r\n"
+        + "".join(f'{i},"{d}",,,\r\n' for i, d in measures), encoding="cp1252")
+    (directory / bs.CNF_CONVERSION_FACTOR_FILE).write_text(
+        "FoodID,MeasureID,ConversionFactorValue,ConvFactorDateOfEntry\r\n"
+        + "".join(f"{f},{m},{v},2015-01-01\r\n" for f, m, v in factors), encoding="cp1252")
     return directory
 
 
@@ -325,6 +336,71 @@ def test_cnf_undecodable_bytes_are_a_seed_error(tmp_path):
 def test_cnf_duplicate_food_code(tmp_path):
     with pytest.raises(SeedError, match="duplicate"):
         bs.load_cnf(write_cnf(tmp_path / "cnf", [], foods=((10, 20, "A"), (11, 20, "B"))))
+
+
+@pytest.mark.parametrize(
+    "measures, expected",  # expected: the picked label
+    [
+        # A bare-gram reference amount wins; with several, the highest MeasureID.
+        ([(341, "100ml"), (26, "1 bulb"), (990, "50g"), (1454, "30g")], "30g"),
+        ([(1455, "100g"), (341, "100ml")], "100g"),
+        # No grams: the lowest-MeasureID bare ml other than 100ml (by id, not by volume).
+        ([(341, "100ml"), (385, "15ml"), (383, "125ml"), (139, "1 large")], "125ml"),
+        ([(341, "100ml"), (385, "15ml"), (387, "5ml")], "15ml"),
+        # Neither: the lowest MeasureID, even if it's 100ml.
+        ([(477, "1 breast"), (341, "100ml")], "100ml"),
+        ([(477, "1 breast"), (583, "1/2 fillet")], "1 breast"),
+        ([], None),
+    ],
+)
+def test_pick_cnf_serving(measures, expected):
+    serving = bs.pick_cnf_serving([(i, d, Decimal("1")) for i, d in measures])
+    assert (serving and serving[1]) == expected
+
+
+def test_pick_cnf_serving_uses_factor_times_100_rounded():
+    assert bs.pick_cnf_serving([(1, "1 large egg", Decimal("0.52680"))]) == (52.7, "1 large egg")
+    assert bs.pick_cnf_serving([(1, "4g", Decimal("0.04"))]) == (4.0, "4g")
+
+
+def test_cnf_reads_servings(tmp_path):
+    cnf = bs.load_cnf(write_cnf(
+        tmp_path / "cnf", [],
+        foods=((10, 20, "Garlic"), (11, 21, "Nothing measured"), (12, 22, "Unnamed only")),
+        measures=((26, "1  bulb "), (1490, "4g")),
+        factors=((10, 26, "0.24000"), (10, 1490, "0.04000"), (10, 7, "9.9"), (12, 7, "1.0")),
+    ))
+    assert (cnf[20].serving_grams, cnf[20].serving_label) == (4.0, "4g")
+    assert (cnf[21].serving_grams, cnf[21].serving_label) == (None, None)
+    # MeasureID 7 has no MEASURE NAME row: skipped, so food 22 has no serving.
+    assert (cnf[22].serving_grams, cnf[22].serving_label) == (None, None)
+
+
+def test_cnf_serving_label_whitespace_is_collapsed(tmp_path):
+    cnf = bs.load_cnf(write_cnf(tmp_path / "cnf", [], measures=((26, " 1  bulb "),), factors=((10, 26, "0.24"),)))
+    assert cnf[20].serving_label == "1 bulb"
+
+
+@pytest.mark.parametrize(
+    "factors, message",
+    [
+        ([(11, 26, "1")], "unknown FoodID"),
+        ([(10, 26, "1"), (10, 26, "2")], "duplicate measure"),
+        ([(10, 26, "0")], "above 0"),
+        ([(10, 26, "-1")], "above 0"),
+        ([(10, 26, "1001")], "at most 1000"),
+        ([(10, 26, "NaN")], "above 0"),
+        ([(10, 26, "lots")], "can't read"),
+    ],
+)
+def test_cnf_rejects_bad_conversion_factors(tmp_path, factors, message):
+    with pytest.raises(SeedError, match=re.escape(message)):
+        bs.load_cnf(write_cnf(tmp_path / "cnf", [], measures=((26, "1 bulb"),), factors=factors))
+
+
+def test_cnf_rejects_duplicate_measure_id(tmp_path):
+    with pytest.raises(SeedError, match="duplicate MeasureID"):
+        bs.load_cnf(write_cnf(tmp_path / "cnf", [], measures=((26, "1 bulb"), (26, "1 clove"))))
 
 
 # -- substitution units ------------------------------------------------------------
