@@ -25,6 +25,7 @@ class CatalogViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val repository = FakeCatalogRepository()
+    private val nutritionRepository = FakeNutritionRepository()
     private lateinit var viewModel: CatalogViewModel
 
     private val produce = category(1, "Produce", sortOrder = 0)
@@ -52,7 +53,9 @@ class CatalogViewModelTest {
             cilantro.id to listOf("chinese parsley", "coriander"),
             greenOnion.id to listOf("scallion", "spring onion"),
         )
-        viewModel = CatalogViewModel(repository)
+        // Corn and Chili crisp have no nutrition.
+        nutritionRepository.idsWithNutrition.value = setOf(cilantro.id, greenOnion.id, chicken.id)
+        viewModel = CatalogViewModel(repository, nutritionRepository)
     }
 
     /** The current state, with the state flow subscribed for the duration of [block]. */
@@ -228,6 +231,70 @@ class CatalogViewModelTest {
 
         assertTrue(results().rows.isEmpty())
         assertFalse(results().offerNewIngredient)
+    }
+
+    @Test
+    fun `the No nutrition data filter shows only ingredients without nutrition and leaves out emptied sections`() =
+        runWithState {
+            viewModel.onNoNutritionFilterToggled()
+
+            assertTrue(state.noNutritionOnly)
+            assertEquals(listOf("Produce", "Oils & Condiments"), browseSections().map { it.categoryName })
+            assertEquals(listOf(listOf("Corn"), listOf("Chili crisp")), browseSections().map { s -> s.rows.map { it.name } })
+        }
+
+    @Test
+    fun `toggling the No nutrition data filter again shows everything`() = runWithState {
+        viewModel.onNoNutritionFilterToggled()
+        viewModel.onNoNutritionFilterToggled()
+
+        assertFalse(state.noNutritionOnly)
+        assertEquals(5, browseSections().sumOf { it.rows.size })
+    }
+
+    @Test
+    fun `the No nutrition data filter combines with a category`() = runWithState {
+        viewModel.onNoNutritionFilterToggled()
+        viewModel.onCategorySelected(produce.id)
+
+        assertEquals(listOf("Corn"), browseSections().single().rows.map { it.name })
+
+        // Every meat ingredient has nutrition.
+        viewModel.onCategorySelected(meat.id)
+        assertEquals(emptyList<CatalogSection>(), browseSections())
+    }
+
+    @Test
+    fun `the No nutrition data filter narrows search results but new names are judged against every match`() =
+        runWithState {
+            viewModel.onNoNutritionFilterToggled()
+            viewModel.onQueryChange("cor")
+
+            assertEquals(listOf("Corn"), results().rows.map { it.name })
+
+            // Cilantro has nutrition, so it's hidden, but its alias still isn't offered as new.
+            viewModel.onQueryChange("coriander")
+            assertTrue(results().rows.isEmpty())
+            assertFalse(results().offerNewIngredient)
+        }
+
+    @Test
+    fun `search, category and the No nutrition data filter all apply together`() = runWithState {
+        viewModel.onNoNutritionFilterToggled()
+        viewModel.onCategorySelected(produce.id)
+        viewModel.onQueryChange("c")
+
+        // Chili crisp matches and lacks nutrition but isn't in Produce; Cilantro has nutrition.
+        assertEquals(listOf("Corn"), results().rows.map { it.name })
+    }
+
+    @Test
+    fun `linking an ingredient drops it from the No nutrition data filter live`() = runWithState {
+        viewModel.onNoNutritionFilterToggled()
+
+        nutritionRepository.idsWithNutrition.value += corn.id
+
+        assertEquals(listOf("Chili crisp"), browseSections().single().rows.map { it.name })
     }
 
     private companion object {

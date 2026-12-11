@@ -14,6 +14,8 @@ data class CatalogUiState(
     val categories: List<CategoryFilter> = emptyList(),
     /** The selected filter chip's category id; null shows all categories. */
     val selectedCategoryId: Long? = null,
+    /** The No nutrition data filter is on: only ingredients without nutrition show. */
+    val noNutritionOnly: Boolean = false,
     /** What the list shows: the grouped catalog, or search results. */
     val content: CatalogContent = CatalogContent.Browse(emptyList()),
 )

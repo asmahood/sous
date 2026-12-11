@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -30,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -56,7 +58,10 @@ import com.asmahood.sous.ui.ingredient.AddAsNewIngredientRow
 import com.asmahood.sous.ui.ingredient.addAsNewIngredientItem
 import com.asmahood.sous.ui.theme.SousTheme
 
-/** Ingredient catalog (full-screen route): browse by category, search names and aliases. */
+/**
+ * Ingredient catalog (full-screen route): browse by category, search names and aliases, and
+ * narrow either to ingredients with no nutrition data.
+ */
 @Composable
 fun CatalogScreen(
     onBack: () -> Unit,
@@ -72,6 +77,7 @@ fun CatalogScreen(
         query = viewModel.query,
         onQueryChange = viewModel::onQueryChange,
         onCategorySelected = viewModel::onCategorySelected,
+        onNoNutritionFilterToggled = viewModel::onNoNutritionFilterToggled,
         onBack = onBack,
         onOpenIngredient = onOpenIngredient,
         onNewIngredient = onNewIngredient,
@@ -87,6 +93,7 @@ internal fun CatalogScreen(
     query: String,
     onQueryChange: (String) -> Unit,
     onCategorySelected: (Long?) -> Unit,
+    onNoNutritionFilterToggled: () -> Unit,
     onBack: () -> Unit,
     onOpenIngredient: (Long) -> Unit,
     onNewIngredient: () -> Unit,
@@ -123,10 +130,12 @@ internal fun CatalogScreen(
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             SearchField(query = query, onQueryChange = onQueryChange)
-            CategoryChips(
+            FilterChips(
                 categories = state.categories,
                 selectedCategoryId = state.selectedCategoryId,
+                noNutritionOnly = state.noNutritionOnly,
                 onCategorySelected = onCategorySelected,
+                onNoNutritionFilterToggled = onNoNutritionFilterToggled,
             )
             when {
                 !state.isLoaded -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -135,6 +144,7 @@ internal fun CatalogScreen(
                 else -> CatalogList(
                     content = state.content,
                     selectedCategoryName = state.categories.find { it.id == state.selectedCategoryId }?.name,
+                    noNutritionOnly = state.noNutritionOnly,
                     onOpenIngredient = onOpenIngredient,
                     onAddNewIngredient = onAddNewIngredient,
                 )
@@ -175,16 +185,35 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
     )
 }
 
+/** The No nutrition data toggle, set apart by a divider, then All and one chip per category. */
 @Composable
-private fun CategoryChips(
+private fun FilterChips(
     categories: List<CategoryFilter>,
     selectedCategoryId: Long?,
+    noNutritionOnly: Boolean,
     onCategorySelected: (Long?) -> Unit,
+    onNoNutritionFilterToggled: () -> Unit,
 ) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        item(key = "no-nutrition") {
+            FilterChip(
+                selected = noNutritionOnly,
+                onClick = onNoNutritionFilterToggled,
+                label = { Text(stringResource(R.string.catalog_filter_no_nutrition)) },
+                leadingIcon = if (noNutritionOnly) {
+                    { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
+                } else {
+                    null
+                },
+            )
+        }
+        item(key = "divider") {
+            VerticalDivider(modifier = Modifier.height(24.dp))
+        }
         item(key = "all") {
             FilterChip(
                 selected = selectedCategoryId == null,
@@ -207,6 +236,7 @@ private fun CatalogList(
     content: CatalogContent,
     /** The filter chip's category name; null when All is selected. */
     selectedCategoryName: String?,
+    noNutritionOnly: Boolean,
     onOpenIngredient: (Long) -> Unit,
     onAddNewIngredient: (String) -> Unit,
 ) {
@@ -217,15 +247,21 @@ private fun CatalogList(
     if (isEmpty) {
         val message = when (content) {
             // An empty catalog with All selected: the seed hasn't been imported yet, or failed to.
-            is CatalogContent.Browse -> if (selectedCategoryName == null) {
-                stringResource(R.string.catalog_empty)
-            } else {
-                stringResource(R.string.catalog_empty_category)
+            is CatalogContent.Browse -> when {
+                noNutritionOnly && selectedCategoryName == null -> stringResource(R.string.catalog_empty_no_nutrition)
+                noNutritionOnly -> stringResource(R.string.catalog_empty_category_no_nutrition)
+                selectedCategoryName == null -> stringResource(R.string.catalog_empty)
+                else -> stringResource(R.string.catalog_empty_category)
             }
-            is CatalogContent.Results -> if (selectedCategoryName == null) {
-                stringResource(R.string.catalog_no_results, content.query)
-            } else {
-                stringResource(R.string.catalog_no_results_in_category, content.query, selectedCategoryName)
+            is CatalogContent.Results -> when {
+                selectedCategoryName == null -> if (noNutritionOnly) {
+                    stringResource(R.string.catalog_no_results_no_nutrition, content.query)
+                } else {
+                    stringResource(R.string.catalog_no_results, content.query)
+                }
+                noNutritionOnly ->
+                    stringResource(R.string.catalog_no_results_in_category_no_nutrition, content.query, selectedCategoryName)
+                else -> stringResource(R.string.catalog_no_results_in_category, content.query, selectedCategoryName)
             }
         }
         Column(Modifier.fillMaxSize()) {
@@ -342,7 +378,7 @@ private val previewState = CatalogUiState(
 @Composable
 private fun CatalogScreenPreview() {
     SousTheme {
-        CatalogScreen(previewState, "", {}, {}, {}, {}, {}, {})
+        CatalogScreen(previewState, "", {}, {}, {}, {}, {}, {}, {})
     }
 }
 
@@ -355,6 +391,7 @@ private fun CatalogSearchPreview() {
             query = "cor",
             onQueryChange = {},
             onCategorySelected = {},
+            onNoNutritionFilterToggled = {},
             onBack = {},
             onOpenIngredient = {},
             onNewIngredient = {},
@@ -372,6 +409,28 @@ private fun CatalogNoResultsPreview() {
             query = "xyz",
             onQueryChange = {},
             onCategorySelected = {},
+            onNoNutritionFilterToggled = {},
+            onBack = {},
+            onOpenIngredient = {},
+            onNewIngredient = {},
+            onAddNewIngredient = {},
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun CatalogNoNutritionPreview() {
+    SousTheme {
+        CatalogScreen(
+            state = previewState.copy(
+                noNutritionOnly = true,
+                content = CatalogContent.Browse(listOf(CatalogSection(1, "Produce", previewRows.drop(2).take(1)))),
+            ),
+            query = "",
+            onQueryChange = {},
+            onCategorySelected = {},
+            onNoNutritionFilterToggled = {},
             onBack = {},
             onOpenIngredient = {},
             onNewIngredient = {},

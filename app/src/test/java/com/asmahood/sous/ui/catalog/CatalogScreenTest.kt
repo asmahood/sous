@@ -28,15 +28,30 @@ class CatalogScreenTest {
 
     private val addedNames = mutableListOf<String>()
 
-    private fun show(content: CatalogContent, selectedCategoryId: Long? = null) {
+    private var noNutritionToggles = 0
+
+    private fun show(content: CatalogContent, selectedCategoryId: Long? = null, noNutritionOnly: Boolean = false) {
         val state = CatalogUiState(
             isLoaded = true,
             categories = listOf(produce),
             selectedCategoryId = selectedCategoryId,
+            noNutritionOnly = noNutritionOnly,
             content = content,
         )
         composeRule.setContent {
-            SousTheme { CatalogScreen(state, "", {}, {}, {}, {}, {}, onAddNewIngredient = { addedNames += it }) }
+            SousTheme {
+                CatalogScreen(
+                    state = state,
+                    query = "",
+                    onQueryChange = {},
+                    onCategorySelected = {},
+                    onNoNutritionFilterToggled = { noNutritionToggles++ },
+                    onBack = {},
+                    onOpenIngredient = {},
+                    onNewIngredient = {},
+                    onAddNewIngredient = { addedNames += it },
+                )
+            }
         }
     }
 
@@ -93,5 +108,44 @@ class CatalogScreenTest {
         show(CatalogContent.Results("basil", listOf(row), offerNewIngredient = false))
 
         composeRule.onNodeWithText(context.getString(R.string.picker_add_as_new, "basil")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping the No nutrition data chip toggles the filter`() {
+        show(CatalogContent.Browse(emptyList()))
+
+        composeRule.onNodeWithText(context.getString(R.string.catalog_filter_no_nutrition)).performClick()
+
+        assertEquals(1, noNutritionToggles)
+    }
+
+    @Test
+    fun `the No nutrition data filter with nothing left says every ingredient has nutrition`() {
+        show(CatalogContent.Browse(emptyList()), noNutritionOnly = true)
+
+        composeRule.onNodeWithText(context.getString(R.string.catalog_empty_no_nutrition)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the No nutrition data filter on a category with nothing left says so for the category`() {
+        show(CatalogContent.Browse(emptyList()), selectedCategoryId = produce.id, noNutritionOnly = true)
+
+        composeRule.onNodeWithText(context.getString(R.string.catalog_empty_category_no_nutrition)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `no search results under the No nutrition data filter mention it`() {
+        show(CatalogContent.Results("xyz", emptyList()), noNutritionOnly = true)
+
+        composeRule.onNodeWithText(context.getString(R.string.catalog_no_results_no_nutrition, "xyz")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `no search results under both filters name the category and the nutrition filter`() {
+        show(CatalogContent.Results("xyz", emptyList()), selectedCategoryId = produce.id, noNutritionOnly = true)
+
+        composeRule.onNodeWithText(
+            context.getString(R.string.catalog_no_results_in_category_no_nutrition, "xyz", "Produce"),
+        ).assertIsDisplayed()
     }
 }
