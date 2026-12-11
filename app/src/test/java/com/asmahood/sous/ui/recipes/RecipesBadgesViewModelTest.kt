@@ -1,0 +1,143 @@
+package com.asmahood.sous.ui.recipes
+
+import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.recipe.RecipeSummary
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.IngredientNutrition
+import com.asmahood.sous.engine.model.NutritionSource
+import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.RecipeIngredient
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.ui.catalog.FakeCatalogRepository
+import com.asmahood.sous.ui.tags.FakeTagRepository
+import com.asmahood.sous.ui.today.FakeKitchenStateRepository
+import com.asmahood.sous.ui.today.ingredient
+import com.asmahood.sous.ui.today.kitchenState
+import com.asmahood.sous.ui.today.recipe
+import com.asmahood.sous.ui.today.suggestion
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+/** Nutrition badges on the Recipes tab's cards, ingredient search results included (#66 AC6, #68 AC4). */
+class RecipesBadgesViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val recipes = FakeRecipeRepository()
+    private val kitchen = FakeKitchenStateRepository()
+    private val tags = FakeTagRepository()
+    private val viewModel by lazy { RecipesViewModel(recipes, kitchen, tags, FakeCatalogRepository(), SavedStateHandle()) }
+
+    private val state get() = viewModel.uiState.value
+
+    // Each serves 2.
+    private val chicken = recipe(1, "Garlic chicken")
+    private val beans = recipe(2, "Broccoli and beans", RecipeType.SIDE)
+    private val rub = recipe(3, "Smoky rub", RecipeType.SPICE_RUB)
+    private val brulee = recipe(4, "Crème brûlée", RecipeType.SIDE)
+
+    private val chickenThigh = ingredient(50, "Chicken thigh")
+    private val broccoli = ingredient(51, "Broccoli")
+    private val garlic = ingredient(52, "Garlic")
+
+    private val allSummaries = listOf(beans, brulee, chicken, rub).map { RecipeSummary(it.id, it.name, it.type) }
+
+    private fun line(id: Long, recipe: Recipe, ingredientId: Long, grams: Double) =
+        RecipeIngredient(id, recipe.id, id.toInt(), "line $id", ingredientId, amount = grams, unit = "g")
+
+    /**
+     * Chicken (a Main): 250 g chicken thigh a serving, so 62.5 g protein, 3 mg iron (17% DV) and
+     * 750 mg sodium (33% DV, over a Main's 30%): High in iron and protein, ⚠ sodium.
+     * Beans (a Side): 100 g broccoli a serving, so 5 g fibre (18% DV) and 400 mg sodium (17% DV):
+     * High in fibre, ⚠ sodium. The rub's garlic has no nutrition data; the brûlée has no lines.
+     */
+    private fun kitchenFixture(): KitchenState {
+        val base = kitchenState(
+            suggestions = listOf(suggestion(chicken, Bucket.READY), suggestion(beans, Bucket.ALMOST), suggestion(brulee, Bucket.READY)),
+            others = listOf(rub),
+        )
+        return base.copy(
+            snapshot = base.snapshot.copy(
+                ingredients = listOf(chickenThigh, broccoli, garlic),
+                recipeIngredients = listOf(
+                    line(1, chicken, chickenThigh.id, 500.0),
+                    line(2, beans, broccoli.id, 200.0),
+                    line(3, rub, garlic.id, 10.0),
+                ),
+                ingredientNutrition = listOf(
+                    IngredientNutrition(chickenThigh.id, proteinG = 25.0, ironMg = 1.2, sodiumMg = 300.0, source = NutritionSource.SEED),
+                    IngredientNutrition(broccoli.id, fibreG = 5.0, sodiumMg = 400.0, source = NutritionSource.SEED),
+                ),
+            ),
+            matches = base.matches + (rub.id to suggestion(rub, Bucket.NEEDS_SHOPPING).match),
+        )
+    }
+
+    /** Loads everything, then runs [block] with the state flow subscribed. */
+    private fun runLoaded(block: suspend CoroutineScope.() -> Unit) = runTest {
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+        recipes.summaries.emit(allSummaries)
+        kitchen.state.value = kitchenFixture()
+        tags.cuisines.emit(emptyList())
+        tags.tags.emit(emptyList())
+        tags.recipeTagIds.emit(emptyMap())
+        block()
+        collector.cancel()
+    }
+
+    private fun badges(id: Long) = state.recipes.single { it.id == id }.badges
+
+    @Test
+    fun `each card shows at most two badges, High in first`() = runLoaded {
+        // Chicken has three; the caution is the one left off.
+        assertEquals(listOf(NutritionBadge.HIGH_IRON, NutritionBadge.HIGH_PROTEIN), badges(chicken.id))
+        assertEquals(listOf(NutritionBadge.HIGH_FIBRE, NutritionBadge.CAUTION_SODIUM), badges(beans.id))
+    }
+
+    @Test
+    fun `no badges without nutrition data`() = runLoaded {
+        assertEquals(emptyList<NutritionBadge>(), badges(rub.id))
+        assertEquals(emptyList<NutritionBadge>(), badges(brulee.id))
+    }
+
+    @Test
+    fun `no badges before the kitchen state`() = runTest {
+        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+        recipes.summaries.emit(allSummaries)
+
+        assertEquals(listOf(emptyList<NutritionBadge>()), state.recipes.map { it.badges }.distinct())
+        collector.cancel()
+    }
+
+    @Test
+    fun `ingredient search results show their badges`() = runLoaded {
+        viewModel.onFiltersChange(RecipeFilters(ingredientIds = linkedSetOf(broccoli.id)))
+
+        assertEquals(listOf(beans.id), state.recipes.map { it.id })
+        assertEquals(listOf(NutritionBadge.HIGH_FIBRE, NutritionBadge.CAUTION_SODIUM), badges(beans.id))
+    }
+
+    @Test
+    fun `the badges follow the recipe's nutrition`() = runLoaded {
+        val fixture = kitchenFixture()
+        kitchen.state.value = fixture.copy(
+            snapshot = fixture.snapshot.copy(
+                ingredientNutrition = listOf(
+                    IngredientNutrition(broccoli.id, fibreG = 5.0, sodiumMg = 10.0, source = NutritionSource.SEED),
+                ),
+            ),
+        )
+
+        assertEquals(emptyList<NutritionBadge>(), badges(chicken.id))
+        assertEquals(listOf(NutritionBadge.HIGH_FIBRE), badges(beans.id))
+    }
+}
+

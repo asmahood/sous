@@ -10,6 +10,8 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Tag
+import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.ui.nutrition.cardBadges
 import java.text.Normalizer
 import java.util.Locale
 
@@ -46,6 +48,8 @@ data class RecipeRow(
     val bucket: Bucket? = null,
     /** The most recent rated cook's rating; null if never rated. */
     val latestRating: Rating? = null,
+    /** Up to two of the recipe's own nutrition badges, High in first (#66 AC6). */
+    val badges: List<NutritionBadge> = emptyList(),
 )
 
 /** The ingredient picker's search (#12 AC1): the text typed and the catalog's matches, best first. */
@@ -146,6 +150,7 @@ private fun RecipeSummary.facts(kitchen: KitchenState?, tagIds: Set<Long>): Reci
         score = kitchen.suggestion(id)?.score?.total,
         latestRating = history.latestRating,
         lastCookedOn = history.lastCookedOn,
+        badges = snapshot.nutritionOf(id)?.badges.orEmpty(),
     )
 }
 
@@ -160,6 +165,7 @@ private fun RecipeSummary.toRow(kitchen: KitchenState?, facts: RecipeFacts, cuis
         totalMinutes = facts.totalMinutes,
         bucket = facts.bucket,
         latestRating = facts.latestRating,
+        badges = cardBadges(facts.badges),
     )
 }
 

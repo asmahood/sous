@@ -55,7 +55,9 @@ import com.asmahood.sous.R
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.ui.components.RecipeThumbnail
+import com.asmahood.sous.ui.nutrition.NutritionBadgeRow
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.formatDuration
 
@@ -299,6 +301,7 @@ private fun RecipeCardItem(row: RecipeRow, onClick: () -> Unit) {
                         }
                     }
                 }
+                NutritionBadgeRow(row.badges)
             }
         }
     }
@@ -387,7 +390,15 @@ internal fun joinNames(names: List<String>): String =
     }
 
 private val previewRows = listOf(
-    RecipeRow(2, "Baked beans", RecipeType.SIDE, totalMinutes = 40, bucket = Bucket.READY, latestRating = Rating.UP),
+    RecipeRow(
+        2,
+        "Baked beans",
+        RecipeType.SIDE,
+        totalMinutes = 40,
+        bucket = Bucket.READY,
+        latestRating = Rating.UP,
+        badges = listOf(NutritionBadge.HIGH_FIBRE, NutritionBadge.HIGH_IRON),
+    ),
     RecipeRow(
         1,
         "Garlic chicken thighs with lemon and a very long name that wraps",
@@ -395,6 +406,7 @@ private val previewRows = listOf(
         cuisines = listOf("Italian", "Mediterranean"),
         totalMinutes = 75,
         bucket = Bucket.ALMOST,
+        badges = listOf(NutritionBadge.HIGH_PROTEIN, NutritionBadge.CAUTION_SAT_FAT),
     ),
     RecipeRow(3, "Smoky rub", RecipeType.SPICE_RUB, totalMinutes = 5, bucket = Bucket.READY),
     RecipeRow(4, "Teriyaki marinade", RecipeType.MARINADE, cuisines = listOf("Japanese"), bucket = Bucket.NEEDS_SHOPPING, latestRating = Rating.MEH),

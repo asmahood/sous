@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import java.time.LocalDate
 
 /** How the Recipes tab orders the library (#11 AC4). Ties keep name order. */
@@ -152,6 +153,8 @@ internal data class RecipeFacts(
     val score: Double? = null,
     val latestRating: Rating? = null,
     val lastCookedOn: LocalDate? = null,
+    /** The recipe's own nutrition badges (no rub or marinade), High in first; empty without data. */
+    val badges: List<NutritionBadge> = emptyList(),
 )
 
 /**
