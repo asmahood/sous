@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.nutrition.BadgeKind
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import com.asmahood.sous.engine.shelflife.daysBetween
@@ -41,6 +42,11 @@ import java.time.LocalDate
  *   last few days or planned this week. The slot being scored isn't counted.
  * - Time over the day's limit, batch-friendliness, the latest rating.
  * - Thaw and marinade caveats, for today only.
+ * - Nutrition: each of the recipe's own badges (no rub or marinade, so a
+ *   card's rank doesn't move with the pick) whose nutrient the user favours
+ *   (High in) or goes easy on (caution). Badges come from counted lines
+ *   only, so a nutrient that wasn't counted never costs points. With no
+ *   preferences nothing applies and the score is as before (#69 AC5, AC6).
  *
  * Nothing is random and nothing reads the clock: the same snapshot gives the
  * same scores.
@@ -74,10 +80,13 @@ object Scorer {
             points[ScoreFactor.MARINADE] =
                 if (match.caveats.any { it is TonightCaveat.MarinadeWontFit }) weights.marinadeWontFit else 0.0
         }
+        val nutrition = nutrition(kitchen, recipe, weights)
+        points[ScoreFactor.NUTRITION_FAVOUR] = nutrition.filter { it.badge.kind == BadgeKind.HIGH_IN }.sumOf { it.points }
+        points[ScoreFactor.NUTRITION_GO_EASY] = nutrition.filter { it.badge.kind == BadgeKind.CAUTION }.sumOf { it.points }
         val breakdown = ScoreFactor.entries.mapNotNull { factor ->
             points[factor]?.takeIf { it != 0.0 }?.let { FactorScore(factor, it) }
         }
-        return Score(total = breakdown.sumOf { it.points }, breakdown = breakdown, useSoon = useSoon)
+        return Score(total = breakdown.sumOf { it.points }, breakdown = breakdown, useSoon = useSoon, nutrition = nutrition)
     }
 
     /** Each of [matches] scored for the same slot, ranked with [rank]. */
@@ -261,6 +270,22 @@ object Scorer {
             .filter { !it.slot.date.isAfter(until) && !isScoredSlot(it.meal.id) }
             .map { it.dishes }
         return (cooked + planned).map { dishes -> dishes.mapNotNull(MealDish::recipeId) }
+    }
+
+    // ---- Nutrition ----
+
+    /** The recipe's own badges that match the user's preferences, with their points; zero points are left out. */
+    private fun nutrition(kitchen: KitchenSnapshot, recipe: Recipe, weights: ScoringWeights): List<NutritionPoints> {
+        val preferences = kitchen.settings.nutrition
+        if (preferences.favour.isEmpty() && preferences.goEasy.isEmpty()) return emptyList()
+        val badges = kitchen.nutritionOf(recipe.id)?.badges.orEmpty()
+        return badges.mapNotNull { badge ->
+            val points = when (badge.kind) {
+                BadgeKind.HIGH_IN -> if (badge.nutrient in preferences.favour) weights.nutritionFavourPerBadge else 0.0
+                BadgeKind.CAUTION -> if (badge.nutrient in preferences.goEasy) weights.nutritionGoEasyPerBadge else 0.0
+            }
+            points.takeIf { it != 0.0 }?.let { NutritionPoints(badge, it) }
+        }
     }
 
     // ---- Time and batch ----

@@ -49,6 +49,10 @@ data class ScoringWeights(
     val thaw: Double = -20.0,
     /** Tonight only: the marinade needs more time than is left before dinner. */
     val marinadeWontFit: Double = -30.0,
+    /** Per "High in" badge for a nutrient the user favours. */
+    val nutritionFavourPerBadge: Double = 10.0,
+    /** Per caution badge for a nutrient the user goes easy on. */
+    val nutritionGoEasyPerBadge: Double = -10.0,
 ) {
     init {
         require(useSoonDueSoonDays >= 0) { "useSoonDueSoonDays must be >= 0, was $useSoonDueSoonDays" }

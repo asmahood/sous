@@ -3,6 +3,7 @@ package com.asmahood.sous.engine.score
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
@@ -153,6 +154,24 @@ class ReasonsTest {
             }
             reasons(k, seasoningId = 2).drawbacks shouldBe listOf(Drawback.MarinadeWontFit(-30.0))
             reasons(k, date = today.plusDays(1), seasoningId = 2).drawbacks.shouldBeEmpty()
+        }
+
+        @Test
+        fun `nutrition preferences give no reason yet`() {
+            val k = kitchen {
+                val lentils = ingredient("Lentils")
+                val bacon = ingredient("Bacon")
+                nutrition(lentils, fibreG = 10.0)
+                nutrition(bacon, sodiumMg = 2_000.0)
+                stock(lentils, 400.0)
+                stock(bacon, 400.0)
+                recipe("Lentils and bacon") {
+                    line(lentils, 400.0, "g")
+                    line(bacon, 400.0, "g")
+                }
+                settings { copy(nutrition = nutrition.copy(favour = setOf(Nutrient.FIBRE), goEasy = setOf(Nutrient.SODIUM))) }
+            }
+            reasons(k).all shouldContainExactly listOf(Positive.NeverTried(8.0), Positive.Quick(30))
         }
 
         @Test

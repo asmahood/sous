@@ -6,12 +6,16 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.FIXTURE_TODAY
+import com.asmahood.sous.engine.snapshot.KitchenBuilder
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.kitchen
 import io.kotest.assertions.throwables.shouldThrow
@@ -636,6 +640,190 @@ class ScorerTest {
         @Test
         fun `a marinade doesn't count for a later day`() {
             score(marinated, date = today.plusDays(1), seasoningId = 2).points(ScoreFactor.MARINADE) shouldBe 0.0
+        }
+    }
+
+    @Nested
+    inner class Nutrition {
+
+        /** Sets the nutrients to favour and go easy on. */
+        private fun KitchenBuilder.prefer(favour: Set<Nutrient> = emptySet(), goEasy: Set<Nutrient> = emptySet()) =
+            settings { copy(nutrition = nutrition.copy(favour = favour, goEasy = goEasy)) }
+
+        /**
+         * Lentils (High in fibre and iron) and bacon (caution for sodium and saturated fat), 400 g
+         * of each over 4 servings, both in stock and not due soon.
+         */
+        private fun KitchenBuilder.lentilsAndBacon(): Recipe {
+            val lentils = ingredient("Lentils")
+            val bacon = ingredient("Bacon")
+            nutrition(lentils, fibreG = 10.0, ironMg = 4.0)
+            nutrition(bacon, sodiumMg = 2_000.0, satTransFatG = 15.0)
+            stock(lentils, 400.0)
+            stock(bacon, 400.0)
+            return recipe("Lentils and bacon") {
+                line(lentils, 400.0, "g")
+                line(bacon, 400.0, "g")
+            }
+        }
+
+        @Test
+        fun `each favoured High in badge adds 10 and is named`() {
+            val k = kitchen {
+                lentilsAndBacon()
+                prefer(favour = setOf(Nutrient.FIBRE, Nutrient.IRON, Nutrient.CALCIUM))
+            }
+            val s = score(k)
+            s.points(ScoreFactor.NUTRITION_FAVOUR) shouldBe 20.0
+            s.points(ScoreFactor.NUTRITION_GO_EASY) shouldBe 0.0
+            s.nutrition shouldBe listOf(
+                NutritionPoints(NutritionBadge.HIGH_FIBRE, 10.0),
+                NutritionPoints(NutritionBadge.HIGH_IRON, 10.0),
+            )
+        }
+
+        @Test
+        fun `each go-easy caution badge costs 10 and is named`() {
+            val k = kitchen {
+                lentilsAndBacon()
+                prefer(goEasy = setOf(Nutrient.SODIUM, Nutrient.SAT_TRANS_FAT, Nutrient.SUGARS))
+            }
+            val s = score(k)
+            s.points(ScoreFactor.NUTRITION_GO_EASY) shouldBe -20.0
+            s.points(ScoreFactor.NUTRITION_FAVOUR) shouldBe 0.0
+            s.nutrition shouldBe listOf(
+                NutritionPoints(NutritionBadge.CAUTION_SODIUM, -10.0),
+                NutritionPoints(NutritionBadge.CAUTION_SAT_FAT, -10.0),
+            )
+        }
+
+        @Test
+        fun `favour and go easy are two factors, last in the breakdown`() {
+            val k = kitchen {
+                lentilsAndBacon()
+                prefer(favour = setOf(Nutrient.FIBRE), goEasy = setOf(Nutrient.SODIUM))
+            }
+            val s = score(k)
+            s.breakdown shouldBe listOf(
+                FactorScore(ScoreFactor.NEVER_COOKED, 8.0),
+                FactorScore(ScoreFactor.NUTRITION_FAVOUR, 10.0),
+                FactorScore(ScoreFactor.NUTRITION_GO_EASY, -10.0),
+            )
+            s.total shouldBe 8.0
+            s.nutrition shouldBe listOf(
+                NutritionPoints(NutritionBadge.HIGH_FIBRE, 10.0),
+                NutritionPoints(NutritionBadge.CAUTION_SODIUM, -10.0),
+            )
+        }
+
+        @Test
+        fun `favour only matches High in badges and go easy only cautions`() {
+            val k = kitchen {
+                lentilsAndBacon()
+                prefer(favour = setOf(Nutrient.SODIUM, Nutrient.SAT_TRANS_FAT), goEasy = setOf(Nutrient.FIBRE, Nutrient.IRON))
+            }
+            val s = score(k)
+            s.nutrition.shouldBeEmpty()
+            s.breakdown shouldBe listOf(FactorScore(ScoreFactor.NEVER_COOKED, 8.0))
+        }
+
+        @Test
+        fun `with no preferences badges score nothing`() {
+            val k = kitchen { lentilsAndBacon() }
+            k.nutritionOf(1)!!.badges.size shouldBe 4
+            val s = score(k)
+            s.nutrition.shouldBeEmpty()
+            s.breakdown shouldBe listOf(FactorScore(ScoreFactor.NEVER_COOKED, 8.0))
+        }
+
+        @Test
+        fun `the weights set the points, and zero leaves the factor out`() {
+            val k = kitchen {
+                lentilsAndBacon()
+                prefer(favour = setOf(Nutrient.FIBRE), goEasy = setOf(Nutrient.SODIUM))
+            }
+            val custom = score(k, weights = ScoringWeights(nutritionFavourPerBadge = 5.0, nutritionGoEasyPerBadge = -7.0))
+            custom.points(ScoreFactor.NUTRITION_FAVOUR) shouldBe 5.0
+            custom.points(ScoreFactor.NUTRITION_GO_EASY) shouldBe -7.0
+            val zero = score(k, weights = ScoringWeights(nutritionFavourPerBadge = 0.0, nutritionGoEasyPerBadge = 0.0))
+            zero.nutrition.shouldBeEmpty()
+            zero.breakdown shouldBe listOf(FactorScore(ScoreFactor.NEVER_COOKED, 8.0))
+        }
+
+        @Test
+        fun `both weight presets carry the nutrition points`() {
+            listOf(ScoringWeights.DEFAULT, ScoringWeights.PLANNER).forEach {
+                it.nutritionFavourPerBadge shouldBe 10.0
+                it.nutritionGoEasyPerBadge shouldBe -10.0
+            }
+        }
+
+        @Test
+        fun `a rub or marinade's nutrition isn't counted`() {
+            val k = kitchen {
+                val chicken = ingredient("Chicken")
+                val salt = ingredient("Salt")
+                nutrition(chicken, sodiumMg = 70.0)
+                nutrition(salt, sodiumMg = 38_000.0)
+                stock(chicken, 400.0)
+                stock(salt, 100.0)
+                recipe("Roast chicken", seasoning = Seasoning.RUBBED) { line(chicken, 400.0, "g") }
+                recipe("Salt rub", type = RecipeType.SPICE_RUB) { line(salt, 40.0, "g") }
+                prefer(goEasy = setOf(Nutrient.SODIUM))
+            }
+            k.nutritionOf(1, seasoningId = 2)!!.badges shouldBe listOf(NutritionBadge.CAUTION_SODIUM)
+            val s = score(k, seasoningId = 2)
+            s.points(ScoreFactor.NUTRITION_GO_EASY) shouldBe 0.0
+            s.nutrition.shouldBeEmpty()
+        }
+
+        @Test
+        fun `AC6 - a nutrient that wasn't counted never costs points`() {
+            val k = kitchen {
+                val chicken = ingredient("Chicken")
+                val salt = ingredient("Salt")
+                val soySauce = ingredient("Soy sauce")
+                nutrition(chicken, sodiumMg = 70.0)
+                stock(chicken, 400.0)
+                stock(salt, 100.0)
+                stock(soySauce, 500.0)
+                recipe("Salty chicken") {
+                    line(chicken, 400.0, "g")
+                    line(salt, 40.0, "g")
+                    line(soySauce)
+                }
+                prefer(goEasy = Nutrient.entries.toSet())
+            }
+            val nutrition = k.nutritionOf(1)!!
+            nutrition.isIncomplete shouldBe true
+            nutrition.badges.shouldBeEmpty()
+            val s = score(k)
+            s.points(ScoreFactor.NUTRITION_GO_EASY) shouldBe 0.0
+            s.nutrition.shouldBeEmpty()
+        }
+
+        @Test
+        fun `AC6 - with no nutrition data every preference scores as none`() {
+            fun build(prefs: Boolean) = kitchen {
+                val beef = ingredient("Ground beef")
+                stock(beef, 500.0, useBy = today.plusDays(1))
+                recipe("Chili") { line(beef, 400.0, "g") }
+                if (prefs) prefer(favour = Nutrient.entries.toSet(), goEasy = Nutrient.entries.toSet())
+            }
+            score(build(prefs = true)) shouldBe score(build(prefs = false))
+        }
+
+        @Test
+        fun `High in protein uses the snapshot's threshold`() {
+            fun build(threshold: Int) = kitchen {
+                val chicken = ingredient("Chicken")
+                nutrition(chicken, proteinG = 25.0)
+                stock(chicken, 400.0)
+                recipe("Roast chicken") { line(chicken, 400.0, "g") }
+                settings { copy(nutrition = nutrition.copy(favour = setOf(Nutrient.PROTEIN), proteinThresholdGrams = threshold)) }
+            }
+            score(build(threshold = 20)).nutrition shouldBe listOf(NutritionPoints(NutritionBadge.HIGH_PROTEIN, 10.0))
+            score(build(threshold = 30)).nutrition.shouldBeEmpty()
         }
     }
 

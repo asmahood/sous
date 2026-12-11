@@ -5,6 +5,7 @@ import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.score.ScoreFactor
 import com.asmahood.sous.engine.score.ScoringWeights
@@ -231,6 +232,58 @@ class WeekPlannerTest {
 
             proposal.sessions[0].pick!!.scored.match.bucket shouldBe Bucket.READY
             proposal.sessions[1].pick!!.scored.match.bucket shouldBe Bucket.ALMOST
+        }
+    }
+
+    @Nested
+    inner class Nutrition {
+
+        /**
+         * Two Ready mains that score the same without preferences: "A bacon" (caution for
+         * sodium) and "B lentils" (High in fibre). With [withNutrition] false, no nutrition data.
+         */
+        private fun twoMains(
+            favour: Set<Nutrient> = emptySet(),
+            goEasy: Set<Nutrient> = emptySet(),
+            withNutrition: Boolean = true,
+        ) = kitchen {
+            val bacon = ingredient("Bacon")
+            val lentils = ingredient("Lentils")
+            if (withNutrition) {
+                nutrition(bacon, sodiumMg = 2_000.0)
+                nutrition(lentils, fibreG = 10.0)
+            }
+            stock(bacon, 400.0)
+            stock(lentils, 400.0)
+            recipe("A bacon") { line(bacon, 400.0, "g") }
+            recipe("B lentils") { line(lentils, 400.0, "g") }
+            settings { copy(nutrition = nutrition.copy(favour = favour, goEasy = goEasy)) }
+        }
+
+        private fun pickOn(k: KitchenSnapshot) = propose(k, setOf(mon), setOf(mon)).sessions.single().pick!!
+
+        @Test
+        fun `AC4 - favoured nutrients change the pick`() {
+            pickOn(twoMains()).recipe.name shouldBe "A bacon"
+            val pick = pickOn(twoMains(favour = setOf(Nutrient.FIBRE)))
+            pick.recipe.name shouldBe "B lentils"
+            pick.scored.score.pointsFor(ScoreFactor.NUTRITION_FAVOUR) shouldBe ScoringWeights.PLANNER.nutritionFavourPerBadge
+        }
+
+        @Test
+        fun `AC4 - go-easy nutrients change the pick`() {
+            val pick = pickOn(twoMains(goEasy = setOf(Nutrient.SODIUM)))
+            pick.recipe.name shouldBe "B lentils"
+            propose(twoMains(goEasy = setOf(Nutrient.SODIUM)), setOf(mon), setOf(mon)).sessions.single().candidates
+                .single { it.recipe.name == "A bacon" }
+                .scored.score.pointsFor(ScoreFactor.NUTRITION_GO_EASY) shouldBe ScoringWeights.PLANNER.nutritionGoEasyPerBadge
+        }
+
+        @Test
+        fun `AC5 - no preferences give the same plan as no nutrition at all`() {
+            val dates = days(mon, 4)
+            val cook = setOf(mon, wed)
+            propose(twoMains(), dates, cook) shouldBe propose(twoMains(withNutrition = false), dates, cook)
         }
     }
 
