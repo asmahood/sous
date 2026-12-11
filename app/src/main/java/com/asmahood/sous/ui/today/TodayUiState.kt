@@ -95,8 +95,11 @@ data class RecipeCard(
      */
     val reasons: List<ReasonUi> = emptyList(),
 ) {
-    /** Whether a chip already shows the total time ("30 min"), so the details line leaves it out. */
-    val timeInReasons: Boolean get() = reasons.any { it is ReasonUi.Quick }
+    /**
+     * Whether a chip already shows the total time ("30 min", "1 h 15 min on a weeknight"), so the
+     * details line leaves it out.
+     */
+    val timeInReasons: Boolean get() = reasons.any { it is ReasonUi.Quick || it is ReasonUi.OverTime }
 }
 
 /** "Use [use] instead of [insteadOf]": a substitute a card's recipe uses (#30 AC2). */

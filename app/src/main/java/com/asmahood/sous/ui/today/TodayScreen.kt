@@ -535,7 +535,7 @@ private fun RecipeCardItem(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = if (card.reasons.isEmpty()) 12.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RecipeThumbnail(card.photoPath)
@@ -566,8 +566,6 @@ private fun RecipeCardItem(
                     )
                 }
                 SubstituteLine(card.substitutes)
-                // Why it's suggested (#32 AC1-AC2): wraps rather than cutting a chip's text.
-                ReasonChips(card.reasons, Modifier.padding(vertical = 4.dp))
                 card.caveats.forEach { CaveatLine(it) }
             }
             // An Almost recipe's two ways to get cooking (#33 AC1): add missing to the list, or plan it.
@@ -593,6 +591,9 @@ private fun RecipeCardItem(
                 )
             }
         }
+        // Why it's suggested (#32 AC1-AC2), across the card's width so a few chips fit on a line or
+        // two beside nothing; they wrap rather than cut their text.
+        ReasonChips(card.reasons, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
     }
 }
 
@@ -600,7 +601,7 @@ private fun RecipeCardItem(
 @Composable
 private fun cardDetails(card: RecipeCard): String? {
     val parts = buildList {
-        // A "30 min" chip already shows a quick recipe's time.
+        // A chip already shows a quick or over-time recipe's time.
         if (!card.timeInReasons) card.totalMinutes?.let { add(formatDuration(it)) }
         when (card.bucket) {
             Bucket.READY -> Unit

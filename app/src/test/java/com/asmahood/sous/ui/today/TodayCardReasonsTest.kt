@@ -9,7 +9,6 @@ import com.asmahood.sous.engine.score.Score
 import com.asmahood.sous.engine.score.ScoreFactor
 import com.asmahood.sous.ui.suggest.ReasonUi
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -44,7 +43,8 @@ class TodayCardReasonsTest {
             listOf(ReasonUi.RatedUp, ReasonUi.CoversDays(2, 1), ReasonUi.NeverTried, ReasonUi.OverTime(90, weekend = false)),
             card.reasons,
         )
-        assertFalse(card.timeInReasons)
+        // The over-time chip says the time, so the details line doesn't.
+        assertTrue(card.timeInReasons)
     }
 
     @Test
