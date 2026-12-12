@@ -30,11 +30,9 @@ import com.asmahood.sous.ui.kitchen.Quantity
 import com.asmahood.sous.ui.kitchen.UndoProblem
 import com.asmahood.sous.ui.kitchen.UseByDisplay
 import java.time.LocalDate
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,26 +43,41 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class UseSoonViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val today = LocalDate.of(2026, 12, 8)
     private val days = MutableStateFlow(today)
-    private val inventory = FakeInventoryRepository()
+    private val fakeInventory = FakeInventoryRepository()
     private val savedState = SavedStateHandle()
-    private val viewModel by lazy { UseSoonViewModel(savedState, inventory, DayTicker { days }) }
+    private val subject by lazy { UseSoonViewModel(savedState, fakeInventory, DayTicker { days }) }
 
-    private val messages = mutableListOf<UseSoonMessage>()
+    private val received = mutableListOf<UseSoonMessage>()
 
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        val messageCollector = launch(mainDispatcherRule.dispatcher) { viewModel.messages.collect { messages += it } }
-        block()
-        collector.cancel()
-        messageCollector.cancel()
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    /** The fake and the messages, likewise: what they recorded after the work queued so far. */
+    private val inventory get() = settle().let { fakeInventory }
+    private val messages: List<UseSoonMessage> get() = settle().let { received }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        val messageCollector = launch { subject.messages.collect { received += it } }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+            messageCollector.cancel()
+        }
     }
 
     private val state get() = viewModel.uiState.value as UseSoonUiState.Loaded
@@ -104,10 +117,13 @@ class UseSoonViewModelTest {
     // Listing
 
     @Test
-    fun `loading until the list emits`() = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        assertEquals(UseSoonUiState.Loading, viewModel.uiState.value)
-        collector.cancel()
+    fun `loading until the list emits`() = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            assertEquals(UseSoonUiState.Loading, viewModel.uiState.value)
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
@@ -478,10 +494,13 @@ class UseSoonViewModelTest {
         viewModel.onStillGood(5)
 
         val restored = UseSoonViewModel(savedState, inventory, DayTicker { days })
-        val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
-
-        assertEquals(UseByPurpose.STILL_GOOD, (restored.uiState.value as UseSoonUiState.Loaded).useByPicker?.purpose)
-        collector.cancel()
+        val collector = launch { restored.uiState.collect {} }
+        try {
+            settle()
+            assertEquals(UseByPurpose.STILL_GOOD, (restored.uiState.value as UseSoonUiState.Loaded).useByPicker?.purpose)
+        } finally {
+            collector.cancel()
+        }
     }
 
     // Undo
