@@ -28,7 +28,8 @@ class SideSuggesterTest {
         date: LocalDate = today,
         mealType: MealType = MealType.DINNER,
         portions: Int = 2,
-    ): List<SideSuggestion> = SideSuggester.suggest(k, mainId, date, mealType, portions)!!
+        cuisineIds: Set<Long>? = null,
+    ): List<SideSuggestion> = SideSuggester.suggest(k, mainId, date, mealType, portions, cuisineIds)!!
 
     private fun List<SideSuggestion>.names(): List<String> = map { it.recipe.name }
 
@@ -274,6 +275,84 @@ class SideSuggesterTest {
             }
             SideSuggester.mainIngredients(k, 1) shouldBe setOf(1L, 2L, 3L, 4L)
             SideSuggester.mainIngredients(k, 99) shouldBe emptySet()
+        }
+    }
+
+    /** Cuisine ids are given from 1 in the order the fixture creates them. */
+    @Nested
+    inner class ChosenCuisine {
+
+        @Test
+        fun `chosen cuisines replace the main's, plus untagged sides`() {
+            val k = kitchen {
+                val italian = cuisine("Italian")
+                val french = cuisine("French")
+                recipe("Chicken cacciatore", cuisines = listOf(italian, french))
+                recipe("Caprese", type = RecipeType.SIDE, cuisines = listOf(italian))
+                recipe("Gratin", type = RecipeType.SIDE, cuisines = listOf(french))
+                recipe("Green salad", type = RecipeType.SIDE)
+            }
+            val sides = suggest(k, cuisineIds = setOf(1L)) // Italian
+            sides.names() shouldBe listOf("Caprese", "Green salad")
+            sides.map { it.sharesCuisine } shouldBe listOf(true, false)
+            suggest(k).names() shouldBe listOf("Caprese", "Gratin", "Green salad")
+        }
+
+        @Test
+        fun `a side sharing any chosen cuisine is offered, even one the main doesn't have`() {
+            val k = kitchen {
+                val italian = cuisine("Italian")
+                val mexican = cuisine("Mexican")
+                val french = cuisine("French")
+                recipe("Lasagne", cuisines = listOf(italian))
+                recipe("Elote", type = RecipeType.SIDE, cuisines = listOf(mexican))
+                recipe("Gratin", type = RecipeType.SIDE, cuisines = listOf(french))
+                recipe("Caprese", type = RecipeType.SIDE, cuisines = listOf(italian))
+            }
+            val sides = suggest(k, cuisineIds = setOf(2L, 3L)) // Mexican, French
+            sides.names() shouldBe listOf("Elote", "Gratin")
+            sides.map { it.sharesCuisine } shouldBe listOf(true, true)
+        }
+
+        @Test
+        fun `chosen cuisines filter the sides of an untagged main`() {
+            val k = kitchen {
+                val italian = cuisine("Italian")
+                val mexican = cuisine("Mexican")
+                recipe("Burgers")
+                recipe("Caprese", type = RecipeType.SIDE, cuisines = listOf(italian))
+                recipe("Elote", type = RecipeType.SIDE, cuisines = listOf(mexican))
+                recipe("Slaw", type = RecipeType.SIDE)
+            }
+            suggest(k, cuisineIds = setOf(2L)).names() shouldBe listOf("Elote", "Slaw") // Mexican
+            suggest(k).names() shouldBe listOf("Caprese", "Elote", "Slaw")
+        }
+
+        @Test
+        fun `an empty choice offers only untagged sides`() {
+            val k = kitchen {
+                val italian = cuisine("Italian")
+                recipe("Lasagne", cuisines = listOf(italian))
+                recipe("Caprese", type = RecipeType.SIDE, cuisines = listOf(italian))
+                recipe("Green salad", type = RecipeType.SIDE)
+            }
+            suggest(k, cuisineIds = emptySet()).names() shouldBe listOf("Green salad")
+        }
+
+        @Test
+        fun `sides repeating the main are still left out`() {
+            val k = kitchen {
+                val italian = cuisine("Italian")
+                val chicken = ingredient("Chicken", protein = Protein.CHICKEN)
+                recipe("Chicken parm", protein = Protein.CHICKEN, cuisines = listOf(italian)) {
+                    line(chicken, 400.0, "g")
+                }
+                recipe("Chicken salad", type = RecipeType.SIDE, cuisines = listOf(italian)) {
+                    line(chicken, 200.0, "g")
+                }
+                recipe("Green salad", type = RecipeType.SIDE)
+            }
+            suggest(k, cuisineIds = setOf(1L)).names() shouldBe listOf("Green salad") // Italian
         }
     }
 
