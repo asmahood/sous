@@ -2,6 +2,8 @@ package com.asmahood.sous.ui.today
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,14 +43,17 @@ import java.time.format.DateTimeFormatter
 
 /**
  * The Tonight card (#189): today's planned lunch or dinner. A cooking slot shows its portions,
- * bucket and what's missing, with Cooked it ([onCookedIt], the meal's id) and Open recipe
- * ([onOpenRecipe], the recipe's id and, for a cooking slot, the planned meal's id); a leftovers
- * slot shows where they're from and Open recipe with no meal.
+ * bucket and what's missing, with Start cooking ([onStartCooking], cook mode for the meal's id),
+ * Cooked it ([onCookedIt], the meal's id) and Open recipe ([onOpenRecipe], the recipe's id and,
+ * for a cooking slot, the planned meal's id); a leftovers slot shows where they're from and Open
+ * recipe with no meal.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TonightCardItem(
     card: TonightCard,
     onCookedIt: (Long) -> Unit,
+    onStartCooking: (Long) -> Unit,
     onOpenRecipe: (recipeId: Long, mealId: Long?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -103,15 +109,20 @@ internal fun TonightCardItem(
                 SubstituteLine(card.substitutes, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 if (card.thaw.isNotEmpty()) CaveatLine(CardCaveat.Thaw(card.thaw))
             }
-            Row(
+            // Wraps on a narrow phone rather than squeezing the three buttons.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 card.recipeId?.let { recipeId ->
                     TextButton(onClick = { onOpenRecipe(recipeId, (card as? TonightCard.Cook)?.mealId) }) { Text(stringResource(R.string.today_tonight_open_recipe)) }
                 }
                 if (card is TonightCard.Cook) {
+                    FilledTonalButton(onClick = { onStartCooking(card.mealId) }) {
+                        Icon(painterResource(R.drawable.ic_skillet), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.today_tonight_start_cooking), modifier = Modifier.padding(start = 8.dp))
+                    }
                     Button(onClick = { onCookedIt(card.mealId) }) {
                         Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(stringResource(R.string.today_tonight_cooked_it), modifier = Modifier.padding(start = 8.dp))
@@ -207,6 +218,7 @@ private fun TonightCardPreview() {
                     thaw = listOf("Chicken thighs"),
                 ),
                 onCookedIt = {},
+                onStartCooking = {},
                 onOpenRecipe = { _, _ -> },
             )
             TonightCardItem(
@@ -219,6 +231,7 @@ private fun TonightCardPreview() {
                     portions = 1,
                 ),
                 onCookedIt = {},
+                onStartCooking = {},
                 onOpenRecipe = { _, _ -> },
             )
         }

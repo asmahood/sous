@@ -138,6 +138,8 @@ fun RecipeDetailScreen(
      * and cooking the rub or marinade matched with it (its id, null for none) too.
      */
     onCookedIt: (Long, Int, Map<Long, Long?>, Long?) -> Unit = { _, _, _, _ -> },
+    /** Start cooking: cook mode for recipe [Long], with the same arguments as [onCookedIt]. */
+    onStartCooking: (Long, Int, Map<Long, Long?>, Long?) -> Unit = { _, _, _, _ -> },
     /** Add to plan: the day and slot picker for recipe [Long]. */
     onAddToPlan: (Long) -> Unit = {},
     viewModel: RecipeDetailViewModel = hiltViewModel(),
@@ -216,6 +218,7 @@ fun RecipeDetailScreen(
             onPortionsChange = viewModel::onPortionsChange,
             onOpenHistory = onOpenHistory,
             onCookedIt = onCookedIt,
+            onStartCooking = onStartCooking,
             onAddToPlan = onAddToPlan,
             onAddMissingToList = viewModel::onAddMissingToList,
             onAddLineToList = viewModel::onAddLineToList,
@@ -248,6 +251,8 @@ internal data class RecipeDetailActions(
     val onOpenHistory: (Long) -> Unit = {},
     /** Cooked it: the review of this recipe at these portions, with these substitutes and this rub or marinade. */
     val onCookedIt: (Long, Int, Map<Long, Long?>, Long?) -> Unit = { _, _, _, _ -> },
+    /** Start cooking: cook mode for this recipe, with the same arguments as [onCookedIt]. */
+    val onStartCooking: (Long, Int, Map<Long, Long?>, Long?) -> Unit = { _, _, _, _ -> },
     /** Add to plan: the day and slot picker for this recipe. */
     val onAddToPlan: (Long) -> Unit = {},
     /** An Almost recipe's Add missing to list. */
@@ -288,13 +293,24 @@ internal fun RecipeDetailScreen(
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        // The screen's main action, reachable wherever the recipe is scrolled to.
+        // The screen's main actions, reachable wherever the recipe is scrolled to: Start cooking
+        // above Cooked it, both with the portions, substitutes and rub or marinade chosen here.
         floatingActionButton = {
             if (loaded != null && !loaded.busy) {
-                // The content overload: the icon-and-text one hides its label from accessibility.
-                ExtendedFloatingActionButton(onClick = { actions.onCookedIt(loaded.recipe.id, loaded.portions, loaded.substitutes, loaded.seasoningId) }) {
-                    Icon(painterResource(R.drawable.ic_check), contentDescription = null)
-                    Text(stringResource(R.string.recipe_action_cooked_it), modifier = Modifier.padding(start = 12.dp))
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // The content overload: the icon-and-text one hides its label from accessibility.
+                    ExtendedFloatingActionButton(
+                        onClick = { actions.onStartCooking(loaded.recipe.id, loaded.portions, loaded.substitutes, loaded.seasoningId) },
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_skillet), contentDescription = null)
+                        Text(stringResource(R.string.recipe_action_start_cooking), modifier = Modifier.padding(start = 12.dp))
+                    }
+                    ExtendedFloatingActionButton(onClick = { actions.onCookedIt(loaded.recipe.id, loaded.portions, loaded.substitutes, loaded.seasoningId) }) {
+                        Icon(painterResource(R.drawable.ic_check), contentDescription = null)
+                        Text(stringResource(R.string.recipe_action_cooked_it), modifier = Modifier.padding(start = 12.dp))
+                    }
                 }
             }
         },
@@ -461,8 +477,8 @@ private fun RecipeDetailContent(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        // Room under the last row for the Cooked it button.
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+        // Room under the last row for the Start cooking and Cooked it buttons.
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         recipe.photoPath?.let { path -> item(key = "photo") { Photo(path, recipe.name) } }

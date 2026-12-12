@@ -197,6 +197,11 @@ fun SousNavHost(
                                 navController.navigate(MarkCooked(mealId = mealId))
                             }
                         },
+                        onStartCookingMeal = { mealId ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(CookMode(mealId = mealId))
+                            }
+                        },
                         onAddToPlan = { id -> if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openAddToPlan(id) },
                         onContentReady = onTodayReady,
                         viewModel = viewModel,
@@ -218,6 +223,11 @@ fun SousNavHost(
                         onCookNow = { mealId ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 navController.navigate(MarkCooked(mealId = mealId))
+                            }
+                        },
+                        onStartCooking = { mealId ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(CookMode(mealId = mealId))
                             }
                         },
                         onOpenRecipe = { recipeId, mealId ->
@@ -373,6 +383,11 @@ fun SousNavHost(
                             navController.openMarkCooked(id, portions, substitutes, seasoningId)
                         }
                     },
+                    onStartCooking = { id, portions, substitutes, seasoningId ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.openCookMode(id, portions, substitutes, seasoningId)
+                        }
+                    },
                     onAddToPlan = { id -> if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openAddToPlan(id) },
                 )
             }
@@ -466,7 +481,8 @@ fun SousNavHost(
                     onDone = { navController.popBackStack() },
                 )
             }
-            // Debug builds open it by deep link until the Start cooking entry points exist.
+            // Opened by Start cooking (recipe detail, a planned meal's sheet, Tonight); debug builds
+            // also open it by deep link for device checks.
             composable<CookMode>(deepLinks = debugDeepLinks<CookMode>(COOK_MODE_DEEP_LINK)) { entry ->
                 CookModeScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },
@@ -668,6 +684,21 @@ internal fun NavHostController.openMarkCooked(
             sideRecipeIds = sides,
         ),
     )
+}
+
+/**
+ * Opens cook mode for recipe [recipeId] off-plan at [portions] over the current screen (recipe
+ * detail), with the [substitutes] and the rub or marinade [seasoningId] chosen there, as
+ * [openMarkCooked] starts the review. Finishing replaces it with that review; Back returns there.
+ */
+internal fun NavHostController.openCookMode(
+    recipeId: Long,
+    portions: Int,
+    substitutes: Map<Long, Long?> = emptyMap(),
+    seasoningId: Long? = null,
+) {
+    val encoded = substitutes.takeIf { it.isNotEmpty() }?.let { RecipeDetailViewModel.encodeChosen(it) }
+    navigate(CookMode(recipeId = recipeId, portions = portions, substitutes = encoded, seasoningId = seasoningId))
 }
 
 /**

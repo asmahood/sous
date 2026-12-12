@@ -418,6 +418,7 @@
     <string name="recipe_form_more">More options</string>
     <string name="recipe_action_edit">Edit</string>
     <string name="recipe_action_cooked_it">Cooked it</string>
+    <string name="recipe_action_start_cooking">Start cooking</string>
     <string name="recipe_detail_photo">Photo of %1$s</string>
     <string name="recipe_detail_serves">Serves %1$d</string>
     <string name="recipe_detail_prep">Prep %1$d min</string>
@@ -1042,6 +1043,7 @@
     <string name="today_tonight_dinner">Tonight</string>
     <string name="today_tonight_lunch">Lunch today</string>
     <string name="today_tonight_cooked_it">Cooked it</string>
+    <string name="today_tonight_start_cooking">Start cooking</string>
     <string name="today_tonight_open_recipe">Open recipe</string>
     <string name="today_what_can_i_make">What can I make</string>
     <!-- %d is the portions every suggestion is matched at. -->
@@ -1357,6 +1359,7 @@
     <string name="plan_detail_missing_short">%1$s: %2$s short</string>
     <string name="plan_detail_missing_out">%s: out</string>
     <string name="plan_detail_cook_now">Cook now</string>
+    <string name="plan_detail_start_cooking">Start cooking</string>
     <string name="plan_detail_change_portions">Change portions cooked</string>
     <string name="plan_detail_move">Move</string>
     <string name="plan_detail_skip">Skip</string>

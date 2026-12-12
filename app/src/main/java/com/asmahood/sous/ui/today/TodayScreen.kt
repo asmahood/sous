@@ -104,6 +104,8 @@ fun TodayScreen(
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     /** The Tonight card's Cooked it: the Mark as cooked review of planned meal [Long]. */
     onCookedMeal: (Long) -> Unit = {},
+    /** The Tonight card's Start cooking: cook mode for planned meal [Long]. */
+    onStartCookingMeal: (Long) -> Unit = {},
     /** The Tonight card's Open recipe for a cooking slot: recipe detail of [recipeId] for planned meal [mealId]. */
     onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
     /** A suggestion card's tap: recipe detail of [recipeId] with why it's suggested for [slot] (#32 AC3). */
@@ -226,6 +228,7 @@ fun TodayScreen(
         onAddMissingToList = viewModel::onAddMissingToList,
         tonight = tonight,
         onCookedMeal = onCookedMeal,
+        onStartCookingMeal = onStartCookingMeal,
         onOpenMealRecipe = onOpenMealRecipe,
         onOpenSuggestion = onOpenSuggestion,
         past = PastMeals(
@@ -305,6 +308,8 @@ internal fun TodayScreen(
     tonight: TonightCard? = null,
     /** The Tonight card's Cooked it: the planned meal's id. */
     onCookedMeal: (Long) -> Unit = {},
+    /** The Tonight card's Start cooking: the planned meal's id. */
+    onStartCookingMeal: (Long) -> Unit = {},
     /** The Tonight card's Open recipe for a cooking slot: the recipe's and the planned meal's ids. */
     onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
     /** A suggestion card's tap: the recipe's id and the slot it's suggested for. */
@@ -378,7 +383,7 @@ internal fun TodayScreen(
                 TodayDigestItem(digest, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 past?.missed.orEmpty().forEach { missedCard(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
                 if (tonight != null) {
-                    TonightCardItem(tonight, onCookedMeal, onOpenTonightRecipe, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+                    TonightCardItem(tonight, onCookedMeal, onStartCookingMeal, onOpenTonightRecipe, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 }
                 if (rating != null) {
                     RatingCard(
@@ -412,7 +417,7 @@ internal fun TodayScreen(
                     item(key = "missed-${meal.mealId}") { missedCard(meal, Modifier) }
                 }
                 if (tonight != null) {
-                    item(key = "tonight") { TonightCardItem(tonight, onCookedMeal, onOpenTonightRecipe) }
+                    item(key = "tonight") { TonightCardItem(tonight, onCookedMeal, onStartCookingMeal, onOpenTonightRecipe) }
                 }
                 if (rating != null) {
                     item(key = "rating-${rating.mealId}") {
