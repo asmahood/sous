@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Looper
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -178,20 +177,9 @@ class SetupNavigationTest {
 
     private fun digestStore() = onClock { digestState.state.first() }
 
-    /**
-     * Waits for the prompt to be saved as answered. The digest's own store isn't on the test clock,
-     * so this also runs the main looper while it waits.
-     */
+    /** Waits for the prompt to be saved as answered. */
     private fun awaitPromptAnswered() {
-        val answered = CoroutineScope(dispatcherRule.dispatcher).async { digestState.state.first { it.promptAnswered } }
-        try {
-            composeRule.waitUntil(timeoutMillis = 5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                answered.isCompleted
-            }
-        } finally {
-            answered.cancel()
-        }
+        onClock { digestState.state.first { it.promptAnswered } }
     }
 
     /** From the welcome, through portions and the digest (notifications already allowed) to the kitchen step. */

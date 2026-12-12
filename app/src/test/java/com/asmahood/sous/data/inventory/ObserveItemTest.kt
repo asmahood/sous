@@ -4,6 +4,7 @@ import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -16,10 +17,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class ObserveItemTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
@@ -29,7 +31,7 @@ class ObserveItemTest {
         .outcome().itemId
 
     @Test
-    fun `an ingredient batch comes with its ingredient`() = runTest {
+    fun `an ingredient batch comes with its ingredient`() = runTest(dispatcher) {
         val id = addCans(3.0)
 
         val detail = f.repository.observeItem(id).first()!!
@@ -40,7 +42,7 @@ class ObserveItemTest {
     }
 
     @Test
-    fun `a leftover has no ingredient`() = runTest {
+    fun `a leftover has no ingredient`() = runTest(dispatcher) {
         val id = f.leftover(name = "Chili")
 
         val detail = f.repository.observeItem(id).first()!!
@@ -50,7 +52,7 @@ class ObserveItemTest {
     }
 
     @Test
-    fun `it re-emits after the use-by is set and after opening`() = runTest {
+    fun `it re-emits after the use-by is set and after opening`() = runTest(dispatcher) {
         val id = addCans(1.0)
 
         f.repository.setUseBy(id, f.today.plusDays(10))
@@ -65,7 +67,7 @@ class ObserveItemTest {
     }
 
     @Test
-    fun `a missing item is null`() = runTest {
+    fun `a missing item is null`() = runTest(dispatcher) {
         val id = addCans(1.0)
         f.db.inventoryItemDao().delete(f.item(id)!!)
 

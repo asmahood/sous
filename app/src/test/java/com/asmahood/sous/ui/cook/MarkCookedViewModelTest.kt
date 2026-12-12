@@ -40,6 +40,7 @@ import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import com.asmahood.sous.data.note.FakeCookNoteRepository
 import com.asmahood.sous.engine.model.DishRole
@@ -61,7 +62,7 @@ class MarkCookedViewModelTest {
     }
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
     private val kitchen = FakeKitchenStateRepository()
     private val cooks = FakeCookRepository()

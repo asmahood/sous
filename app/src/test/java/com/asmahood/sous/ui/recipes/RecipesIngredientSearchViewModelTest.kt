@@ -27,7 +27,9 @@ import com.asmahood.sous.ui.today.recipe
 import com.asmahood.sous.ui.today.suggestion
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -38,10 +40,11 @@ import org.junit.Rule
 import org.junit.Test
 
 /** Searching the Recipes tab by ingredient (#12 AC1-AC4) and opening it pre-filled (AC5). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class RecipesIngredientSearchViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
     private val recipes = FakeRecipeRepository()
     private val kitchen = FakeKitchenStateRepository()

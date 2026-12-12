@@ -45,7 +45,7 @@ import org.junit.Test
 class BulkAddViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
     private val catalog = FakeCatalogRepository()
     private val inventory = FakeInventoryRepository()

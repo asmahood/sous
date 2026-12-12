@@ -27,6 +27,7 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -52,6 +53,7 @@ import org.junit.runner.RunWith
  * so waits suspend on virtual time (docs/TESTING.md rule 5); runTest's timeout is the backstop.
  */
 @RunWith(SousTestRunner::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class RecipeDetailSeasoningTest {
 
     @get:Rule

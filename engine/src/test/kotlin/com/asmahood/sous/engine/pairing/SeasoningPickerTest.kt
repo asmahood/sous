@@ -125,7 +125,7 @@ class SeasoningPickerTest {
         option.recipe shouldBe cajun
         option.match.recipe.recipe shouldBe base
         option.match.seasoning.shouldNotBeNull().recipe shouldBe cajun
-        option.match.seasoning!!.portions shouldBe 2
+        option.match.seasoning.portions shouldBe 2
         option.match.missing.map { it.name } shouldBe listOf("Paprika")
         option.pairingRating.shouldBeNull()
     }

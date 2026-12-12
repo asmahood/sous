@@ -11,6 +11,8 @@ class InventoryItemTest {
 
     private val addedAt = Instant.parse("2026-11-30T17:05:00Z")
 
+    private val jsonWithDefaults = Json { encodeDefaults = true }
+
     private val chicken = InventoryItem(
         id = 7,
         kind = InventoryKind.INGREDIENT,
@@ -58,7 +60,7 @@ class InventoryItemTest {
             """{"id":7,"kind":"INGREDIENT","ingredientId":42,"location":"FREEZER","amount":500.0,""" +
             """"useBy":"2026-12-02","useByUserSet":true,"addedAt":"2026-11-30T17:05:00Z",""" +
             """"openedAt":"2026-11-30T17:06:00Z","frozenAt":"2026-11-30T17:07:00Z"}"""
-        Json { encodeDefaults = true }.encodeToString(item.copy(amount = null, level = Level.LOW)) shouldBe
+        jsonWithDefaults.encodeToString(item.copy(amount = null, level = Level.LOW)) shouldBe
             """{"id":7,"kind":"INGREDIENT","ingredientId":42,"mealId":null,"recipeId":null,"name":null,"location":"FREEZER",""" +
             """"amount":null,"level":"LOW","useBy":"2026-12-02","useByUserSet":true,"addedAt":"2026-11-30T17:05:00Z",""" +
             """"openedAt":"2026-11-30T17:06:00Z","frozenAt":"2026-11-30T17:07:00Z"}"""

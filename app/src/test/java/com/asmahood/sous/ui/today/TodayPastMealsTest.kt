@@ -28,9 +28,11 @@ import com.asmahood.sous.ui.plan.ref
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,10 +46,11 @@ import org.junit.Test
  * marked eaten and their "didn't eat" correction (#43 AC1, AC4), and eating that leaves a planned
  * leftovers slot short (#43 AC3).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class TodayPastMealsTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
     private val kitchenState = FakeKitchenStateRepository()
     private val days = MutableStateFlow(TODAY)

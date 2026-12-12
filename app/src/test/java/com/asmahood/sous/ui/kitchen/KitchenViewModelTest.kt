@@ -22,8 +22,10 @@ import com.asmahood.sous.ui.components.UndoableAction
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import org.junit.Assert.assertEquals
@@ -33,10 +35,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class KitchenViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
     private val now = Instant.parse("2026-12-07T18:00:00Z")
     private val today = LocalDate.of(2026, 12, 7)

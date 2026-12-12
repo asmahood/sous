@@ -6,6 +6,10 @@ plugins {
 
 kotlin {
     jvmToolchain(17)
+    compilerOptions {
+        // The build stays warning-free: a new warning fails it.
+        allWarningsAsErrors = true
+    }
 }
 
 dependencies {

@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -18,10 +19,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class UseByTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
@@ -33,7 +35,7 @@ class UseByTest {
         InventoryAdd(f.salsa, location, AddQuantity.Exact(400.0, "ml"), alreadyOpened = alreadyOpened)
 
     @Test
-    fun `the use-by is the date added plus the shelf life at that location`() = runTest {
+    fun `the use-by is the date added plus the shelf life at that location`() = runTest(dispatcher) {
         f.repository.addItem(chicken(Location.FRIDGE))
         f.repository.addItem(chicken(Location.FREEZER))
 
@@ -41,14 +43,14 @@ class UseByTest {
     }
 
     @Test
-    fun `a never-expiring ingredient gets no use-by`() = runTest {
+    fun `a never-expiring ingredient gets no use-by`() = runTest(dispatcher) {
         f.repository.addItem(InventoryAdd(f.salt, Location.PANTRY, AddQuantity.AtLevel()))
 
         assertNull(f.items(f.salt).single().useBy)
     }
 
     @Test
-    fun `a location it isn't usually stored at needs a use-by and saves nothing`() = runTest {
+    fun `a location it isn't usually stored at needs a use-by and saves nothing`() = runTest(dispatcher) {
         val problem = f.repository.addItem(chicken(Location.PANTRY)).problem()
 
         assertEquals(AddProblem.NeedsUseBy(Location.PANTRY), problem)
@@ -57,7 +59,7 @@ class UseByTest {
     }
 
     @Test
-    fun `a use-by from the user is kept and marked user-set`() = runTest {
+    fun `a use-by from the user is kept and marked user-set`() = runTest(dispatcher) {
         val date = f.today.plusDays(1)
         f.repository.addItem(chicken(Location.PANTRY, useBy = date))
         f.repository.addItem(chicken(Location.FRIDGE, useBy = f.today.plusDays(5)))
@@ -70,7 +72,7 @@ class UseByTest {
     }
 
     @Test
-    fun `an already-opened add uses the after-opening shelf life and stays where it was put`() = runTest {
+    fun `an already-opened add uses the after-opening shelf life and stays where it was put`() = runTest(dispatcher) {
         f.repository.addItem(salsa(Location.PANTRY, alreadyOpened = true))
 
         val item = f.items(f.salsa).single()
@@ -81,7 +83,7 @@ class UseByTest {
     }
 
     @Test
-    fun `an unopened add of the same ingredient keeps the unopened shelf life`() = runTest {
+    fun `an unopened add of the same ingredient keeps the unopened shelf life`() = runTest(dispatcher) {
         f.repository.addItem(salsa(Location.PANTRY, alreadyOpened = false))
 
         val item = f.items(f.salsa).single()
@@ -90,7 +92,7 @@ class UseByTest {
     }
 
     @Test
-    fun `opening an ingredient whose shelf life opening does not change keeps the estimate there`() = runTest {
+    fun `opening an ingredient whose shelf life opening does not change keeps the estimate there`() = runTest(dispatcher) {
         f.repository.addItem(InventoryAdd(f.chicken, Location.FRIDGE, AddQuantity.Exact(1.0, "kg"), alreadyOpened = true))
 
         val item = f.items(f.chicken).single()
@@ -99,7 +101,7 @@ class UseByTest {
     }
 
     @Test
-    fun `opening is capped by a shorter unopened shelf life`() = runTest {
+    fun `opening is capped by a shorter unopened shelf life`() = runTest(dispatcher) {
         val shortLived = f.db.ingredientDao().getById(f.salsa)!!.copy(id = 0, name = "Fresh salsa", fridgeDays = 5)
         val id = f.db.ingredientDao().insert(shortLived)
 
@@ -109,14 +111,14 @@ class UseByTest {
     }
 
     @Test
-    fun `an already-opened add with an after-opening shelf life needs no use-by where it isn't usually stored`() = runTest {
+    fun `an already-opened add with an after-opening shelf life needs no use-by where it isn't usually stored`() = runTest(dispatcher) {
         f.repository.addItem(salsa(Location.FREEZER, alreadyOpened = true))
 
         assertEquals(f.today.plusDays(14), f.items(f.salsa).single().useBy)
     }
 
     @Test
-    fun `an already-opened level item without an after-opening shelf life uses the shelf life there`() = runTest {
+    fun `an already-opened level item without an after-opening shelf life uses the shelf life there`() = runTest(dispatcher) {
         f.repository.addItem(InventoryAdd(f.oil, Location.PANTRY, AddQuantity.AtLevel(Level.LOW), alreadyOpened = true))
 
         val item = f.items(f.oil).single()

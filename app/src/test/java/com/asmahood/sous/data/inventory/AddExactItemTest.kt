@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import java.time.ZoneOffset
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,10 +24,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class AddExactItemTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
@@ -35,7 +37,7 @@ class AddExactItemTest {
         f.repository.addItem(InventoryAdd(ingredientId, location, AddQuantity.Exact(amount, unit)))
 
     @Test
-    fun `an amount is stored in the base unit`() = runTest {
+    fun `an amount is stored in the base unit`() = runTest(dispatcher) {
         val outcome = add(f.chicken, 1.0, "kg").outcome()
 
         val item = f.items(f.chicken).single()
@@ -50,28 +52,28 @@ class AddExactItemTest {
     }
 
     @Test
-    fun `pounds convert to grams`() = runTest {
+    fun `pounds convert to grams`() = runTest(dispatcher) {
         add(f.chicken, 2.0, "lb")
 
         assertEquals(907.18474, f.items(f.chicken).single().amount!!, 1e-6)
     }
 
     @Test
-    fun `an ingredient unit converts with its factor`() = runTest {
+    fun `an ingredient unit converts with its factor`() = runTest(dispatcher) {
         add(f.garlic, 3.0, "cloves", Location.PANTRY)
 
         assertEquals(0.3, f.items(f.garlic).single().amount!!, 1e-9)
     }
 
     @Test
-    fun `a plain count of an each ingredient is stored as is`() = runTest {
+    fun `a plain count of an each ingredient is stored as is`() = runTest(dispatcher) {
         add(f.garlic, 2.0, null, Location.PANTRY)
 
         assertEquals(2.0, f.items(f.garlic).single().amount!!, 1e-9)
     }
 
     @Test
-    fun `a unit that can't be converted saves nothing`() = runTest {
+    fun `a unit that can't be converted saves nothing`() = runTest(dispatcher) {
         val problem = add(f.chicken, 1.0, "cup").problem()
 
         assertEquals(AddProblem.NeedsConversion("cup", BaseUnit.GRAM), problem)
@@ -80,7 +82,7 @@ class AddExactItemTest {
     }
 
     @Test
-    fun `adding again at the same location makes a second batch with its own use-by`() = runTest {
+    fun `adding again at the same location makes a second batch with its own use-by`() = runTest(dispatcher) {
         add(f.chicken, 500.0, "g")
         val nextDay = OfflineInventoryRepository(f.db, Clock.fixed(f.now.plusSeconds(86_400), ZoneOffset.UTC), f.settings)
         nextDay.addItem(InventoryAdd(f.chicken, Location.FRIDGE, AddQuantity.Exact(300.0, "g")))
@@ -94,7 +96,7 @@ class AddExactItemTest {
     }
 
     @Test
-    fun `each add writes an add event`() = runTest {
+    fun `each add writes an add event`() = runTest(dispatcher) {
         add(f.chicken, 1.5, "kg")
 
         val item = f.items(f.chicken).single()
@@ -112,7 +114,7 @@ class AddExactItemTest {
     }
 
     @Test
-    fun `values the form never sends throw`() = runTest {
+    fun `values the form never sends throw`() = runTest(dispatcher) {
         assertThrowsIllegalArgument { add(f.chicken, 0.0, "g") }
         assertThrowsIllegalArgument { add(f.chicken, -1.0, "g") }
         assertThrowsIllegalArgument { add(f.chicken, Double.NaN, "g") }
@@ -124,7 +126,7 @@ class AddExactItemTest {
     }
 
     @Test
-    fun `an ingredient that doesn't exist saves nothing`() = runTest {
+    fun `an ingredient that doesn't exist saves nothing`() = runTest(dispatcher) {
         assertEquals(AddProblem.IngredientNotFound, add(9_999, 1.0, "g").problem())
         assertEquals(0, f.count("inventory_item"))
     }

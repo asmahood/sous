@@ -123,6 +123,10 @@ android {
 
 kotlin {
     jvmToolchain(17)
+    compilerOptions {
+        // The build stays warning-free: a new warning fails it.
+        allWarningsAsErrors = true
+    }
 }
 
 // Robolectric's SDK 35+ sandboxes need a Java 21 runtime; code still compiles for 17.

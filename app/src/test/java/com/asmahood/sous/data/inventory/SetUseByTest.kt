@@ -5,6 +5,7 @@ import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -18,10 +19,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class SetUseByTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
@@ -30,7 +32,7 @@ class SetUseByTest {
         f.repository.addItem(InventoryAdd(f.chicken, Location.FRIDGE, AddQuantity.Exact(500.0, "g"))).outcome().itemId
 
     @Test
-    fun `an ingredient batch takes the date as user-set and logs an ADJUST event`() = runTest {
+    fun `an ingredient batch takes the date as user-set and logs an ADJUST event`() = runTest(dispatcher) {
         val id = addChicken()
         val before = f.item(id)!!
         val date = f.today.plusDays(5)
@@ -51,7 +53,7 @@ class SetUseByTest {
     }
 
     @Test
-    fun `a level item and a leftover can be edited too`() = runTest {
+    fun `a level item and a leftover can be edited too`() = runTest(dispatcher) {
         val oil = f.repository.addItem(InventoryAdd(f.oil, Location.PANTRY, AddQuantity.AtLevel(Level.LOW))).outcome().itemId
         val leftover = f.leftover()
         val date = f.today.plusDays(1)
@@ -69,7 +71,7 @@ class SetUseByTest {
     }
 
     @Test
-    fun `a never-expiring item can be given a date`() = runTest {
+    fun `a never-expiring item can be given a date`() = runTest(dispatcher) {
         val salt = f.repository.addItem(InventoryAdd(f.salt, Location.PANTRY, AddQuantity.AtLevel())).outcome().itemId
 
         f.repository.setUseBy(salt, f.today.plusDays(30))
@@ -78,7 +80,7 @@ class SetUseByTest {
     }
 
     @Test
-    fun `setting the same user-set date again saves nothing`() = runTest {
+    fun `setting the same user-set date again saves nothing`() = runTest(dispatcher) {
         val id = addChicken()
         f.repository.setUseBy(id, f.today.plusDays(5))
         val events = f.events(id)
@@ -89,7 +91,7 @@ class SetUseByTest {
     }
 
     @Test
-    fun `confirming an estimated date marks it user-set`() = runTest {
+    fun `confirming an estimated date marks it user-set`() = runTest(dispatcher) {
         val id = addChicken()
         val estimated = f.item(id)!!.useBy!!
 
@@ -100,7 +102,7 @@ class SetUseByTest {
     }
 
     @Test
-    fun `an unknown item saves nothing`() = runTest {
+    fun `an unknown item saves nothing`() = runTest(dispatcher) {
         assertEquals(SetUseByResult.ItemNotFound, f.repository.setUseBy(999, f.today))
         assertEquals(0, f.count("inventory_event"))
     }

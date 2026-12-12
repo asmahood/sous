@@ -39,6 +39,7 @@ import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.ui.history.UsedSubstituteView
 import com.asmahood.sous.ui.suggest.ReasonUi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -66,6 +67,7 @@ import org.junit.runner.RunWith
  * waits suspend on virtual time (docs/TESTING.md rule 5); runTest's timeout is the backstop.
  */
 @RunWith(SousTestRunner::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class RecipeDetailViewModelTest {
 
     @get:Rule

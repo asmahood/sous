@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -22,10 +23,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class PreparedItemsTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         f.db.ingredientSearchDao().rebuildAll()
     }
@@ -43,7 +45,7 @@ class PreparedItemsTest {
     // Listing
 
     @Test
-    fun `a prepared item is its own entry with its label, level, location and use-by`() = runTest {
+    fun `a prepared item is its own entry with its label, level, location and use-by`() = runTest(dispatcher) {
         val rub = f.prepared()
 
         assertEquals(
@@ -64,7 +66,7 @@ class PreparedItemsTest {
     }
 
     @Test
-    fun `prepared items follow the location filter and sort by name with everything else`() = runTest {
+    fun `prepared items follow the location filter and sort by name with everything else`() = runTest(dispatcher) {
         val rub = f.prepared()
         val marinade = marinade()
         f.repository.addItem(InventoryAdd(f.oil, Location.PANTRY, AddQuantity.AtLevel(Level.FULL)))
@@ -76,7 +78,7 @@ class PreparedItemsTest {
     }
 
     @Test
-    fun `the search matches a prepared item's label`() = runTest {
+    fun `the search matches a prepared item's label`() = runTest(dispatcher) {
         f.prepared()
         marinade()
         f.repository.addItem(InventoryAdd(f.oil, Location.PANTRY, AddQuantity.AtLevel(Level.FULL)))
@@ -89,7 +91,7 @@ class PreparedItemsTest {
     // Use soon
 
     @Test
-    fun `a marinade due soon is in Use soon and the count, a rub months away is not`() = runTest {
+    fun `a marinade due soon is in Use soon and the count, a rub months away is not`() = runTest(dispatcher) {
         f.prepared()
         // Made yesterday: 2 days left, inside the 2-day window.
         val marinade = f.prepared("Garlic herb marinade", RecipeType.MARINADE, useBy = f.today.plusDays(2))
@@ -105,7 +107,7 @@ class PreparedItemsTest {
     }
 
     @Test
-    fun `a prepared item past its use-by is in the past use-by section`() = runTest {
+    fun `a prepared item past its use-by is in the past use-by section`() = runTest(dispatcher) {
         val old = f.prepared("Old rub", useBy = f.today.minusDays(2))
 
         val result = f.repository.observeUseSoon(f.today).first()
@@ -117,7 +119,7 @@ class PreparedItemsTest {
     // Item detail
 
     @Test
-    fun `the item detail carries the recipe type, null once the recipe is deleted`() = runTest {
+    fun `the item detail carries the recipe type, null once the recipe is deleted`() = runTest(dispatcher) {
         val marinade = marinade()
 
         val detail = checkNotNull(f.repository.observeItem(marinade).first())
@@ -131,7 +133,7 @@ class PreparedItemsTest {
     // Level
 
     @Test
-    fun `setting a prepared item to Low keeps it, as an ADJUST`() = runTest {
+    fun `setting a prepared item to Low keeps it, as an ADJUST`() = runTest(dispatcher) {
         val rub = f.prepared()
 
         val result = f.repository.setLevel(rub, Level.LOW).anyAction()
@@ -143,7 +145,7 @@ class PreparedItemsTest {
     }
 
     @Test
-    fun `setting a prepared item to Out uses it up - a USE event, removed, and undo brings it back`() = runTest {
+    fun `setting a prepared item to Out uses it up - a USE event, removed, and undo brings it back`() = runTest(dispatcher) {
         val rub = f.prepared()
         val before = f.item(rub)
 
@@ -162,7 +164,7 @@ class PreparedItemsTest {
     }
 
     @Test
-    fun `using all of a prepared item removes it`() = runTest {
+    fun `using all of a prepared item removes it`() = runTest(dispatcher) {
         val marinade = marinade(level = Level.LOW)
 
         val result = f.repository.useAll(marinade) as AdjustResult.Updated
@@ -176,7 +178,7 @@ class PreparedItemsTest {
     // Throw out
 
     @Test
-    fun `throwing out a prepared item removes all of it with the reason`() = runTest {
+    fun `throwing out a prepared item removes all of it with the reason`() = runTest(dispatcher) {
         val marinade = marinade()
 
         val result = f.repository.throwOut(marinade, DiscardReason.EXPIRED) as AdjustResult.Updated
@@ -196,7 +198,7 @@ class PreparedItemsTest {
     // Move
 
     @Test
-    fun `a marinade moved to the freezer keeps 60 days and is frozen now`() = runTest {
+    fun `a marinade moved to the freezer keeps 60 days and is frozen now`() = runTest(dispatcher) {
         val marinade = marinade()
 
         val result = f.repository.move(marinade, Location.FREEZER).anyAction()
@@ -209,7 +211,7 @@ class PreparedItemsTest {
     }
 
     @Test
-    fun `a rub keeps its months in the pantry or fridge, and leaving the freezer clears frozen`() = runTest {
+    fun `a rub keeps its months in the pantry or fridge, and leaving the freezer clears frozen`() = runTest(dispatcher) {
         val rub = f.prepared()
         f.repository.move(rub, Location.FREEZER)
 
@@ -222,7 +224,7 @@ class PreparedItemsTest {
     }
 
     @Test
-    fun `a marinade going to the pantry needs a use-by, then takes the one given`() = runTest {
+    fun `a marinade going to the pantry needs a use-by, then takes the one given`() = runTest(dispatcher) {
         val marinade = marinade()
 
         assertEquals(MoveResult.NeedsUseBy(Location.PANTRY), f.repository.move(marinade, Location.PANTRY))
@@ -235,7 +237,7 @@ class PreparedItemsTest {
     }
 
     @Test
-    fun `with its recipe deleted only the freezer has an estimate`() = runTest {
+    fun `with its recipe deleted only the freezer has an estimate`() = runTest(dispatcher) {
         val rub = f.prepared()
         f.db.recipeDao().delete(recipeOf(rub))
 
@@ -244,7 +246,7 @@ class PreparedItemsTest {
     }
 
     @Test
-    fun `two prepared items never merge`() = runTest {
+    fun `two prepared items never merge`() = runTest(dispatcher) {
         val first = marinade("Lemon marinade")
         val second = marinade("Lemon marinade")
 
@@ -257,7 +259,7 @@ class PreparedItemsTest {
     // Errors
 
     @Test
-    fun `calls that don't fit a prepared item throw`() = runTest {
+    fun `calls that don't fit a prepared item throw`() = runTest(dispatcher) {
         val rub = f.prepared()
 
         assertThrowsIllegalArgument { f.repository.throwOut(rub, DiscardReason.OTHER, 1.0, null) }

@@ -7,7 +7,9 @@ import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -20,10 +22,11 @@ import org.robolectric.annotation.Config
 
 @RunWith(SousTestRunner::class)
 @Config(qualifiers = "en")
+@OptIn(ExperimentalCoroutinesApi::class)
 class PutAwayUndoViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
     private val repository = FakePutAwayRepository(PutAwayDraft(TODAY, emptyList(), emptySet(), emptySet()))
     private val store = PutAwayUndoStore()

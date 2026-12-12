@@ -53,7 +53,7 @@ class MatcherSeasoningTest {
         )
         m.recipe.recipe shouldBe chicken
         m.seasoning.shouldNotBeNull().recipe shouldBe rub
-        m.seasoning!!.portions shouldBe 2
+        m.seasoning.portions shouldBe 2
         m.madeAhead.shouldBeNull()
         m.bucket shouldBe Bucket.READY
     }

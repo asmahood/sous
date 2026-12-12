@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,10 +24,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class UndoTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
@@ -71,7 +73,7 @@ class UndoTest {
     // Adds
 
     @Test
-    fun `undoing an add removes the new batch`() = runTest {
+    fun `undoing an add removes the new batch`() = runTest(dispatcher) {
         add(f.chicken, Location.FRIDGE, 300.0, "g")
         assertUndoes {
             (f.repository.addItem(InventoryAdd(f.chicken, Location.FRIDGE, AddQuantity.Exact(500.0, "g"))) as AddItemResult.Added)
@@ -80,7 +82,7 @@ class UndoTest {
     }
 
     @Test
-    fun `undoing an add that updated a level item restores its level and use-by`() = runTest {
+    fun `undoing an add that updated a level item restores its level and use-by`() = runTest(dispatcher) {
         val id = addLevel(f.oil, Location.PANTRY, Level.LOW)
         f.repository.setUseBy(id, f.today.plusDays(3))
         assertUndoes {
@@ -92,7 +94,7 @@ class UndoTest {
     }
 
     @Test
-    fun `undoing a bulk add undoes every add in it together`() = runTest {
+    fun `undoing a bulk add undoes every add in it together`() = runTest(dispatcher) {
         val soyFridge = addLevel(f.soySauce, Location.FRIDGE, Level.LOW)
         assertUndoes {
             val result = f.repository.addItems(
@@ -116,26 +118,26 @@ class UndoTest {
     // Adjustments
 
     @Test
-    fun `undoing a set amount restores the amount`() = runTest {
+    fun `undoing a set amount restores the amount`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         assertUndoes { f.repository.setAmount(id, 200.0, "g").action() }
         assertEquals(500.0, f.item(id)!!.amount)
     }
 
     @Test
-    fun `undoing a set amount of zero recreates the batch`() = runTest {
+    fun `undoing a set amount of zero recreates the batch`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         assertUndoes { f.repository.setAmount(id, 0.0, null).action() }
     }
 
     @Test
-    fun `undoing used some restores the amount`() = runTest {
+    fun `undoing used some restores the amount`() = runTest(dispatcher) {
         val id = add(f.garlic, Location.PANTRY, 2.0)
         assertUndoes { f.repository.useSome(id, 3.0, "clove").action() }
     }
 
     @Test
-    fun `undoing used all recreates the batch under its id with its history`() = runTest {
+    fun `undoing used all recreates the batch under its id with its history`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val history = f.events(id)
         assertUndoes { f.repository.useAll(id).action() }
@@ -145,35 +147,35 @@ class UndoTest {
     }
 
     @Test
-    fun `undoing used all of a level item restores its level`() = runTest {
+    fun `undoing used all of a level item restores its level`() = runTest(dispatcher) {
         val id = addLevel(f.oil, Location.PANTRY, Level.LOW)
         assertUndoes { f.repository.useAll(id).action() }
         assertEquals(Level.LOW, f.item(id)!!.level)
     }
 
     @Test
-    fun `undoing used all of a leftover recreates it with its portions`() = runTest {
+    fun `undoing used all of a leftover recreates it with its portions`() = runTest(dispatcher) {
         val id = f.leftover(portions = 3.0)
         assertUndoes { f.repository.useAll(id).action() }
         assertEquals(3.0, f.item(id)!!.amount)
     }
 
     @Test
-    fun `undoing eating leftovers restores the portions or the leftover`() = runTest {
+    fun `undoing eating leftovers restores the portions or the leftover`() = runTest(dispatcher) {
         val id = f.leftover(portions = 3.0)
         assertUndoes { f.repository.eatPortions(id, 1.5).action() }
         assertUndoes { f.repository.eatPortions(id, 5.0).action() }
     }
 
     @Test
-    fun `undoing a set level restores the level`() = runTest {
+    fun `undoing a set level restores the level`() = runTest(dispatcher) {
         val id = addLevel(f.oil, Location.PANTRY)
         assertUndoes { f.repository.setLevel(id, Level.OUT).action() }
         assertEquals(Level.FULL, f.item(id)!!.level)
     }
 
     @Test
-    fun `undoing a set use-by restores the estimated use-by`() = runTest {
+    fun `undoing a set use-by restores the estimated use-by`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         assertUndoes { checkNotNull((f.repository.setUseBy(id, f.today.plusDays(9)) as SetUseByResult.Updated).actionId) }
         assertEquals(f.today.plusDays(2), f.item(id)!!.useBy)
@@ -182,34 +184,34 @@ class UndoTest {
     // Throwing out
 
     @Test
-    fun `undoing throwing out part of a batch restores it and removes the waste record`() = runTest {
+    fun `undoing throwing out part of a batch restores it and removes the waste record`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         assertUndoes { f.repository.throwOut(id, DiscardReason.SPOILED, 100.0, "g").action() }
         assertEquals(0, discards())
     }
 
     @Test
-    fun `undoing throwing out a whole batch recreates it and removes the waste record`() = runTest {
+    fun `undoing throwing out a whole batch recreates it and removes the waste record`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         assertUndoes { f.repository.throwOut(id, DiscardReason.EXPIRED).action() }
         assertEquals(0, discards())
     }
 
     @Test
-    fun `undoing throwing out a level item restores its level`() = runTest {
+    fun `undoing throwing out a level item restores its level`() = runTest(dispatcher) {
         val id = addLevel(f.oil, Location.PANTRY, Level.LOW)
         assertUndoes { f.repository.throwOut(id, DiscardReason.OTHER).action() }
     }
 
     @Test
-    fun `undoing throwing out leftovers restores the portions or the leftover`() = runTest {
+    fun `undoing throwing out leftovers restores the portions or the leftover`() = runTest(dispatcher) {
         val id = f.leftover(portions = 3.0)
         assertUndoes { f.repository.throwOut(id, DiscardReason.SPOILED, 1.0).action() }
         assertUndoes { f.repository.throwOut(id, DiscardReason.SPOILED).action() }
     }
 
     @Test
-    fun `undoing throwing out a leftover whose meal was deleted since recreates it without the meal`() = runTest {
+    fun `undoing throwing out a leftover whose meal was deleted since recreates it without the meal`() = runTest(dispatcher) {
         val sql = f.db.openHelper.writableDatabase
         sql.execSQL("INSERT INTO meal (id, status, portions, rating_dismissed, created_at) VALUES (7, 'COOKED', 4, 0, 0)")
         val id = f.leftover(portions = 2.0)
@@ -228,14 +230,14 @@ class UndoTest {
     // Moves
 
     @Test
-    fun `undoing a whole move restores the location, use-by and frozen date`() = runTest {
+    fun `undoing a whole move restores the location, use-by and frozen date`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         assertUndoes { f.repository.move(id, Location.FREEZER).action() }
         assertNull(f.item(id)!!.frozenAt)
     }
 
     @Test
-    fun `undoing a move out of the freezer restores the frozen date`() = runTest {
+    fun `undoing a move out of the freezer restores the frozen date`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         f.repository.move(id, Location.FREEZER)
         assertUndoes { f.repository.move(id, Location.FRIDGE).action() }
@@ -243,7 +245,7 @@ class UndoTest {
     }
 
     @Test
-    fun `undoing a partial move deletes the new batch and restores the rest`() = runTest {
+    fun `undoing a partial move deletes the new batch and restores the rest`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         assertUndoes {
             val result = f.repository.move(id, Location.FREEZER, amount = 200.0, unit = "g") as MoveResult.Moved
@@ -254,13 +256,13 @@ class UndoTest {
     }
 
     @Test
-    fun `undoing a partial leftover move deletes the new leftover and restores the portions`() = runTest {
+    fun `undoing a partial leftover move deletes the new leftover and restores the portions`() = runTest(dispatcher) {
         val id = f.leftover(portions = 3.0)
         assertUndoes { f.repository.move(id, Location.FREEZER, amount = 1.0).action() }
     }
 
     @Test
-    fun `undoing a level merge on move recreates the moved item and restores the one it merged into`() = runTest {
+    fun `undoing a level merge on move recreates the moved item and restores the one it merged into`() = runTest(dispatcher) {
         val pantry = addLevel(f.soySauce, Location.PANTRY, Level.FULL)
         val fridge = addLevel(f.soySauce, Location.FRIDGE, Level.LOW)
         assertUndoes {
@@ -276,7 +278,7 @@ class UndoTest {
     // Opening
 
     @Test
-    fun `undoing opening a whole item restores it unopened where it was`() = runTest {
+    fun `undoing opening a whole item restores it unopened where it was`() = runTest(dispatcher) {
         val id = add(f.salsa, Location.PANTRY, 400.0, "ml")
         assertUndoes { f.repository.markOpened(id).action() }
         assertNull(f.item(id)!!.openedAt)
@@ -284,7 +286,7 @@ class UndoTest {
     }
 
     @Test
-    fun `undoing opening part of a batch deletes the opened batch and restores the rest`() = runTest {
+    fun `undoing opening part of a batch deletes the opened batch and restores the rest`() = runTest(dispatcher) {
         val id = add(f.cannedTomatoes, Location.PANTRY, 3.0)
         assertUndoes {
             val result = f.repository.markOpened(id, amount = 1.0) as MarkOpenedResult.Opened
@@ -295,7 +297,7 @@ class UndoTest {
     }
 
     @Test
-    fun `undoing a level merge on opening recreates the opened item and restores the one it merged into`() = runTest {
+    fun `undoing a level merge on opening recreates the opened item and restores the one it merged into`() = runTest(dispatcher) {
         val pantry = addLevel(f.soySauce, Location.PANTRY, Level.FULL)
         val fridge = addLevel(f.soySauce, Location.FRIDGE, Level.LOW)
         assertUndoes {
@@ -310,7 +312,7 @@ class UndoTest {
     // Refusals and order
 
     @Test
-    fun `an action can't be undone after a later action touched the same item`() = runTest {
+    fun `an action can't be undone after a later action touched the same item`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val first = f.repository.useSome(id, 100.0, "g").action()
         f.repository.move(id, Location.FREEZER)
@@ -322,7 +324,7 @@ class UndoTest {
     }
 
     @Test
-    fun `an add can't be undone after its batch was used up`() = runTest {
+    fun `an add can't be undone after its batch was used up`() = runTest(dispatcher) {
         val added = f.repository.addItem(InventoryAdd(f.chicken, Location.FRIDGE, AddQuantity.Exact(500.0, "g"))) as AddItemResult.Added
         f.repository.useAll(added.outcome.itemId)
         val before = state()
@@ -333,7 +335,7 @@ class UndoTest {
     }
 
     @Test
-    fun `a split can't be undone after the new batch changed`() = runTest {
+    fun `a split can't be undone after the new batch changed`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val moved = f.repository.move(id, Location.FREEZER, amount = 200.0, unit = "g") as MoveResult.Moved
         f.repository.useAll(moved.itemId)
@@ -345,7 +347,7 @@ class UndoTest {
     }
 
     @Test
-    fun `a later action on another item doesn't block undo`() = runTest {
+    fun `a later action on another item doesn't block undo`() = runTest(dispatcher) {
         val chicken = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val garlic = add(f.garlic, Location.PANTRY, 2.0)
         val actionId = f.repository.useAll(chicken).action()
@@ -358,7 +360,7 @@ class UndoTest {
     }
 
     @Test
-    fun `undoing the latest action and then the one before restores the original`() = runTest {
+    fun `undoing the latest action and then the one before restores the original`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val before = state()
         val first = f.repository.useSome(id, 100.0, "g").action()
@@ -372,7 +374,7 @@ class UndoTest {
     }
 
     @Test
-    fun `an unknown or already undone action is not found`() = runTest {
+    fun `an unknown or already undone action is not found`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val actionId = f.repository.useAll(id).action()
         f.repository.undo(actionId)
@@ -385,7 +387,7 @@ class UndoTest {
     }
 
     @Test
-    fun `a used up batch can't be recreated once its ingredient is deleted`() = runTest {
+    fun `a used up batch can't be recreated once its ingredient is deleted`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val actionId = f.repository.useAll(id).action()
         f.db.ingredientDao().deleteById(f.chicken)

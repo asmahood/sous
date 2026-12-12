@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,10 +22,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class UseSoonTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
@@ -55,7 +57,7 @@ class UseSoonTest {
     private fun List<UseSoonItem>.ids() = map { it.itemId }
 
     @Test
-    fun `items due today through the window are use soon, later ones are left out`() = runTest {
+    fun `items due today through the window are use soon, later ones are left out`() = runTest(dispatcher) {
         val today = add(f.chicken, Location.FRIDGE, 500.0, day(0))
         val tomorrow = add(f.chicken, Location.FRIDGE, 400.0, day(1))
         val edge = add(f.chicken, Location.FRIDGE, 300.0, day(2))
@@ -68,7 +70,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `items before today are past use-by, separately and most overdue first`() = runTest {
+    fun `items before today are past use-by, separately and most overdue first`() = runTest(dispatcher) {
         val yesterday = add(f.chicken, Location.FRIDGE, 500.0, day(-1))
         val lastWeek = add(f.salsa, Location.FRIDGE, 250.0, day(-7))
         val soon = add(f.chicken, Location.FRIDGE, 300.0, day(1))
@@ -80,7 +82,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `an ingredient row carries what the screen shows`() = runTest {
+    fun `an ingredient row carries what the screen shows`() = runTest(dispatcher) {
         val id = add(f.garlic, Location.PANTRY, 3.0, day(1))
 
         assertEquals(
@@ -101,7 +103,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `leftovers are listed with their portions`() = runTest {
+    fun `leftovers are listed with their portions`() = runTest(dispatcher) {
         val id = leftover("Chili", day(1), portions = 3.0)
 
         val item = list().useSoon.single()
@@ -115,7 +117,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `same use-by is ordered by name, then location`() = runTest {
+    fun `same use-by is ordered by name, then location`() = runTest(dispatcher) {
         val salsaFridge = add(f.salsa, Location.FRIDGE, 100.0, day(1))
         val salsaPantry = add(f.salsa, Location.PANTRY, 100.0, day(1))
         val chili = leftover("chili", day(1))
@@ -126,7 +128,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `level items are listed unless Out`() = runTest {
+    fun `level items are listed unless Out`() = runTest(dispatcher) {
         val low = addLevel(f.oil, Location.PANTRY, Level.LOW, day(1))
         addLevel(f.soySauce, Location.PANTRY, Level.OUT, day(1))
         addLevel(f.soySauce, Location.FRIDGE, Level.OUT, day(-1))
@@ -139,7 +141,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `items with no use-by and empty batches never appear`() = runTest {
+    fun `items with no use-by and empty batches never appear`() = runTest(dispatcher) {
         f.repository.addItem(InventoryAdd(f.salt, Location.PANTRY, AddQuantity.AtLevel(Level.FULL)))
         val empty = add(f.chicken, Location.FRIDGE, 100.0, day(1))
         f.db.inventoryItemDao().update(checkNotNull(f.item(empty)).copy(amount = 0.0))
@@ -148,7 +150,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `only the batch due soon is listed when an ingredient has several`() = runTest {
+    fun `only the batch due soon is listed when an ingredient has several`() = runTest(dispatcher) {
         val soon = add(f.salsa, Location.FRIDGE, 100.0, day(2))
         add(f.salsa, Location.FRIDGE, 500.0, day(30))
 
@@ -156,7 +158,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `the window follows the setting`() = runTest {
+    fun `the window follows the setting`() = runTest(dispatcher) {
         val inTwo = add(f.chicken, Location.FRIDGE, 100.0, day(2))
         val inFive = add(f.chicken, Location.FRIDGE, 100.0, day(5))
         val todayItem = add(f.chicken, Location.FRIDGE, 100.0, day(0))
@@ -171,7 +173,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `today is the caller's, so a later day reclassifies the same item`() = runTest {
+    fun `today is the caller's, so a later day reclassifies the same item`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 100.0, day(3))
 
         assertEquals(UseSoonList(emptyList(), emptyList()), list(today = day(0)))
@@ -181,7 +183,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `items leave the list when used, thrown out or given a later use-by`() = runTest {
+    fun `items leave the list when used, thrown out or given a later use-by`() = runTest(dispatcher) {
         val used = add(f.chicken, Location.FRIDGE, 100.0, day(1))
         val thrown = add(f.salsa, Location.FRIDGE, 100.0, day(-1))
         val stillGood = add(f.salsa, Location.PANTRY, 100.0, day(-2))
@@ -203,7 +205,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `the count includes past use-by items`() = runTest {
+    fun `the count includes past use-by items`() = runTest(dispatcher) {
         add(f.chicken, Location.FRIDGE, 100.0, day(0))
         add(f.chicken, Location.FRIDGE, 100.0, day(1))
         leftover("Chili", day(-1))
@@ -215,7 +217,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `the count emits only when it changes`() = runTest {
+    fun `the count emits only when it changes`() = runTest(dispatcher) {
         val soon = add(f.chicken, Location.FRIDGE, 100.0, day(1))
 
         f.repository.observeUseSoonCount(f.today).test {
@@ -230,7 +232,7 @@ class UseSoonTest {
     }
 
     @Test
-    fun `an empty kitchen has nothing to use soon`() = runTest {
+    fun `an empty kitchen has nothing to use soon`() = runTest(dispatcher) {
         val result = list()
         assertTrue(result.useSoon.isEmpty() && result.pastUseBy.isEmpty())
         assertEquals(0, f.repository.observeUseSoonCount(f.today).first().total)
