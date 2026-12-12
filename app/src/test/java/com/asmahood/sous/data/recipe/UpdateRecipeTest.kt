@@ -17,6 +17,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -33,6 +34,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class UpdateRecipeTest {
 
+    private val dispatcher = StandardTestDispatcher()
+
     @get:Rule val folder = TemporaryFolder()
 
     private val created = Instant.parse("2026-12-01T18:00:00Z")
@@ -46,8 +49,8 @@ class UpdateRecipeTest {
     private var lemon = 0L
 
     @Before
-    fun setUp() = runTest {
-        db = inMemoryDatabase()
+    fun setUp() = runTest(dispatcher) {
+        db = inMemoryDatabase(dispatcher)
         meals = MealFixtures(db)
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
         garlic = db.ingredientDao().insert(ingredient(categoryId, "Garlic"))
@@ -58,7 +61,7 @@ class UpdateRecipeTest {
     @After
     fun tearDown() = db.close()
 
-    private fun repositoryAt(instant: Instant) = recipeRepository(db, Clock.fixed(instant, ZoneOffset.UTC))
+    private fun repositoryAt(instant: Instant) = recipeRepository(db, Clock.fixed(instant, ZoneOffset.UTC), dispatcher)
 
     private fun draft() = RecipeDraft(
         name = "Garlic chicken",
@@ -79,7 +82,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun getRecipeDraft_returnsTheSavedRecipeWithLineIds() = runTest {
+    fun getRecipeDraft_returnsTheSavedRecipeWithLineIds() = runTest(dispatcher) {
         val id = create(draft().copy(leftoversKeepDays = 2, freezesWell = true, photoPath = "p.jpg"))
         val lineIds = db.recipeDao().getIngredients(id).map { it.id }
 
@@ -98,13 +101,13 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun getRecipeDraft_unknownId_isNull() = runTest {
+    fun getRecipeDraft_unknownId_isNull() = runTest(dispatcher) {
         repository = repositoryAt(now)
         assertNull(repository.getRecipeDraft(99))
     }
 
     @Test
-    fun update_savesFieldsAndKeepsWhatTheFormDoesNotEdit() = runTest {
+    fun update_savesFieldsAndKeepsWhatTheFormDoesNotEdit() = runTest(dispatcher) {
         val id = create()
         val before = db.recipeDao().getById(id)!!
         db.recipeDao().update(before.copy(mainProtein = Protein.CHICKEN))
@@ -140,7 +143,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_toRub_dropsLeftovers() = runTest {
+    fun update_toRub_dropsLeftovers() = runTest(dispatcher) {
         val id = create(draft().copy(leftoversKeepDays = 2, freezesWell = true))
 
         repository.updateRecipe(id, repository.getRecipeDraft(id)!!.copy(type = RecipeType.SPICE_RUB))
@@ -152,7 +155,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_invalid_changesNothing() = runTest {
+    fun update_invalid_changesNothing() = runTest(dispatcher) {
         val id = create()
         val before = db.recipeDao().getById(id)!!
         val lines = db.recipeDao().getIngredients(id)
@@ -168,20 +171,20 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_badValues_throw() = runTest {
+    fun update_badValues_throw() = runTest(dispatcher) {
         val id = create()
         assertThrowsIllegalArgument { repository.updateRecipe(id, draft().copy(cookMinutes = -1)) }
         assertThrowsIllegalArgument { repository.updateRecipe(id, draft().copy(mainProtein = Protein.VEGETABLES)) }
     }
 
     @Test
-    fun update_unknownId_isNull() = runTest {
+    fun update_unknownId_isNull() = runTest(dispatcher) {
         create()
         assertNull(repository.updateRecipe(99, draft()))
     }
 
     @Test
-    fun update_keepsLineIdsAddsAndDeletes() = runTest {
+    fun update_keepsLineIdsAddsAndDeletes() = runTest(dispatcher) {
         val id = create()
         val (garlicLine, chickenLine) = db.recipeDao().getIngredients(id)
         // A 1.1 substitution on a cooked meal points at the garlic line.
@@ -212,7 +215,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_lineIdOfAnotherRecipe_addsANewLine() = runTest {
+    fun update_lineIdOfAnotherRecipe_addsANewLine() = runTest(dispatcher) {
         val other = create()
         val otherLine = db.recipeDao().getIngredients(other).first()
         val id = create()
@@ -226,7 +229,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_sameIdTwice_updatesOnceAndAddsTheOther() = runTest {
+    fun update_sameIdTwice_updatesOnceAndAddsTheOther() = runTest(dispatcher) {
         val id = create()
         val first = db.recipeDao().getIngredients(id).first()
 
@@ -246,7 +249,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_replacesSteps() = runTest {
+    fun update_replacesSteps() = runTest(dispatcher) {
         val id = create()
 
         repository.updateRecipe(id, draft().copy(steps = listOf(" Marinate ", "", "Grill")))
@@ -256,7 +259,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_savesMainProteinFromTheDraft() = runTest {
+    fun update_savesMainProteinFromTheDraft() = runTest(dispatcher) {
         val id = create(draft().copy(mainProtein = Protein.CHICKEN))
 
         repository.updateRecipe(id, draft().copy(mainProtein = Protein.PORK))
@@ -265,7 +268,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_replacesSuits() = runTest {
+    fun update_replacesSuits() = runTest(dispatcher) {
         val rub = draft().copy(type = RecipeType.SPICE_RUB, suits = setOf(Protein.FISH, Protein.CHICKEN))
         val id = create(rub)
 
@@ -276,7 +279,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_rubToMain_dropsSuitsAndSavesTheMainProtein() = runTest {
+    fun update_rubToMain_dropsSuitsAndSavesTheMainProtein() = runTest(dispatcher) {
         val id = create(draft().copy(type = RecipeType.MARINADE, suits = setOf(Protein.FISH), mainProtein = Protein.BEEF))
         assertNull(db.recipeDao().getById(id)!!.mainProtein)
 
@@ -287,7 +290,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun getRecipeDraft_returnsMainProteinAndSuits() = runTest {
+    fun getRecipeDraft_returnsMainProteinAndSuits() = runTest(dispatcher) {
         val main = create(draft().copy(mainProtein = Protein.LEGUMES))
         val rub = create(draft().copy(type = RecipeType.SPICE_RUB, suits = setOf(Protein.LAMB)))
 
@@ -298,7 +301,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_historyKeepsItsNameAndRating_plannedMealsShowTheNewName() = runTest {
+    fun update_historyKeepsItsNameAndRating_plannedMealsShowTheNewName() = runTest(dispatcher) {
         val id = create()
         val cooked = meals.meal(MealStatus.COOKED)
         val cookedDish = meals.dish(cooked, id, "Garlic chicken", DishRole.MAIN, Rating.UP)
@@ -312,7 +315,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_replacedPhoto_deletesTheOldFile() = runTest {
+    fun update_replacedPhoto_deletesTheOldFile() = runTest(dispatcher) {
         val old = folder.newFile("old.jpg")
         val new = folder.newFile("new.jpg")
         val id = create(draft().copy(photoPath = old.path))
@@ -325,7 +328,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_samePhoto_keepsTheFile() = runTest {
+    fun update_samePhoto_keepsTheFile() = runTest(dispatcher) {
         val photo = folder.newFile("photo.jpg")
         val id = create(draft().copy(photoPath = photo.path))
 
@@ -335,7 +338,7 @@ class UpdateRecipeTest {
     }
 
     @Test
-    fun update_invalid_keepsThePhoto() = runTest {
+    fun update_invalid_keepsThePhoto() = runTest(dispatcher) {
         val photo = folder.newFile("photo.jpg")
         val id = create(draft().copy(photoPath = photo.path))
 

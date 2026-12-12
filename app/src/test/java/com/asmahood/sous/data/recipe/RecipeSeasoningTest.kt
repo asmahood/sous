@@ -13,6 +13,7 @@ import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,15 +26,17 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class RecipeSeasoningTest {
 
+    private val dispatcher = StandardTestDispatcher()
+
     private val now = Instant.parse("2026-12-10T18:00:00Z")
     private lateinit var db: SousDatabase
     private lateinit var repository: OfflineRecipeRepository
     private var garlic = 0L
 
     @Before
-    fun setUp() = runTest {
-        db = inMemoryDatabase()
-        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC))
+    fun setUp() = runTest(dispatcher) {
+        db = inMemoryDatabase(dispatcher)
+        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC), dispatcher)
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
         garlic = db.ingredientDao().insert(ingredient(categoryId, "Garlic"))
     }
@@ -69,13 +72,13 @@ class RecipeSeasoningTest {
     // --- Seasoning ---
 
     @Test
-    fun `a main or side saves its seasoning`() = runTest {
+    fun `a main or side saves its seasoning`() = runTest(dispatcher) {
         assertEquals(Seasoning.RUBBED, recipe(saved(draft(RecipeType.MAIN, Seasoning.RUBBED))).seasoning)
         assertEquals(Seasoning.MARINATED, recipe(saved(draft(RecipeType.SIDE, Seasoning.MARINATED))).seasoning)
     }
 
     @Test
-    fun `a rub or marinade saves no seasoning`() = runTest {
+    fun `a rub or marinade saves no seasoning`() = runTest(dispatcher) {
         assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.SPICE_RUB, Seasoning.RUBBED))).seasoning)
         assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.MARINADE, Seasoning.MARINATED))).seasoning)
     }
@@ -83,14 +86,14 @@ class RecipeSeasoningTest {
     // --- Marinating hours ---
 
     @Test
-    fun `a marinade saves its minimum and maximum hours`() = runTest {
+    fun `a marinade saves its minimum and maximum hours`() = runTest(dispatcher) {
         val saved = recipe(saved(draft(RecipeType.MARINADE, min = 4.0, max = 24.0)))
         assertEquals(4.0, saved.marinateMinHours)
         assertEquals(24.0, saved.marinateMaxHours)
     }
 
     @Test
-    fun `a marinade saves a minimum alone, a fractional one, or none`() = runTest {
+    fun `a marinade saves a minimum alone, a fractional one, or none`() = runTest(dispatcher) {
         val minOnly = recipe(saved(draft(RecipeType.MARINADE, min = 0.5)))
         assertEquals(0.5, minOnly.marinateMinHours)
         assertNull(minOnly.marinateMaxHours)
@@ -100,12 +103,12 @@ class RecipeSeasoningTest {
     }
 
     @Test
-    fun `a maximum equal to the minimum is fine`() = runTest {
+    fun `a maximum equal to the minimum is fine`() = runTest(dispatcher) {
         assertEquals(6.0, recipe(saved(draft(RecipeType.MARINADE, min = 6.0, max = 6.0))).marinateMaxHours)
     }
 
     @Test
-    fun `other types save no marinating hours`() = runTest {
+    fun `other types save no marinating hours`() = runTest(dispatcher) {
         RecipeType.entries.filter { it != RecipeType.MARINADE }.forEach { type ->
             val saved = recipe(saved(draft(type, min = 4.0, max = 2.0)))
             assertNull(type.name, saved.marinateMinHours)
@@ -114,7 +117,7 @@ class RecipeSeasoningTest {
     }
 
     @Test
-    fun `a maximum below the minimum is out of range and nothing is saved`() = runTest {
+    fun `a maximum below the minimum is out of range and nothing is saved`() = runTest(dispatcher) {
         val result = invalid(draft(RecipeType.MARINADE, min = 8.0, max = 4.0))
         assertEquals(setOf(MARINATE_MAX_HOURS), result.outOfRange)
         assertEquals(emptySet<RecipeField>(), result.missing)
@@ -122,7 +125,7 @@ class RecipeSeasoningTest {
     }
 
     @Test
-    fun `hours that aren't positive are out of range`() = runTest {
+    fun `hours that aren't positive are out of range`() = runTest(dispatcher) {
         assertEquals(setOf(MARINATE_MIN_HOURS), invalid(draft(RecipeType.MARINADE, min = 0.0)).outOfRange)
         assertEquals(
             setOf(MARINATE_MIN_HOURS, MARINATE_MAX_HOURS),
@@ -132,21 +135,21 @@ class RecipeSeasoningTest {
     }
 
     @Test
-    fun `a maximum without a minimum leaves the minimum missing`() = runTest {
+    fun `a maximum without a minimum leaves the minimum missing`() = runTest(dispatcher) {
         val result = invalid(draft(RecipeType.MARINADE, max = 12.0))
         assertEquals(setOf(MARINATE_MIN_HOURS), result.missing)
         assertEquals(emptySet<RecipeField>(), result.outOfRange)
     }
 
     @Test
-    fun `hours errors come with the other missing fields`() = runTest {
+    fun `hours errors come with the other missing fields`() = runTest(dispatcher) {
         val result = invalid(draft(RecipeType.MARINADE, min = 8.0, max = 4.0).copy(name = " "))
         assertEquals(setOf(RecipeField.NAME), result.missing)
         assertEquals(setOf(MARINATE_MAX_HOURS), result.outOfRange)
     }
 
     @Test
-    fun `hours that aren't finite throw`() = runTest {
+    fun `hours that aren't finite throw`() = runTest(dispatcher) {
         assertThrowsIllegalArgument { repository.createRecipe(draft(RecipeType.MARINADE, min = Double.NaN)) }
         assertThrowsIllegalArgument { repository.createRecipe(draft(RecipeType.MARINADE, min = 1.0, max = Double.POSITIVE_INFINITY)) }
     }
@@ -154,7 +157,7 @@ class RecipeSeasoningTest {
     // --- Editing and copying ---
 
     @Test
-    fun `the draft carries the seasoning and hours`() = runTest {
+    fun `the draft carries the seasoning and hours`() = runTest(dispatcher) {
         val main = repository.getRecipeDraft(saved(draft(RecipeType.MAIN, Seasoning.MARINATED)))!!
         assertEquals(Seasoning.MARINATED, main.seasoning)
         val marinade = repository.getRecipeDraft(saved(draft(RecipeType.MARINADE, min = 2.0, max = 12.0)))!!
@@ -163,7 +166,7 @@ class RecipeSeasoningTest {
     }
 
     @Test
-    fun `updating saves the new seasoning and hours`() = runTest {
+    fun `updating saves the new seasoning and hours`() = runTest(dispatcher) {
         val main = saved(draft(RecipeType.MAIN, Seasoning.RUBBED))
         repository.updateRecipe(main, draft(RecipeType.MAIN, Seasoning.MARINATED))
         assertEquals(Seasoning.MARINATED, recipe(main).seasoning)
@@ -175,7 +178,7 @@ class RecipeSeasoningTest {
     }
 
     @Test
-    fun `updating validates the hours and keeps the saved recipe`() = runTest {
+    fun `updating validates the hours and keeps the saved recipe`() = runTest(dispatcher) {
         val marinade = saved(draft(RecipeType.MARINADE, min = 2.0))
         val result = repository.updateRecipe(marinade, draft(RecipeType.MARINADE, min = 6.0, max = 3.0))
         assertEquals(setOf(MARINATE_MAX_HOURS), (result as SaveRecipeResult.Invalid).outOfRange)
@@ -183,7 +186,7 @@ class RecipeSeasoningTest {
     }
 
     @Test
-    fun `changing the type clears what the new type doesn't have`() = runTest {
+    fun `changing the type clears what the new type doesn't have`() = runTest(dispatcher) {
         val main = saved(draft(RecipeType.MAIN, Seasoning.RUBBED))
         repository.updateRecipe(main, draft(RecipeType.MARINADE, Seasoning.RUBBED, min = 4.0))
         assertEquals(Seasoning.NONE, recipe(main).seasoning)
@@ -195,7 +198,7 @@ class RecipeSeasoningTest {
     }
 
     @Test
-    fun `a copy keeps the seasoning and hours`() = runTest {
+    fun `a copy keeps the seasoning and hours`() = runTest(dispatcher) {
         val main = repository.duplicateRecipe(saved(draft(RecipeType.MAIN, Seasoning.MARINATED)))!!
         assertEquals(Seasoning.MARINATED, recipe(main).seasoning)
         val marinade = repository.duplicateRecipe(saved(draft(RecipeType.MARINADE, min = 4.0, max = 24.0)))!!

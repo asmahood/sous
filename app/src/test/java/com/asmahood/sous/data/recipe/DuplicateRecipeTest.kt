@@ -16,6 +16,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -33,6 +34,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class DuplicateRecipeTest {
 
+    private val dispatcher = StandardTestDispatcher()
+
     @get:Rule val folder = TemporaryFolder()
 
     private val created = Instant.parse("2026-12-01T18:00:00Z")
@@ -44,8 +47,8 @@ class DuplicateRecipeTest {
     private var chicken = 0L
 
     @Before
-    fun setUp() = runTest {
-        db = inMemoryDatabase()
+    fun setUp() = runTest(dispatcher) {
+        db = inMemoryDatabase(dispatcher)
         tags = OfflineTagRepository(db)
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
         garlic = db.ingredientDao().insert(ingredient(categoryId, "Garlic"))
@@ -70,13 +73,13 @@ class DuplicateRecipeTest {
             ),
             steps = listOf("Season", "Roast"),
         )
-        val id = (recipeRepository(db, Clock.fixed(created, ZoneOffset.UTC)).createRecipe(draft) as SaveRecipeResult.Saved).id
-        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC))
+        val id = (recipeRepository(db, Clock.fixed(created, ZoneOffset.UTC), dispatcher).createRecipe(draft) as SaveRecipeResult.Saved).id
+        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC), dispatcher)
         return id
     }
 
     @Test
-    fun duplicate_copiesTheRecipeAsCopy() = runTest {
+    fun duplicate_copiesTheRecipeAsCopy() = runTest(dispatcher) {
         val id = create()
         val original = db.recipeDao().getById(id)!!
         db.recipeDao().update(original.copy(mainProtein = Protein.CHICKEN))
@@ -91,7 +94,7 @@ class DuplicateRecipeTest {
     }
 
     @Test
-    fun duplicate_copiesLinesStepsAndSuits() = runTest {
+    fun duplicate_copiesLinesStepsAndSuits() = runTest(dispatcher) {
         val id = create()
         db.recipeDao().insertSuits(listOf(RecipeSuitsEntity(id, Protein.FISH)))
 
@@ -106,7 +109,7 @@ class DuplicateRecipeTest {
     }
 
     @Test
-    fun duplicate_copiesCuisinesAndTags() = runTest {
+    fun duplicate_copiesCuisinesAndTags() = runTest(dispatcher) {
         val id = create()
         val italian = tags.addCuisine("Italian")
         tags.setRecipeCuisines(id, setOf(italian))
@@ -121,7 +124,7 @@ class DuplicateRecipeTest {
     }
 
     @Test
-    fun duplicate_copiesThePhotoFile() = runTest {
+    fun duplicate_copiesThePhotoFile() = runTest(dispatcher) {
         val photo = folder.newFile("roast.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val id = create(photo.path)
 
@@ -136,7 +139,7 @@ class DuplicateRecipeTest {
     }
 
     @Test
-    fun duplicate_missingPhotoFile_copyHasNoPhoto() = runTest {
+    fun duplicate_missingPhotoFile_copyHasNoPhoto() = runTest(dispatcher) {
         val id = create(File(folder.root, "gone.jpg").path)
 
         val copyId = repository.duplicateRecipe(id)!!
@@ -145,7 +148,7 @@ class DuplicateRecipeTest {
     }
 
     @Test
-    fun duplicate_doesNotCopyHistory() = runTest {
+    fun duplicate_doesNotCopyHistory() = runTest(dispatcher) {
         val id = create()
         val meals = MealFixtures(db)
         meals.dish(meals.meal(MealStatus.COOKED), id, "Roast chicken", DishRole.MAIN, Rating.UP)
@@ -157,7 +160,7 @@ class DuplicateRecipeTest {
     }
 
     @Test
-    fun duplicate_unknownId_isNull() = runTest {
+    fun duplicate_unknownId_isNull() = runTest(dispatcher) {
         create()
         assertNull(repository.duplicateRecipe(99))
         assertEquals(1, MealFixtures(db).count("SELECT COUNT(*) FROM recipe"))

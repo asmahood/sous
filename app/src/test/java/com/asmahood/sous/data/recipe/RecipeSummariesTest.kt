@@ -11,6 +11,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -22,14 +23,16 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class RecipeSummariesTest {
 
+    private val dispatcher = StandardTestDispatcher()
+
     private lateinit var db: SousDatabase
     private lateinit var repository: OfflineRecipeRepository
     private var garlic = 0L
 
     @Before
-    fun setUp() = runTest {
-        db = inMemoryDatabase()
-        repository = recipeRepository(db, Clock.fixed(Instant.parse("2026-12-02T18:00:00Z"), ZoneOffset.UTC))
+    fun setUp() = runTest(dispatcher) {
+        db = inMemoryDatabase(dispatcher)
+        repository = recipeRepository(db, Clock.fixed(Instant.parse("2026-12-02T18:00:00Z"), ZoneOffset.UTC), dispatcher)
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
         garlic = db.ingredientDao().insert(ingredient(categoryId, "Garlic"))
     }
@@ -48,12 +51,12 @@ class RecipeSummariesTest {
     }
 
     @Test
-    fun `no recipes lists nothing`() = runTest {
+    fun `no recipes lists nothing`() = runTest(dispatcher) {
         assertEquals(emptyList<RecipeSummary>(), repository.observeRecipeSummaries().first())
     }
 
     @Test
-    fun `recipes are listed by name ignoring case, with their type`() = runTest {
+    fun `recipes are listed by name ignoring case, with their type`() = runTest(dispatcher) {
         val rub = create("smoky rub", RecipeType.SPICE_RUB)
         val chicken = create("Garlic chicken", RecipeType.MAIN)
         val beans = create("Baked beans", RecipeType.SIDE)
@@ -71,7 +74,7 @@ class RecipeSummariesTest {
     }
 
     @Test
-    fun `recipes with the same name keep the order they were created in`() = runTest {
+    fun `recipes with the same name keep the order they were created in`() = runTest(dispatcher) {
         val first = create("Chili", RecipeType.MAIN)
         val second = create("chili", RecipeType.SIDE)
 
@@ -79,7 +82,7 @@ class RecipeSummariesTest {
     }
 
     @Test
-    fun `an open list re-emits when a recipe is saved`() = runTest {
+    fun `an open list re-emits when a recipe is saved`() = runTest(dispatcher) {
         repository.observeRecipeSummaries().test {
             assertEquals(emptyList<RecipeSummary>(), awaitItem())
 

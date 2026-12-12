@@ -18,6 +18,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,6 +35,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class DeleteRecipeTest {
 
+    private val dispatcher = StandardTestDispatcher()
+
     @get:Rule val folder = TemporaryFolder()
 
     private val today = LocalDate.of(2026, 12, 2)
@@ -43,10 +46,10 @@ class DeleteRecipeTest {
     private var garlic = 0L
 
     @Before
-    fun setUp() = runTest {
-        db = inMemoryDatabase()
+    fun setUp() = runTest(dispatcher) {
+        db = inMemoryDatabase(dispatcher)
         // 23:30 UTC still counts as the 2nd.
-        repository = recipeRepository(db, Clock.fixed(Instant.parse("2026-12-02T23:30:00Z"), ZoneOffset.UTC))
+        repository = recipeRepository(db, Clock.fixed(Instant.parse("2026-12-02T23:30:00Z"), ZoneOffset.UTC), dispatcher)
         meals = MealFixtures(db)
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
         garlic = db.ingredientDao().insert(ingredient(categoryId, "Garlic"))
@@ -68,7 +71,7 @@ class DeleteRecipeTest {
     }
 
     @Test
-    fun delete_removesTheRecipeAndItsParts() = runTest {
+    fun delete_removesTheRecipeAndItsParts() = runTest(dispatcher) {
         val id = create("Roast chicken")
 
         assertEquals(DeleteRecipeResult.Deleted(emptyList()), repository.deleteRecipe(id))
@@ -80,12 +83,12 @@ class DeleteRecipeTest {
     }
 
     @Test
-    fun delete_unknownId_isNotFound() = runTest {
+    fun delete_unknownId_isNotFound() = runTest(dispatcher) {
         assertEquals(DeleteRecipeResult.NotFound, repository.deleteRecipe(99))
     }
 
     @Test
-    fun delete_upcomingMealItIsTheMainOf_removesTheMealAndItsLeftoversDays() = runTest {
+    fun delete_upcomingMealItIsTheMainOf_removesTheMealAndItsLeftoversDays() = runTest(dispatcher) {
         val id = create("Roast chicken")
         val side = create("Greens", RecipeType.SIDE)
         val mealId = meals.plannedMeal(id, "Roast chicken", today)
@@ -102,7 +105,7 @@ class DeleteRecipeTest {
     }
 
     @Test
-    fun delete_sideOrSeasoning_removesOnlyTheDish() = runTest {
+    fun delete_sideOrSeasoning_removesOnlyTheDish() = runTest(dispatcher) {
         val main = create("Steak")
         val side = create("Chips", RecipeType.SIDE)
         val rub = create("Pepper rub", RecipeType.SPICE_RUB)
@@ -127,7 +130,7 @@ class DeleteRecipeTest {
     }
 
     @Test
-    fun delete_mealLeftWithNoDishes_isRemoved() = runTest {
+    fun delete_mealLeftWithNoDishes_isRemoved() = runTest(dispatcher) {
         val side = create("Chips", RecipeType.SIDE)
         val mealId = meals.plannedMeal(side, "Chips", today, DishRole.SIDE)
 
@@ -138,7 +141,7 @@ class DeleteRecipeTest {
     }
 
     @Test
-    fun delete_historyAndPairingRatingsKeepTheName() = runTest {
+    fun delete_historyAndPairingRatingsKeepTheName() = runTest(dispatcher) {
         val main = create("Steak")
         val rub = create("Pepper rub", RecipeType.SPICE_RUB)
         val cooked = meals.meal(MealStatus.COOKED)
@@ -155,7 +158,7 @@ class DeleteRecipeTest {
     }
 
     @Test
-    fun delete_pastPlannedMeal_isLeftWithTheName() = runTest {
+    fun delete_pastPlannedMeal_isLeftWithTheName() = runTest(dispatcher) {
         val id = create("Roast chicken")
         val past = meals.plannedMeal(id, "Roast chicken", today.minusDays(1))
         // Leftovers today of a meal planned yesterday: still not upcoming.
@@ -169,7 +172,7 @@ class DeleteRecipeTest {
     }
 
     @Test
-    fun delete_cookedMealOnAnUpcomingDay_isHistory() = runTest {
+    fun delete_cookedMealOnAnUpcomingDay_isHistory() = runTest(dispatcher) {
         val id = create("Roast chicken")
         val cooked = meals.meal(MealStatus.COOKED)
         meals.slot(cooked, today)
@@ -181,7 +184,7 @@ class DeleteRecipeTest {
     }
 
     @Test
-    fun upcomingPlannedDays_matchesWhatDeleteReturns() = runTest {
+    fun upcomingPlannedDays_matchesWhatDeleteReturns() = runTest(dispatcher) {
         val id = create("Roast chicken")
         val side = create("Greens", RecipeType.SIDE)
         val first = meals.plannedMeal(id, "Roast chicken", today.plusDays(5))
@@ -197,7 +200,7 @@ class DeleteRecipeTest {
     }
 
     @Test
-    fun delete_removesTagsNothingElseUses() = runTest {
+    fun delete_removesTagsNothingElseUses() = runTest(dispatcher) {
         val tags = OfflineTagRepository(db)
         val id = create("Roast chicken")
         val other = create("Steak")
@@ -210,7 +213,7 @@ class DeleteRecipeTest {
     }
 
     @Test
-    fun delete_deletesThePhotoFile() = runTest {
+    fun delete_deletesThePhotoFile() = runTest(dispatcher) {
         val photo = folder.newFile("roast.jpg")
         val id = create("Roast chicken", photoPath = photo.path)
 

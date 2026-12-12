@@ -18,6 +18,7 @@ import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -33,6 +34,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class CreateRecipeTest {
 
+    private val dispatcher = StandardTestDispatcher()
+
     private val now = Instant.parse("2026-12-02T18:00:00Z")
     private lateinit var db: SousDatabase
     private lateinit var repository: OfflineRecipeRepository
@@ -40,9 +43,9 @@ class CreateRecipeTest {
     private var chicken = 0L
 
     @Before
-    fun setUp() = runTest {
-        db = inMemoryDatabase()
-        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC))
+    fun setUp() = runTest(dispatcher) {
+        db = inMemoryDatabase(dispatcher)
+        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC), dispatcher)
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
         garlic = db.ingredientDao().insert(ingredient(categoryId, "Garlic"))
         chicken = db.ingredientDao().insert(ingredient(categoryId, "Chicken thigh"))
@@ -77,7 +80,7 @@ class CreateRecipeTest {
     // --- Saving ---
 
     @Test
-    fun `a full recipe is saved with every field, its lines and its steps in order`() = runTest {
+    fun `a full recipe is saved with every field, its lines and its steps in order`() = runTest(dispatcher) {
         val id = saved(
             RecipeDraft(
                 name = "  Garlic chicken  ",
@@ -125,7 +128,7 @@ class CreateRecipeTest {
     }
 
     @Test
-    fun `a to-taste line is saved without amount or unit, keeping its prep note and optional flag`() = runTest {
+    fun `a to-taste line is saved without amount or unit, keeping its prep note and optional flag`() = runTest(dispatcher) {
         val id = saved(
             draft().copy(
                 lines = listOf(garlicLine(), IngredientLineDraft("salt, to taste", garlic, prepNote = " flaky ", optional = true)),
@@ -141,7 +144,7 @@ class CreateRecipeTest {
     }
 
     @Test
-    fun `blank units and prep notes are stored as null`() = runTest {
+    fun `blank units and prep notes are stored as null`() = runTest(dispatcher) {
         val id = saved(draft().copy(lines = listOf(IngredientLineDraft("2 garlic", garlic, 2.0, "  ", "  "))))
 
         val line = db.recipeDao().getIngredients(id).single()
@@ -150,14 +153,14 @@ class CreateRecipeTest {
     }
 
     @Test
-    fun `steps are optional`() = runTest {
+    fun `steps are optional`() = runTest(dispatcher) {
         val id = saved(draft(RecipeType.SPICE_RUB).copy(steps = emptyList()))
 
         assertTrue(db.recipeDao().getSteps(id).isEmpty())
     }
 
     @Test
-    fun `blank steps and empty ingredient rows are skipped and positions stay contiguous`() = runTest {
+    fun `blank steps and empty ingredient rows are skipped and positions stay contiguous`() = runTest(dispatcher) {
         val id = saved(
             draft().copy(
                 lines = listOf(IngredientLineDraft(" "), garlicLine(), IngredientLineDraft(""), garlicLine()),
@@ -174,7 +177,7 @@ class CreateRecipeTest {
     // --- Main protein and suits ---
 
     @Test
-    fun `a main or side saves its main protein and no suits`() = runTest {
+    fun `a main or side saves its main protein and no suits`() = runTest(dispatcher) {
         val main = saved(draft().copy(mainProtein = Protein.CHICKEN, suits = setOf(Protein.FISH)))
         val side = saved(draft(RecipeType.SIDE).copy(mainProtein = Protein.NONE))
 
@@ -184,7 +187,7 @@ class CreateRecipeTest {
     }
 
     @Test
-    fun `a rub or marinade saves its suits and no main protein`() = runTest {
+    fun `a rub or marinade saves its suits and no main protein`() = runTest(dispatcher) {
         val rub = saved(draft(RecipeType.SPICE_RUB).copy(mainProtein = Protein.BEEF, suits = setOf(Protein.BEEF, Protein.VEGETABLES)))
         val marinade = saved(draft(RecipeType.MARINADE))
 
@@ -196,33 +199,33 @@ class CreateRecipeTest {
     // --- Validation ---
 
     @Test
-    fun `a blank name is named as missing`() = runTest {
+    fun `a blank name is named as missing`() = runTest(dispatcher) {
         assertEquals(setOf(NAME), invalid(draft().copy(name = "   ")).missing)
         assertNothingSaved()
     }
 
     @Test
-    fun `a missing type is named as missing`() = runTest {
+    fun `a missing type is named as missing`() = runTest(dispatcher) {
         assertEquals(setOf(TYPE), invalid(draft(type = null)).missing)
         assertNothingSaved()
     }
 
     @Test
-    fun `missing or zero servings are named as missing`() = runTest {
+    fun `missing or zero servings are named as missing`() = runTest(dispatcher) {
         assertEquals(setOf(SERVINGS), invalid(draft().copy(servings = null)).missing)
         assertEquals(setOf(SERVINGS), invalid(draft().copy(servings = 0)).missing)
         assertNothingSaved()
     }
 
     @Test
-    fun `no ingredient lines, or only empty rows, are named as missing`() = runTest {
+    fun `no ingredient lines, or only empty rows, are named as missing`() = runTest(dispatcher) {
         assertEquals(setOf(INGREDIENTS), invalid(draft().copy(lines = emptyList())).missing)
         assertEquals(setOf(INGREDIENTS), invalid(draft().copy(lines = listOf(IngredientLineDraft("  ")))).missing)
         assertNothingSaved()
     }
 
     @Test
-    fun `every missing field is named at once`() = runTest {
+    fun `every missing field is named at once`() = runTest(dispatcher) {
         val result = invalid(RecipeDraft(name = "", type = null, servings = null))
 
         assertEquals(setOf(NAME, TYPE, SERVINGS, INGREDIENTS), result.missing)
@@ -231,7 +234,7 @@ class CreateRecipeTest {
     }
 
     @Test
-    fun `lines with text but no linked ingredient are reported by their row index`() = runTest {
+    fun `lines with text but no linked ingredient are reported by their row index`() = runTest(dispatcher) {
         val result = invalid(
             draft().copy(
                 lines = listOf(
@@ -249,7 +252,7 @@ class CreateRecipeTest {
     }
 
     @Test
-    fun `unlinked lines are reported along with missing fields`() = runTest {
+    fun `unlinked lines are reported along with missing fields`() = runTest(dispatcher) {
         val result = invalid(draft().copy(name = "", lines = listOf(IngredientLineDraft("1 shallot"))))
 
         assertEquals(setOf(NAME), result.missing)
@@ -257,7 +260,7 @@ class CreateRecipeTest {
     }
 
     @Test
-    fun `values the form never sends are refused as programming errors`() = runTest {
+    fun `values the form never sends are refused as programming errors`() = runTest(dispatcher) {
         assertThrowsIllegalArgument { repository.createRecipe(draft().copy(prepMinutes = -1)) }
         assertThrowsIllegalArgument { repository.createRecipe(draft().copy(cookMinutes = -1)) }
         assertThrowsIllegalArgument { repository.createRecipe(draft().copy(leftoversKeepDays = 0)) }
@@ -283,7 +286,7 @@ class CreateRecipeTest {
     }
 
     @Test
-    fun `mains and sides keep leftovers for the Health Canada default unless set`() = runTest {
+    fun `mains and sides keep leftovers for the Health Canada default unless set`() = runTest(dispatcher) {
         for (type in listOf(RecipeType.MAIN, RecipeType.SIDE)) {
             val defaulted = db.recipeDao().getById(saved(draft(type)))!!
             assertEquals(RecipeDefaults.LEFTOVERS_KEEP_DAYS, defaulted.leftoversKeepDays)
@@ -296,7 +299,7 @@ class CreateRecipeTest {
     }
 
     @Test
-    fun `rubs and marinades have no leftovers and don't freeze well`() = runTest {
+    fun `rubs and marinades have no leftovers and don't freeze well`() = runTest(dispatcher) {
         for (type in listOf(RecipeType.SPICE_RUB, RecipeType.MARINADE)) {
             val recipe = db.recipeDao().getById(saved(draft(type).copy(leftoversKeepDays = 4, freezesWell = true)))!!
             assertNull(recipe.leftoversKeepDays)
@@ -315,7 +318,7 @@ class CreateRecipeTest {
     // --- Stale links and blank text ---
 
     @Test
-    fun `lines linked to an ingredient that no longer exists are reported as unlinked`() = runTest {
+    fun `lines linked to an ingredient that no longer exists are reported as unlinked`() = runTest(dispatcher) {
         val shallot = db.ingredientDao().insert(ingredient(db.categoryDao().insertAll(listOf(category("Alliums", 2))).single(), "Shallot"))
         db.openHelper.writableDatabase.execSQL("DELETE FROM ingredient WHERE id = $shallot")
 
@@ -329,7 +332,7 @@ class CreateRecipeTest {
     }
 
     @Test
-    fun `a linked line with blank text is saved with the ingredient's name`() = runTest {
+    fun `a linked line with blank text is saved with the ingredient's name`() = runTest(dispatcher) {
         val id = saved(draft().copy(lines = listOf(IngredientLineDraft("  ", garlic, 2.0))))
 
         assertEquals("Garlic", db.recipeDao().getIngredients(id).single().originalText)
@@ -338,7 +341,7 @@ class CreateRecipeTest {
     // --- Transaction ---
 
     @Test
-    fun `a save that fails after the recipe and lines are written leaves nothing behind`() = runTest {
+    fun `a save that fails after the recipe and lines are written leaves nothing behind`() = runTest(dispatcher) {
         // Steps are written last; make their insert fail.
         db.openHelper.writableDatabase.execSQL(
             "CREATE TEMP TRIGGER fail_step BEFORE INSERT ON recipe_step BEGIN SELECT RAISE(ABORT, 'step write failed'); END",
