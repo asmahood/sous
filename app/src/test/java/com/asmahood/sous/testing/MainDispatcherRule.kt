@@ -11,8 +11,7 @@ import org.junit.runner.Description
 
 /**
  * Replaces [Dispatchers.Main] with [dispatcher] for each test, so ViewModels can run on the JVM.
- * The default is a [StandardTestDispatcher] (docs/TESTING.md rule 2). Some older classes still pass
- * an `UnconfinedTestDispatcher`; they're legacy, waiting to be converted, and aren't a pattern to copy.
+ * The default is a [StandardTestDispatcher] (docs/TESTING.md rule 2).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainDispatcherRule(

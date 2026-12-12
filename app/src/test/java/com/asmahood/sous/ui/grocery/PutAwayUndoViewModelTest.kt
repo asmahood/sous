@@ -6,10 +6,8 @@ import com.asmahood.sous.data.grocery.PutAwayDraft
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -22,22 +20,38 @@ import org.robolectric.annotation.Config
 
 @RunWith(SousTestRunner::class)
 @Config(qualifiers = "en")
-@OptIn(ExperimentalCoroutinesApi::class)
 class PutAwayUndoViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val repository = FakePutAwayRepository(PutAwayDraft(TODAY, emptyList(), emptySet(), emptySet()))
-    private val store = PutAwayUndoStore()
-    private val viewModel = PutAwayUndoViewModel(store, repository)
-    private val problems = mutableListOf<PutAwayUndoProblem>()
+    private val fakeRepository = FakePutAwayRepository(PutAwayDraft(TODAY, emptyList(), emptySet(), emptySet()))
+    private val fakeStore = PutAwayUndoStore()
+    private val subject by lazy { PutAwayUndoViewModel(fakeStore, fakeRepository) }
+    private val received = mutableListOf<PutAwayUndoProblem>()
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    /** The fakes and problems, likewise: what they recorded after the work queued so far. */
+    private val repository get() = settle().let { fakeRepository }
+    private val store get() = settle().let { fakeStore }
+    private val problems: List<PutAwayUndoProblem> get() = settle().let { received }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
     private val pending = PendingPutAway("p1", FakePutAwayRepository.receipt(), stored = 3, cleared = 1)
 
-    private fun run(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.problems.collect { problems += it } }
-        block()
-        collector.cancel()
+    private fun run(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.problems.collect { received += it } }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test

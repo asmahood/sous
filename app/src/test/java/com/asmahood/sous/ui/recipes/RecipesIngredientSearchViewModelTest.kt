@@ -27,10 +27,8 @@ import com.asmahood.sous.ui.today.kitchenState
 import com.asmahood.sous.ui.today.recipe
 import com.asmahood.sous.ui.today.suggestion
 import java.time.Instant
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -43,11 +41,10 @@ import org.junit.runner.RunWith
 
 /** Searching the Recipes tab by ingredient (#12 AC1-AC4) and opening it pre-filled (AC5). */
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class RecipesIngredientSearchViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val recipes = FakeRecipeRepository()
     private val kitchen = FakeKitchenStateRepository()
@@ -56,11 +53,19 @@ class RecipesIngredientSearchViewModelTest {
     private var savedStateHandle = SavedStateHandle()
     // Created on first use, after the rule has set the main dispatcher.
     private var current: RecipesViewModel? = null
+    private val subject get() = current ?: newViewModel().also { current = it }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
     private var viewModel: RecipesViewModel
-        get() = current ?: newViewModel().also { current = it }
+        get() = subject.also { settle() }
         set(value) {
             current = value
         }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private fun newViewModel() = RecipesViewModel(recipes, kitchen, tags, catalog, savedStateHandle)
 
@@ -126,19 +131,23 @@ class RecipesIngredientSearchViewModelTest {
     )
 
     /** Loads everything, then runs [block] with the state flows subscribed. */
-    private fun runLoaded(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        val searchCollector = launch(mainDispatcherRule.dispatcher) { viewModel.ingredientSearch.collect {} }
-        catalog.catalog.value = listOf(CategoryWithIngredients(produce, listOf(broccoli, carrot, garlic, lemon)))
-        catalog.aliases.value = mapOf(broccoli.id to listOf("calabrese"))
-        recipes.summaries.emit(allSummaries)
-        kitchen.state.value = kitchenFixture()
-        tags.cuisines.emit(emptyList())
-        tags.tags.emit(emptyList())
-        tags.recipeTagIds.emit(emptyMap())
-        block()
-        searchCollector.cancel()
-        collector.cancel()
+    private fun runLoaded(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        val searchCollector = launch { subject.ingredientSearch.collect {} }
+        testScheduler.runCurrent()
+        try {
+            catalog.catalog.value = listOf(CategoryWithIngredients(produce, listOf(broccoli, carrot, garlic, lemon)))
+            catalog.aliases.value = mapOf(broccoli.id to listOf("calabrese"))
+            recipes.summaries.emit(allSummaries)
+            kitchen.state.value = kitchenFixture()
+            tags.cuisines.emit(emptyList())
+            tags.tags.emit(emptyList())
+            tags.recipeTagIds.emit(emptyMap())
+            block()
+        } finally {
+            searchCollector.cancel()
+            collector.cancel()
+        }
     }
 
     private fun pick(vararg ingredientIds: Long, base: RecipeFilters = RecipeFilters()) =
@@ -225,19 +234,22 @@ class RecipesIngredientSearchViewModelTest {
     }
 
     @Test
-    fun `picks wait for the kitchen state rather than show nothing`() = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        recipes.summaries.emit(allSummaries)
-        tags.cuisines.emit(emptyList())
-        tags.tags.emit(emptyList())
-        tags.recipeTagIds.emit(emptyMap())
-        pick(garlic.id)
-        assertFalse(state.isLoaded)
+    fun `picks wait for the kitchen state rather than show nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            recipes.summaries.emit(allSummaries)
+            tags.cuisines.emit(emptyList())
+            tags.tags.emit(emptyList())
+            tags.recipeTagIds.emit(emptyMap())
+            pick(garlic.id)
+            assertFalse(state.isLoaded)
 
-        kitchen.state.value = kitchenFixture()
-        assertTrue(state.isLoaded)
-        assertEquals(listOf(2L, 1L, 3L), ids)
-        collector.cancel()
+            kitchen.state.value = kitchenFixture()
+            assertTrue(state.isLoaded)
+            assertEquals(listOf(2L, 1L, 3L), ids)
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
@@ -246,10 +258,13 @@ class RecipesIngredientSearchViewModelTest {
         assertArrayEquals(longArrayOf(broccoli.id, garlic.id), savedStateHandle[RecipesViewModel.KEY_INGREDIENTS])
 
         viewModel = newViewModel()
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        assertEquals(listOf(broccoli.id, garlic.id), state.filters.ingredientIds.toList())
-        assertEquals(listOf(2L), ids)
-        collector.cancel()
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            assertEquals(listOf(broccoli.id, garlic.id), state.filters.ingredientIds.toList())
+            assertEquals(listOf(2L), ids)
+        } finally {
+            collector.cancel()
+        }
     }
 
     // ---- the picker's search ---------------------------------------------------
@@ -319,9 +334,12 @@ class RecipesIngredientSearchViewModelTest {
         runLoaded {
             viewModel.onFiltersChange(RecipeFilters())
             viewModel = newViewModel()
-            val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-            assertNull(state.filters.ingredientIds.firstOrNull())
-            collector.cancel()
+            val collector = launch { subject.uiState.collect {} }
+            try {
+                assertNull(state.filters.ingredientIds.firstOrNull())
+            } finally {
+                collector.cancel()
+            }
         }
     }
 }

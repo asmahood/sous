@@ -8,8 +8,6 @@ import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.navigation.Setup
 import com.asmahood.sous.ui.navigation.TodayGraph
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -20,24 +18,28 @@ import org.junit.runner.RunWith
 
 // Robolectric for a real SQLiteException (android.jar only has stubs).
 @RunWith(SousTestRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class StartViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
+
+    /** Where the app starts, once the work queued so far has run. */
+    private val StartViewModel.destination get() = settle().let { startDestination.value }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     @Test
     fun `first launch starts on the welcome`() {
         val vm = StartViewModel(FakeSetupRepository(needsSetup = true))
 
-        assertEquals(Setup, vm.startDestination.value)
+        assertEquals(Setup, vm.destination)
     }
 
     @Test
     fun `once set up, starts on Today`() {
         val vm = StartViewModel(FakeSetupRepository(needsSetup = false))
 
-        assertEquals(TodayGraph, vm.startDestination.value)
+        assertEquals(TodayGraph, vm.destination)
     }
 
     @Test
@@ -49,11 +51,11 @@ class StartViewModelTest {
                 override suspend fun completeSetup() = Unit
             },
         )
-        assertNull(vm.startDestination.value)
+        assertNull(vm.destination)
 
         answer.complete(true)
 
-        assertEquals(Setup, vm.startDestination.value)
+        assertEquals(Setup, vm.destination)
     }
 
     @Test
@@ -65,7 +67,7 @@ class StartViewModelTest {
             },
         )
 
-        assertEquals(TodayGraph, vm.startDestination.value)
+        assertEquals(TodayGraph, vm.destination)
     }
 
     @Test

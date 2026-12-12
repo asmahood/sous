@@ -8,11 +8,9 @@ import com.asmahood.sous.engine.model.Tag
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousJUnitRunner
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,15 +22,26 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class CuisinesAndTagsViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val repository = FakeTagRepository()
-    private lateinit var viewModel: CuisinesAndTagsViewModel
-    private val messages = mutableListOf<TagMessage>()
+    private val fakeRepository = FakeTagRepository()
+    private lateinit var subject: CuisinesAndTagsViewModel
+    private val received = mutableListOf<TagMessage>()
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    /** The fake and the messages, likewise: what they recorded after the work queued so far. */
+    private val repository get() = settle().let { fakeRepository }
+    private val messages: List<TagMessage> get() = settle().let { received }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val filipino = NameRow(20, "Filipino")
     private val texMex = NameRow(21, "Tex-Mex")
@@ -41,39 +50,46 @@ class CuisinesAndTagsViewModelTest {
 
     @Before
     fun setUp() {
-        viewModel = CuisinesAndTagsViewModel(repository)
+        subject = CuisinesAndTagsViewModel(fakeRepository)
     }
 
     /** Runs [block] with the state and messages subscribed, and both lists loaded. */
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        val messageCollector = launch(mainDispatcherRule.dispatcher) { viewModel.messages.toList(messages) }
-        repository.cuisines.emit(
-            listOf(
-                Cuisine(1, "American", isSeeded = true),
-                Cuisine(20, "Filipino"),
-                Cuisine(5, "Italian", isSeeded = true),
-                Cuisine(21, "Tex-Mex"),
-            ),
-        )
-        repository.tags.emit(listOf(Tag(2, "batch cook"), Tag(1, "weeknight")))
-        block()
-        collector.cancel()
-        messageCollector.cancel()
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        val messageCollector = launch { subject.messages.toList(received) }
+        testScheduler.runCurrent()
+        try {
+            repository.cuisines.emit(
+                listOf(
+                    Cuisine(1, "American", isSeeded = true),
+                    Cuisine(20, "Filipino"),
+                    Cuisine(5, "Italian", isSeeded = true),
+                    Cuisine(21, "Tex-Mex"),
+                ),
+            )
+            repository.tags.emit(listOf(Tag(2, "batch cook"), Tag(1, "weeknight")))
+            block()
+        } finally {
+            collector.cancel()
+            messageCollector.cancel()
+        }
     }
 
     private val state get() = viewModel.uiState.value
     private val dialog get() = state.dialog
 
     @Test
-    fun `not loaded until the repository emits`() = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        assertFalse(state.isLoaded)
-        repository.cuisines.emit(emptyList())
-        assertFalse(state.isLoaded)
-        repository.tags.emit(emptyList())
-        assertTrue(state.isLoaded)
-        collector.cancel()
+    fun `not loaded until the repository emits`() = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            assertFalse(state.isLoaded)
+            repository.cuisines.emit(emptyList())
+            assertFalse(state.isLoaded)
+            repository.tags.emit(emptyList())
+            assertTrue(state.isLoaded)
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
@@ -172,7 +188,8 @@ class CuisinesAndTagsViewModelTest {
     @Test
     fun `a rename the repository refuses closes the dialog with a message`() = runWithState {
         listOf(RenameResult.NotFound, RenameResult.Seeded).forEach { refusal ->
-            messages.clear()
+            settle()
+            received.clear()
             repository.nextCuisineRename = { refusal }
             viewModel.startRename(TagKind.CUISINE, filipino)
             viewModel.onRenameTextChange("Pinoy")
