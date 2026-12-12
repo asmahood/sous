@@ -14,6 +14,7 @@ import com.asmahood.sous.data.rating.RatingRepository
 import com.asmahood.sous.data.rating.UnratedMeal
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.match.RecipeMatch
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.BaseUnit
@@ -36,7 +37,10 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 
 /** A [DayRollover] whose missed meals the test sets; it records rollovers and corrections. */
 class FakeDayRollover : DayRollover {
@@ -59,10 +63,20 @@ class FakeDayRollover : DayRollover {
 }
 
 /** A [KitchenStateRepository] whose state the test sets. */
-class FakeKitchenStateRepository : KitchenStateRepository {
+/**
+ * A kitchen whose [state] the test sets. [observeMatch] emits nothing, unless [matchFromState],
+ * when it matches against [state] as the real repository does.
+ */
+class FakeKitchenStateRepository(private val matchFromState: Boolean = false) : KitchenStateRepository {
     override val state = MutableStateFlow<KitchenState?>(null)
     override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?, chosen: Map<Long, Long?>, seasoningId: Long?): Flow<RecipeMatch?> =
-        emptyFlow()
+        if (matchFromState) {
+            state.filterNotNull()
+                .map { Matcher.match(it.snapshot, it.simulation, recipeId, portions, forMealId, chosen, seasoningId) }
+                .distinctUntilChanged()
+        } else {
+            emptyFlow()
+        }
 }
 
 private val NOW: Instant = Instant.parse("2026-12-02T12:00:00Z")
