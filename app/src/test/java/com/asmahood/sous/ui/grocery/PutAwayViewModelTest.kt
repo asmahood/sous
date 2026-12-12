@@ -17,10 +17,8 @@ import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,11 +30,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousTestRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class PutAwayViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val meat = category(1, "Meat")
 
@@ -60,14 +57,27 @@ class PutAwayViewModelTest {
         manualItemIds = setOf(9),
     )
 
-    private val repository = FakePutAwayRepository(draft).apply { ingredients[eggs.id] = eggs }
+    private val fakeRepository = FakePutAwayRepository(draft).apply { ingredients[eggs.id] = eggs }
     private val catalog = FakeCatalogRepository().apply {
         details.value = listOf(chicken, paprika, cilantro, eggs).associate { it.id to detail(it) }
         catalog.value = listOf(CategoryWithIngredients(meat, listOf(chicken, paprika, cilantro, eggs)))
     }
-    private val store = PutAwayUndoStore()
-    private val viewModel by lazy { PutAwayViewModel(repository, catalog, store) }
-    private val messages = mutableListOf<PutAwayMessage>()
+    private val fakeStore = PutAwayUndoStore()
+    private val subject by lazy { PutAwayViewModel(fakeRepository, catalog, fakeStore) }
+    private val received = mutableListOf<PutAwayMessage>()
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    /** The fakes and messages, likewise: what they recorded after the work queued so far. */
+    private val repository get() = settle().let { fakeRepository }
+    private val store get() = settle().let { fakeStore }
+    private val messages: List<PutAwayMessage> get() = settle().let { received }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private fun detail(ingredient: Ingredient, vararg units: Pair<String, Double>) = IngredientDetail(
         ingredient = ingredient,
@@ -76,10 +86,14 @@ class PutAwayViewModelTest {
         units = units.mapIndexed { i, (unit, factor) -> IngredientUnit(i.toLong() + 1, ingredient.id, unit, factor) },
     )
 
-    private fun run(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.messages.collect { messages += it } }
-        block()
-        collector.cancel()
+    private fun run(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.messages.collect { received += it } }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
     private val state get() = viewModel.uiState
