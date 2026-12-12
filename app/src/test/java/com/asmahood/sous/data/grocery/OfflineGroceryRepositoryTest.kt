@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.testing.SousTestRunner
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -32,6 +33,7 @@ import org.junit.runner.RunWith
  * are virtual time.
  */
 @RunWith(SousTestRunner::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class OfflineGroceryRepositoryTest {
 
     private val dispatcher = StandardTestDispatcher()

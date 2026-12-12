@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -24,6 +25,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(SousTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalCoroutinesApi::class)
 class FileRecipePhotosTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

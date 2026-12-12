@@ -42,6 +42,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -56,6 +57,7 @@ import org.junit.runner.RunWith
 
 // Robolectric for SavedStateHandle.toRoute and SQLiteException.
 @RunWith(SousTestRunner::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class ItemDetailViewModelTest {
 
     @get:Rule

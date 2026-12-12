@@ -23,6 +23,7 @@ import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.nutrition.NutrientRow
 import com.asmahood.sous.ui.nutrition.NutritionView
 import com.asmahood.sous.ui.nutrition.UncountedView
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -47,6 +48,7 @@ import org.junit.runner.RunWith
  * Garlic chicken serves 2: 500 g chicken, 2 cloves garlic (no nutrition data) and salt to taste.
  */
 @RunWith(SousTestRunner::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class RecipeDetailNutritionTest {
 
     @get:Rule

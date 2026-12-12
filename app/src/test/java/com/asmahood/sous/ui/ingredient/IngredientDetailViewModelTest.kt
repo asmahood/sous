@@ -37,6 +37,7 @@ import com.asmahood.sous.ui.catalog.SourceBadge
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -50,6 +51,7 @@ import org.junit.runner.RunWith
 
 // Robolectric for SavedStateHandle.toRoute and SQLiteConstraintException.
 @RunWith(SousTestRunner::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class IngredientDetailViewModelTest {
 
     @get:Rule

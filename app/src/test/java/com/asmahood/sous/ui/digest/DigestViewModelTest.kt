@@ -30,6 +30,7 @@ import com.asmahood.sous.notifications.digest.MealDay
 import com.asmahood.sous.notifications.digest.marinadeDigestKitchen
 import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -40,6 +41,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class DigestViewModelTest {
 
     @get:Rule

@@ -25,6 +25,7 @@ import com.asmahood.sous.ui.today.recipe
 import com.asmahood.sous.ui.today.suggestion
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -37,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /** The Recipes tab's filters (#11 AC2) and sorts (#11 AC4). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class RecipesFilterSortViewModelTest {
 
     @get:Rule

@@ -25,6 +25,7 @@ import com.asmahood.sous.ui.today.kitchenState
 import com.asmahood.sous.ui.today.recipe
 import com.asmahood.sous.ui.today.suggestion
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -36,6 +37,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /** The Recipes tab's Nutrition filter, on its own and with the other filters (#68 AC1, AC2). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class RecipesNutritionFilterViewModelTest {
 
     @get:Rule

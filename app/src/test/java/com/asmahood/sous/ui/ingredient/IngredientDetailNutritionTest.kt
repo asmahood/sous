@@ -24,6 +24,7 @@ import com.asmahood.sous.ui.catalog.FakeNutritionRepository.Companion.food
 import com.asmahood.sous.ui.catalog.FakeNutritionRepository.Companion.toNutrition
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -38,6 +39,7 @@ import org.junit.runner.RunWith
 
 /** The ingredient detail's Nutrition section (#276): nutrition, badges, the CNF link and the gram prompt. */
 @RunWith(SousTestRunner::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class IngredientDetailNutritionTest {
 
     @get:Rule

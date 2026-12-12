@@ -7,6 +7,7 @@ import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -21,6 +22,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(SousTestRunner::class)
 @Config(qualifiers = "en")
+@OptIn(ExperimentalCoroutinesApi::class)
 class PutAwayUndoViewModelTest {
 
     @get:Rule

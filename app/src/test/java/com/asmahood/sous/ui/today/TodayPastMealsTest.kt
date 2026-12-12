@@ -28,6 +28,7 @@ import com.asmahood.sous.ui.plan.ref
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -45,6 +46,7 @@ import org.junit.Test
  * marked eaten and their "didn't eat" correction (#43 AC1, AC4), and eating that leaves a planned
  * leftovers slot short (#43 AC3).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class TodayPastMealsTest {
 
     @get:Rule

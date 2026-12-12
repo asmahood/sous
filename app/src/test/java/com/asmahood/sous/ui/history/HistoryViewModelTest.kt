@@ -19,6 +19,7 @@ import com.asmahood.sous.ui.cook.FakeCookRepository
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -40,6 +41,7 @@ import org.junit.runner.RunWith
  * on virtual time (docs/TESTING.md rule 5); runTest's timeout is the backstop.
  */
 @RunWith(SousTestRunner::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 class HistoryViewModelTest {
 
     @get:Rule
