@@ -15,7 +15,8 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.ZoneOffset
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,7 +29,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class UndoCookTest {
 
-    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"), dispatcher)
     private val inv get() = f.inventory
     private val repository by lazy { OfflineCookRepository(f.db, f.clock, f.settings, inv.repository) }
     private val cookDao get() = f.db.cookDao()
@@ -38,7 +40,7 @@ class UndoCookTest {
     private var saltItem = 0L
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         val items = f.db.inventoryItemDao()
         chickenBatch = items.getForIngredient(inv.chicken).single().id
@@ -61,7 +63,7 @@ class UndoCookTest {
         listOf("meal", "meal_dish", "plan_slot", "inventory_item", "inventory_event").associateWith { inv.count(it) }
 
     @Test
-    fun `an unplanned cook is undone exactly, with its meal, dishes and slot gone`() = runBlocking {
+    fun `an unplanned cook is undone exactly, with its meal, dishes and slot gone`() = runTest(dispatcher) {
         // Chicken stew opens the canned tomatoes; garlic bread uses garlic; salt is set Out.
         f.batch(inv.cannedTomatoes, 3.0, useBy = f.today.plusDays(700), location = Location.PANTRY)
         f.batch(inv.salsa, 100.0, useBy = f.today.plusDays(300), location = Location.PANTRY)
@@ -85,7 +87,7 @@ class UndoCookTest {
     }
 
     @Test
-    fun `a cook at a time finer than a millisecond is undone`() = runBlocking {
+    fun `a cook at a time finer than a millisecond is undone`() = runTest(dispatcher) {
         // The device clock can be finer than the database, which keeps epoch millis.
         f.clock.now = Instant.parse("2026-12-02T12:00:00.123456789Z")
         val rowsBefore = rows()
@@ -96,7 +98,7 @@ class UndoCookTest {
     }
 
     @Test
-    fun `a planned meal goes back to planned with its portions, dishes and slot`() = runBlocking {
+    fun `a planned meal goes back to planned with its portions, dishes and slot`() = runTest(dispatcher) {
         val mealId = f.meals.plannedMeal(f.garlicChicken, "Garlic chicken", f.today.plusDays(1))
         val mealBefore = checkNotNull(cookDao.getMeal(mealId))
         val dishesBefore = cookDao.getDishes(mealId)
@@ -123,7 +125,7 @@ class UndoCookTest {
     }
 
     @Test
-    fun `leftovers in the fridge and freezer are removed`() = runBlocking {
+    fun `leftovers in the fridge and freezer are removed`() = runTest(dispatcher) {
         val rowsBefore = rows()
         val result = cook(MarkCooked(plan(CookDish(f.garlicChicken, 4)), portions = 4, leftovers = Leftovers(3, toFreezer = 1)))
         assertEquals(2, result.leftoverItemIds.size)
@@ -136,7 +138,7 @@ class UndoCookTest {
     }
 
     @Test
-    fun `a rub made ahead is undone, with its prepared item and meal gone`() = runBlocking {
+    fun `a rub made ahead is undone, with its prepared item and meal gone`() = runTest(dispatcher) {
         val inventoryBefore = inventory()
         val rowsBefore = rows()
         val result = cook(MarkCooked(plan(CookDish(f.cajunRub, 2)), portions = 2))
@@ -151,7 +153,7 @@ class UndoCookTest {
     }
 
     @Test
-    fun `a cook that changed no inventory still undoes its meal and slot`() = runBlocking {
+    fun `a cook that changed no inventory still undoes its meal and slot`() = runTest(dispatcher) {
         val rowsBefore = rows()
         // The big feast needs nothing that's in stock.
         val result = cook(MarkCooked(plan(CookDish(f.bigFeast, 2)), portions = 2))
@@ -167,7 +169,7 @@ class UndoCookTest {
     }
 
     @Test
-    fun `a later change to a deducted batch supersedes the undo and changes nothing`() = runBlocking {
+    fun `a later change to a deducted batch supersedes the undo and changes nothing`() = runTest(dispatcher) {
         val mealId = f.meals.plannedMeal(f.garlicChicken, "Garlic chicken", f.today)
         val result = cook(MarkCooked(plan(CookDish(f.garlicChicken, 2), mealId = mealId), portions = 2))
         val used = inv.repository.useSome(chickenBatch, 50.0, "g")
@@ -185,7 +187,7 @@ class UndoCookTest {
     }
 
     @Test
-    fun `eating the leftovers supersedes the undo`() = runBlocking {
+    fun `eating the leftovers supersedes the undo`() = runTest(dispatcher) {
         val result = cook(MarkCooked(plan(CookDish(f.garlicChicken, 3)), portions = 3, leftovers = Leftovers(1)))
         inv.repository.useAll(result.leftoverItemIds.single())
         val rowsAfter = rows()
@@ -197,7 +199,7 @@ class UndoCookTest {
     }
 
     @Test
-    fun `a rated meal can't be undone and nothing changes`() = runBlocking {
+    fun `a rated meal can't be undone and nothing changes`() = runTest(dispatcher) {
         val result = cook(MarkCooked(plan(CookDish(f.garlicChicken, 2)), portions = 2, leftovers = Leftovers(1)))
         val dish = cookDao.getDishes(result.mealId).single()
         f.db.openHelper.writableDatabase.execSQL(
@@ -215,7 +217,7 @@ class UndoCookTest {
     }
 
     @Test
-    fun `an edited meal can't be undone`() = runBlocking {
+    fun `an edited meal can't be undone`() = runTest(dispatcher) {
         val result = cook(MarkCooked(plan(CookDish(f.garlicChicken, 2)), portions = 2))
         val meal = checkNotNull(cookDao.getMeal(result.mealId))
         cookDao.updateMeal(meal.copy(portions = 3))

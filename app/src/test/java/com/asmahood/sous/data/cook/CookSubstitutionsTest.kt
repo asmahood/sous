@@ -12,7 +12,8 @@ import com.asmahood.sous.engine.cook.DeductionPlan
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.ZoneOffset
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -23,7 +24,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class CookSubstitutionsTest {
 
-    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"), dispatcher)
     private val repository by lazy { OfflineCookRepository(f.db, f.clock, f.settings, f.inventory.repository) }
     private val dao get() = f.db.mealSubstitutionDao()
 
@@ -35,7 +37,7 @@ class CookSubstitutionsTest {
     private var bySalsa = 0L
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         val lines = f.db.recipeDao().getIngredients(f.chickenStew)
         tomatoLine = lines[1].id
@@ -58,7 +60,7 @@ class CookSubstitutionsTest {
     private fun row(mealId: Long, lineId: Long, substitutionId: Long?) = MealSubstitutionEntity(mealId, lineId, substitutionId)
 
     @Test
-    fun `an unplanned cook records the substitute each line used, once per multi-part substitute`() = runBlocking {
+    fun `an unplanned cook records the substitute each line used, once per multi-part substitute`() = runTest(dispatcher) {
         val plan = plan(CookDish(f.chickenStew, 2))
         assertEquals(mapOf(salsaLine to bySalsa), plan.substitutions)
         // Both parts deduct under the one line.
@@ -70,13 +72,13 @@ class CookSubstitutionsTest {
     }
 
     @Test
-    fun `a cook with nothing substituted records nothing`() = runBlocking {
+    fun `a cook with nothing substituted records nothing`() = runTest(dispatcher) {
         val cooked = cook(plan(CookDish(f.chickenStew, 2), edits = CookEdits(substitutions = mapOf(salsaLine to null))))
         assertEquals(emptyList<MealSubstitutionEntity>(), dao.getForMeal(cooked.mealId))
     }
 
     @Test
-    fun `a planned cook replaces the saved choices with what it used, and undo puts them back`() = runBlocking {
+    fun `a planned cook replaces the saved choices with what it used, and undo puts them back`() = runTest(dispatcher) {
         val mealId = f.meals.plannedMeal(f.chickenStew, "Chicken stew", f.today)
         val saved = listOf(row(mealId, tomatoLine, null), row(mealId, salsaLine, bySalsa))
         dao.insertAll(saved)
@@ -89,7 +91,7 @@ class CookSubstitutionsTest {
     }
 
     @Test
-    fun `undo leaves out a saved choice whose substitution was deleted since`() = runBlocking {
+    fun `undo leaves out a saved choice whose substitution was deleted since`() = runTest(dispatcher) {
         val i = f.inventory
         val other = f.substitution(i.cannedTomatoes, 1.0, "each", Line(i.chicken, 10.0, "g"))
         val mealId = f.meals.plannedMeal(f.chickenStew, "Chicken stew", f.today)
@@ -103,21 +105,21 @@ class CookSubstitutionsTest {
     }
 
     @Test
-    fun `undoing an unplanned cook removes its substitutions`() = runBlocking {
+    fun `undoing an unplanned cook removes its substitutions`() = runTest(dispatcher) {
         val cooked = cook(plan(CookDish(f.chickenStew, 2)))
         assertEquals(UndoResult.Undone, repository.undoCook(cooked))
         assertEquals(0, f.inventory.count("meal_substitution"))
     }
 
     @Test
-    fun `deleting a cook removes its substitutions`() = runBlocking {
+    fun `deleting a cook removes its substitutions`() = runTest(dispatcher) {
         val cooked = cook(plan(CookDish(f.chickenStew, 2)))
         assertEquals(DeleteCookResult.Deleted(), repository.deleteCook(cooked.mealId, restoreInventory = false))
         assertEquals(0, f.inventory.count("meal_substitution"))
     }
 
     @Test
-    fun `a substitution deleted since the plan makes the cook stale and saves nothing`() = runBlocking {
+    fun `a substitution deleted since the plan makes the cook stale and saves nothing`() = runTest(dispatcher) {
         val plan = plan(CookDish(f.chickenStew, 2))
         f.db.substitutionDao().delete(bySalsa)
         val meals = f.inventory.count("meal")
