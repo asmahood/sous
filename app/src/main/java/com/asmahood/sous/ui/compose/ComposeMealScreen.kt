@@ -1,0 +1,454 @@
+package com.asmahood.sous.ui.compose
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.tooling.preview.PreviewLightDark
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.asmahood.sous.R
+import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.compose.ComposedMeal
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.ui.plan.dayLabel
+import com.asmahood.sous.ui.recipes.RecipeBucketBadge
+import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
+import com.asmahood.sous.ui.suggest.ReasonChips
+import com.asmahood.sous.ui.suggest.ReasonUi
+import com.asmahood.sous.ui.theme.SousTheme
+import java.time.LocalDate
+
+/**
+ * Compose a meal (#34 AC1-AC5): start from a cuisine or a main, then the meal with its sides, its
+ * rub or marinade, one portion count and its combined bucket. [onCookNow] and [onAddToPlan] get
+ * the meal as composed.
+ */
+@Composable
+fun ComposeMealScreen(
+    onClose: () -> Unit,
+    onCookNow: (ComposedMeal) -> Unit,
+    onAddToPlan: (ComposedMeal) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: ComposeMealViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    ComposeMealScreen(
+        state = state,
+        actions = ComposeMealActions(
+            onClose = onClose,
+            onPickCuisine = viewModel::onPickCuisine,
+            onMainQueryChange = viewModel::onMainQueryChange,
+            onPickMain = viewModel::onPickMain,
+            onClearMain = viewModel::onClearMain,
+            onToggleSide = viewModel::onToggleSide,
+            onPortionsChange = viewModel::onPortionsChange,
+            onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
+            onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
+            onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
+            onChooseSeasoning = viewModel::onChooseSeasoning,
+            onCookNow = onCookNow,
+            onAddToPlan = onAddToPlan,
+        ),
+        modifier = modifier,
+    )
+}
+
+internal data class ComposeMealActions(
+    val onClose: () -> Unit = {},
+    /** A cuisine to compose from, or null for any. */
+    val onPickCuisine: (cuisineId: Long?) -> Unit = {},
+    val onMainQueryChange: (String) -> Unit = {},
+    val onPickMain: (recipeId: Long) -> Unit = {},
+    /** Back to the mains. */
+    val onClearMain: () -> Unit = {},
+    val onToggleSide: (recipeId: Long) -> Unit = {},
+    val onPortionsChange: (Int) -> Unit = {},
+    val onOpenSeasoningPicker: () -> Unit = {},
+    val onDismissSeasoningPicker: () -> Unit = {},
+    val onSuitsOnlyChange: (Boolean) -> Unit = {},
+    val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
+    val onCookNow: (ComposedMeal) -> Unit = {},
+    val onAddToPlan: (ComposedMeal) -> Unit = {},
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ComposeMealScreen(state: ComposeMealUiState, actions: ComposeMealActions, modifier: Modifier = Modifier) {
+    val ready = state as? ComposeMealUiState.Ready
+    // Back from the meal returns to the mains; the close button leaves the screen.
+    BackHandler(enabled = ready?.main != null && ready.seasoningPicker == null, onBack = actions.onClearMain)
+
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(stringResource(R.string.compose_meal_title), modifier = Modifier.semantics { heading() })
+                        if (ready != null) {
+                            Text(
+                                slotTitle(ready.slot, ready.today),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = actions.onClose) {
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.action_close))
+                    }
+                },
+            )
+        },
+        bottomBar = { if (ready?.main != null) BottomActions(ready.composed, actions) },
+    ) { innerPadding ->
+        val contentModifier = Modifier.fillMaxSize().padding(innerPadding)
+        when (state) {
+            ComposeMealUiState.Loading -> Box(contentModifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            is ComposeMealUiState.Ready -> LazyColumn(contentModifier) {
+                item(key = "cuisines") { CuisineChips(state.cuisines, actions.onPickCuisine) }
+                val main = state.main
+                if (main == null) startItems(state, actions) else mealItems(state, main, actions)
+            }
+        }
+    }
+    ready?.seasoningPicker?.let {
+        SeasoningPickerSheet(
+            it,
+            onChoose = actions.onChooseSeasoning,
+            onSuitsOnlyChange = actions.onSuitsOnlyChange,
+            onDismiss = actions.onDismissSeasoningPicker,
+        )
+    }
+}
+
+/** "Tonight · Dinner", "Fri 11 Dec · Lunch". */
+@Composable
+private fun slotTitle(slot: SlotRef, today: LocalDate): String = stringResource(
+    R.string.plan_detail_title,
+    dayLabel(slot.date, today),
+    stringResource(if (slot.mealType == MealType.LUNCH) R.string.meal_type_lunch else R.string.meal_type_dinner),
+)
+
+@Composable
+private fun CuisineChips(cuisines: List<CuisineUi>, onPick: (Long?) -> Unit) {
+    val listState = rememberLazyListState()
+    // Item 0 is "Any cuisine"; a chosen cuisine (from the route, say) is scrolled into view.
+    val selectedIndex = cuisines.indexOfFirst { it.selected } + 1
+    LaunchedEffect(selectedIndex, cuisines.size) {
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val info = visible.firstOrNull { it.index == selectedIndex }
+        val fullyVisible = info != null && info.offset >= 0 && info.offset + info.size <= listState.layoutInfo.viewportEndOffset
+        if (!fullyVisible) listState.animateScrollToItem(selectedIndex)
+    }
+    Column {
+        SectionLabel(stringResource(R.string.compose_meal_cuisine))
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "any") {
+                FilterChip(
+                    selected = selectedIndex == 0,
+                    onClick = { onPick(null) },
+                    label = { Text(stringResource(R.string.compose_meal_any_cuisine)) },
+                )
+            }
+            items(cuisines, key = { it.id }) { cuisine ->
+                FilterChip(
+                    selected = cuisine.selected,
+                    // Tapping the chosen cuisine again goes back to any.
+                    onClick = { onPick(if (cuisine.selected) null else cuisine.id) },
+                    label = { Text(cuisine.name) },
+                )
+            }
+        }
+    }
+}
+
+// ---- Start: the mains ----
+
+private fun LazyListScope.startItems(state: ComposeMealUiState.Ready, actions: ComposeMealActions) {
+    val cuisine = state.cuisines.firstOrNull { it.selected }?.name
+    item(key = "search") {
+        OutlinedTextField(
+            value = state.mainQuery,
+            onValueChange = actions.onMainQueryChange,
+            placeholder = { Text(stringResource(R.string.compose_meal_search_mains)) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+    item(key = "mainsLabel") {
+        SectionLabel(cuisine?.let { stringResource(R.string.compose_meal_mains_of, it) } ?: stringResource(R.string.compose_meal_mains))
+    }
+    if (state.mains.isEmpty()) {
+        item(key = "noMains") {
+            val query = state.mainQuery.trim()
+            EmptyText(
+                when {
+                    query.isNotEmpty() -> stringResource(R.string.compose_meal_no_mains_match, query)
+                    cuisine != null -> stringResource(R.string.compose_meal_no_mains_of, cuisine)
+                    else -> stringResource(R.string.compose_meal_no_mains)
+                },
+            )
+        }
+    }
+    items(state.mains, key = { "main-${it.id}" }) { main ->
+        ListItem(
+            headlineContent = { Text(main.name) },
+            supportingContent = if (main.reasons.isEmpty()) null else ({ ReasonChips(main.reasons, Modifier.padding(top = 4.dp)) }),
+            trailingContent = { RecipeBucketBadge(main.bucket) },
+            modifier = Modifier.clickable(onClick = { actions.onPickMain(main.id) }),
+        )
+    }
+}
+
+// ---- The meal ----
+
+private fun LazyListScope.mealItems(state: ComposeMealUiState.Ready, main: ComposedDishUi, actions: ComposeMealActions) {
+    item(key = "main") {
+        SectionLabel(stringResource(R.string.compose_meal_main))
+        ListItem(
+            headlineContent = { Text(main.name, style = MaterialTheme.typography.titleMedium) },
+            supportingContent = state.cuisines.firstOrNull { it.selected }?.takeIf { state.mainOffCuisine }?.let { cuisine ->
+                { Text(stringResource(R.string.compose_meal_off_cuisine, cuisine.name), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    main.bucket?.let { RecipeBucketBadge(it) }
+                    TextButton(onClick = actions.onClearMain) { Text(stringResource(R.string.compose_meal_change_main)) }
+                }
+            },
+        )
+    }
+    state.seasoning?.let { seasoning ->
+        item(key = "seasoning") { SeasoningRow(seasoning, actions.onOpenSeasoningPicker) }
+    }
+    item(key = "portions") { Portions(state.portions, actions.onPortionsChange) }
+
+    if (state.chosenSides.isNotEmpty()) {
+        item(key = "chosenLabel") { SectionLabel(stringResource(R.string.compose_meal_in_meal)) }
+        // A chosen side kept across a cuisine change may not share it without being untagged: no label.
+        items(state.chosenSides, key = { "chosen-${it.id}" }) { SideRow(it, checked = true, goesWithAnything = false, onToggle = actions.onToggleSide) }
+    }
+    item(key = "suggestedLabel") { SectionLabel(stringResource(R.string.compose_meal_suggested_sides)) }
+    if (state.suggestedSides.isEmpty()) {
+        item(key = "noSides") { EmptyText(stringResource(R.string.compose_meal_no_sides)) }
+    }
+    // Suggested sides are of the cuisine or untagged, so one not sharing it goes with anything.
+    items(state.suggestedSides, key = { "side-${it.id}" }) {
+        SideRow(it, checked = false, goesWithAnything = !it.sharesCuisine, onToggle = actions.onToggleSide)
+    }
+
+    state.combined?.let { combined -> item(key = "combined") { CombinedCard(combined) } }
+}
+
+@Composable
+private fun SeasoningRow(seasoning: SeasoningUi, onOpen: () -> Unit) {
+    val label = stringResource(if (seasoning.kind == Seasoning.MARINATED) R.string.compose_meal_marinade else R.string.compose_meal_rub)
+    ListItem(
+        overlineContent = { Text(label) },
+        headlineContent = { Text(seasoning.selectedName ?: stringResource(R.string.recipe_seasoning_none_this_time)) },
+        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
+        modifier = Modifier.clickable(onClickLabel = label, role = Role.Button, onClick = onOpen),
+    )
+}
+
+@Composable
+private fun Portions(portions: Int, onChange: (Int) -> Unit) {
+    Column {
+        SectionLabel(stringResource(R.string.compose_meal_portions))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
+            IconButton(onClick = { onChange(portions - 1) }, enabled = portions > 1) {
+                Icon(painterResource(R.drawable.ic_remove), contentDescription = stringResource(R.string.plan_portions_decrease))
+            }
+            Text("$portions", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 16.dp))
+            IconButton(onClick = { onChange(portions + 1) }, enabled = portions < ComposeMealViewModel.MAX_PORTIONS) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.plan_portions_increase))
+            }
+        }
+        Text(
+            stringResource(R.string.compose_meal_portions_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+    }
+}
+
+@Composable
+private fun SideRow(side: SideOptionUi, checked: Boolean, goesWithAnything: Boolean, onToggle: (Long) -> Unit) {
+    ListItem(
+        headlineContent = { Text(side.name) },
+        supportingContent = if (!goesWithAnything) null else ({ Text(stringResource(R.string.compose_meal_goes_with_anything)) }),
+        leadingContent = { Checkbox(checked = checked, onCheckedChange = null) },
+        trailingContent = side.bucket?.let { { RecipeBucketBadge(it) } },
+        modifier = Modifier.clickable(role = Role.Checkbox, onClick = { onToggle(side.id) }),
+    )
+}
+
+@Composable
+private fun CombinedCard(combined: CombinedBucketUi) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.compose_meal_this_meal),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                RecipeBucketBadge(combined.bucket)
+            }
+            Text(
+                if (combined.missing.isEmpty()) {
+                    stringResource(R.string.compose_meal_nothing_missing)
+                } else {
+                    stringResource(R.string.compose_meal_missing, combined.missing.joinToString(", "))
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomActions(composed: ComposedMeal?, actions: ComposeMealActions) {
+    Surface(tonalElevation = 3.dp) {
+        Column {
+            HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { composed?.let(actions.onAddToPlan) },
+                    enabled = composed != null,
+                    modifier = Modifier.weight(1f),
+                ) { Text(stringResource(R.string.compose_meal_add_to_plan)) }
+                Button(
+                    onClick = { composed?.let(actions.onCookNow) },
+                    enabled = composed != null,
+                    modifier = Modifier.weight(1f),
+                ) { Text(stringResource(R.string.compose_meal_cook_now)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+    )
+}
+
+@Composable
+private fun EmptyText(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+    )
+}
+
+// ---- Previews ----
+
+private val previewToday = LocalDate.of(2026, 12, 12)
+private val previewSlot = SlotRef(previewToday, MealType.DINNER)
+private val previewCuisines = listOf(CuisineUi(1, "Italian", selected = true), CuisineUi(2, "Mexican", selected = false))
+
+private fun previewReady(main: ComposedDishUi?) = ComposeMealUiState.Ready(
+    slot = previewSlot,
+    today = previewToday,
+    cuisines = previewCuisines,
+    cuisineId = 1,
+    mainQuery = "",
+    mains = if (main != null) {
+        emptyList()
+    } else {
+        listOf(
+            MainOptionUi(1, "Spaghetti al pomodoro", Bucket.READY, listOf(ReasonUi.NotMadeIn(3), ReasonUi.Quick(25))),
+            MainOptionUi(2, "Lasagne", Bucket.ALMOST, emptyList()),
+        )
+    },
+    main = main,
+    mainOffCuisine = false,
+    chosenSides = if (main == null) emptyList() else listOf(SideOptionUi(10, "Garlic bread", Bucket.READY, sharesCuisine = true)),
+    suggestedSides = if (main == null) emptyList() else listOf(SideOptionUi(11, "Plain rice", Bucket.READY, sharesCuisine = false)),
+    seasoning = main?.let { SeasoningUi(Seasoning.MARINATED, 5, "Lemon herb marinade") },
+    seasoningPicker = null,
+    portions = 2,
+    combined = main?.let { CombinedBucketUi(Bucket.ALMOST, listOf("Basil", "Parmesan")) },
+    composed = main?.let { ComposedMeal(it.id, listOf(10), 5, 2) },
+)
+
+@PreviewLightDark
+@Composable
+private fun ComposeMealStartPreview() {
+    SousTheme { ComposeMealScreen(previewReady(main = null), ComposeMealActions()) }
+}
+
+@PreviewLightDark
+@Composable
+private fun ComposeMealMealPreview() {
+    SousTheme { ComposeMealScreen(previewReady(main = ComposedDishUi(3, "Grilled chicken", Bucket.ALMOST)), ComposeMealActions()) }
+}

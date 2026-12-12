@@ -45,6 +45,7 @@ import com.asmahood.sous.R
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.ui.catalog.CatalogScreen
+import com.asmahood.sous.ui.compose.ComposeMealScreen
 import com.asmahood.sous.ui.cook.CookModeScreen
 import com.asmahood.sous.ui.cook.CookUndoEffect
 import com.asmahood.sous.ui.cook.MarkCookedScreen
@@ -506,6 +507,15 @@ fun SousNavHost(
                     },
                 )
             }
+            // Compose a meal (#34); debug builds open it by deep link until it has an entry point.
+            composable<ComposeMeal>(deepLinks = debugDeepLinks<ComposeMeal>(COMPOSE_MEAL_DEEP_LINK)) {
+                ComposeMealScreen(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
+                    // Cook now and Add to plan are wired by #34's cook-now and add-to-plan tasks.
+                    onCookNow = {},
+                    onAddToPlan = {},
+                )
+            }
             addToPlanDestination(navController)
             putAwayDestination(navController)
             composable<PlanMyWeek> { entry ->
@@ -633,6 +643,12 @@ internal const val RECIPE_DETAIL_DEEP_LINK = "sous://recipe"
  * sous://recipes-using/<ingredientId>`.
  */
 internal const val RECIPES_USING_DEEP_LINK = "sous://recipes-using"
+
+/**
+ * Opens Compose a meal in debug builds: `adb shell am start -a android.intent.action.VIEW -d
+ * "sous://compose-meal"`, optionally with `?cuisineId=<id>`, `mainId=<id>`, and `date=<yyyy-mm-dd>&mealType=<LUNCH|DINNER>`.
+ */
+internal const val COMPOSE_MEAL_DEEP_LINK = "sous://compose-meal"
 
 /** Opens the digest screen in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://digest`. */
 internal const val DIGEST_DEEP_LINK = "sous://digest"

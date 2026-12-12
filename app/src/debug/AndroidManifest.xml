@@ -20,6 +20,7 @@
                 <data android:host="cook" />
                 <data android:host="recipe" />
                 <data android:host="digest" />
+                <data android:host="compose-meal" />
             </intent-filter>
         </activity>
 
