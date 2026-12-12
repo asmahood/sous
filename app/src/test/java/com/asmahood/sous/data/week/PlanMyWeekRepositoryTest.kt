@@ -6,9 +6,9 @@ import com.asmahood.sous.data.plan.OfflinePlanRepository
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
-import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.plan.ClashKind
@@ -18,9 +18,9 @@ import com.asmahood.sous.testing.SousTestRunner
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,9 +42,10 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class PlanMyWeekRepositoryTest {
 
-    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"), dispatcher)
     private val repository by lazy {
-        OfflinePlanMyWeekRepository(f.db, f.clock, f.settings, f.repository, Dispatchers.Default)
+        OfflinePlanMyWeekRepository(f.db, f.clock, f.settings, f.repository, f.dispatcher)
     }
     private val plan by lazy { OfflinePlanRepository(f.db, f.clock, f.settings, f.repository) }
 
@@ -58,7 +59,7 @@ class PlanMyWeekRepositoryTest {
     private val week get() = (0L until 7).map { wed.plusDays(it) }.toSet()
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         f.setSettings { it.copy(dinnerPortions = 2, lunchPortions = 1, maxLeftoverDays = 2) }
     }
@@ -80,7 +81,7 @@ class PlanMyWeekRepositoryTest {
     // ---- Preferences ----
 
     @Test
-    fun `the default setup is the next 7 days, cooking every day when never set`() = runBlocking {
+    fun `the default setup is the next 7 days, cooking every day when never set`() = runTest(dispatcher) {
         val setup = repository.defaultSetup()
 
         assertEquals(week, setup.dates)
@@ -88,14 +89,14 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `the default setup cooks on the weekdays remembered`() = runBlocking {
+    fun `the default setup cooks on the weekdays remembered`() = runTest(dispatcher) {
         f.setSettings { it.copy(rememberedCookNights = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)) }
 
         assertEquals(setOf(fri, mon), repository.defaultSetup().cookDinners)
     }
 
     @Test
-    fun `building remembers the cook weekdays of the planned days and keeps the others`() = runBlocking {
+    fun `building remembers the cook weekdays of the planned days and keeps the others`() = runTest(dispatcher) {
         f.setSettings { it.copy(rememberedCookNights = setOf(DayOfWeek.THURSDAY, DayOfWeek.SATURDAY)) }
 
         repository.build(WeekSetup(setOf(wed, thu, fri), setOf(wed)))
@@ -106,7 +107,7 @@ class PlanMyWeekRepositoryTest {
     // ---- Build ----
 
     @Test
-    fun `a draft proposes a session per cook dinner with its leftovers, gaps and summary`() = runBlocking {
+    fun `a draft proposes a session per cook dinner with its leftovers, gaps and summary`() = runTest(dispatcher) {
         val draft = buildWedFri()
 
         assertSame(draft, repository.draft.value)
@@ -127,7 +128,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `dinners already on the plan are kept and past cook dinners left out`() = runBlocking {
+    fun `dinners already on the plan are kept and past cook dinners left out`() = runTest(dispatcher) {
         f.meal(f.bigFeast, MealStatus.PLANNED, fri)
         f.awaitState { state -> state.snapshot.planSlots.isNotEmpty() }
         val yesterday = wed.minusDays(1)
@@ -143,7 +144,7 @@ class PlanMyWeekRepositoryTest {
     // ---- Swap ----
 
     @Test
-    fun `swapping takes an alternative's portions and leftovers`() = runBlocking {
+    fun `swapping takes an alternative's portions and leftovers`() = runTest(dispatcher) {
         val before = buildWedFri()
         val option = before.on(wed).alternatives.single()
 
@@ -159,7 +160,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `only a session's options can be swapped in`() = runBlocking {
+    fun `only a session's options can be swapped in`() = runTest(dispatcher) {
         buildWedFri()
 
         assertEquals(DraftEditResult.NotAnOption(f.chickenStew), repository.swap(wed, f.chickenStew))
@@ -167,7 +168,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `a swapped-in option leaves out slots another session has taken since`() = runBlocking {
+    fun `a swapped-in option leaves out slots another session has taken since`() = runTest(dispatcher) {
         f.setSettings { it.copy(maxLeftoverDays = 4) }
         buildWedFri()
         repository.unassignLeftovers(SlotRef(thu, LUNCH))
@@ -183,7 +184,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `variety clashes are checked again after a swap`() = runBlocking {
+    fun `variety clashes are checked again after a swap`() = runTest(dispatcher) {
         buildWedFri()
         repository.swap(wed, f.bigFeast)
 
@@ -200,7 +201,7 @@ class PlanMyWeekRepositoryTest {
     // ---- Lock, remove, regenerate ----
 
     @Test
-    fun `regenerate keeps locked sessions with their sides and re-plans the others away from their mains`() = runBlocking {
+    fun `regenerate keeps locked sessions with their sides and re-plans the others away from their mains`() = runTest(dispatcher) {
         val first = buildWedFri()
         repository.setLocked(wed, true)
         repository.addSide(wed, f.garlicBread)
@@ -221,7 +222,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `unlocking lets regenerate re-plan the session`() = runBlocking {
+    fun `unlocking lets regenerate re-plan the session`() = runTest(dispatcher) {
         buildWedFri()
         repository.setLocked(wed, true)
         repository.setLocked(wed, false)
@@ -233,7 +234,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `removing a session frees its dinner and leftovers and regenerate doesn't bring it back`() = runBlocking {
+    fun `removing a session frees its dinner and leftovers and regenerate doesn't bring it back`() = runTest(dispatcher) {
         buildWedFri()
 
         val draft = repository.remove(fri).draft()
@@ -249,7 +250,7 @@ class PlanMyWeekRepositoryTest {
     // ---- Sides ----
 
     @Test
-    fun `sides are suggested, added and taken off`() = runBlocking {
+    fun `sides are suggested, added and taken off`() = runTest(dispatcher) {
         buildWedFri()
         assertEquals(listOf("Garlic bread"), repository.sideSuggestions(wed).map { it.recipe.name })
 
@@ -269,7 +270,7 @@ class PlanMyWeekRepositoryTest {
     // ---- Leftovers ----
 
     @Test
-    fun `leftovers are moved like on the plan, all or nothing`() = runBlocking {
+    fun `leftovers are moved like on the plan, all or nothing`() = runTest(dispatcher) {
         buildWedFri()
 
         val unassigned = repository.unassignLeftovers(SlotRef(thu, DINNER)).draft()
@@ -284,7 +285,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `leftover slots are refused like on the plan`() = runBlocking {
+    fun `leftover slots are refused like on the plan`() = runTest(dispatcher) {
         buildWedFri()
         repository.unassignLeftovers(SlotRef(thu, DINNER))
         suspend fun assign(slot: SlotRef, portions: Int? = null) =
@@ -302,7 +303,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `a slot on the plan can't take leftovers`() = runBlocking {
+    fun `a slot on the plan can't take leftovers`() = runTest(dispatcher) {
         f.portionsOverride(mon, 1, LUNCH)
         f.awaitState { state -> state.snapshot.planSlots.isNotEmpty() }
         f.setSettings { it.copy(maxLeftoverDays = 6) }
@@ -318,7 +319,7 @@ class PlanMyWeekRepositoryTest {
     // ---- Accept ----
 
     @Test
-    fun `accepting writes every session with its dishes and leftovers in the plan`() = runBlocking {
+    fun `accepting writes every session with its dishes and leftovers in the plan`() = runTest(dispatcher) {
         buildWedFri()
         repository.addSide(wed, f.garlicBread)
 
@@ -352,7 +353,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `accepting pre-selects a rub for each rubbed main`() = runBlocking {
+    fun `accepting pre-selects a rub for each rubbed main`() = runTest(dispatcher) {
         val chicken = f.db.planDao().getRecipes(listOf(f.garlicChicken)).single()
         f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED))
         f.awaitState { it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.RUBBED }
@@ -371,7 +372,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `accepting reports the marinades already too late to marinate long enough`() = runBlocking {
+    fun `accepting reports the marinades already too late to marinate long enough`() = runTest(dispatcher) {
         for (main in listOf(f.garlicChicken, f.chickenStew)) {
             val recipe = f.db.planDao().getRecipes(listOf(main)).single()
             f.db.recipeDao().update(recipe.copy(seasoning = Seasoning.MARINATED))
@@ -394,7 +395,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `accepting keeps slots filled since and reports them`() = runBlocking {
+    fun `accepting keeps slots filled since and reports them`() = runTest(dispatcher) {
         buildWedFri()
         f.meal(f.bigFeast, MealStatus.PLANNED, fri)
         plan.skip(SlotRef(thu, LUNCH))
@@ -412,7 +413,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `accepting skips sessions now in the past or whose main was deleted`() = runBlocking {
+    fun `accepting skips sessions now in the past or whose main was deleted`() = runTest(dispatcher) {
         buildWedFri()
         f.db.openHelper.writableDatabase.execSQL("DELETE FROM recipe WHERE id = ${f.chickenStew}")
         f.clock.now = f.clock.now.plusSeconds(24 * 60 * 60)
@@ -428,7 +429,7 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `there is nothing to edit or accept without a draft`() = runBlocking {
+    fun `there is nothing to edit or accept without a draft`() = runTest(dispatcher) {
         assertEquals(DraftEditResult.NoDraft, repository.swap(wed, f.bigFeast))
         assertEquals(DraftLeftoversResult.NoDraft, repository.assignLeftovers(wed, listOf(LeftoverAssignment(SlotRef(thu, LUNCH)))))
         assertEquals(DraftEditResult.NoDraft, repository.regenerate())
