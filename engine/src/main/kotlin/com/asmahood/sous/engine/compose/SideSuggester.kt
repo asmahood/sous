@@ -3,15 +3,10 @@ package com.asmahood.sous.engine.compose
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
-import com.asmahood.sous.engine.model.Meal
-import com.asmahood.sous.engine.model.MealDish
-import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
-import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
-import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.plan.PlanSimulator
@@ -203,22 +198,6 @@ object SideSuggester {
                 planned.dishes.any { it.recipeId == main.id }
         }
         if (planned) return PlanSimulator.simulate(kitchen)
-        val mealId = (kitchen.meals.maxOfOrNull { it.id } ?: 0) + 1
-        val dishId = (kitchen.mealDishes.maxOfOrNull { it.id } ?: 0) + 1
-        val withMain = kitchen.copy(
-            meals = kitchen.meals +
-                Meal(id = mealId, status = MealStatus.PLANNED, portions = portions, createdAt = kitchen.now),
-            mealDishes = kitchen.mealDishes +
-                MealDish(
-                    id = dishId,
-                    mealId = mealId,
-                    recipeId = main.id,
-                    recipeName = main.name,
-                    role = DishRole.MAIN,
-                ),
-            planSlots = kitchen.planSlots +
-                PlanSlot(date = date, mealType = mealType, kind = SlotKind.COOK, mealId = mealId, portions = portions),
-        )
-        return PlanSimulator.simulate(withMain)
+        return PlanSimulator.simulate(kitchen.withHypotheticalMeal(listOf(main to DishRole.MAIN), date, mealType, portions).kitchen)
     }
 }
