@@ -8,6 +8,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 import java.net.URI
 import java.net.URISyntaxException
 import java.time.Duration
@@ -42,21 +44,26 @@ sealed interface ParsedPage {
     /** The page has a schema.org Recipe. */
     data class Found(val recipe: ImportedRecipe) : ParsedPage
 
-    /** No readable schema.org Recipe in the page's JSON-LD. */
+    /** No readable schema.org Recipe in the page's JSON-LD or microdata. */
     data object NoRecipe : ParsedPage
 }
 
 /**
- * Reads a schema.org `Recipe` from a page's JSON-LD (`<script type="application/ld+json">`).
+ * Reads a schema.org `Recipe` from a page's JSON-LD (`<script type="application/ld+json">`),
+ * or from its microdata (`itemscope itemtype="https://schema.org/Recipe"`) when the JSON-LD has
+ * no Recipe. JSON-LD wins when a page has both.
  *
  * Handles the shapes recipe sites publish: a Recipe at the top level, in an array or in a
  * `@graph`; `@type` as a string or an array; instructions as a string, a list of strings,
  * `HowToStep`s or `HowToSection`s; `recipeYield` as a number, a string or an array; ISO-8601
  * durations with a lenient fallback; and `image` as a string, an array or an `ImageObject`.
+ * Microdata is read the same way from `itemprop`s: times and other values from a `content`
+ * attribute (or a `<time>`'s `datetime`), images from `src` or `content`, and instructions as
+ * nested `HowToStep`/`HowToSection` items or as plain HTML. `itemref` isn't followed.
  *
  * Pure and offline: works only on the HTML it's given, with no network or file access. Never
- * throws: a malformed or oversized JSON-LD block is skipped, and a page without a readable
- * Recipe is [ParsedPage.NoRecipe].
+ * throws: a malformed or oversized JSON-LD block is skipped, the microdata walk is iterative
+ * and capped, and a page without a readable Recipe is [ParsedPage.NoRecipe].
  */
 object RecipePageParser {
 
@@ -69,6 +76,12 @@ object RecipePageParser {
     /** How deep the walk goes into nested JSON; real Recipe data sits a few levels down. */
     private const val MAX_DEPTH = 12
 
+    /** Most microdata Recipe items read from one page. */
+    private const val MAX_SCOPES = 50
+
+    /** Most elements walked inside one microdata item, so a huge page stays cheap. */
+    private const val MAX_SCOPE_ELEMENTS = 20_000
+
     /** Times above 30 days are treated as unreadable. */
     private const val MAX_MINUTES = 30L * 24 * 60
 
@@ -80,9 +93,9 @@ object RecipePageParser {
     }
 
     /**
-     * Parses [html] and returns the first schema.org Recipe in its JSON-LD (preferring one with
-     * ingredients or steps). Relative image URLs resolve against [pageUrl], which also becomes
-     * [ImportedRecipe.sourceUrl].
+     * Parses [html] and returns the first schema.org Recipe in its JSON-LD, else in its
+     * microdata (preferring, in each, one with ingredients or steps). Relative image URLs
+     * resolve against [pageUrl], which also becomes [ImportedRecipe.sourceUrl].
      */
     fun parse(html: String, pageUrl: String): ParsedPage {
         val doc = Jsoup.parse(html, pageUrl)
@@ -98,10 +111,13 @@ object RecipePageParser {
                 walk(root, found, ids, 0)
                 found.forEach { recipes += it to ids }
             }
-        val (recipe, ids) = recipes.firstOrNull { (r, _) -> r.hasContent() }
-            ?: recipes.firstOrNull()
-            ?: return ParsedPage.NoRecipe
-        return ParsedPage.Found(toImported(recipe, ids, doc.title(), pageUrl))
+        val jsonLd = recipes.firstOrNull { (r, _) -> r.hasContent() } ?: recipes.firstOrNull()
+        val recipe = if (jsonLd != null) {
+            toImported(jsonLd.first, jsonLd.second, doc.title(), pageUrl)
+        } else {
+            fromMicrodata(doc, pageUrl) ?: return ParsedPage.NoRecipe
+        }
+        return ParsedPage.Found(recipe)
     }
 
     private fun readBlock(raw: String): JsonElement? {
@@ -152,23 +168,157 @@ object RecipePageParser {
         ids: Map<String, JsonObject>,
         pageTitle: String,
         pageUrl: String,
+    ): ImportedRecipe = build(
+        names = r["name"]?.texts().orEmpty(),
+        yields = r["recipeYield"]?.texts().orEmpty(),
+        prepTime = r["prepTime"]?.texts()?.firstOrNull(),
+        cookTime = r["cookTime"]?.texts()?.firstOrNull(),
+        totalTime = r["totalTime"]?.texts()?.firstOrNull(),
+        ingredients = (r["recipeIngredient"] ?: r["ingredients"])?.texts().orEmpty(),
+        steps = mutableListOf<String>().also { steps(r["recipeInstructions"], it, 0) },
+        imageUrl = image(r["image"], ids, pageUrl, 0),
+        pageTitle = pageTitle,
+        pageUrl = pageUrl,
+    )
+
+    /** The recipe from raw values, read the same way whichever format they came from. */
+    private fun build(
+        names: List<String>,
+        yields: List<String>,
+        prepTime: String?,
+        cookTime: String?,
+        totalTime: String?,
+        ingredients: List<String>,
+        steps: List<String>,
+        imageUrl: String?,
+        pageTitle: String,
+        pageUrl: String,
     ): ImportedRecipe {
-        val prep = minutes(r["prepTime"]?.texts()?.firstOrNull())
-        val cook = minutes(r["cookTime"]?.texts()?.firstOrNull())
-        val total = minutes(r["totalTime"]?.texts()?.firstOrNull())
-            ?: if (prep != null && cook != null) prep + cook else null
+        val prep = minutes(prepTime)
+        val cook = minutes(cookTime)
+        val total = minutes(totalTime) ?: if (prep != null && cook != null) prep + cook else null
         return ImportedRecipe(
-            name = r["name"]?.texts()?.map(::clean)?.firstOrNull { it.isNotEmpty() } ?: clean(pageTitle),
-            servings = servings(r["recipeYield"]),
+            name = names.map(::clean).firstOrNull { it.isNotEmpty() } ?: clean(pageTitle),
+            servings = servingsIn(yields),
             prepMinutes = prep,
             cookMinutes = cook,
             totalMinutes = total,
-            ingredientLines = (r["recipeIngredient"] ?: r["ingredients"])?.texts().orEmpty()
-                .map(::clean).filter { it.isNotEmpty() },
-            steps = mutableListOf<String>().also { steps(r["recipeInstructions"], it, 0) },
-            imageUrl = image(r["image"], ids, pageUrl, 0),
+            ingredientLines = ingredients.map(::clean).filter { it.isNotEmpty() },
+            steps = steps,
+            imageUrl = imageUrl,
             sourceUrl = pageUrl,
         )
+    }
+
+    // --- Microdata ---
+
+    private val ingredientProps = listOf("recipeIngredient", "ingredients")
+
+    private fun fromMicrodata(doc: Document, pageUrl: String): ImportedRecipe? {
+        val items = doc.select("[itemscope][itemtype]")
+            .asSequence()
+            .filter { it.isRecipeItem() }
+            .take(MAX_SCOPES)
+            .map { it.properties() }
+            .toList()
+        val props = items.firstOrNull { p -> (ingredientProps + "recipeInstructions").any(p::containsKey) }
+            ?: items.firstOrNull()
+            ?: return null
+        fun values(name: String) = props[name].orEmpty().map { it.value() }
+        fun time(name: String) = props[name]?.firstOrNull()?.let { e ->
+            listOf("content", "datetime").map(e::attr).firstOrNull { it.isNotBlank() } ?: e.text()
+        }
+        return build(
+            names = values("name"),
+            yields = values("recipeYield"),
+            prepTime = time("prepTime"),
+            cookTime = time("cookTime"),
+            totalTime = time("totalTime"),
+            ingredients = ingredientProps.firstNotNullOfOrNull { props[it] }.orEmpty().map { it.value() },
+            steps = mutableListOf<String>().also { out ->
+                props["recipeInstructions"].orEmpty().forEach { microSteps(it, out, 0) }
+            },
+            imageUrl = props["image"].orEmpty().firstNotNullOfOrNull { microImage(it, pageUrl, 0) },
+            pageTitle = doc.title(),
+            pageUrl = pageUrl,
+        )
+    }
+
+    private fun Element.isRecipeItem(): Boolean = attr("itemtype").split(whitespace).any { type ->
+        type.trimEnd('/').lowercase().let { it == "schema.org/recipe" || it.endsWith("//schema.org/recipe") }
+    }
+
+    /**
+     * This item's properties by `itemprop` name, in document order. A nested item's own
+     * properties belong to it, so the walk doesn't go into a nested `itemscope`; a property
+     * inside another property of the same name (a `<li>` inside an `<ol>`, both
+     * `recipeInstructions`) is left out so it isn't read twice. Iterative and capped.
+     */
+    private fun Element.properties(): Map<String, List<Element>> {
+        val props = LinkedHashMap<String, MutableList<Element>>()
+        val stack = ArrayDeque<Pair<Element, Set<String>>>()
+        fun pushChildren(e: Element, outer: Set<String>) {
+            for (i in e.childrenSize() - 1 downTo 0) stack.addLast(e.child(i) to outer)
+        }
+        pushChildren(this, emptySet())
+        var visited = 0
+        while (visited < MAX_SCOPE_ELEMENTS) {
+            val (e, outer) = stack.removeLastOrNull() ?: break
+            visited++
+            val names = e.attr("itemprop").split(whitespace).filter { it.isNotEmpty() && it !in outer }
+            names.forEach { props.getOrPut(it) { mutableListOf() }.add(e) }
+            if (!e.hasAttr("itemscope")) pushChildren(e, if (names.isEmpty()) outer else outer + names)
+        }
+        return props
+    }
+
+    /** A text property's raw value: its `content` attribute, else its text. */
+    private fun Element.value(): String = if (hasAttr("content")) attr("content") else text()
+
+    private fun microSteps(e: Element, out: MutableList<String>, depth: Int) {
+        if (depth > MAX_DEPTH) return
+        if (e.hasAttr("itemscope")) {
+            val props = e.properties()
+            val items = props["itemListElement"] ?: props["step"]
+            if (items != null) {
+                // HowToSection: its steps, in order; the heading isn't a step.
+                items.forEach { microSteps(it, out, depth + 1) }
+            } else {
+                val text = listOf("text", "name", "description")
+                    .firstNotNullOfOrNull { key -> props[key]?.map { clean(it.value()) }?.firstOrNull { it.isNotEmpty() } }
+                    ?: clean(e.text()).takeIf { it.isNotEmpty() }
+                if (text != null) out += text
+            }
+        } else if (e.hasAttr("content")) {
+            out += splitSteps(e.attr("content"))
+        } else {
+            out += htmlSteps(e)
+        }
+    }
+
+    /**
+     * Steps in an HTML block: one per `<li>` (else `<p>`), else one per `<br>`-separated line.
+     * Source line breaks are only whitespace in HTML, so they don't split steps.
+     */
+    private fun htmlSteps(e: Element): List<String> {
+        val items = e.select("li").ifEmpty { e.select("p") }
+        val lines = if (items.isNotEmpty()) {
+            items.map { it.text() }
+        } else {
+            e.html().split(lineBreak).map { Jsoup.parseBodyFragment(it).text() }
+        }
+        return lines.map(::clean).filter { it.isNotEmpty() }
+    }
+
+    private fun microImage(e: Element, base: String, depth: Int): String? {
+        if (depth > MAX_DEPTH) return null
+        if (e.hasAttr("itemscope")) {
+            // An ImageObject item: its url (or contentUrl) property.
+            val props = e.properties()
+            return listOf("url", "contentUrl").flatMap { props[it].orEmpty() }
+                .firstNotNullOfOrNull { microImage(it, base, depth + 1) }
+        }
+        return listOf("src", "content", "href").map(e::attr).firstNotNullOfOrNull { resolve(base, it) }
     }
 
     // --- Text ---
@@ -198,7 +348,9 @@ object RecipePageParser {
 
     private val wholeNumber = Regex("\\d+")
 
-    internal fun servings(e: JsonElement?): Int? = e?.texts().orEmpty().firstNotNullOfOrNull { s ->
+    internal fun servings(e: JsonElement?): Int? = servingsIn(e?.texts().orEmpty())
+
+    private fun servingsIn(values: List<String>): Int? = values.firstNotNullOfOrNull { s ->
         wholeNumber.find(s)?.value?.toIntOrNull()?.takeIf { it > 0 }
     }
 

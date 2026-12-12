@@ -267,6 +267,217 @@ class RecipePageParserTest {
             "https://ok.example.com/h.jpg"
     }
 
+    // --- Microdata ---
+
+    /** A page whose body holds [body] and no JSON-LD. */
+    private fun microPage(body: String, title: String = "Page title") =
+        "<html><head><title>$title</title></head><body>$body</body></html>"
+
+    /** A page with one microdata Recipe item holding [props]. */
+    private fun microRecipe(props: String) =
+        microPage("""<div itemscope itemtype="https://schema.org/Recipe">$props</div>""")
+
+    @Test
+    fun `a microdata page reads every field`() {
+        val r = found(fixture("microdata.html"), "https://kitchen.example.com/maple-carrots")
+
+        r shouldBe ImportedRecipe(
+            name = "Maple Roasted Carrots",
+            servings = 4,
+            prepMinutes = 10,
+            cookMinutes = 25,
+            totalMinutes = 35,
+            ingredientLines = listOf(
+                "1 lb carrots, peeled & halved",
+                "2 tbsp maple syrup",
+                "1 tbsp olive oil",
+            ),
+            steps = listOf(
+                "Heat the oven to 425°F.",
+                "Toss the carrots with the syrup and oil.",
+                "Roast until tender and browned, about 25 minutes.",
+            ),
+            imageUrl = "https://kitchen.example.com/images/maple-carrots.jpg",
+            sourceUrl = "https://kitchen.example.com/maple-carrots",
+        )
+    }
+
+    @Test
+    fun `JSON-LD wins over microdata when a page has both`() {
+        val r = found(fixture("microdata-and-jsonld.html"))
+
+        r.name shouldBe "Garlic Bread (JSON-LD)"
+        r.servings shouldBe 6
+        r.cookMinutes shouldBe 12
+        r.ingredientLines shouldBe listOf("1 baguette", "4 tbsp butter", "3 cloves garlic")
+        r.steps shouldBe listOf("Mix the butter and garlic.", "Spread on the bread and bake.")
+    }
+
+    @Test
+    fun `a page with neither JSON-LD nor microdata Recipe is NoRecipe`() {
+        RecipePageParser.parse(fixture("no-recipe.html"), PAGE) shouldBe ParsedPage.NoRecipe
+        val article = microPage(
+            """<article itemscope itemtype="https://schema.org/Article">
+                 <h1 itemprop="name">Ten Kitchen Tools</h1>
+                 <div itemscope itemtype="https://schema.org/Recipes"><span itemprop="name">Nope</span></div>
+                 <div itemscope><span itemprop="name">No type</span></div>
+               </article>""",
+        )
+        RecipePageParser.parse(article, PAGE) shouldBe ParsedPage.NoRecipe
+    }
+
+    @Test
+    fun `a nested item's properties are not the recipe's`() {
+        val r = found(
+            microRecipe(
+                """<div itemprop="author" itemscope itemtype="https://schema.org/Person">
+                     <span itemprop="name">Sam</span>
+                     <img itemprop="image" src="/sam.jpg">
+                   </div>
+                   <div itemscope itemtype="https://schema.org/NutritionInformation">
+                     <span itemprop="recipeIngredient">not an ingredient</span>
+                   </div>
+                   <span itemprop="recipeIngredient">1 egg</span>""",
+            ),
+        )
+        r.name shouldBe "Page title"
+        r.imageUrl.shouldBeNull()
+        r.ingredientLines shouldBe listOf("1 egg")
+    }
+
+    @Test
+    fun `an empty microdata recipe is found with the page title as its name`() {
+        found(microPage("""<div itemscope itemtype="https://schema.org/Recipe"></div>""", title = "Soup")) shouldBe
+            ImportedRecipe(
+                name = "Soup",
+                servings = null,
+                prepMinutes = null,
+                cookMinutes = null,
+                totalMinutes = null,
+                ingredientLines = emptyList(),
+                steps = emptyList(),
+                imageUrl = null,
+                sourceUrl = PAGE,
+            )
+    }
+
+    @Test
+    fun `the first microdata recipe with ingredients or steps is preferred`() {
+        val html = microPage(
+            """<div itemscope itemtype="https://schema.org/Recipe"><span itemprop="name">Teaser</span></div>
+               <div itemscope itemtype="https://schema.org/Recipe">
+                 <span itemprop="name">Full</span><span itemprop="ingredients">1 cup rice</span>
+               </div>""",
+        )
+        val r = found(html)
+        r.name shouldBe "Full"
+        r.ingredientLines shouldBe listOf("1 cup rice") // legacy ingredients
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "https://schema.org/Recipe",
+            "http://schema.org/Recipe",
+            "https://schema.org/Recipe/",
+            "//schema.org/recipe",
+            "schema.org/Recipe",
+            "https://schema.org/Thing https://schema.org/Recipe",
+        ],
+    )
+    fun `microdata recipe types`(type: String) {
+        val html = microPage("""<div itemscope itemtype="$type"><span itemprop="name">Typed</span></div>""")
+        found(html).name shouldBe "Typed"
+    }
+
+    @Test
+    fun `a content attribute wins over text and times fall back to text`() {
+        val r = found(
+            microRecipe(
+                """<span itemprop="name" content="From content">From text</span>
+                   <span itemprop="recipeYield" content="8">Serves a crowd</span>
+                   <span itemprop="prepTime">15 mins</span>
+                   <time itemprop="cookTime" datetime="  ">1 hr</time>""",
+            ),
+        )
+        r.name shouldBe "From content"
+        r.servings shouldBe 8
+        r.prepMinutes shouldBe 15
+        r.cookMinutes shouldBe 60
+        r.totalMinutes shouldBe 75
+    }
+
+    @Test
+    fun `plain instruction blocks split per item, paragraph or line break`() {
+        found(
+            microRecipe(
+                """<ol itemprop="recipeInstructions">
+                     <li itemprop="recipeInstructions">Chop the onion.</li>
+                     <li>Fry it
+                       until golden.</li>
+                   </ol>""",
+            ),
+        ).steps shouldBe listOf("Chop the onion.", "Fry it until golden.")
+        found(microRecipe("""<div itemprop="recipeInstructions"><p>Boil.</p><p></p><p>Drain.</p></div>"""))
+            .steps shouldBe listOf("Boil.", "Drain.")
+        found(microRecipe("""<div itemprop="recipeInstructions">Whisk the eggs<br>Cook <b>gently</b><br/></div>"""))
+            .steps shouldBe listOf("Whisk the eggs", "Cook gently")
+        found(microRecipe("""<meta itemprop="recipeInstructions" content="Stir.&#10;Serve.">"""))
+            .steps shouldBe listOf("Stir.", "Serve.")
+    }
+
+    @Test
+    fun `HowToSections give their steps but not their headings`() {
+        val r = found(
+            microRecipe(
+                """<div itemprop="recipeInstructions" itemscope itemtype="https://schema.org/HowToSection">
+                     <h3 itemprop="name">For the sauce</h3>
+                     <div itemprop="itemListElement" itemscope itemtype="https://schema.org/HowToStep">
+                       <span itemprop="text">Melt the butter.</span>
+                     </div>
+                     <div itemprop="itemListElement" itemscope itemtype="https://schema.org/HowToStep">
+                       <span itemprop="name">Add the flour.</span>
+                     </div>
+                   </div>
+                   <div itemprop="recipeInstructions" itemscope itemtype="https://schema.org/HowToSection">
+                     <div itemprop="step" itemscope itemtype="https://schema.org/HowToStep">Serve warm.</div>
+                     <div itemprop="step" itemscope itemtype="https://schema.org/HowToStep"> </div>
+                   </div>""",
+            ),
+        )
+        r.steps shouldBe listOf("Melt the butter.", "Add the flour.", "Serve warm.")
+    }
+
+    @Test
+    fun `microdata image forms`() {
+        fun image(props: String) = found(microRecipe(props), "https://site.example.com/recipes/pie").imageUrl
+
+        image("""<meta itemprop="image" content="https://img.example.com/a.jpg">""") shouldBe
+            "https://img.example.com/a.jpg"
+        image("""<link itemprop="image" href="b.jpg">""") shouldBe "https://site.example.com/recipes/b.jpg"
+        image("""<img itemprop="image" src="data:image/png;base64,AAAA"><img itemprop="image" src="/c.jpg">""") shouldBe
+            "https://site.example.com/c.jpg"
+        image(
+            """<div itemprop="image" itemscope itemtype="https://schema.org/ImageObject">
+                 <meta itemprop="url" content="//cdn.example.com/d.jpg">
+               </div>""",
+        ) shouldBe "https://cdn.example.com/d.jpg"
+        image("""<div itemprop="image" itemscope itemtype="https://schema.org/ImageObject"></div>""").shouldBeNull()
+        image("""<span itemprop="image">not a url</span>""").shouldBeNull()
+    }
+
+    @Test
+    fun `a deeply nested microdata page reads without throwing`() {
+        val depth = 10_000
+        val html = microRecipe(
+            "<div>".repeat(depth) + """<span itemprop="recipeIngredient">1 pinch salt</span>""" + "</div>".repeat(depth) +
+                """<div itemprop="recipeInstructions">""" + "<span>".repeat(depth) + "Season." + "</span>".repeat(depth) +
+                "</div>",
+        )
+        RecipePageParser.parse(html, PAGE).shouldBeInstanceOf<ParsedPage.Found>()
+    }
+
     // --- Yield ---
 
     @ParameterizedTest(name = "{0}")
