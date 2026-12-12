@@ -20,13 +20,16 @@ import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.cook.CookStep
+import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.recipes.DetailLine
 import com.asmahood.sous.ui.recipes.LineStatusView
+import com.asmahood.sous.ui.recipes.NoteView
 import com.asmahood.sous.ui.recipes.SubstituteOptionView
 import com.asmahood.sous.ui.theme.SousTheme
+import java.time.LocalDate
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,7 +38,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Cook mode's checklist, step pages, Back/Next/Done and screen-on (#47 AC1, AC2, AC3, AC7). */
+/**
+ * Cook mode's checklist, step pages, Back/Next/Done, screen-on, dish tabs, seasoning labels and
+ * latest note (#47 AC1, AC2, AC3, AC5, AC6, AC7).
+ */
 @RunWith(SousTestRunner::class)
 class CookModeScreenTest {
 
@@ -62,20 +68,43 @@ class CookModeScreenTest {
         emptyList(),
     )
 
-    private fun tab(steps: List<CookStep> = listOf(CookStep.Text(1, "Brown the chicken.", emptyList()), CookStep.Text(1, "Roast for 40 minutes.", emptyList())), page: Int = 0) =
-        CookModeTab(
-            recipeId = 1,
-            name = "Garlic chicken",
-            role = DishRole.MAIN,
-            lines = listOf(chicken, shallot),
-            steps = steps,
-            seasonings = emptyMap(),
-            latestNote = null,
-            page = page,
-        )
+    private fun tab(
+        steps: List<CookStep> = listOf(CookStep.Text(1, "Brown the chicken.", emptyList()), CookStep.Text(1, "Roast for 40 minutes.", emptyList())),
+        page: Int = 0,
+        seasonings: Map<Long, CookSeasoning> = emptyMap(),
+        latestNote: NoteView? = null,
+    ) = CookModeTab(
+        recipeId = 1,
+        name = "Garlic chicken",
+        role = DishRole.MAIN,
+        lines = listOf(chicken, shallot),
+        steps = steps,
+        seasonings = seasonings,
+        latestNote = latestNote,
+        page = page,
+    )
+
+    private val rice = CookModeTab(
+        recipeId = 5,
+        name = "Rice",
+        role = DishRole.SIDE,
+        lines = listOf(DetailLine(9, "150 g rice", "Rice", LineStatusView.InStock, false, false, emptyList())),
+        steps = listOf(CookStep.Text(5, "Rinse the rice.", emptyList()), CookStep.Text(5, "Steam it.", emptyList())),
+        seasonings = emptyMap(),
+        latestNote = null,
+        page = 2,
+    )
+
+    private val rub = CookSeasoning("Cajun rub", marinade = false)
+    private val marinade = CookSeasoning("Lemon marinade", marinade = true)
+    private val wontFit = TonightCaveat.MarinadeWontFit(marinateMinHours = 4.0, hoursUntilDinner = 1.5)
+    private val note = NoteView(3, "Less salt next time.", addedOn = LocalDate.of(2026, 12, 2), cookedOn = LocalDate.of(2026, 12, 1))
 
     private fun loaded(tab: CookModeTab = tab(), ticked: Set<Long> = emptySet()) =
         CookModeUiState.Loaded(title = "Garlic chicken", portions = 2, tabs = listOf(tab), tab = 0, ticked = ticked)
+
+    private fun meal(selected: Int = 0) =
+        CookModeUiState.Loaded(title = "Garlic chicken & Rice", portions = 2, tabs = listOf(tab(), rice), tab = selected, ticked = emptySet())
 
     private var state by mutableStateOf<CookModeUiState>(CookModeUiState.Loading)
 
@@ -84,6 +113,10 @@ class CookModeScreenTest {
         onTickedChange = { id, ticked ->
             calls += "tick $id $ticked"
             (state as? CookModeUiState.Loaded)?.let { state = it.copy(ticked = if (ticked) it.ticked + id else it.ticked - id) }
+        },
+        onTabChange = { index ->
+            calls += "tab $index"
+            (state as? CookModeUiState.Loaded)?.let { state = it.copy(tab = index) }
         },
         onPageChange = { calls += "page $it" },
         onDone = { calls += "done" },
@@ -165,11 +198,111 @@ class CookModeScreenTest {
 
     @Test
     fun `steps without text are worded`() {
-        show(loaded(tab(steps = listOf(CookStep.UseMadeAhead(3), CookStep.NoSteps(1)), page = 1)))
+        show(loaded(tab(steps = listOf(CookStep.UseMadeAhead(3), CookStep.NoSteps(1)), page = 1, seasonings = mapOf(3L to marinade))))
 
-        composeRule.onNodeWithText(string(R.string.cook_mode_use_made_ahead)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_use_made_ahead, "Lemon marinade")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_marinade, "Lemon marinade")).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.cook_mode_next)).performClick()
         composeRule.onNodeWithText(string(R.string.cook_mode_no_steps)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a rub cooked on its own uses its own name for its made-ahead batch`() {
+        show(loaded(tab(steps = listOf(CookStep.UseMadeAhead(1)), page = 1)))
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_use_made_ahead, "Garlic chicken")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_rub, "Garlic chicken")).assertDoesNotExist()
+    }
+
+    // ---- Dish tabs ----
+
+    @Test
+    fun `a single dish has no tabs`() {
+        show()
+
+        composeRule.onNodeWithText("Garlic chicken").assertIsDisplayed()
+        composeRule.onNodeWithText("Rice").assertDoesNotExist()
+    }
+
+    @Test
+    fun `picking a dish's tab shows its own checklist and page, and back again`() {
+        show(meal())
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ingredients)).assertIsDisplayed()
+        composeRule.onNodeWithText("Rice").performClick()
+        composeRule.onNodeWithText("Steam it.").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_step_of, 2, 2)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_back)).performClick()
+        composeRule.onNodeWithText("Rinse the rice.").assertIsDisplayed()
+        composeRule.onNodeWithText("Garlic chicken").performClick()
+        composeRule.onNodeWithText("800 g chicken thighs").assertIsDisplayed()
+
+        assertEquals(listOf("tab 1", "tab 0"), calls.filter { it.startsWith("tab") })
+    }
+
+    @Test
+    fun `a tab picked from the state opens on that dish's page`() {
+        show(meal(selected = 1))
+
+        composeRule.onNodeWithText("Steam it.").assertIsDisplayed()
+        composeRule.onNodeWithText("800 g chicken thighs").assertDoesNotExist()
+    }
+
+    // ---- Seasoning first ----
+
+    @Test
+    fun `a rub's steps are labelled with the rub, the main's are not`() {
+        val steps = listOf(CookStep.Text(2, "Mix the spices.", emptyList()), CookStep.Text(1, "Roast for 40 minutes.", emptyList()))
+        show(loaded(tab(steps = steps, page = 1, seasonings = mapOf(2L to rub))))
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_rub, "Cajun rub")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_next)).performClick()
+        composeRule.onNodeWithText("Roast for 40 minutes.").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_rub, "Cajun rub")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a marinade that won't fit warns on its first step only`() {
+        val steps = listOf(
+            CookStep.Text(4, "Whisk the lemon and oil.", emptyList(), wontFit),
+            CookStep.Text(4, "Marinate the chicken.", emptyList()),
+        )
+        show(loaded(tab(steps = steps, page = 1, seasonings = mapOf(4L to marinade))))
+        val warning = string(R.string.recipe_detail_marinade, "4", "1.5")
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_marinade, "Lemon marinade")).assertIsDisplayed()
+        composeRule.onNodeWithText(warning).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_next)).performClick()
+        composeRule.onNodeWithText("Marinate the chicken.").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_marinade, "Lemon marinade")).assertIsDisplayed()
+        composeRule.onNodeWithText(warning).assertDoesNotExist()
+    }
+
+    // ---- Latest note ----
+
+    @Test
+    fun `the latest note is on the checklist and the first step, dated as on the recipe`() {
+        show(loaded(tab(latestNote = note)))
+        val dated = string(R.string.recipe_detail_note_from_cook, "Tue 1 Dec 2026")
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_latest_note)).assertIsDisplayed()
+        composeRule.onNodeWithText("Less salt next time.").assertIsDisplayed()
+        composeRule.onNodeWithText(dated).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_start_steps)).performClick()
+        composeRule.onNodeWithText("Brown the chicken.").assertIsDisplayed()
+        composeRule.onNodeWithText("Less salt next time.").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_next)).performClick()
+        composeRule.onNodeWithText("Roast for 40 minutes.").assertIsDisplayed()
+        composeRule.onNodeWithText("Less salt next time.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `without a note no note is shown`() {
+        show()
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_latest_note)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.cook_mode_start_steps)).performClick()
+        composeRule.onNodeWithText(string(R.string.cook_mode_latest_note)).assertDoesNotExist()
     }
 
     @Test

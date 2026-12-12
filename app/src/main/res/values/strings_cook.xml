@@ -11,7 +11,11 @@
     <string name="cook_mode_no_ingredients">This recipe lists no ingredients</string>
     <string name="cook_mode_step_of">Step %1$d of %2$d</string>
     <string name="cook_mode_no_steps">This recipe has no steps</string>
-    <string name="cook_mode_use_made_ahead">Use your made-ahead batch</string>
+    <string name="cook_mode_use_made_ahead">Use your made-ahead %1$s</string>
+    <!-- Over a rub or marinade's step, which come first on the main's tab. -->
+    <string name="cook_mode_rub">Rub: %1$s</string>
+    <string name="cook_mode_marinade">Marinade: %1$s</string>
+    <string name="cook_mode_latest_note">Latest note</string>
     <string name="cook_mode_back">Back</string>
     <string name="cook_mode_next">Next</string>
     <string name="cook_mode_start_steps">Start steps</string>

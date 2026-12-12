@@ -20,6 +20,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -31,7 +32,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -64,20 +67,28 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.cook.CookStep
+import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.ui.navigation.MarkCooked
 import com.asmahood.sous.ui.recipes.DetailLine
+import com.asmahood.sous.ui.recipes.CaveatView
 import com.asmahood.sous.ui.recipes.LineStatusView
+import com.asmahood.sous.ui.recipes.NoteView
 import com.asmahood.sous.ui.recipes.SubstituteOptionView
+import com.asmahood.sous.ui.recipes.caveatText
+import com.asmahood.sous.ui.recipes.noteDateText
+import com.asmahood.sous.ui.recipes.rememberNoteDateFormat
 import com.asmahood.sous.ui.theme.SousTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 /**
- * Cook mode (#47 AC1, AC2, AC3, AC7), full screen with the system bars hidden and the screen kept
- * on: the ingredient checklist, then the steps one page each. Done on the last step opens the Mark
- * cooked review ([onDone], given the route to open); [onClose] leaves, and runs by itself when the
- * recipe or meal is gone.
+ * Cook mode (#47 AC1, AC2, AC3, AC5, AC6, AC7), full screen with the system bars hidden and the
+ * screen kept on: a tab per dish of a composed meal, each with its ingredient checklist, then its
+ * steps one page each (a rub or marinade's first, labelled), and the dish's latest cook note. Done
+ * on the last step opens the Mark cooked review ([onDone], given the route to open); [onClose]
+ * leaves, and runs by itself when the recipe or meal is gone.
  */
 @Composable
 fun CookModeScreen(
@@ -99,6 +110,7 @@ fun CookModeScreen(
         actions = CookModeActions(
             onClose = onClose,
             onTickedChange = viewModel::onTickedChange,
+            onTabChange = viewModel::onTabChange,
             onPageChange = viewModel::onPageChange,
             onDone = { onDone(viewModel.markCookedRoute()) },
         ),
@@ -110,6 +122,8 @@ internal data class CookModeActions(
     val onClose: () -> Unit = {},
     /** Line [Long] is ticked off the checklist (true) or back on (false). */
     val onTickedChange: (Long, Boolean) -> Unit = { _, _ -> },
+    /** Dish tab [Int] was picked. */
+    val onTabChange: (Int) -> Unit = {},
     /** The tab in view settled on page [Int]: 0 is the checklist, n is step n. */
     val onPageChange: (Int) -> Unit = {},
     /** Done on the last step: open the Mark cooked review. */
@@ -161,9 +175,28 @@ internal fun CookModeScreen(
             return@Scaffold
         }
         val tab = loaded.tabs[loaded.tab]
-        // A tab of its own pager: each dish keeps its page (#301 adds the switcher).
-        key(tab.recipeId) {
-            CookTabPager(tab, loaded.ticked, actions, Modifier.padding(innerPadding))
+        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            if (loaded.tabs.size > 1) {
+                DishTabs(loaded.tabs, loaded.tab, actions.onTabChange)
+            }
+            // A pager of its own per tab: each dish keeps its page.
+            key(tab.recipeId) {
+                CookTabPager(tab, loaded.ticked, actions, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** The dishes of a composed meal, the main first, to switch between (#47 AC5). */
+@Composable
+private fun DishTabs(tabs: List<CookModeTab>, selected: Int, onTabChange: (Int) -> Unit) {
+    SecondaryScrollableTabRow(selectedTabIndex = selected, edgePadding = 16.dp) {
+        tabs.forEachIndexed { index, tab ->
+            Tab(
+                selected = index == selected,
+                onClick = { onTabChange(index) },
+                text = { Text(tab.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
         }
     }
 }
@@ -178,9 +211,10 @@ private fun CookTabPager(tab: CookModeTab, ticked: Set<Long>, actions: CookModeA
     Column(modifier.fillMaxSize()) {
         HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
             if (page == 0) {
-                Checklist(tab.lines, ticked, actions.onTickedChange)
+                Checklist(tab.lines, tab.latestNote, ticked, actions.onTickedChange)
             } else {
-                StepPage(number = page, count = tab.steps.size, step = tab.steps[page - 1])
+                // The note tops the dish's steps as well as its checklist.
+                StepPage(number = page, tab = tab, note = tab.latestNote.takeIf { page == 1 })
             }
         }
         PagerButtons(pagerState, actions.onDone)
@@ -188,7 +222,7 @@ private fun CookTabPager(tab: CookModeTab, ticked: Set<Long>, actions: CookModeA
 }
 
 @Composable
-private fun Checklist(lines: List<DetailLine>, ticked: Set<Long>, onTickedChange: (Long, Boolean) -> Unit) {
+private fun Checklist(lines: List<DetailLine>, note: NoteView?, ticked: Set<Long>, onTickedChange: (Long, Boolean) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
         item(key = "heading") {
             Column(Modifier.padding(bottom = 8.dp)) {
@@ -203,6 +237,9 @@ private fun Checklist(lines: List<DetailLine>, ticked: Set<Long>, onTickedChange
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+        if (note != null) {
+            item(key = "note") { LatestNoteCard(note, Modifier.padding(vertical = 8.dp)) }
         }
         if (lines.isEmpty()) {
             item(key = "empty") {
@@ -250,24 +287,90 @@ private fun substituteText(option: SubstituteOptionView): String {
     return option.amounts?.let { "$use · $it" } ?: use
 }
 
+/**
+ * Step [number] of [tab]: "Rub: Cajun rub" or "Marinade: Lemon marinade" over a rub or marinade's
+ * step, the warning when the marinade won't fit before dinner on its first, and [note] on top.
+ */
 @Composable
-private fun StepPage(number: Int, count: Int, step: CookStep) {
+private fun StepPage(number: Int, tab: CookModeTab, note: NoteView?) {
+    val step = tab.steps[number - 1]
+    val seasoning = tab.seasonings[step.recipeId]?.takeIf { step.recipeId != tab.recipeId }
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
-        Text(
-            stringResource(R.string.cook_mode_step_of, number, count),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.semantics { heading() },
-        )
+        note?.let { LatestNoteCard(it) }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            seasoning?.let {
+                Text(
+                    stringResource(if (it.marinade) R.string.cook_mode_marinade else R.string.cook_mode_rub, it.name),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+            Text(
+                stringResource(R.string.cook_mode_step_of, number, tab.steps.size),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+        step.marinadeWontFit?.let { MarinadeWarning(it) }
         val text = when (step) {
             is CookStep.Text -> step.text
-            is CookStep.UseMadeAhead -> stringResource(R.string.cook_mode_use_made_ahead)
+            // A rub or marinade cooked on its own is the tab's dish.
+            is CookStep.UseMadeAhead -> stringResource(R.string.cook_mode_use_made_ahead, seasoning?.name ?: tab.name)
             is CookStep.NoSteps -> stringResource(R.string.cook_mode_no_steps)
         }
         Text(text, style = MaterialTheme.typography.headlineSmall)
+    }
+}
+
+/** The marinade's minimum time won't fit before dinner, worded as the recipe view words it. */
+@Composable
+private fun MarinadeWarning(caveat: TonightCaveat.MarinadeWontFit) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(12.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_error), contentDescription = null)
+            Text(
+                caveatText(CaveatView.MarinadeWontFit(caveat.marinateMinHours, caveat.hoursUntilDinner)),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+}
+
+/** The dish's newest cook note (#47 AC6), worded and dated as the recipe view's notes. */
+@Composable
+private fun LatestNoteCard(note: NoteView, modifier: Modifier = Modifier) {
+    val format = rememberNoteDateFormat()
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(R.string.cook_mode_latest_note),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(note.text, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                noteDateText(note, format),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -341,7 +444,7 @@ private fun CookModeScreenPreview() {
     SousTheme {
         CookModeScreen(
             state = CookModeUiState.Loaded(
-                title = "Garlic chicken",
+                title = "Garlic chicken & Rice",
                 portions = 2,
                 tabs = listOf(
                     CookModeTab(
@@ -349,10 +452,23 @@ private fun CookModeScreenPreview() {
                         name = "Garlic chicken",
                         role = DishRole.MAIN,
                         lines = emptyList(),
-                        steps = listOf(CookStep.Text(1, "Roast for 40 minutes.", emptyList())),
+                        steps = listOf(
+                            CookStep.Text(2, "Whisk the lemon and oil.", emptyList(), TonightCaveat.MarinadeWontFit(4.0, 1.5)),
+                            CookStep.Text(1, "Roast for 40 minutes.", emptyList()),
+                        ),
+                        seasonings = mapOf(2L to CookSeasoning("Lemon marinade", marinade = true)),
+                        latestNote = NoteView(1, "Less salt next time.", LocalDate.of(2026, 12, 1), cookedOn = LocalDate.of(2026, 11, 30)),
+                        page = 1,
+                    ),
+                    CookModeTab(
+                        recipeId = 3,
+                        name = "Rice",
+                        role = DishRole.SIDE,
+                        lines = emptyList(),
+                        steps = listOf(CookStep.Text(3, "Simmer 20 minutes.", emptyList())),
                         seasonings = emptyMap(),
                         latestNote = null,
-                        page = 1,
+                        page = 0,
                     ),
                 ),
                 tab = 0,

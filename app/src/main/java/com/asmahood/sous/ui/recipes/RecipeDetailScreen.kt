@@ -604,14 +604,14 @@ private fun RecipeNoteDialogs(
 }
 
 @Composable
-private fun rememberNoteDateFormat(): DateTimeFormatter {
+internal fun rememberNoteDateFormat(): DateTimeFormatter {
     val locale = LocalConfiguration.current.locales[0]
     return remember(locale) { DateTimeFormatter.ofPattern("EEE d MMM yyyy", locale) }
 }
 
 /** "From the Tue 8 Dec 2026 cook", or "Added Wed 9 Dec 2026"; " · edited" once edited. */
 @Composable
-private fun noteDateText(note: NoteView, format: DateTimeFormatter): String {
+internal fun noteDateText(note: NoteView, format: DateTimeFormatter): String {
     val date = note.cookedOn?.let { stringResource(R.string.recipe_detail_note_from_cook, it.format(format)) }
         ?: stringResource(R.string.recipe_detail_note_added, note.addedOn.format(format))
     return if (note.edited) stringResource(R.string.recipe_detail_note_edited, date) else date
@@ -995,7 +995,7 @@ internal fun bucketText(bucket: Bucket, missing: Int): String = when (bucket) {
 }
 
 @Composable
-private fun caveatText(caveat: CaveatView): String = when (caveat) {
+internal fun caveatText(caveat: CaveatView): String = when (caveat) {
     is CaveatView.Thaw -> stringResource(R.string.recipe_detail_thaw, caveat.names.joinToString(", "))
     is CaveatView.MarinadeWontFit -> {
         val minutesLeft = (caveat.hoursLeft * MINUTES_PER_HOUR).roundToInt()

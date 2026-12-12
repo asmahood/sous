@@ -17,6 +17,7 @@ import com.asmahood.sous.ui.cook.CookFixtures.BY_LEEK
 import com.asmahood.sous.ui.cook.CookFixtures.BY_ONION
 import com.asmahood.sous.ui.cook.CookFixtures.CHICKEN_LINE
 import com.asmahood.sous.ui.cook.CookFixtures.EVENING
+import com.asmahood.sous.ui.cook.CookFixtures.MARINADE
 import com.asmahood.sous.ui.cook.CookFixtures.RUB
 import com.asmahood.sous.ui.cook.CookFixtures.SHALLOT_LINE
 import com.asmahood.sous.ui.cook.CookFixtures.SOUP
@@ -251,8 +252,19 @@ class CookModeViewModelTest {
         val tab = loaded.tabs.single()
         assertEquals(listOf("Mix the spices.", "Rub them in.", "Brown the chicken.", "Simmer 20 minutes."), tab.texts())
         assertEquals(listOf(RUB, RUB, STEW, STEW), tab.steps.map { it.recipeId })
-        assertEquals(mapOf(RUB to "Cajun rub"), tab.seasonings)
+        assertEquals(mapOf(RUB to CookSeasoning("Cajun rub", marinade = false)), tab.seasonings)
         assertTrue(105L in tab.lines.map { it.lineId })
+    }
+
+    @Test
+    fun `a marinade's steps come first, flagged as a marinade`() = runTest(mainDispatcherRule.dispatcher) {
+        recipes.extras.value += MARINADE to extras("Whisk the lemon and oil.")
+        val state = CookFixtures.state(recipes = CookFixtures.recipesWithMarinade())
+
+        val tab = viewModel(route = CookMode(recipeId = STEW, seasoningId = MARINADE), state = state).loaded.tabs.single()
+
+        assertEquals(listOf(MARINADE, STEW, STEW), tab.steps.map { it.recipeId })
+        assertEquals(mapOf(MARINADE to CookSeasoning("Lemon marinade", marinade = true)), tab.seasonings)
     }
 
     @Test
