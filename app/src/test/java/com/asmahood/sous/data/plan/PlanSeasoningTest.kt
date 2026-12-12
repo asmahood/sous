@@ -148,6 +148,18 @@ class PlanSeasoningTest {
     }
 
     @Test
+    fun `a composed meal planned with None this time keeps its sides and has no seasoning dish`() = runTest(dispatcher) {
+        season(f.garlicChicken)
+        val added = repository.addMeal(dinner, f.garlicChicken, listOf(f.garlicBread), portions = 2) as AddMealResult.Added
+        assertEquals(f.cajunRub, added.seasoningId)
+
+        assertEquals(SetSeasoningResult.Set(), repository.setSeasoning(added.mealId, null))
+
+        assertEquals(listOf(DishRole.MAIN, DishRole.SIDE), dao.getDishes(added.mealId).map { it.role })
+        assertEquals(SlotKind.COOK, dao.getSlot(dinner.date, dinner.mealType)?.kind)
+    }
+
+    @Test
     fun `a marinade chosen too late reports its start and minimum hours`() = runTest(dispatcher) {
         season(f.garlicChicken, Seasoning.MARINATED)
         val quick = marinade("Express marinade", 2.0) // ranks before Overnight by name

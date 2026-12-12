@@ -12,6 +12,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.compose.ComposedMeal
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.ui.plan.AddToPlanScreen
 import com.asmahood.sous.ui.plan.MealAdded
@@ -56,6 +57,14 @@ fun NavBackStackEntry.MealAddedResultEffect(onResult: (MealAdded) -> Unit) {
  */
 internal fun NavController.openAddToPlan(recipeId: Long) {
     navigate(AddToPlan(recipeId))
+}
+
+/**
+ * Opens Add to plan for composed meal [meal] (#34 AC6) over Compose: its main, sides, portions and
+ * rub or marinade ("None this time" included) go on to Add meal.
+ */
+internal fun NavController.openAddToPlan(meal: ComposedMeal) {
+    navigate(AddToPlan(meal.mainId, meal.sideIds, meal.portions, meal.seasoningId, seasoningChosen = true))
 }
 
 /** The Add to plan route (#36 AC1): picks a slot, then Add meal pre-filled replaces it. */

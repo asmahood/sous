@@ -173,13 +173,18 @@ data class RecipeDetail(
 
 /**
  * Adds a meal to the empty slot [mealType] on [date] (#36 AC1-AC3), pre-filled with main
- * [recipeId], sides [sideRecipeIds] and [portions] when they are set (Add to plan from a recipe, or
- * a suggestion). Build it from a slot with [AddMeal.Companion.invoke]; read it back with [slot].
+ * [recipeId], sides [sideRecipeIds] and [portions] when they are set (Add to plan from a recipe, a
+ * suggestion or a composed meal). Build it from a slot with [AddMeal.Companion.invoke]; read it
+ * back with [slot].
  *
  * @param date ISO-8601 local date (`2026-11-30`).
  * @param mealType a [MealType] name.
  * @param portions portions to cook; the default (the main's yield, or the slot's portions if
  *   larger) when null.
+ * @param seasoningId the rub or marinade chosen for the main (a composed meal's, #34); null for
+ *   "None this time". Only read when [seasoningChosen].
+ * @param seasoningChosen true when the meal gets [seasoningId] in place of the one Add meal
+ *   pre-selects; false keeps the pre-selected one.
  */
 @Serializable
 data class AddMeal(
@@ -188,6 +193,8 @@ data class AddMeal(
     val recipeId: Long? = null,
     val sideRecipeIds: List<Long> = emptyList(),
     val portions: Int? = null,
+    val seasoningId: Long? = null,
+    val seasoningChosen: Boolean = false,
 ) {
     val slot: SlotRef get() = SlotRef(LocalDate.parse(date), MealType.valueOf(mealType))
 
@@ -197,7 +204,9 @@ data class AddMeal(
             recipeId: Long? = null,
             sideRecipeIds: List<Long> = emptyList(),
             portions: Int? = null,
-        ) = AddMeal(slot.date.toString(), slot.mealType.name, recipeId, sideRecipeIds, portions)
+            seasoningId: Long? = null,
+            seasoningChosen: Boolean = false,
+        ) = AddMeal(slot.date.toString(), slot.mealType.name, recipeId, sideRecipeIds, portions, seasoningId, seasoningChosen)
     }
 }
 
@@ -234,8 +243,19 @@ data class ComposeMeal(
 /**
  * Picks the day and slot to plan recipe [recipeId] in (#36 AC1), then opens [AddMeal] for it,
  * pre-filled, in its place. Open it with [openAddToPlan].
+ *
+ * For a composed meal (#34), [recipeId] is its main and the rest goes on to [AddMeal] as they are:
+ * [sideRecipeIds], [portions] (null: the default), and its rub or marinade [seasoningId] when
+ * [seasoningChosen] (null: "None this time").
  */
-@Serializable data class AddToPlan(val recipeId: Long)
+@Serializable
+data class AddToPlan(
+    val recipeId: Long,
+    val sideRecipeIds: List<Long> = emptyList(),
+    val portions: Int? = null,
+    val seasoningId: Long? = null,
+    val seasoningChosen: Boolean = false,
+)
 
 /** First-launch setup; the start destination until setup completes. */
 @Serializable data object Setup

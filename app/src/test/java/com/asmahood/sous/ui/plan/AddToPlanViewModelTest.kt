@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,8 +39,11 @@ class AddToPlanViewModelTest {
     )
 
     private var recipeId = 100L
+
+    /** The route, when it's more than [recipeId] (a composed meal's). */
+    private var route: AddToPlan? = null
     private val subject by lazy {
-        AddToPlanViewModel(AddToPlan(recipeId), fakePlan, kitchen, DayTicker { days }, mainDispatcherRule.dispatcher)
+        AddToPlanViewModel(route ?: AddToPlan(recipeId), fakePlan, kitchen, DayTicker { days }, mainDispatcherRule.dispatcher)
     }
 
     /** The ViewModel, once the work queued so far has run, so a read sees the last change. */
@@ -138,6 +142,27 @@ class AddToPlanViewModelTest {
     fun `an open slot opens Add meal with a side as a side, with no main`() {
         runWithState(recipeId = 200) {
             assertEquals(AddMeal(ref(0, DINNER), sideRecipeIds = listOf(200)), viewModel.addMealFor(ref(0, DINNER)))
+        }
+    }
+
+    @Test
+    fun `a composed meal opens Add meal with its sides, portions and rub or marinade`() {
+        route = AddToPlan(100, sideRecipeIds = listOf(200), portions = 6, seasoningId = 300, seasoningChosen = true)
+        runWithState {
+            assertEquals(
+                AddMeal(ref(2, LUNCH), recipeId = 100, sideRecipeIds = listOf(200), portions = 6, seasoningId = 300, seasoningChosen = true),
+                viewModel.addMealFor(ref(2, LUNCH)),
+            )
+        }
+    }
+
+    @Test
+    fun `a composed meal with None this time carries the choice through`() {
+        route = AddToPlan(100, seasoningId = null, seasoningChosen = true)
+        runWithState {
+            val addMeal = viewModel.addMealFor(ref(0, DINNER))!!
+            assertTrue(addMeal.seasoningChosen)
+            assertNull(addMeal.seasoningId)
         }
     }
 

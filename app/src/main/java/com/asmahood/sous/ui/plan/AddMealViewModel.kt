@@ -57,8 +57,10 @@ import kotlinx.coroutines.plus
  * disabled with the reason, and the portions not yet given to a slot counted. Leaving that step
  * keeps the meal and leaves its leftovers unassigned.
  *
- * A marinade pre-selected for the meal that it's already too late to marinate long enough (#15
- * AC5) is warned about before the leftovers: the meal can move to another slot where there's time,
+ * A rub or marinade chosen before Add meal ([AddMeal.seasoningChosen], a composed meal's, #34)
+ * replaces the one [PlanRepository.addMeal] pre-selects as soon as the meal is saved.
+ *
+ * A marinade for the meal that it's already too late to marinate long enough (#15 AC5) is warned about before the leftovers: the meal can move to another slot where there's time,
  * take another marinade from the seasoning picker (warned again if that one is late too), or keep
  * it anyway.
  *
@@ -169,23 +171,60 @@ class AddMealViewModel internal constructor(
             when (val result = plan.addMeal(slot, main.id, sides.map { it.id }, portions)) {
                 is AddMealResult.Added -> {
                     val dishes = listOf(main.name) + sides.map { it.name }
-                    val late = result.tooLate
-                    if (late == null) {
-                        added(result.mealId, dishes)
+                    if (route.seasoningChosen && route.seasoningId != result.seasoningId) {
+                        applyChosenSeasoning(result, main.id, dishes)
                     } else {
-                        tooLate.value = TooLateInput(
-                            mealId = result.mealId,
-                            dishes = dishes,
-                            baseId = main.id,
-                            portions = result.portions,
-                            selected = result.seasoningId,
-                            warning = TooLateUi(recipeName(late.marinadeId), late.marinateMinHours, slot),
-                        )
+                        checkTooLate(result.mealId, dishes, main.id, result.portions, result.seasoningId, result.tooLate)
                     }
                 }
                 is AddMealResult.SlotTaken -> refuse(AddMealMessage.SlotTaken)
                 AddMealResult.RecipeNotFound -> refuse(AddMealMessage.RecipeGone)
             }
+        }
+    }
+
+    /**
+     * Gives meal [added] the route's chosen rub or marinade (a composed meal's, "None this time"
+     * included) in place of the one [PlanRepository.addMeal] pre-selected, then checks it's not too
+     * late. If it can't be set, the meal keeps the pre-selected one, checked the same way.
+     */
+    private suspend fun applyChosenSeasoning(added: AddMealResult.Added, mainId: Long, dishes: List<String>) {
+        val chosen = route.seasoningId
+        val result = try {
+            plan.setSeasoning(added.mealId, chosen)
+        } catch (e: SQLiteException) {
+            _events.send(AddMealEvent.Message(AddMealMessage.SaveFailed))
+            null
+        }
+        when (result) {
+            is SetSeasoningResult.Set -> checkTooLate(added.mealId, dishes, mainId, added.portions, chosen, result.tooLate)
+            SetSeasoningResult.MealNotFound, SetSeasoningResult.NotPlanned -> mealGone()
+            SetSeasoningResult.RecipeNotFound -> {
+                _events.send(AddMealEvent.Message(AddMealMessage.RecipeGone))
+                checkTooLate(added.mealId, dishes, mainId, added.portions, added.seasoningId, added.tooLate)
+            }
+            // The main is no longer rubbed or marinated, or the save failed: as planned.
+            SetSeasoningResult.NotApplicable, null ->
+                checkTooLate(added.mealId, dishes, mainId, added.portions, added.seasoningId, added.tooLate)
+        }
+    }
+
+    /**
+     * Meal [mealId] is planned with rub or marinade [seasoningId]: warns first if it's a marinade
+     * already too late to marinate ([late]), else goes on to the leftovers.
+     */
+    private suspend fun checkTooLate(mealId: Long, dishes: List<String>, mainId: Long, portions: Int, seasoningId: Long?, late: MarinadeTiming?) {
+        if (late == null) {
+            added(mealId, dishes)
+        } else {
+            tooLate.value = TooLateInput(
+                mealId = mealId,
+                dishes = dishes,
+                baseId = mainId,
+                portions = portions,
+                selected = seasoningId,
+                warning = TooLateUi(recipeName(late.marinadeId), late.marinateMinHours, slot),
+            )
         }
     }
 

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Planning
 - Compose a meal: start from a cuisine ("Italian night") or a main, see the mains ranked with why and how ready each is, then pick sides suggested for it (sides with no cuisine "go with anything") and its rub or marinade. Every dish is scaled to one portion count, and the meal shows its combined Ready, Almost or Needs shopping with what's missing.
+- Add a composed meal to the plan: pick a day and slot (or use the one you composed it for), and its main, sides, portions and rub or marinade are planned together. You're warned if it's too late to start the marinade.
 
 ## [1.2.0] - 2026-12-11
 
