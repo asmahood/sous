@@ -55,6 +55,7 @@ class SlotDetailSheetTest {
         onClearSkip = { calls += "clearSkip" },
         onUnassign = { calls += "unassign" },
         onAddMeal = { calls += "addMeal" to it },
+        onComposeMeal = { calls += "compose" to it },
         onAssignLeftovers = { calls += "assign" to it },
         onSuggest = { slot, recipe -> calls += "suggest" to (slot to recipe) },
         onSetBuyOriginal = { ingredient, buy -> calls += "buyOriginal" to (ingredient to buy) },
@@ -449,6 +450,15 @@ class SlotDetailSheetTest {
         composeRule.onNodeWithText("Add meal").performClick()
 
         assertEquals(listOf<Any>("addMeal" to ref(2, LUNCH)), calls)
+    }
+
+    @Test
+    fun `an empty slot opens Compose a meal for it`() {
+        show(SlotDetailUi.Empty(ref(2, LUNCH), portions = 1))
+
+        composeRule.onNodeWithText("Compose a meal").performClick()
+
+        assertEquals(listOf<Any>("compose" to ref(2, LUNCH)), calls)
     }
 
     @Test

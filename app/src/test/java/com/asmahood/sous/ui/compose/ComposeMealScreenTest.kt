@@ -66,6 +66,7 @@ class ComposeMealScreenTest {
     private val closed = mutableListOf<Unit>()
     private val cooked = mutableListOf<ComposedMeal>()
     private val planned = mutableListOf<ComposedMeal>()
+    private val reviewed = mutableListOf<ComposedMeal>()
 
     // ---- The kitchen ----
 
@@ -150,6 +151,7 @@ class ComposeMealScreenTest {
                     onClose = { closed += Unit },
                     onCookNow = { cooked += it },
                     onAddToPlan = { planned += it },
+                    onStraightToReview = { reviewed += it },
                     viewModel = viewModel,
                 )
             }
@@ -180,6 +182,7 @@ class ComposeMealScreenTest {
         text("Grilled chicken").assertIsDisplayed()
         // No action until a main is picked.
         assertGone("Cook now")
+        composeRule.onNodeWithContentDescription("More options").assertDoesNotExist()
     }
 
     @Test
@@ -325,6 +328,18 @@ class ComposeMealScreenTest {
         val meal = ComposedMeal(103, listOf(200), 300, 2)
         assertEquals(listOf(meal), cooked)
         assertEquals(listOf(meal), planned)
+    }
+
+    @Test
+    fun `straight to review in the overflow passes the meal as composed`() {
+        show(ComposeMeal(tonight, mainId = 103))
+        text("Garlic bread").performClick()
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        text("Straight to review").assertIsEnabled().performClick()
+
+        assertEquals(listOf(ComposedMeal(103, listOf(200), 300, 2)), reviewed)
+        assertEquals(emptyList<ComposedMeal>(), cooked)
+        assertGone("Straight to review")
     }
 
     @Test

@@ -43,6 +43,7 @@ import androidx.navigation.toRoute
 import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.compose.ComposedMeal
 import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.compose.ComposeMealScreen
@@ -251,6 +252,11 @@ fun SousNavHost(
                             }
                         },
                         onPlanWeek = dropUnlessResumed { navController.navigate(PlanMyWeek) },
+                        onComposeMeal = { slot ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(ComposeMeal(slot))
+                            }
+                        },
                     )
                 }
             }
@@ -264,6 +270,7 @@ fun SousNavHost(
                                 navController.navigate(RecipeDetail(id))
                             }
                         },
+                        onComposeMeal = dropUnlessResumed { navController.navigate(ComposeMeal()) },
                     )
                 }
             }
@@ -404,6 +411,11 @@ fun SousNavHost(
                         }
                     },
                     onAddToPlan = { id -> if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openAddToPlan(id) },
+                    onComposeMeal = { id ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(ComposeMeal(mainId = id))
+                        }
+                    },
                 )
             }
             composable<History> { entry ->
@@ -492,8 +504,9 @@ fun SousNavHost(
             composable<MarkCooked>(deepLinks = debugDeepLinks<MarkCooked>(MARK_COOKED_DEEP_LINK)) {
                 MarkCookedScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },
-                    // Saved (the shell offers the undo), or the meal or recipe is gone.
-                    onDone = { navController.popBackStack() },
+                    // Saved (the shell offers the undo), or the meal or recipe is gone. A composed
+                    // meal's Compose closes with it, as it does once the meal is planned.
+                    onDone = { navController.popMarkCooked() },
                 )
             }
             // Opened by Start cooking (recipe detail, a planned meal's sheet, Tonight); debug builds
@@ -509,15 +522,25 @@ fun SousNavHost(
                     },
                 )
             }
-            // Compose a meal (#34); debug builds open it by deep link until it has an entry point.
+            // Compose a meal (#34), from the Recipes tab, a main's detail or an empty plan slot;
+            // debug builds also open it by deep link for device checks.
             composable<ComposeMeal>(deepLinks = debugDeepLinks<ComposeMeal>(COMPOSE_MEAL_DEEP_LINK)) { entry ->
                 // A meal planned from here goes on to the screen below, and Compose closes.
                 entry.MealAddedResultEffect { navController.returnMealAdded(it) }
                 val composeViewModel: ComposeMealViewModel = hiltViewModel()
                 ComposeMealScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },
-                    // Cook now is wired by #34's cook-now task.
-                    onCookNow = {},
+                    // Over Compose, so Back from cook mode or the review returns to the meal.
+                    onCookNow = { meal ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(meal.toCookMode())
+                        }
+                    },
+                    onStraightToReview = { meal ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(meal.toMarkCooked())
+                        }
+                    },
                     // Opened from a slot, it plans in the meal's slot (that one, or today's if it
                     // passed); else Add to plan picks one.
                     onAddToPlan = { meal ->
@@ -735,10 +758,34 @@ internal fun NavHostController.openMarkCooked(
 }
 
 /**
- * Opens cook mode for recipe [recipeId] off-plan at [portions] over the current screen (recipe
- * detail), with the [substitutes] and the rub or marinade [seasoningId] chosen there, as
- * [openMarkCooked] starts the review. Finishing replaces it with that review; Back returns there.
+ * Leaves the Mark as cooked review once it's done, and the [ComposeMeal] it was opened from (straight,
+ * or through cook mode) with it: the meal is cooked, so composing it is over.
  */
+private fun NavHostController.popMarkCooked() {
+    val below = previousBackStackEntry
+    if (below != null && below.destination.hasRoute<ComposeMeal>()) {
+        popBackStack<ComposeMeal>(inclusive = true)
+    } else {
+        popBackStack()
+    }
+}
+
+/** Cook mode for a composed meal (#34 AC6, #47 AC5): its main, sides and rub or marinade at its portions, off-plan. */
+internal fun ComposedMeal.toCookMode() = CookMode(
+    recipeId = mainId,
+    portions = portions,
+    seasoningId = seasoningId,
+    sideRecipeIds = sideIds,
+)
+
+/** The Mark as cooked review of a composed meal, as [toCookMode]'s Done opens it. */
+internal fun ComposedMeal.toMarkCooked() = MarkCooked(
+    recipeId = mainId,
+    portions = portions,
+    seasoningId = seasoningId,
+    sideRecipeIds = sideIds,
+)
+
 /** The cook mode a timer started from this route opens again. */
 fun CookMode.toTimerTarget() = CookTimerTarget(
     recipeId = recipeId,
@@ -758,6 +805,11 @@ internal fun CookTimerTarget.toCookMode() = CookMode(
     sideRecipeIds = sideRecipeIds,
 )
 
+/**
+ * Opens cook mode for recipe [recipeId] off-plan at [portions] over the current screen (recipe
+ * detail), with the [substitutes] and the rub or marinade [seasoningId] chosen there, as
+ * [openMarkCooked] starts the review. Finishing replaces it with that review; Back returns there.
+ */
 internal fun NavHostController.openCookMode(
     recipeId: Long,
     portions: Int,

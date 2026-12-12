@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -39,6 +41,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -67,8 +72,9 @@ import java.time.LocalDate
 
 /**
  * Compose a meal (#34 AC1-AC5): start from a cuisine or a main, then the meal with its sides, its
- * rub or marinade, one portion count and its combined bucket. [onCookNow] and [onAddToPlan] get
- * the meal as composed.
+ * rub or marinade, one portion count and its combined bucket. [onCookNow] (cook mode),
+ * [onStraightToReview] (Mark cooked, for a meal already cooked) and [onAddToPlan] get the meal as
+ * composed.
  */
 @Composable
 fun ComposeMealScreen(
@@ -76,6 +82,7 @@ fun ComposeMealScreen(
     onCookNow: (ComposedMeal) -> Unit,
     onAddToPlan: (ComposedMeal) -> Unit,
     modifier: Modifier = Modifier,
+    onStraightToReview: (ComposedMeal) -> Unit = {},
     viewModel: ComposeMealViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -94,6 +101,7 @@ fun ComposeMealScreen(
             onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
             onChooseSeasoning = viewModel::onChooseSeasoning,
             onCookNow = onCookNow,
+            onStraightToReview = onStraightToReview,
             onAddToPlan = onAddToPlan,
         ),
         modifier = modifier,
@@ -115,6 +123,8 @@ internal data class ComposeMealActions(
     val onSuitsOnlyChange: (Boolean) -> Unit = {},
     val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
     val onCookNow: (ComposedMeal) -> Unit = {},
+    /** The overflow's Straight to review: Mark cooked for the meal, skipping cook mode. */
+    val onStraightToReview: (ComposedMeal) -> Unit = {},
     val onAddToPlan: (ComposedMeal) -> Unit = {},
 )
 
@@ -146,6 +156,7 @@ internal fun ComposeMealScreen(state: ComposeMealUiState, actions: ComposeMealAc
                         Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.action_close))
                     }
                 },
+                actions = { if (ready?.main != null) ComposeMenu(ready.composed, actions.onStraightToReview) },
             )
         },
         bottomBar = { if (ready?.main != null) BottomActions(ready.composed, actions) },
@@ -361,6 +372,27 @@ private fun CombinedCard(combined: CombinedBucketUi) {
                     stringResource(R.string.compose_meal_missing, combined.missing.joinToString(", "))
                 },
                 style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/** The overflow menu, once a main is picked: Straight to review, for a meal already cooked. */
+@Composable
+private fun ComposeMenu(composed: ComposedMeal?, onStraightToReview: (ComposedMeal) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.recipe_form_more))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.compose_meal_straight_to_review)) },
+                enabled = composed != null,
+                onClick = {
+                    expanded = false
+                    composed?.let(onStraightToReview)
+                },
             )
         }
     }

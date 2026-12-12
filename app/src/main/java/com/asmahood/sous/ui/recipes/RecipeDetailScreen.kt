@@ -142,6 +142,8 @@ fun RecipeDetailScreen(
     onStartCooking: (Long, Int, Map<Long, Long?>, Long?) -> Unit = { _, _, _, _ -> },
     /** Add to plan: the day and slot picker for recipe [Long]. */
     onAddToPlan: (Long) -> Unit = {},
+    /** Compose a meal (#34) starting from main [Long]. */
+    onComposeMeal: (Long) -> Unit = {},
     viewModel: RecipeDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -220,6 +222,7 @@ fun RecipeDetailScreen(
             onCookedIt = onCookedIt,
             onStartCooking = onStartCooking,
             onAddToPlan = onAddToPlan,
+            onComposeMeal = onComposeMeal,
             onAddMissingToList = viewModel::onAddMissingToList,
             onAddLineToList = viewModel::onAddLineToList,
             onSwitchSubstitute = viewModel::onSwitchSubstitute,
@@ -255,6 +258,8 @@ internal data class RecipeDetailActions(
     val onStartCooking: (Long, Int, Map<Long, Long?>, Long?) -> Unit = { _, _, _, _ -> },
     /** Add to plan: the day and slot picker for this recipe. */
     val onAddToPlan: (Long) -> Unit = {},
+    /** The overflow's Compose a meal, on a main: Compose a meal starting from this main (#34). */
+    val onComposeMeal: (Long) -> Unit = {},
     /** An Almost recipe's Add missing to list. */
     val onAddMissingToList: () -> Unit = {},
     /** A line's add to list: the line's index. */
@@ -340,6 +345,10 @@ internal fun RecipeDetailScreen(
                         onAddToPlan = loaded?.recipe
                             ?.takeIf { it.type.plannable }
                             ?.let { recipe -> { actions.onAddToPlan(recipe.id) } },
+                        // Only a main starts a composed meal.
+                        onComposeMeal = loaded?.recipe
+                            ?.takeIf { it.type == RecipeType.MAIN }
+                            ?.let { recipe -> { actions.onComposeMeal(recipe.id) } },
                         actions = actions,
                     )
                 },
@@ -364,15 +373,27 @@ internal fun RecipeDetailScreen(
     }
 }
 
-/** The overflow menu: Add to plan ([onAddToPlan], when the recipe can be planned), Duplicate and Delete. */
+/**
+ * The overflow menu: Compose a meal ([onComposeMeal], on a main), Add to plan ([onAddToPlan], when
+ * the recipe can be planned), Duplicate and Delete.
+ */
 @Composable
-private fun DetailMenu(enabled: Boolean, onAddToPlan: (() -> Unit)?, actions: RecipeDetailActions) {
+private fun DetailMenu(enabled: Boolean, onComposeMeal: (() -> Unit)?, onAddToPlan: (() -> Unit)?, actions: RecipeDetailActions) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }, enabled = enabled) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.recipe_form_more))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (onComposeMeal != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.compose_meal_entry)) },
+                    onClick = {
+                        expanded = false
+                        onComposeMeal()
+                    },
+                )
+            }
             if (onAddToPlan != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.recipe_action_add_to_plan)) },
