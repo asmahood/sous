@@ -30,10 +30,8 @@ import com.asmahood.sous.notifications.digest.MarinadeStart
 import com.asmahood.sous.notifications.digest.MealDay
 import com.asmahood.sous.notifications.digest.marinadeDigestKitchen
 import java.time.LocalTime
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,29 +42,47 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class DigestViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val kitchenState = FakeKitchenStateRepository()
-    private val inventory = FakeInventoryRepository()
+    private val fakeInventory = FakeInventoryRepository()
     private val savedState = SavedStateHandle()
-    private val viewModel by lazy { DigestViewModel(savedState, kitchenState, inventory) }
+    private val subject by lazy { DigestViewModel(savedState, kitchenState, fakeInventory) }
 
-    private val messages = mutableListOf<DigestMessage>()
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = settle().let { subject }
+
+    /** The inventory fake, likewise: what it recorded after the work queued so far. */
+    private val inventory get() = settle().let { fakeInventory }
+
+    private val received = mutableListOf<DigestMessage>()
+
+    /** The messages so far, once the work queued so far has run. */
+    private val messages get() = settle().let { received }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val k = DigestKitchen()
     private val today = k.today
     private val tomorrow = k.tomorrow
 
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        val messageCollector = launch(mainDispatcherRule.dispatcher) { viewModel.messages.collect { messages += it } }
-        block()
-        collector.cancel()
-        messageCollector.cancel()
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collectors = listOf(
+            launch { subject.uiState.collect {} },
+            launch { subject.messages.collect { received += it } },
+        )
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collectors.forEach { it.cancel() }
+        }
     }
 
     private val state get() = viewModel.uiState.value as DigestUiState.Loaded
