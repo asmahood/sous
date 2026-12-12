@@ -22,16 +22,12 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 import kotlin.time.Duration.Companion.minutes
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -42,46 +38,57 @@ import org.junit.runner.RunWith
 
 /** The Tonight card on Today (#189): which slot it shows, and when that changes. */
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class TodayTonightTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val kitchenState = FakeKitchenStateRepository()
     private val days = MutableStateFlow(TODAY)
     private val inventory = FakeInventoryRepository()
     private val settings = FakeSettingsRepository()
     private val ratings = FakeRatingRepository()
-    private val plan = GatedPlanRepository()
+    private val fakePlan = GatedPlanRepository()
     private val clock = MutableClock(at(12, 0))
     private val fixture = PlanFixture()
 
-    private val viewModel by lazy {
+    private val subject by lazy {
         TodayViewModel(
             kitchenState, SavedStateHandle(), inventory, DayTicker { days }, settings, ratings,
-            mainDispatcherRule.dispatcher, plan, clock, FakeDayRollover(), FakeGroceryAdds(), com.asmahood.sous.data.note.FakeCookNoteRepository(),
+            mainDispatcherRule.dispatcher, fakePlan, clock, FakeDayRollover(), FakeGroceryAdds(), com.asmahood.sous.data.note.FakeCookNoteRepository(),
         )
     }
+
+    /** The ViewModel, once the work queued so far has run, so a read sees the last change. */
+    private val viewModel get() = settle().let { subject }
+
+    /** The plan fake, likewise: the ranges it was asked for after the work queued so far. */
+    private val plan get() = settle().let { fakePlan }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private fun at(hour: Int, minute: Int, date: LocalDate = TODAY) = date.atTime(hour, minute).toInstant(ZoneOffset.UTC)
 
     /** Runs [block] with Today subscribed at [clockAt] and every other card loaded empty. */
-    private fun runWithState(clockAt: Instant = at(12, 0), block: suspend TestScope.() -> Unit) = runTest {
+    private fun runWithState(clockAt: Instant = at(12, 0), block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
         clock.now = clockAt
         inventory.useSoon(TODAY).emit(UseSoonList(emptyList(), emptyList()))
         inventory.useSoon(TODAY.plusDays(1)).emit(UseSoonList(emptyList(), emptyList()))
         inventory.inventory(null).emit(emptyList())
         ratings.unratedMeals.emit(emptyList())
         val collectors = listOf(
-            launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} },
-            launch(mainDispatcherRule.dispatcher) { viewModel.tonight.collect {} },
+            launch { subject.uiState.collect {} },
+            launch { subject.tonight.collect {} },
         )
-        block()
-        // Past dinner, so the dinner-time wait ends.
-        clock.now = at(23, 0)
-        advanceTimeBy(2.minutes)
-        collectors.forEach { it.cancel() }
+        testScheduler.runCurrent()
+        try {
+            block()
+            // Past dinner, so the dinner-time wait ends.
+            clock.now = at(23, 0)
+            testScheduler.advanceTimeBy(2.minutes)
+        } finally {
+            collectors.forEach { it.cancel() }
+        }
     }
 
     /** Lunch: soup (meal 1); dinner: garlic chicken with rice (meal 2), both cooked today. */
@@ -94,7 +101,7 @@ class TodayTonightTest {
 
     private fun publish() {
         kitchenState.state.value = fixture.kitchen()
-        plan.emit(fixture.entries())
+        fakePlan.emit(fixture.entries())
     }
 
     @Test
@@ -113,7 +120,7 @@ class TodayTonightTest {
         kitchenState.state.value = fixture.kitchen()
         assertEquals(TodayUiState.Loading, viewModel.uiState.value)
 
-        plan.emit(fixture.entries())
+        fakePlan.emit(fixture.entries())
 
         assertTrue(viewModel.uiState.value != TodayUiState.Loading)
         assertEquals(SlotRef(TODAY, MealType.LUNCH), viewModel.tonight.value?.slot)
@@ -126,13 +133,13 @@ class TodayTonightTest {
         assertEquals(1L, viewModel.tonight.value?.mealId)
 
         clock.now = at(17, 59)
-        advanceTimeBy(1.minutes)
-        runCurrent()
+        testScheduler.advanceTimeBy(1.minutes)
+        testScheduler.runCurrent()
         assertEquals(1L, viewModel.tonight.value?.mealId)
 
         clock.now = at(18, 0)
-        advanceTimeBy(1.minutes)
-        runCurrent()
+        testScheduler.advanceTimeBy(1.minutes)
+        testScheduler.runCurrent()
         val dinner = viewModel.tonight.value as TonightCard.Cook
         assertEquals(SlotRef(TODAY, MealType.DINNER), dinner.slot)
         assertEquals(listOf("Garlic chicken", "Rice"), dinner.dishes)
@@ -181,8 +188,8 @@ class TodayTonightTest {
 
         clock.now = at(0, 1, TODAY.plusDays(1))
         days.value = TODAY.plusDays(1)
-        advanceTimeBy(1.minutes)
-        runCurrent()
+        testScheduler.advanceTimeBy(1.minutes)
+        testScheduler.runCurrent()
 
         assertEquals(SlotRef(TODAY.plusDays(1), MealType.DINNER), viewModel.tonight.value?.slot)
         // Leftovers marked eaten ask for the days before, so look for tonight's range among them.
