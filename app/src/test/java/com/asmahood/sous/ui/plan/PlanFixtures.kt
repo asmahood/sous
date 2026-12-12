@@ -31,6 +31,7 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.SlotPortions
@@ -105,6 +106,7 @@ class PlanFixture {
         covers: List<SubstituteCover> = emptyList(),
         buyOriginal: Set<BuyOriginal> = emptySet(),
         slotPortions: List<SlotPortions> = emptyList(),
+        recipeCuisines: List<RecipeCuisine> = emptyList(),
     ): KitchenState {
         val snapshot = KitchenSnapshot(
             now = NOW,
@@ -115,7 +117,7 @@ class PlanFixture {
             inventory = inventory,
             recipes = recipes,
             recipeIngredients = recipeIngredients,
-            recipeCuisines = emptyList(),
+            recipeCuisines = recipeCuisines,
             meals = meals.toList(),
             mealDishes = dishes.toList(),
             planSlots = slots.toList(),
