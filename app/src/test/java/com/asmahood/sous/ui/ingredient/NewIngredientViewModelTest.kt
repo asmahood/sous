@@ -13,12 +13,9 @@ import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.catalog.FakeNutritionRepository
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,11 +28,10 @@ import org.junit.runner.RunWith
 
 // Robolectric for android.util.Log, which a failed nutrition link writes to.
 @RunWith(SousTestRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class NewIngredientViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val repository = FakeCatalogRepository()
     private val nutrition = FakeNutritionRepository()
@@ -87,7 +83,7 @@ class NewIngredientViewModelTest {
         SavedStateHandle(if (name == null) emptyMap() else mapOf(NewIngredientViewModel.NAME_ARG to name)),
         repository,
         nutrition,
-    )
+    ).also { mainDispatcherRule.dispatcher.scheduler.runCurrent() }
 
     /** A form ready to save: a new each-unit produce ingredient. */
     private fun TestScope.readyToSave(): NewIngredientViewModel {
@@ -99,10 +95,10 @@ class NewIngredientViewModelTest {
     }
 
     /** Lets the debounced duplicate check run. */
-    private fun TestScope.settle() = advanceTimeBy(NewIngredientViewModel.DUPLICATE_CHECK_DELAY_MILLIS + 1)
+    private fun TestScope.settle() = testScheduler.advanceTimeBy((NewIngredientViewModel.DUPLICATE_CHECK_DELAY_MILLIS + 1).milliseconds)
 
     @Test
-    fun `the name comes pre-filled from the route and the form starts untouched`() = runTest {
+    fun `the name comes pre-filled from the route and the form starts untouched`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("dragon fruit")
 
         assertEquals("dragon fruit", vm.uiState.form.name)
@@ -112,7 +108,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `saving needs a name and a category`() = runTest {
+    fun `saving needs a name and a category`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel()
         assertFalse(vm.uiState.canSave)
 
@@ -124,7 +120,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `saving an each-unit ingredient needs the name of one unit`() = runTest {
+    fun `saving an each-unit ingredient needs the name of one unit`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
         assertTrue(vm.uiState.form.eachUnitNameMissing)
@@ -139,20 +135,20 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `save does nothing while one unit has no name`() = runTest {
+    fun `save does nothing while one unit has no name`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
         settle()
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(repository.added.isEmpty())
         assertNull(vm.uiState.result)
     }
 
     @Test
-    fun `a unit other than each saves without a one-unit name`() = runTest {
+    fun `a unit other than each saves without a one-unit name`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
 
@@ -163,7 +159,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `picking a category fills tracking, unit and shelf lives from its defaults`() = runTest {
+    fun `picking a category fills tracking, unit and shelf lives from its defaults`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
 
         vm.onCategorySelected(produce.id)
@@ -178,7 +174,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `changing category replaces edits with the new category's defaults`() = runTest {
+    fun `changing category replaces edits with the new category's defaults`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Sumac")
         vm.onCategorySelected(produce.id)
         vm.onTrackingModeChange(TrackingMode.LEVEL)
@@ -195,7 +191,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `the one-unit name survives a category change only if the unit stays each`() = runTest {
+    fun `the one-unit name survives a category change only if the unit stays each`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
         vm.onEachUnitNameChange("fruit")
@@ -208,7 +204,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `shelf life can be set or cleared per location`() = runTest {
+    fun `shelf life can be set or cleared per location`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
 
@@ -221,7 +217,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `any edit makes the form dirty, and undoing it makes it clean again`() = runTest {
+    fun `any edit makes the form dirty, and undoing it makes it clean again`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
 
         vm.onNameChange("Dragon fruits")
@@ -235,7 +231,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `a name matching an existing ingredient warns and blocks saving`() = runTest {
+    fun `a name matching an existing ingredient warns and blocks saving`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("green onions")
         vm.onCategorySelected(produce.id)
         settle()
@@ -246,7 +242,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `a name matching an alias warns with the alias`() = runTest {
+    fun `a name matching an alias warns with the alias`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel()
         vm.onNameChange("Scallions")
         settle()
@@ -256,7 +252,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `the duplicate check waits for typing to pause`() = runTest {
+    fun `the duplicate check waits for typing to pause`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel()
         vm.onNameChange("S")
         vm.onNameChange("Sc")
@@ -267,7 +263,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `editing the name clears the warning until the new name is checked`() = runTest {
+    fun `editing the name clears the warning until the new name is checked`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Scallion")
         settle()
         assertEquals(greenOnion, vm.uiState.duplicate?.ingredient)
@@ -279,7 +275,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `use existing finishes with the duplicated ingredient`() = runTest {
+    fun `use existing finishes with the duplicated ingredient`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Scallion")
         settle()
 
@@ -289,7 +285,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `save adds the ingredient as entered and finishes with its id`() = runTest {
+    fun `save adds the ingredient as entered and finishes with its id`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel(" Dragon fruit ")
         vm.onCategorySelected(produce.id)
         vm.onEachUnitNameChange(" fruit ")
@@ -297,7 +293,7 @@ class NewIngredientViewModelTest {
         settle()
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         val saved = repository.added.single()
         assertEquals("Dragon fruit", saved.name)
@@ -314,33 +310,33 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `the one-unit name is dropped when the unit isn't each`() = runTest {
+    fun `the one-unit name is dropped when the unit isn't each`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
         vm.onEachUnitNameChange("fruit")
         vm.onBaseUnitChange(BaseUnit.GRAM)
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertNull(repository.added.single().eachUnitName)
     }
 
     @Test
-    fun `blanking the usual location's shelf life moves it to a location that has one`() = runTest {
+    fun `blanking the usual location's shelf life moves it to a location that has one`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
         vm.onEachUnitNameChange("fruit")
         vm.onShelfLifeChange(Location.FRIDGE, null)
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(Location.FREEZER, repository.added.single().usualLocation)
     }
 
     @Test
-    fun `a duplicate found on save shows the warning instead of finishing`() = runTest {
+    fun `a duplicate found on save shows the warning instead of finishing`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel()
         vm.onNameChange("Scallion")
         vm.onCategorySelected(produce.id)
@@ -348,7 +344,7 @@ class NewIngredientViewModelTest {
 
         // Saved before the debounced check ran; the repository refuses it.
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(repository.added.isEmpty())
         assertNull(vm.uiState.result)
@@ -356,32 +352,32 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `saving twice adds once`() = runTest {
+    fun `saving twice adds once`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
         vm.onCategorySelected(produce.id)
         vm.onEachUnitNameChange("fruit")
 
         vm.save()
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(1, repository.added.size)
     }
 
     @Test
-    fun `a database error on save says so and keeps the form for another try`() = runTest {
+    fun `a database error on save says so and keeps the form for another try`() = runTest(mainDispatcherRule.dispatcher) {
         val failures = mutableListOf<Unit>()
         val vm = viewModel("Dragon fruit")
-        backgroundScope.launch(mainDispatcherRule.dispatcher) { vm.saveFailures.collect { failures += it } }
+        val collector = launch { vm.saveFailures.collect { failures += it } }
         vm.onCategorySelected(produce.id)
         vm.onEachUnitNameChange("fruit")
         val form = vm.uiState.form
         repository.addFailure = SQLiteException("disk I/O error")
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(1, failures.size)
         assertNull(vm.uiState.result)
@@ -391,14 +387,15 @@ class NewIngredientViewModelTest {
 
         repository.addFailure = null
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(NewIngredientResult.Saved(repository.added.single().id), vm.uiState.result)
+        collector.cancel()
     }
 
     // ---- Nutrition (#67 AC3) ------------------------------------------------------------------
 
     @Test
-    fun `the form starts unlinked with the picker closed`() = runTest {
+    fun `the form starts unlinked with the picker closed`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
 
         assertNull(vm.uiState.form.cnfFood)
@@ -406,36 +403,36 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `the picker opens with an empty search and searches as the user types`() = runTest {
+    fun `the picker opens with an empty search and searches as the user types`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = readyToSave()
 
         vm.onNutritionClick()
         assertEquals(CnfPickerView(), vm.uiState.picker)
 
         vm.onCnfQueryChange("dragon")
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals("dragon", vm.uiState.picker?.query)
         assertEquals(listOf(dragonFruit), vm.uiState.picker?.results)
     }
 
     @Test
-    fun `reopening the picker starts a new search`() = runTest {
+    fun `reopening the picker starts a new search`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = readyToSave()
         vm.onNutritionClick()
         vm.onCnfQueryChange("ched")
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         vm.onPickerDismissed()
         assertNull(vm.uiState.picker)
 
         vm.onNutritionClick()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(CnfPickerView(), vm.uiState.picker)
     }
 
     @Test
-    fun `picking a food closes the picker, sets the field and makes the form dirty`() = runTest {
+    fun `picking a food closes the picker, sets the field and makes the form dirty`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
         vm.onNutritionClick()
 
@@ -447,7 +444,7 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `leave unlinked clears the food and the form is clean again`() = runTest {
+    fun `leave unlinked clears the food and the form is clean again`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Dragon fruit")
         vm.onCnfPicked(dragonFruit)
 
@@ -460,12 +457,12 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `save links the new ingredient to the picked food`() = runTest {
+    fun `save links the new ingredient to the picked food`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = readyToSave()
         vm.onCnfPicked(dragonFruit)
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         val id = repository.added.single().id
         assertEquals(listOf(id to dragonFruit.foodCode), nutrition.linked)
@@ -473,30 +470,30 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `save without a food links nothing`() = runTest {
+    fun `save without a food links nothing`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = readyToSave()
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(nutrition.linked.isEmpty())
         assertEquals(NewIngredientResult.Saved(repository.added.single().id), vm.uiState.result)
     }
 
     @Test
-    fun `save after leave unlinked links nothing`() = runTest {
+    fun `save after leave unlinked links nothing`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = readyToSave()
         vm.onCnfPicked(cheddar)
         vm.onCnfPicked(null)
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(nutrition.linked.isEmpty())
     }
 
     @Test
-    fun `a duplicate on save links nothing`() = runTest {
+    fun `a duplicate on save links nothing`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel()
         vm.onNameChange("Scallion")
         vm.onCategorySelected(produce.id)
@@ -504,7 +501,7 @@ class NewIngredientViewModelTest {
         vm.onCnfPicked(dragonFruit)
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(nutrition.linked.isEmpty())
         assertNull(vm.uiState.result)
@@ -512,26 +509,26 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `use existing links nothing`() = runTest {
+    fun `use existing links nothing`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel("Scallion")
         vm.onCnfPicked(dragonFruit)
         settle()
 
         vm.useExisting()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(nutrition.linked.isEmpty())
         assertEquals(NewIngredientResult.UseExisting(greenOnion.id), vm.uiState.result)
     }
 
     @Test
-    fun `a link that finds no food still finishes with the saved ingredient`() = runTest {
+    fun `a link that finds no food still finishes with the saved ingredient`() = runTest(mainDispatcherRule.dispatcher) {
         nutrition.foods = emptyList()
         val vm = readyToSave()
         vm.onCnfPicked(dragonFruit)
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(1, nutrition.linked.size)
         assertTrue(nutrition.nutrition.value.isEmpty())
@@ -539,18 +536,19 @@ class NewIngredientViewModelTest {
     }
 
     @Test
-    fun `a database error on link still finishes with the saved ingredient and says nothing failed`() = runTest {
+    fun `a database error on link still finishes with the saved ingredient and says nothing failed`() = runTest(mainDispatcherRule.dispatcher) {
         val failures = mutableListOf<Unit>()
         val vm = readyToSave()
-        backgroundScope.launch(mainDispatcherRule.dispatcher) { vm.saveFailures.collect { failures += it } }
+        val collector = launch { vm.saveFailures.collect { failures += it } }
         vm.onCnfPicked(dragonFruit)
         nutrition.failure = SQLiteException("disk I/O error")
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(failures.isEmpty())
         assertFalse(vm.uiState.isSaving)
         assertEquals(NewIngredientResult.Saved(repository.added.single().id), vm.uiState.result)
+        collector.cancel()
     }
 }
