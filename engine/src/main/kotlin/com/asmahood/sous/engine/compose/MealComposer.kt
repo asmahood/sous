@@ -1,9 +1,13 @@
 package com.asmahood.sous.engine.compose
 
+import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.Matcher
+import com.asmahood.sous.engine.match.RecipeMatch
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.plan.PlanSimulation
+import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.score.ScoredRecipe
 import com.asmahood.sous.engine.score.Scorer
 import com.asmahood.sous.engine.score.ScoringWeights
@@ -11,9 +15,39 @@ import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import java.time.LocalDate
 
 /**
- * Candidates for composing a meal (#34 AC1, AC2): the mains to start from.
- * Sides for the chosen main come from [SideSuggester.suggest], with the chosen
- * cuisine passed as its `cuisineIds`.
+ * A meal being composed and not saved yet (#34): main [mainId], its sides
+ * [sideIds] in order, and the main's rub or marinade [seasoningId] if any, all
+ * at [portions].
+ */
+data class ComposedMeal(
+    val mainId: Long,
+    val sideIds: List<Long> = emptyList(),
+    val seasoningId: Long? = null,
+    val portions: Int,
+) {
+    init {
+        require(portions > 0) { "portions must be positive, was $portions" }
+    }
+}
+
+/** A [ComposedMeal] matched as a whole against shared stock (#34 AC5). */
+data class ComposedMealMatch(
+    /**
+     * The main's match, with its rub or marinade, then each side's, in the
+     * meal's order; every dish at the meal's portions. Each is matched as if
+     * made on its own: the stock the whole meal takes counts as available.
+     */
+    val dishes: List<RecipeMatch>,
+    /** The distinct ingredients the meal as a whole is missing, by id. */
+    val missingIngredientIds: Set<Long>,
+    /** The meal's bucket: [Matcher.bucketOf] the missing ingredients' count. */
+    val bucket: Bucket,
+)
+
+/**
+ * Composing a meal (#34): the mains to start from (AC1, AC2), and the composed
+ * meal's match and bucket (AC5). Sides for the chosen main come from
+ * [SideSuggester.suggest], with the chosen cuisine passed as its `cuisineIds`.
  *
  * Nothing is random and nothing reads the clock.
  */
@@ -46,5 +80,55 @@ object MealComposer {
             .filter { cuisineId == null || cuisineId in kitchen.cuisinesOf(it.id) }
             .map { Matcher.match(kitchen, simulation, it.id, portions)!! }
         return Scorer.scoreAll(matches, kitchen, simulation, date, mealType, weights)
+    }
+
+    /**
+     * [composed] matched for the [mealType] slot on [date]: each dish's match
+     * and the meal's combined missing ingredients and bucket. Null if the main
+     * or a side isn't a recipe in the snapshot; an unknown rub or marinade is
+     * left out, as in [Matcher.match]. [date] must be today or later, since the
+     * plan simulation skips earlier slots.
+     *
+     * Stock: the meal is added to the plan as one hypothetical PLANNED meal of
+     * all its dishes (main, sides, then the rub or marinade) at the meal's
+     * portions, and the plan is simulated with it, so meals cooked before it
+     * keep their stock and it takes its own before later ones.
+     *
+     * Combined: every dish's lines are matched together by [Matcher]'s rules,
+     * against what's left plus what the meal took: the main's, the sides' in
+     * order, then the rub's or marinade's, sharing one pool per ingredient. So
+     * an ingredient two dishes share can be short only together, and counts
+     * once. As for a single recipe, a slightly short line isn't missing; a
+     * required "to taste" line with nothing in stock and a required staple
+     * that's OUT are; a line an in-stock substitute covers isn't; and a rub or
+     * marinade with a made-ahead batch adds no lines.
+     */
+    fun match(
+        kitchen: KitchenSnapshot,
+        composed: ComposedMeal,
+        date: LocalDate,
+        mealType: MealType,
+    ): ComposedMealMatch? {
+        require(!date.isBefore(kitchen.today)) { "date must not be before today (${kitchen.today}), was $date" }
+        val main = kitchen.recipe(composed.mainId) ?: return null
+        val sides = composed.sideIds.map { kitchen.recipe(it) ?: return null }
+        val seasoning = composed.seasoningId?.let { kitchen.recipe(it) }
+        val dishes = listOf(main to DishRole.MAIN) +
+            sides.map { it to DishRole.SIDE } +
+            listOfNotNull(seasoning?.let { it to DishRole.SEASONING })
+        val meal = kitchen.withHypotheticalMeal(dishes, date, mealType, composed.portions)
+        val withMeal = meal.kitchen
+        val simulation = PlanSimulator.simulate(withMeal)
+        val portions = composed.portions
+        val mainMatch = Matcher.match(withMeal, simulation, main.id, portions, forMealId = meal.mealId, seasoningId = seasoning?.id)!!
+        val sideMatches = sides.map { Matcher.match(withMeal, simulation, it.id, portions, forMealId = meal.mealId)!! }
+        // One recipe of every dish's lines, so they share stock as one meal.
+        val allLines = mainMatch.recipe.copy(lines = mainMatch.recipe.lines + sideMatches.flatMap { it.recipe.lines })
+        val combined = Matcher.match(withMeal, simulation, allLines, forMealId = meal.mealId, seasoning = mainMatch.seasoning)
+        return ComposedMealMatch(
+            dishes = listOf(mainMatch) + sideMatches,
+            missingIngredientIds = combined.missing.mapTo(LinkedHashSet()) { it.id },
+            bucket = combined.bucket,
+        )
     }
 }
