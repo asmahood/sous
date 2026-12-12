@@ -137,8 +137,9 @@ fun CookModeScreen(
     // Notifications are asked for once per screen; the system stops asking after two denials anyway.
     var askedNotifications by rememberSaveable { mutableStateOf(false) }
     var awaitingNotifications by rememberSaveable { mutableStateOf(false) }
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         awaitingNotifications = false
+        if (granted) viewModel.onNotificationsAllowed()
     }
     val askExactAlarms = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     val currentOnClose by rememberUpdatedState(onClose)

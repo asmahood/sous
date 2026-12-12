@@ -553,4 +553,14 @@ class CookModeViewModelTest {
         settle()
         assertFalse(viewModel.exactPrompt.value)
     }
+
+    @Test
+    fun `allowing notifications sets the running timers again, so their countdowns show`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.onNotificationsAllowed()
+        settle()
+
+        assertEquals(1, timerScheduler.reschedules)
+    }
 }

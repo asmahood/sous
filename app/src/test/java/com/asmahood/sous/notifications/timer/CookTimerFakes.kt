@@ -78,6 +78,7 @@ class FakeCookTimerScheduler(private val store: CookTimerStore, private val cloc
     var exact = true
     val started = mutableListOf<CookTimer>()
     val cancelled = mutableListOf<Int>()
+    var reschedules = 0
 
     override suspend fun start(label: String, seconds: Long, target: CookTimerTarget?): CookTimer =
         store.add(label, seconds, clock.instant().plusSeconds(seconds), target).also { started += it }
@@ -87,7 +88,9 @@ class FakeCookTimerScheduler(private val store: CookTimerStore, private val cloc
         store.remove(id)
     }
 
-    override suspend fun reschedule() = Unit
+    override suspend fun reschedule() {
+        reschedules++
+    }
 
     override fun canScheduleExact(): Boolean = exact
 }

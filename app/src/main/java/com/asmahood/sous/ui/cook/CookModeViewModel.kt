@@ -151,6 +151,14 @@ class CookModeViewModel @Inject constructor(
         viewModelScope.launch { timerScheduler.cancel(id) }
     }
 
+    /**
+     * Notifications were just allowed: timers started before that get their countdown notification
+     * now (the scheduler sets every running timer again).
+     */
+    fun onNotificationsAllowed() {
+        viewModelScope.launch { timerScheduler.reschedule() }
+    }
+
     /** The exact-alarm prompt was answered (Allow or Not now): it isn't asked again. */
     fun onExactPromptAnswered() {
         _exactPrompt.value = false
