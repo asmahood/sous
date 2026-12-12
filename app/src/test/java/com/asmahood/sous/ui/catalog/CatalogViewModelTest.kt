@@ -9,10 +9,8 @@ import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousJUnitRunner
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,11 +22,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class CatalogViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val repository = FakeCatalogRepository()
     private val nutritionRepository = FakeNutritionRepository()
@@ -65,13 +62,18 @@ class CatalogViewModelTest {
     }
 
     /** The current state, with the state flow subscribed for the duration of [block]. */
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        block()
-        collector.cancel()
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { viewModel.uiState.collect {} }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
-    private val state get() = viewModel.uiState.value
+    /** The state once the work queued so far has run. */
+    private val state get() = mainDispatcherRule.dispatcher.scheduler.runCurrent().let { viewModel.uiState.value }
 
     private fun browseSections() = (state.content as CatalogContent.Browse).sections
 
@@ -180,7 +182,9 @@ class CatalogViewModelTest {
     @Test
     fun `search uses the trimmed query and skips repeats that differ only in spaces`() = runWithState {
         viewModel.onQueryChange("scal")
+        testScheduler.runCurrent()
         viewModel.onQueryChange("scal ")
+        testScheduler.runCurrent()
 
         assertEquals("scal ", viewModel.query)
         assertEquals(listOf("scal"), repository.searches)
