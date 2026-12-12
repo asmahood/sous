@@ -18,7 +18,8 @@ import org.robolectric.junit.rules.TimeoutRule
  * `runBlocking`, wait or sleep but not a busy loop; the Gradle test task's `timeout` is the
  * backstop for those. The slowest test on CI takes about 5 s, so 60 s leaves plenty of room.
  *
- * Use it as `@RunWith(SousTestRunner::class)`; TestRunnerGuardTest fails on tests that use
+ * Use it as `@RunWith(SousTestRunner::class)`; plain JVM tests use [SousJUnitRunner].
+ * TestRunnerGuardTest fails on a test class with neither, such as one that uses
  * `RobolectricTestRunner` or `AndroidJUnit4` directly.
  */
 open class SousTestRunner(testClass: Class<*>) : RobolectricTestRunner(testClass) {
