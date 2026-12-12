@@ -45,7 +45,7 @@ New and changed tests must follow this guide. #281 and #282 bring existing tests
 ### 5. Use fakes in screen and ViewModel tests; save Room for data tests
 - **Screen and ViewModel tests use fake repositories** (hand-written fakes over a `MutableStateFlow`, with switches for failures). Don't use mocks or a real database. Fakes are fast, deterministic and survive refactors.
 - **Real in-memory Room is for DAO, repository, migration and kitchen-state tests.** Close the database in `@After`.
-- **Run Room on the test's clock.** Build the database with `inMemoryDatabase(dispatcher)`, which calls `setQueryCoroutineContext`, so queries and Flow re-emissions run on the test scheduler, not on Room's own threads. `KitchenFixture(testDispatcher = dispatcher)` and `InventoryFixture(now, dispatcher)` do the same for their database, and the kitchen fixture also runs its repository scope and computation on it. Without a dispatcher they still run on real dispatchers, for the screen tests not yet converted.
+- **Run Room on the test's clock.** Build the database with `inMemoryDatabase(dispatcher)`, which calls `setQueryCoroutineContext`, so queries and Flow re-emissions run on the test scheduler, not on Room's own threads. `KitchenFixture(testDispatcher = dispatcher)` and `InventoryFixture(now, dispatcher)` do the same for their database, and the kitchen fixture also runs its repository scope and computation on it. The kitchen fixture requires one. `InventoryFixture()` without a dispatcher still runs on real dispatchers, for the inventory data tests not yet converted.
   ```kotlin
   private val dispatcher = StandardTestDispatcher()
   private val f = KitchenFixture(testDispatcher = dispatcher)

@@ -36,20 +36,19 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.MainDispatcherRule
-import kotlin.time.Duration.Companion.seconds
 import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.ui.history.UsedSubstituteView
 import com.asmahood.sous.ui.suggest.ReasonUi
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import java.time.LocalDate
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,21 +62,16 @@ import org.junit.runner.RunWith
 
 /**
  * The detail screen's state over a real database and the real kitchen state, so statuses come
- * from the engine. Runs on real dispatchers (Room's executors and [Dispatchers.Default]), so each
- * wait ends when the state or event it waits for arrives, usually well under a second. [HANG_GUARD]
- * only stops a real hang: a cold first test can take seconds on a loaded machine.
+ * from the engine. The view model, Room and the kitchen repository share one test scheduler, so
+ * waits suspend on virtual time (docs/TESTING.md rule 5); runTest's timeout is the backstop.
  */
 @RunWith(SousTestRunner::class)
 class RecipeDetailViewModelTest {
 
-    private companion object {
-        val HANG_GUARD = 60.seconds
-    }
-
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val main = MainDispatcherRule(StandardTestDispatcher())
 
-    private val f = KitchenFixture()
+    private val f = KitchenFixture(testDispatcher = main.dispatcher)
     private val tags = OfflineTagRepository(f.db)
     private val groceryAdds = OfflineGroceryAdds(f.db, f.clock)
     private val recipes: RecipeRepository = recipeRepository(f.db, f.clock)
@@ -87,7 +81,7 @@ class RecipeDetailViewModelTest {
     private var recipeId = 0L
 
     @Before
-    fun setUp(): Unit = runBlocking {
+    fun setUp() = runTest(main.dispatcher) {
         f.seed()
         val i = f.inventory
         recipeId = f.recipe("Chicken dinner", RecipeType.MAIN)
@@ -127,20 +121,20 @@ class RecipeDetailViewModelTest {
         notes: CookNoteRepository = OfflineCookNoteRepository(f.db, f.clock),
     ) = RecipeDetailViewModel(handle, repository, f.repository, tags, adds, planRepository, notes)
 
-    /** Runs [block] while the state is collected, as the screen would. */
-    private fun withState(vm: RecipeDetailViewModel, block: suspend CoroutineScope.() -> Unit) = runBlocking {
-        val collector = launch(Dispatchers.Default) { vm.uiState.collect {} }
-        try {
-            block()
-        } finally {
-            collector.cancel()
-        }
+    /**
+     * Runs [block] while the state is collected, as the screen would. The collector lives in
+     * [TestScope.backgroundScope], so wait by suspending (`awaitLoaded`, `awaitEvent`), not with
+     * `advanceUntilIdle()`.
+     */
+    private suspend fun TestScope.withState(vm: RecipeDetailViewModel, block: suspend () -> Unit) {
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        block()
     }
 
     private suspend fun RecipeDetailViewModel.await(predicate: (RecipeDetailUiState) -> Boolean): RecipeDetailUiState =
-        withTimeout(HANG_GUARD) { uiState.first(predicate) }
+        uiState.first(predicate)
 
-    private suspend fun RecipeDetailViewModel.awaitEvent(): RecipeDetailEvent = withTimeout(HANG_GUARD) { events.first() }
+    private suspend fun RecipeDetailViewModel.awaitEvent(): RecipeDetailEvent = events.first()
 
     private suspend fun RecipeDetailViewModel.awaitLoaded(predicate: (RecipeDetailView) -> Boolean = { true }): RecipeDetailUiState.Loaded =
         await { it is RecipeDetailUiState.Loaded && predicate(it.recipe) } as RecipeDetailUiState.Loaded
@@ -148,7 +142,7 @@ class RecipeDetailViewModelTest {
     // ---- What it shows ---------------------------------------------------------------------------
 
     @Test
-    fun `each line shows its status at the recipe's own servings, and the banner counts what's missing`() {
+    fun `each line shows its status at the recipe's own servings, and the banner counts what's missing`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             val recipe = vm.awaitLoaded().recipe
@@ -181,7 +175,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `statuses update live as the kitchen changes`() {
+    fun `statuses update live as the kitchen changes`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
@@ -200,7 +194,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a line used by a planned meal says what's reserved and for when`() {
+    fun `a line used by a planned meal says what's reserved and for when`() = runTest(main.dispatcher) {
         val tomorrow = f.today.plusDays(1)
         f.meal(f.garlicChicken, MealStatus.PLANNED, tomorrow)
         val vm = viewModel()
@@ -215,7 +209,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `opened from its planned meal, the meal's own reservations count and its portions are the default`() {
+    fun `opened from its planned meal, the meal's own reservations count and its portions are the default`() = runTest(main.dispatcher) {
         // One portion of Chicken dinner tomorrow reserves 400 g of the 600 g of chicken.
         val mealId = f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
         f.db.openHelper.writableDatabase.execSQL("UPDATE meal SET portions = 1 WHERE id = ?", arrayOf<Any>(mealId))
@@ -241,7 +235,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `opened from a meal that isn't planned, it starts at the recipe's servings`() {
+    fun `opened from a meal that isn't planned, it starts at the recipe's servings`() = runTest(main.dispatcher) {
         val vm = viewModel(saved = mapOf("mealId" to 999L))
         withState(vm) {
             assertEquals(2, vm.awaitLoaded().recipe.portions)
@@ -254,8 +248,8 @@ class RecipeDetailViewModelTest {
         mapOf("suggestedDate" to date.toString(), "suggestedMealType" to MealType.DINNER.name)
 
     @Test
-    fun `opened from a suggestion, it lists every reason for that slot, drawbacks too`() {
-        runBlocking { f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(2), Rating.UP) }
+    fun `opened from a suggestion, it lists every reason for that slot, drawbacks too`() = runTest(main.dispatcher) {
+        f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(2), Rating.UP)
         val vm = viewModel(saved = suggestedFor(f.today))
         withState(vm) {
             val why = (vm.await { it is RecipeDetailUiState.Loaded && it.whyThis != null } as RecipeDetailUiState.Loaded).whyThis!!
@@ -268,8 +262,8 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `suggested for a later day, it's scored for that day`() {
-        runBlocking { f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(2), Rating.UP) }
+    fun `suggested for a later day, it's scored for that day`() = runTest(main.dispatcher) {
+        f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(2), Rating.UP)
         val vm = viewModel(saved = suggestedFor(f.today.plusDays(33)))
         withState(vm) {
             val why = (vm.await { it is RecipeDetailUiState.Loaded && it.whyThis != null } as RecipeDetailUiState.Loaded).whyThis!!
@@ -280,7 +274,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `opened any other way, there's no Why this`() {
+    fun `opened any other way, there's no Why this`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             assertEquals(null, (vm.await { it is RecipeDetailUiState.Loaded } as RecipeDetailUiState.Loaded).whyThis)
@@ -288,18 +282,16 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `cook history, notes, steps, suits, cuisines and tags show when there are any`() {
-        runBlocking {
-            f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(3), Rating.UP)
-            f.meals.note(recipeId, "Older note", createdAt = f.clock.now.minusSeconds(86_400 * 5).toEpochMilli())
-            f.meals.note(recipeId, "Less salt", createdAt = f.clock.now.minusSeconds(86_400).toEpochMilli())
-            f.db.recipeDao().insertSteps(
-                listOf(RecipeStepEntity(recipeId = recipeId, position = 1, text = "Serve."), RecipeStepEntity(recipeId = recipeId, position = 0, text = "Brown the chicken.")),
-            )
-            f.db.recipeDao().insertSuits(listOf(RecipeSuitsEntity(recipeId, Protein.PORK), RecipeSuitsEntity(recipeId, Protein.CHICKEN)))
-            tags.setRecipeCuisines(recipeId, setOf(tags.addCuisine("Thai"), tags.addCuisine("Italian")))
-            tags.setRecipeTags(recipeId, listOf("weeknight", "Spicy"))
-        }
+    fun `cook history, notes, steps, suits, cuisines and tags show when there are any`() = runTest(main.dispatcher) {
+        f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(3), Rating.UP)
+        f.meals.note(recipeId, "Older note", createdAt = f.clock.now.minusSeconds(86_400 * 5).toEpochMilli())
+        f.meals.note(recipeId, "Less salt", createdAt = f.clock.now.minusSeconds(86_400).toEpochMilli())
+        f.db.recipeDao().insertSteps(
+            listOf(RecipeStepEntity(recipeId = recipeId, position = 1, text = "Serve."), RecipeStepEntity(recipeId = recipeId, position = 0, text = "Brown the chicken.")),
+        )
+        f.db.recipeDao().insertSuits(listOf(RecipeSuitsEntity(recipeId, Protein.PORK), RecipeSuitsEntity(recipeId, Protein.CHICKEN)))
+        tags.setRecipeCuisines(recipeId, setOf(tags.addCuisine("Thai"), tags.addCuisine("Italian")))
+        tags.setRecipeTags(recipeId, listOf("weeknight", "Spicy"))
         val vm = viewModel()
         withState(vm) {
             val recipe = vm.awaitLoaded { it.lastCooked != null && it.tags.size == 2 && it.cuisines.size == 2 }.recipe
@@ -316,7 +308,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `the cook history lists each cooked meal newest first with its slot, portions, rating and pairing`() {
+    fun `the cook history lists each cooked meal newest first with its slot, portions, rating and pairing`() = runTest(main.dispatcher) {
         val older = f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(20), Rating.MEH)
         val paired = f.db.runInTransaction<Long> {
             val mealId = f.meals.meal(MealStatus.COOKED)
@@ -342,14 +334,12 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a note linked to a cook carries the cook's date and shows under that cook`() {
+    fun `a note linked to a cook carries the cook's date and shows under that cook`() = runTest(main.dispatcher) {
         val cooked = f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(4), Rating.UP)
         val now = f.clock.now.toEpochMilli()
-        runBlocking {
-            f.meals.note(recipeId, "Unlinked", createdAt = now - 86_400_000L * 6)
-            f.meals.note(recipeId, "From that cook", createdAt = now - 86_400_000L * 2, mealId = cooked)
-            f.db.openHelper.writableDatabase.execSQL("UPDATE cook_note SET updated_at = ? WHERE text = 'Unlinked'", arrayOf<Any>(now))
-        }
+        f.meals.note(recipeId, "Unlinked", createdAt = now - 86_400_000L * 6)
+        f.meals.note(recipeId, "From that cook", createdAt = now - 86_400_000L * 2, mealId = cooked)
+        f.db.openHelper.writableDatabase.execSQL("UPDATE cook_note SET updated_at = ? WHERE text = 'Unlinked'", arrayOf<Any>(now))
         val vm = viewModel()
         withState(vm) {
             val recipe = vm.awaitLoaded { it.notes.size == 2 && it.cookHistory.timesCooked == 1 }.recipe
@@ -366,7 +356,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `notes are added, linked to a cook, edited and deleted from the recipe view`() {
+    fun `notes are added, linked to a cook, edited and deleted from the recipe view`() = runTest(main.dispatcher) {
         val cooked = f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(4))
         val vm = viewModel()
         withState(vm) {
@@ -395,7 +385,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a note that can't be saved says so`() {
+    fun `a note that can't be saved says so`() = runTest(main.dispatcher) {
         val failing = object : CookNoteRepository {
             override suspend fun add(recipeId: Long, text: String, mealId: Long?): NoteResult = throw SQLiteException("disk I/O error")
             override suspend fun update(id: Long, text: String): NoteResult = throw SQLiteException("disk I/O error")
@@ -415,7 +405,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a new cook joins the history without leaving`() {
+    fun `a new cook joins the history without leaving`() = runTest(main.dispatcher) {
         f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(5))
         val vm = viewModel()
         withState(vm) {
@@ -429,7 +419,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a recipe never cooked has no history or notes`() {
+    fun `a recipe never cooked has no history or notes`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             val recipe = vm.awaitLoaded().recipe
@@ -443,7 +433,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a recipe that doesn't exist is Gone`() {
+    fun `a recipe that doesn't exist is Gone`() = runTest(main.dispatcher) {
         val vm = viewModel(id = 9_999)
         withState(vm) {
             vm.await { it == RecipeDetailUiState.Gone }
@@ -453,7 +443,7 @@ class RecipeDetailViewModelTest {
     // ---- Portions (#153) -------------------------------------------------------------------------
 
     @Test
-    fun `portions start at the recipe's servings and offer the household default`() {
+    fun `portions start at the recipe's servings and offer the household default`() = runTest(main.dispatcher) {
         f.setSettings { it.copy(dinnerPortions = 3) }
         val vm = viewModel()
         withState(vm) {
@@ -465,7 +455,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `changing portions scales the amounts, rounds counts up with an approximate mark and leaves to taste alone`() {
+    fun `changing portions scales the amounts, rounds counts up with an approximate mark and leaves to taste alone`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
@@ -483,9 +473,9 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a counted line short of stock says what's there in cans`() {
+    fun `a counted line short of stock says what's there in cans`() = runTest(main.dispatcher) {
         // Three quarters of a can, not "0.75 can"; the line needs 1.
-        runBlocking { f.batch(f.inventory.cannedTomatoes, 0.75, useBy = f.today.plusDays(300)) }
+        f.batch(f.inventory.cannedTomatoes, 0.75, useBy = f.today.plusDays(300))
         val vm = viewModel()
         withState(vm) {
             val recipe = vm.awaitLoaded { it.lines[4].status is LineStatusView.Short }.recipe
@@ -494,8 +484,8 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `changing portions recalculates the statuses and the banner`() {
-        runBlocking { f.batch(f.inventory.salsa, 500.0, useBy = f.today.plusDays(30)) }
+    fun `changing portions recalculates the statuses and the banner`() = runTest(main.dispatcher) {
+        f.batch(f.inventory.salsa, 500.0, useBy = f.today.plusDays(30))
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded { it.lines[3].status == LineStatusView.InStock }
@@ -517,7 +507,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `the chosen portions follow each tap without waiting for the lines to be matched at them`() {
+    fun `the chosen portions follow each tap without waiting for the lines to be matched at them`() = runTest(main.dispatcher) {
         // The match only ever answers at the recipe's own 2 servings, as if it never caught up.
         val stalled = object : KitchenStateRepository by f.repository {
             override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?, chosen: Map<Long, Long?>, seasoningId: Long?): Flow<RecipeMatch?> =
@@ -542,7 +532,7 @@ class RecipeDetailViewModelTest {
         (await { it is RecipeDetailUiState.Loaded && it.portions == expected } as RecipeDetailUiState.Loaded).portions
 
     @Test
-    fun `opened from its planned meal, the chosen portions start at the meal's`() {
+    fun `opened from its planned meal, the chosen portions start at the meal's`() = runTest(main.dispatcher) {
         val mealId = f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
         f.db.openHelper.writableDatabase.execSQL("UPDATE meal SET portions = 3 WHERE id = ?", arrayOf<Any>(mealId))
         val vm = viewModel(saved = mapOf("mealId" to mealId))
@@ -552,7 +542,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `scaling never changes the saved recipe`() {
+    fun `scaling never changes the saved recipe`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
@@ -566,7 +556,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `portions stay within 1 to 99`() {
+    fun `portions stay within 1 to 99`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
@@ -579,7 +569,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `chosen portions come back after process death, and a fresh screen starts at the recipe's servings`() {
+    fun `chosen portions come back after process death, and a fresh screen starts at the recipe's servings`() = runTest(main.dispatcher) {
         val restored = viewModel(saved = mapOf(RecipeDetailViewModel.PORTIONS_KEY to 6))
         withState(restored) {
             assertEquals(6, restored.awaitLoaded().recipe.portions)
@@ -591,7 +581,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a meal planned with Add to plan is reported to the screen`() {
+    fun `a meal planned with Add to plan is reported to the screen`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
@@ -606,7 +596,7 @@ class RecipeDetailViewModelTest {
     // ---- Duplicate and Delete --------------------------------------------------------------------
 
     @Test
-    fun `Duplicate copies the recipe and says which copy to open`() {
+    fun `Duplicate copies the recipe and says which copy to open`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
@@ -620,7 +610,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `Delete asks to confirm with the planned days, then deletes and the state turns Gone`() {
+    fun `Delete asks to confirm with the planned days, then deletes and the state turns Gone`() = runTest(main.dispatcher) {
         val day = f.today.plusDays(2)
         f.meal(recipeId, MealStatus.PLANNED, day)
         val vm = viewModel()
@@ -638,7 +628,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `cancelling Delete deletes nothing`() {
+    fun `cancelling Delete deletes nothing`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
@@ -655,7 +645,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a failed Duplicate or Delete says so and stays`() {
+    fun `a failed Duplicate or Delete says so and stays`() = runTest(main.dispatcher) {
         val failing = object : RecipeRepository by recipes {
             override suspend fun duplicateRecipe(id: Long): Long? = throw SQLiteException("disk I/O error")
 
@@ -681,30 +671,28 @@ class RecipeDetailViewModelTest {
 
     // ---- Adding to the grocery list (#33, #26 AC4) -------------------------------------------------
 
-    private fun groceryRows() = runBlocking { f.db.groceryDao().loadOverlays().manualItems }
+    private suspend fun groceryRows() = f.db.groceryDao().loadOverlays().manualItems
 
-    /** Waits for the grocery list's manual items to match [predicate]. */
-    private suspend fun awaitRows(predicate: (List<com.asmahood.sous.data.db.entity.GroceryManualItemEntity>) -> Boolean) =
-        withTimeout(HANG_GUARD) {
-            while (!predicate(groceryRows())) delay(10)
-            groceryRows()
-        }
-
-    private suspend fun RecipeDetailViewModel.awaitOffer(after: GroceryAddOffer? = null): GroceryAddOffer =
-        withTimeout(HANG_GUARD) {
-            while (groceryAdd.offer == null || groceryAdd.offer == after) delay(10)
-            groceryAdd.offer!!
-        }
+    /**
+     * Runs the add the view model launched and returns the offer it made, a new one if [after] is
+     * given. The add runs in viewModelScope, not backgroundScope, so `advanceUntilIdle()` drives it.
+     */
+    private fun TestScope.awaitOffer(vm: RecipeDetailViewModel, after: GroceryAddOffer? = null): GroceryAddOffer {
+        advanceUntilIdle()
+        val offer = checkNotNull(vm.groceryAdd.offer) { "no offer" }
+        assertNotEquals(after, offer)
+        return offer
+    }
 
     @Test
-    fun `Add missing to list puts what each missing or short line still needs on the list for the recipe`() {
+    fun `Add missing to list puts what each missing or short line still needs on the list for the recipe`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
 
             vm.onAddMissingToList()
 
-            val offer = vm.awaitOffer()
+            val offer = awaitOffer(vm)
             assertEquals(GroceryAddMessage.Missing("Chicken dinner", 2), offer.message)
             val rows = groceryRows()
             // 600 g of the 800 g of chicken is there; no salsa at all. The optional tomatoes don't count.
@@ -716,17 +704,17 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `Add missing to list again, at other portions, updates the recipe's items instead of adding more`() {
+    fun `Add missing to list again, at other portions, updates the recipe's items instead of adding more`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
             vm.onAddMissingToList()
-            val first = vm.awaitOffer()
+            val first = awaitOffer(vm)
 
             vm.onPortionsChange(4)
             vm.awaitLoaded { it.portions == 4 }
             vm.onAddMissingToList()
-            vm.awaitOffer(after = first)
+            awaitOffer(vm, after = first)
 
             val rows = groceryRows()
             assertEquals(2, rows.size)
@@ -736,23 +724,24 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `Undo takes Add missing to list back`() {
+    fun `Undo takes Add missing to list back`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
             vm.onAddMissingToList()
-            val first = vm.awaitOffer()
+            val first = awaitOffer(vm)
             val before = groceryRows()
             vm.groceryAdd.onDismissed()
 
             vm.onPortionsChange(4)
             vm.awaitLoaded { it.portions == 4 }
             vm.onAddMissingToList()
-            val second = vm.awaitOffer(after = first)
+            val second = awaitOffer(vm, after = first)
             vm.groceryAdd.onUndo(second.id)
 
             assertNull(vm.groceryAdd.offer)
-            assertEquals(before, awaitRows { rows -> rows.map { it.amount } == listOf(200.0, 100.0) })
+            advanceUntilIdle()
+            assertEquals(before, groceryRows())
 
             // An offer that's gone can't be undone.
             vm.groceryAdd.onUndo(first.id)
@@ -761,23 +750,23 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a line's add to list puts all of that line on the list, replacing the recipe's item for it`() {
+    fun `a line's add to list puts all of that line on the list, replacing the recipe's item for it`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
             vm.onAddMissingToList()
-            val missing = vm.awaitOffer()
+            val missing = awaitOffer(vm)
 
             vm.onAddLineToList(0)
 
-            assertEquals(GroceryAddMessage.Added("Chicken thigh"), vm.awaitOffer(after = missing).message)
+            assertEquals(GroceryAddMessage.Added("Chicken thigh"), awaitOffer(vm, after = missing).message)
             val rows = groceryRows()
             assertEquals(2, rows.size)
             assertEquals(800.0, rows.single { it.ingredientId == f.inventory.chicken }.amount)
 
             // A line in stock goes on the list too; "to taste" goes on with no amount.
             vm.onAddLineToList(2)
-            awaitRows { list -> list.any { it.ingredientId == f.inventory.salt } }
+            advanceUntilIdle()
             val salt = groceryRows().single { it.ingredientId == f.inventory.salt }
             assertNull(salt.amount)
             assertEquals(recipeId, salt.recipeId)
@@ -785,7 +774,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a failed add to list says so`() {
+    fun `a failed add to list says so`() = runTest(main.dispatcher) {
         val failing = FakeGroceryAdds().apply { this.failing = true }
         val vm = viewModel(adds = failing)
         withState(vm) {
@@ -813,7 +802,7 @@ class RecipeDetailViewModelTest {
     /** The salsa line's id (100 ml, none in stock). */
     private var salsaLine = 0L
 
-    private fun substitutes() = runBlocking {
+    private suspend fun substitutes() {
         val i = f.inventory
         byTomatoes = f.substitution(i.salsa, 100.0, "ml", Line(i.cannedTomatoes, 1.0, "each"), note = "Blend them first")
         bySoy = f.substitution(i.salsa, 50.0, "ml", Line(i.soySauce, 1.0, "tbsp"))
@@ -827,7 +816,7 @@ class RecipeDetailViewModelTest {
     private fun RecipeDetailView.salsa() = lines[3]
 
     @Test
-    fun `a missing line covered by a substitute says which, with its amount and note, and stops counting as missing`() {
+    fun `a missing line covered by a substitute says which, with its amount and note, and stops counting as missing`() = runTest(main.dispatcher) {
         substitutes()
         val vm = viewModel()
         withState(vm) {
@@ -850,7 +839,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `off the plan, switching keeps the choice here, the original is offered back, and it survives a restore`() {
+    fun `off the plan, switching keeps the choice here, the original is offered back, and it survives a restore`() = runTest(main.dispatcher) {
         substitutes()
         val handle = SavedStateHandle(mapOf("recipeId" to recipeId))
         val vm = viewModel(handle = handle)
@@ -877,7 +866,7 @@ class RecipeDetailViewModelTest {
             vm.awaitLoaded { (it.salsa().status as? LineStatusView.Substitute)?.option?.substitutionId == bySoy }
         }
         // Nothing is saved to a meal.
-        assertTrue(runBlocking { f.db.mealSubstitutionDao().getForMeal(1L) }.isEmpty())
+        assertTrue(f.db.mealSubstitutionDao().getForMeal(1L).isEmpty())
 
         // Restored from the saved state (rotation, process death), the choice is still there.
         val restored = viewModel(handle = SavedStateHandle(mapOf("recipeId" to recipeId, RecipeDetailViewModel.CHOSEN_KEY to handle.get<LongArray>(RecipeDetailViewModel.CHOSEN_KEY))))
@@ -887,10 +876,10 @@ class RecipeDetailViewModelTest {
     }
 
     private suspend fun RecipeDetailViewModel.awaitSubstitutes(expected: Map<Long, Long?>) =
-        withTimeout(HANG_GUARD) { uiState.first { (it as? RecipeDetailUiState.Loaded)?.substitutes == expected } }
+        uiState.first { (it as? RecipeDetailUiState.Loaded)?.substitutes == expected }
 
     @Test
-    fun `Cooked it starts the review with the substitutes chosen here off the plan`() {
+    fun `Cooked it starts the review with the substitutes chosen here off the plan`() = runTest(main.dispatcher) {
         substitutes()
         val vm = viewModel()
         withState(vm) {
@@ -904,10 +893,10 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a cook in the history names the substitutes it used`() {
+    fun `a cook in the history names the substitutes it used`() = runTest(main.dispatcher) {
         substitutes()
         val cooked = f.meal(recipeId, MealStatus.COOKED, f.today.minusDays(1))
-        runBlocking { f.db.mealSubstitutionDao().insertAll(listOf(MealSubstitutionEntity(cooked, salsaLine, bySoy))) }
+        f.db.mealSubstitutionDao().insertAll(listOf(MealSubstitutionEntity(cooked, salsaLine, bySoy)))
         val vm = viewModel()
         withState(vm) {
             val entry = vm.awaitLoaded { it.cookHistory.timesCooked == 1 }.recipe.cookHistory.entries.single()
@@ -916,7 +905,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `opened from a planned meal, switching is saved to the meal and the view follows it`() {
+    fun `opened from a planned meal, switching is saved to the meal and the view follows it`() = runTest(main.dispatcher) {
         substitutes()
         val mealId = f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
         val vm = viewModel(saved = mapOf("mealId" to mealId))
@@ -939,7 +928,7 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a switch the plan refuses says so`() {
+    fun `a switch the plan refuses says so`() = runTest(main.dispatcher) {
         substitutes()
         val mealId = f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
         val refusing = object : PlanRepository by plans {
@@ -955,11 +944,11 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `a substitute counts only when every part is in stock`() {
+    fun `a substitute counts only when every part is in stock`() = runTest(main.dispatcher) {
         substitutes()
         val i = f.inventory
         // Garlic for salsa needs 1 clove and 50 g chicken per 100 ml; the chicken all goes to the chicken line.
-        val both = runBlocking { f.substitution(i.salsa, 100.0, "ml", Line(i.garlic, 1.0, "clove"), Line(i.chicken, 50.0, "g")) }
+        val both = f.substitution(i.salsa, 100.0, "ml", Line(i.garlic, 1.0, "clove"), Line(i.chicken, 50.0, "g"))
         val vm = viewModel()
         withState(vm) {
             val salsa = vm.awaitLoaded { it.salsa().status is LineStatusView.Substitute }.recipe.salsa()
