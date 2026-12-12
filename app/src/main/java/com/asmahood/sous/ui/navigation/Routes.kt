@@ -82,6 +82,8 @@ data class RecipeDetail(
  * [substitutes] are the substitutes chosen on an off-plan recipe's view, to start the review with,
  * as [com.asmahood.sous.ui.recipes.RecipeDetailViewModel.encodeChosen] pairs them.
  * [seasoningId] is the rub or marinade chosen on the recipe's view, cooked with it (#14).
+ * [sideRecipeIds] are sides cooked with an off-plan [recipeId] (#47 AC7): only mains and sides
+ * count, and any gone are dropped. Both are ignored for a planned meal.
  */
 @Serializable data class MarkCooked(
     val recipeId: Long? = null,
@@ -89,6 +91,7 @@ data class RecipeDetail(
     val mealId: Long? = null,
     val substitutes: LongArray? = null,
     val seasoningId: Long? = null,
+    val sideRecipeIds: List<Long> = emptyList(),
 )
 
 @Serializable data object AddItem
