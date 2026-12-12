@@ -16,6 +16,7 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneOffset
 import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -28,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /** The digest's prompt and fallback card on Today (#52 AC7). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DigestCardViewModelTest {
 
     @get:Rule

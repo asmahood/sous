@@ -45,7 +45,7 @@ class NutritionViewTest {
     }
 
     @Test
-    fun `rows in Nutrition Facts order with % DV, absent as not reported, incomplete amounts kept`() {
+    fun `rows in Nutrition Facts order with percent DV, absent as not reported, incomplete amounts kept`() {
         val view = nutrition(
             mapOf(
                 Nutrient.FIBRE to NutrientValue(7.0, complete = false),

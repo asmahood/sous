@@ -21,6 +21,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /** The Tonight card on Today (#189): which slot it shows, and when that changes. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class TodayTonightTest {
 
     @get:Rule

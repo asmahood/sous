@@ -266,7 +266,7 @@ class PutAwayViewModelTest {
         assertEquals("Eggs", added.name)
         assertTrue(added.offList)
         assertEquals("", (added.amount as PutAwayAmountUi.Amount).text)
-        assertEquals("egg", (added.amount as PutAwayAmountUi.Amount).unit)
+        assertEquals("egg", added.amount.unit)
         assertTrue(state.hasChanges)
 
         viewModel.onRemove(added.key)

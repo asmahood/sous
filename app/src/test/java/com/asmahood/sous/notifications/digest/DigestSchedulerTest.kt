@@ -90,8 +90,8 @@ class DigestSchedulerTest {
         scheduler().reschedule()
 
         val alarm = onlyAlarm()
-        assertEquals(AlarmManager.RTC_WAKEUP, alarm.type)
-        assertEquals(at(LocalDate.of(2026, 12, 9), 17, 0).toEpochMilli(), alarm.triggerAtTime)
+        assertEquals(AlarmManager.RTC_WAKEUP, alarm.getType())
+        assertEquals(at(LocalDate.of(2026, 12, 9), 17, 0).toEpochMilli(), alarm.triggerAtMs)
         assertEquals(AlarmDigestScheduler.INEXACT_WINDOW_MILLIS, alarm.windowLengthMs)
     }
 
@@ -103,7 +103,7 @@ class DigestSchedulerTest {
         scheduler().reschedule()
 
         val alarm = onlyAlarm()
-        assertEquals(at(LocalDate.of(2026, 12, 9), 17, 0).toEpochMilli(), alarm.triggerAtTime)
+        assertEquals(at(LocalDate.of(2026, 12, 9), 17, 0).toEpochMilli(), alarm.triggerAtMs)
         assertEquals(ShadowAlarmManager.WINDOW_EXACT, alarm.windowLengthMs)
         assertTrue(alarm.isAllowWhileIdle)
     }
@@ -126,7 +126,7 @@ class DigestSchedulerTest {
 
         scheduler().reschedule()
 
-        assertEquals(at(LocalDate.of(2026, 12, 10), 17, 0).toEpochMilli(), onlyAlarm().triggerAtTime)
+        assertEquals(at(LocalDate.of(2026, 12, 10), 17, 0).toEpochMilli(), onlyAlarm().triggerAtMs)
     }
 
     @Test
@@ -152,15 +152,15 @@ class DigestSchedulerTest {
     @Test
     fun `once started, a change to the digest settings reschedules`() = runTest(UnconfinedTestDispatcher()) {
         scheduler().start()
-        assertEquals(at(LocalDate.of(2026, 12, 9), 17, 0).toEpochMilli(), onlyAlarm().triggerAtTime)
+        assertEquals(at(LocalDate.of(2026, 12, 9), 17, 0).toEpochMilli(), onlyAlarm().triggerAtMs)
 
         settings.settings.value = Settings(digestTime = LocalTime.of(19, 30))
-        assertEquals(at(LocalDate.of(2026, 12, 9), 19, 30).toEpochMilli(), onlyAlarm().triggerAtTime)
+        assertEquals(at(LocalDate.of(2026, 12, 9), 19, 30).toEpochMilli(), onlyAlarm().triggerAtMs)
 
         settings.settings.value = Settings(digestTime = LocalTime.of(19, 30), digestEnabled = false)
         assertTrue(alarms.scheduledAlarms.isEmpty())
 
         settings.settings.value = Settings(digestTime = LocalTime.of(8, 0))
-        assertEquals(at(LocalDate.of(2026, 12, 10), 8, 0).toEpochMilli(), onlyAlarm().triggerAtTime)
+        assertEquals(at(LocalDate.of(2026, 12, 10), 8, 0).toEpochMilli(), onlyAlarm().triggerAtMs)
     }
 }

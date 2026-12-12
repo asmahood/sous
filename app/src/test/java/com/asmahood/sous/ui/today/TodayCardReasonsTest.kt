@@ -84,6 +84,6 @@ class TodayCardReasonsTest {
         val state = loaded(scored(recipe(10, "Pasta")))
 
         assertEquals(SlotRef(state.slot!!.date, MealType.DINNER), state.slot)
-        assertEquals(kitchenState(emptyList()).snapshot.today, state.slot!!.date)
+        assertEquals(kitchenState(emptyList()).snapshot.today, state.slot.date)
     }
 }

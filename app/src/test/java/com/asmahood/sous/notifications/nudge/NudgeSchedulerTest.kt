@@ -89,8 +89,8 @@ class NudgeSchedulerTest {
         scheduler().reschedule()
 
         val alarm = onlyAlarm()
-        assertEquals(AlarmManager.RTC_WAKEUP, alarm.type)
-        assertEquals(at(sunday, 10, 0).toEpochMilli(), alarm.triggerAtTime)
+        assertEquals(AlarmManager.RTC_WAKEUP, alarm.getType())
+        assertEquals(at(sunday, 10, 0).toEpochMilli(), alarm.triggerAtMs)
         assertEquals(AlarmNudgeScheduler.INEXACT_WINDOW_MILLIS, alarm.windowLengthMs)
     }
 
@@ -115,17 +115,17 @@ class NudgeSchedulerTest {
     @Test
     fun `once started, a change to the nudge settings reschedules`() = runTest(UnconfinedTestDispatcher()) {
         scheduler().start()
-        assertEquals(at(sunday, 10, 0).toEpochMilli(), onlyAlarm().triggerAtTime)
+        assertEquals(at(sunday, 10, 0).toEpochMilli(), onlyAlarm().triggerAtMs)
 
         settings.settings.value = Settings(weeklyNudgeEnabled = true, weeklyNudgeDay = DayOfWeek.SATURDAY)
-        assertEquals(at(LocalDate.of(2026, 12, 12), 10, 0).toEpochMilli(), onlyAlarm().triggerAtTime)
+        assertEquals(at(LocalDate.of(2026, 12, 12), 10, 0).toEpochMilli(), onlyAlarm().triggerAtMs)
 
         settings.settings.value = Settings(
             weeklyNudgeEnabled = true,
             weeklyNudgeDay = DayOfWeek.SATURDAY,
             weeklyNudgeTime = LocalTime.of(8, 30),
         )
-        assertEquals(at(LocalDate.of(2026, 12, 12), 8, 30).toEpochMilli(), onlyAlarm().triggerAtTime)
+        assertEquals(at(LocalDate.of(2026, 12, 12), 8, 30).toEpochMilli(), onlyAlarm().triggerAtMs)
 
         settings.settings.value = Settings(weeklyNudgeEnabled = false)
         assertTrue(alarms.scheduledAlarms.isEmpty())
