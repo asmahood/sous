@@ -19,10 +19,8 @@ import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.kitchenState
 import com.asmahood.sous.ui.today.recipe
 import com.asmahood.sous.ui.today.suggestion
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -31,16 +29,23 @@ import org.junit.runner.RunWith
 
 /** Nutrition badges on the Recipes tab's cards, ingredient search results included (#66 AC6, #68 AC4). */
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class RecipesBadgesViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val recipes = FakeRecipeRepository()
     private val kitchen = FakeKitchenStateRepository()
     private val tags = FakeTagRepository()
-    private val viewModel by lazy { RecipesViewModel(recipes, kitchen, tags, FakeCatalogRepository(), SavedStateHandle()) }
+    private val subject by lazy { RecipesViewModel(recipes, kitchen, tags, FakeCatalogRepository(), SavedStateHandle()) }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val state get() = viewModel.uiState.value
 
@@ -88,15 +93,19 @@ class RecipesBadgesViewModelTest {
     }
 
     /** Loads everything, then runs [block] with the state flow subscribed. */
-    private fun runLoaded(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        recipes.summaries.emit(allSummaries)
-        kitchen.state.value = kitchenFixture()
-        tags.cuisines.emit(emptyList())
-        tags.tags.emit(emptyList())
-        tags.recipeTagIds.emit(emptyMap())
-        block()
-        collector.cancel()
+    private fun runLoaded(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        testScheduler.runCurrent()
+        try {
+            recipes.summaries.emit(allSummaries)
+            kitchen.state.value = kitchenFixture()
+            tags.cuisines.emit(emptyList())
+            tags.tags.emit(emptyList())
+            tags.recipeTagIds.emit(emptyMap())
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
     private fun badges(id: Long) = state.recipes.single { it.id == id }.badges
@@ -115,12 +124,15 @@ class RecipesBadgesViewModelTest {
     }
 
     @Test
-    fun `no badges before the kitchen state`() = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        recipes.summaries.emit(allSummaries)
+    fun `no badges before the kitchen state`() = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            recipes.summaries.emit(allSummaries)
 
-        assertEquals(listOf(emptyList<NutritionBadge>()), state.recipes.map { it.badges }.distinct())
-        collector.cancel()
+            assertEquals(listOf(emptyList<NutritionBadge>()), state.recipes.map { it.badges }.distinct())
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
