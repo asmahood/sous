@@ -10,10 +10,26 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.SlotKind
 import java.time.Clock
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 
-/** A repository over [db] with the real tag repository and photo files. */
-fun recipeRepository(db: SousDatabase, clock: Clock) =
-    OfflineRecipeRepository(db, clock, OfflineTagRepository(db), FileRecipePhotos(ApplicationProvider.getApplicationContext()))
+/**
+ * A repository over [db] with the real tag repository and photo files. The photo work never
+ * delays, so by default it runs inline on the caller, on the main dispatcher's scheduler if a
+ * test set one.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun recipeRepository(
+    db: SousDatabase,
+    clock: Clock,
+    photosDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(),
+) = OfflineRecipeRepository(
+    db,
+    clock,
+    OfflineTagRepository(db),
+    FileRecipePhotos(ApplicationProvider.getApplicationContext(), photosDispatcher),
+)
 
 /**
  * Meals, dishes and plan slots, written with SQL: their DAOs belong to the planning tasks.

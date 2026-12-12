@@ -18,6 +18,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -38,6 +39,7 @@ class NutritionRepositoryTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
+    private val dispatcher = StandardTestDispatcher()
     private lateinit var db: SousDatabase
     private lateinit var seedFile: File
     private var seedReads = 0
@@ -61,7 +63,7 @@ class NutritionRepositoryTest {
         db = inMemoryDatabase()
         seedFile = seed(1).writeTo(File(tmp.root, "seed.db"))
         seedDatabase = SeedDatabase { seedReads++; seedFile }
-        repository = OfflineNutritionRepository(db, seedDatabase)
+        repository = OfflineNutritionRepository(db, seedDatabase, dispatcher, dispatcher)
     }
 
     @After
@@ -93,7 +95,7 @@ class NutritionRepositoryTest {
     // searchCnf
 
     @Test
-    fun `every query word must start a word of the name`() = runTest {
+    fun `every query word must start a word of the name`() = runTest(dispatcher) {
         assertEquals(listOf(SOUP, CHEDDAR), search("ched ch"))
         assertEquals(listOf(ONION), search("onion raw"))
         assertEquals(emptyList<Int>(), search("eese"))
@@ -101,25 +103,25 @@ class NutritionRepositoryTest {
     }
 
     @Test
-    fun `search ignores case and accents`() = runTest {
+    fun `search ignores case and accents`() = runTest(dispatcher) {
         assertEquals(listOf(CREME_FRAICHE), search("creme"))
         assertEquals(listOf(CREME_FRAICHE), search("CRÈME FRAI"))
     }
 
     @Test
-    fun `names starting with the query come first, then shorter names`() = runTest {
+    fun `names starting with the query come first, then shorter names`() = runTest(dispatcher) {
         assertEquals(listOf(CHEDDAR, SOUP), search("cheese"))
         assertEquals(listOf(CHEDDAR, CHICKPEAS, SOUP), search("ch"))
     }
 
     @Test
-    fun `a blank query finds nothing`() = runTest {
+    fun `a blank query finds nothing`() = runTest(dispatcher) {
         assertEquals(emptyList<Int>(), search(""))
         assertEquals(emptyList<Int>(), search("  , "))
     }
 
     @Test
-    fun `search returns the food's values and serving`() = runTest {
+    fun `search returns the food's values and serving`() = runTest(dispatcher) {
         val cheddar = repository.searchCnf("cheddar").first { it.foodCode == CHEDDAR }
         assertEquals("Cheese, cheddar", cheddar.name)
         assertEquals(3.5, cheddar.proteinG)
@@ -128,7 +130,7 @@ class NutritionRepositoryTest {
     }
 
     @Test
-    fun `cnfFood finds a food by its code, or null for an unknown code`() = runTest {
+    fun `cnfFood finds a food by its code, or null for an unknown code`() = runTest(dispatcher) {
         val cheddar = repository.cnfFood(CHEDDAR)
         assertEquals("Cheese, cheddar", cheddar?.name)
         assertEquals("30g", cheddar?.servingLabel)
@@ -136,7 +138,7 @@ class NutritionRepositoryTest {
     }
 
     @Test
-    fun `search returns at most the limit`() = runTest {
+    fun `search returns at most the limit`() = runTest(dispatcher) {
         val many = (1..60).fold(seed(1)) { s, n -> s.cnfFood(5000 + n, "Apple, variety $n") }
         seedFile = many.writeTo(File(tmp.root, "many.db"))
 
@@ -144,7 +146,7 @@ class NutritionRepositoryTest {
     }
 
     @Test
-    fun `the CNF list is read from the seed once`() = runTest {
+    fun `the CNF list is read from the seed once`() = runTest(dispatcher) {
         merge()
         search("cheese")
         search("onion")
@@ -156,7 +158,7 @@ class NutritionRepositoryTest {
     // link
 
     @Test
-    fun `link stores the food's values and typical serving as the user's`() = runTest {
+    fun `link stores the food's values and typical serving as the user's`() = runTest(dispatcher) {
         merge()
         val id = customIngredient()
 
@@ -177,7 +179,7 @@ class NutritionRepositoryTest {
     }
 
     @Test
-    fun `linking a seeded ingredient replaces the seeded link and marks it edited`() = runTest {
+    fun `linking a seeded ingredient replaces the seeded link and marks it edited`() = runTest(dispatcher) {
         merge()
         val id = idOf("green-onion")
         assertEquals(NutritionSource.SEED, nutrition(id)!!.source)
@@ -192,7 +194,7 @@ class NutritionRepositoryTest {
     }
 
     @Test
-    fun `linking an unknown food or ingredient saves nothing`() = runTest {
+    fun `linking an unknown food or ingredient saves nothing`() = runTest(dispatcher) {
         merge()
         val id = idOf("cilantro")
 
@@ -207,7 +209,7 @@ class NutritionRepositoryTest {
     // unlink
 
     @Test
-    fun `unlinking a seeded ingredient removes its nutrition and marks it edited`() = runTest {
+    fun `unlinking a seeded ingredient removes its nutrition and marks it edited`() = runTest(dispatcher) {
         merge()
         val id = idOf("green-onion")
 
@@ -218,7 +220,7 @@ class NutritionRepositoryTest {
     }
 
     @Test
-    fun `unlinking an ingredient without nutrition changes nothing`() = runTest {
+    fun `unlinking an ingredient without nutrition changes nothing`() = runTest(dispatcher) {
         merge()
         val id = idOf("cilantro")
 
@@ -228,7 +230,7 @@ class NutritionRepositoryTest {
     }
 
     @Test
-    fun `unlinking a custom ingredient leaves it custom`() = runTest {
+    fun `unlinking a custom ingredient leaves it custom`() = runTest(dispatcher) {
         merge()
         val id = customIngredient()
         repository.link(id, CHEDDAR)
@@ -240,7 +242,7 @@ class NutritionRepositoryTest {
     }
 
     @Test
-    fun `ids with nutrition follow links and unlinks`() = runTest {
+    fun `ids with nutrition follow links and unlinks`() = runTest(dispatcher) {
         merge()
         val onion = idOf("green-onion")
         val cilantro = idOf("cilantro")
@@ -255,7 +257,7 @@ class NutritionRepositoryTest {
     // seed merge and reset
 
     @Test
-    fun `a seed re-merge leaves linked and unlinked seeded ingredients alone`() = runTest {
+    fun `a seed re-merge leaves linked and unlinked seeded ingredients alone`() = runTest(dispatcher) {
         merge()
         val onion = idOf("green-onion")
         val cilantro = idOf("cilantro")
@@ -273,7 +275,7 @@ class NutritionRepositoryTest {
     }
 
     @Test
-    fun `reset to default restores the seeded link after a link or unlink`() = runTest {
+    fun `reset to default restores the seeded link after a link or unlink`() = runTest(dispatcher) {
         merge()
         val catalog = OfflineCatalogRepository(db, seedDatabase, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC))
         val onion = idOf("green-onion")

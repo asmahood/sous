@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.asmahood.sous.di.IoDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -14,8 +15,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -81,10 +82,11 @@ interface RecipePhotos {
 @Singleton
 class FileRecipePhotos @Inject constructor(
     @param:ApplicationContext private val context: Context,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : RecipePhotos {
 
     /** Runs [deleteInBackground]; it outlives any screen. */
-    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val backgroundScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     private val photosDir: File get() = File(context.filesDir, RecipePhotos.DIRECTORY)
 
@@ -116,7 +118,7 @@ class FileRecipePhotos @Inject constructor(
     }
 
     override suspend fun discardCapture() {
-        withContext(Dispatchers.IO) { captureFile.delete() }
+        withContext(ioDispatcher) { captureFile.delete() }
     }
 
     /**
@@ -127,7 +129,7 @@ class FileRecipePhotos @Inject constructor(
         val target = File(photosDir, "${UUID.randomUUID()}.jpg")
         var imported = false
         try {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     val width = info.size.width
@@ -161,11 +163,11 @@ class FileRecipePhotos @Inject constructor(
             // The picker's read grant is gone.
             return null
         } finally {
-            if (!imported) withContext(NonCancellable + Dispatchers.IO) { target.delete() }
+            if (!imported) withContext(NonCancellable + ioDispatcher) { target.delete() }
         }
     }
 
-    override suspend fun copy(path: String): String? = withContext(Dispatchers.IO) {
+    override suspend fun copy(path: String): String? = withContext(ioDispatcher) {
         val source = File(path)
         if (!source.isFile) return@withContext null
         val name = UUID.randomUUID().toString() + source.extension.takeIf { it.isNotEmpty() }?.let { ".$it" }.orEmpty()
@@ -173,7 +175,7 @@ class FileRecipePhotos @Inject constructor(
     }
 
     override suspend fun delete(path: String) {
-        withContext(Dispatchers.IO) { File(path).delete() }
+        withContext(ioDispatcher) { File(path).delete() }
     }
 
     override fun deleteInBackground(path: String) {
@@ -181,7 +183,7 @@ class FileRecipePhotos @Inject constructor(
     }
 
     override suspend fun deleteUnreferenced(referenced: Set<String>, olderThan: Instant) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val keep = referenced.mapTo(mutableSetOf()) { File(it).absolutePath }
             photosDir.listFiles()?.forEach { file ->
                 if (file.isFile && file.absolutePath !in keep && file.lastModified() < olderThan.toEpochMilli()) {
