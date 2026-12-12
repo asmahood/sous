@@ -1,0 +1,354 @@
+package com.asmahood.sous.engine.importer
+
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.jsoup.Jsoup
+import java.net.URI
+import java.net.URISyntaxException
+import java.time.Duration
+import java.time.format.DateTimeParseException
+import kotlin.math.roundToLong
+
+/**
+ * A recipe read from a web page's structured data, ready to pre-fill the recipe form.
+ * Every text is plain: HTML tags stripped and entities decoded.
+ */
+data class ImportedRecipe(
+    /** The recipe's name; the page title when the data has none, or "" when neither exists. */
+    val name: String,
+    /** First positive whole number in `recipeYield` ("4 servings" → 4); null when there's none. */
+    val servings: Int?,
+    val prepMinutes: Int?,
+    val cookMinutes: Int?,
+    /** `totalTime`, or prep + cook when it's missing and both are known; otherwise null. */
+    val totalMinutes: Int?,
+    /** Ingredient lines as the page writes them ("2 cloves garlic, minced"), not yet linked. */
+    val ingredientLines: List<String>,
+    /** Instruction steps in order; section headings are not steps. */
+    val steps: List<String>,
+    /** Absolute http(s) URL of the recipe's photo; null when there's no usable one. */
+    val imageUrl: String?,
+    /** The page the recipe came from, as given to [RecipePageParser.parse]. */
+    val sourceUrl: String,
+)
+
+/** What [RecipePageParser] found on a page. */
+sealed interface ParsedPage {
+    /** The page has a schema.org Recipe. */
+    data class Found(val recipe: ImportedRecipe) : ParsedPage
+
+    /** No readable schema.org Recipe in the page's JSON-LD. */
+    data object NoRecipe : ParsedPage
+}
+
+/**
+ * Reads a schema.org `Recipe` from a page's JSON-LD (`<script type="application/ld+json">`).
+ *
+ * Handles the shapes recipe sites publish: a Recipe at the top level, in an array or in a
+ * `@graph`; `@type` as a string or an array; instructions as a string, a list of strings,
+ * `HowToStep`s or `HowToSection`s; `recipeYield` as a number, a string or an array; ISO-8601
+ * durations with a lenient fallback; and `image` as a string, an array or an `ImageObject`.
+ *
+ * Pure and offline: works only on the HTML it's given, with no network or file access. Never
+ * throws: a malformed or oversized JSON-LD block is skipped, and a page without a readable
+ * Recipe is [ParsedPage.NoRecipe].
+ */
+object RecipePageParser {
+
+    /** JSON-LD blocks longer than this (in chars, about 1 MB) are skipped unread. */
+    const val MAX_BLOCK_CHARS = 1_000_000
+
+    /** Most JSON-LD blocks read from one page; real pages have a handful. */
+    private const val MAX_BLOCKS = 50
+
+    /** How deep the walk goes into nested JSON; real Recipe data sits a few levels down. */
+    private const val MAX_DEPTH = 12
+
+    /** Times above 30 days are treated as unreadable. */
+    private const val MAX_MINUTES = 30L * 24 * 60
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private val json = Json {
+        isLenient = true
+        allowTrailingComma = true
+        allowComments = true
+    }
+
+    /**
+     * Parses [html] and returns the first schema.org Recipe in its JSON-LD (preferring one with
+     * ingredients or steps). Relative image URLs resolve against [pageUrl], which also becomes
+     * [ImportedRecipe.sourceUrl].
+     */
+    fun parse(html: String, pageUrl: String): ParsedPage {
+        val doc = Jsoup.parse(html, pageUrl)
+        val recipes = mutableListOf<Pair<JsonObject, Map<String, JsonObject>>>()
+        doc.select("script")
+            .asSequence()
+            .filter { it.attr("type").trim().lowercase().startsWith("application/ld+json") }
+            .take(MAX_BLOCKS)
+            .mapNotNull { readBlock(it.data()) }
+            .forEach { root ->
+                val ids = mutableMapOf<String, JsonObject>()
+                val found = mutableListOf<JsonObject>()
+                walk(root, found, ids, 0)
+                found.forEach { recipes += it to ids }
+            }
+        val (recipe, ids) = recipes.firstOrNull { (r, _) -> r.hasContent() }
+            ?: recipes.firstOrNull()
+            ?: return ParsedPage.NoRecipe
+        return ParsedPage.Found(toImported(recipe, ids, doc.title(), pageUrl))
+    }
+
+    private fun readBlock(raw: String): JsonElement? {
+        if (raw.length > MAX_BLOCK_CHARS) return null
+        val body = raw.trim()
+            .removePrefix("<!--").removeSuffix("-->").trim()
+            .replace(cdataStart, "").replace(cdataEnd, "").trim()
+        if (body.isEmpty()) return null
+        return try {
+            json.parseToJsonElement(body)
+        } catch (e: IllegalArgumentException) {
+            // SerializationException is an IllegalArgumentException: broken JSON is skipped.
+            null
+        }
+    }
+
+    private val cdataStart = Regex("""^(//)?\s*<!\[CDATA\[""")
+    private val cdataEnd = Regex("""(//)?\s*]]>$""")
+
+    /** Collects Recipe objects (in document order) and every object with an `@id`. */
+    private fun walk(
+        e: JsonElement,
+        recipes: MutableList<JsonObject>,
+        ids: MutableMap<String, JsonObject>,
+        depth: Int,
+    ) {
+        if (depth > MAX_DEPTH) return
+        when (e) {
+            is JsonArray -> e.forEach { walk(it, recipes, ids, depth + 1) }
+            is JsonObject -> {
+                e["@id"]?.text()?.let { id -> ids.putIfAbsent(id, e) }
+                if (e.isRecipe()) recipes += e
+                e.values.forEach { walk(it, recipes, ids, depth + 1) }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun JsonObject.isRecipe(): Boolean = this["@type"]?.texts()?.any { type ->
+        type.substringAfterLast('/').substringAfterLast(':').trim().equals("Recipe", ignoreCase = true)
+    } == true
+
+    private fun JsonObject.hasContent(): Boolean =
+        (this["recipeIngredient"] ?: this["ingredients"]) != null || this["recipeInstructions"] != null
+
+    private fun toImported(
+        r: JsonObject,
+        ids: Map<String, JsonObject>,
+        pageTitle: String,
+        pageUrl: String,
+    ): ImportedRecipe {
+        val prep = minutes(r["prepTime"]?.texts()?.firstOrNull())
+        val cook = minutes(r["cookTime"]?.texts()?.firstOrNull())
+        val total = minutes(r["totalTime"]?.texts()?.firstOrNull())
+            ?: if (prep != null && cook != null) prep + cook else null
+        return ImportedRecipe(
+            name = r["name"]?.texts()?.map(::clean)?.firstOrNull { it.isNotEmpty() } ?: clean(pageTitle),
+            servings = servings(r["recipeYield"]),
+            prepMinutes = prep,
+            cookMinutes = cook,
+            totalMinutes = total,
+            ingredientLines = (r["recipeIngredient"] ?: r["ingredients"])?.texts().orEmpty()
+                .map(::clean).filter { it.isNotEmpty() },
+            steps = mutableListOf<String>().also { steps(r["recipeInstructions"], it, 0) },
+            imageUrl = image(r["image"], ids, pageUrl, 0),
+            sourceUrl = pageUrl,
+        )
+    }
+
+    // --- Text ---
+
+    private val entity = Regex("&(#\\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);", RegexOption.IGNORE_CASE)
+    private val whitespace = Regex("\\s+")
+
+    /** Strips tags and decodes entities (twice, for double-encoded text); collapses whitespace. */
+    internal fun clean(raw: String): String {
+        var text = raw
+        repeat(2) {
+            if ('<' in text || entity.containsMatchIn(text)) text = Jsoup.parseBodyFragment(text).text()
+        }
+        return text.replace(' ', ' ').replace(whitespace, " ").trim()
+    }
+
+    private fun JsonElement.text(): String? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+
+    /** The strings in a value: itself, or the strings of an array (nested arrays flattened). */
+    private fun JsonElement.texts(depth: Int = 0): List<String> = when {
+        depth > MAX_DEPTH -> emptyList()
+        this is JsonArray -> flatMap { it.texts(depth + 1) }
+        else -> listOfNotNull(text())
+    }
+
+    // --- Yield ---
+
+    private val wholeNumber = Regex("\\d+")
+
+    internal fun servings(e: JsonElement?): Int? = e?.texts().orEmpty().firstNotNullOfOrNull { s ->
+        wholeNumber.find(s)?.value?.toIntOrNull()?.takeIf { it > 0 }
+    }
+
+    // --- Durations ---
+
+    /** Minutes in an ISO-8601 duration ("PT1H30M"), read leniently when it isn't strict ISO. */
+    internal fun minutes(raw: String?): Int? {
+        val s = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val strict = try {
+            val d = Duration.parse(s)
+            (d.seconds + 30) / 60
+        } catch (e: DateTimeParseException) {
+            null
+        } catch (e: ArithmeticException) {
+            null
+        }
+        val m = strict ?: lenientMinutes(s) ?: return null
+        return m.takeIf { it in 1..MAX_MINUTES }?.toInt()
+    }
+
+    private val isoDatePart = Regex("""(\d+(?:[.,]\d+)?)([YMWD])""")
+    private val isoTimePart = Regex("""(\d+(?:[.,]\d+)?)([HMS]?)""")
+    private val textPart = Regex(
+        """(\d+(?:[.,]\d+)?)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun number(s: String): Double = s.replace(',', '.').toDouble()
+
+    /**
+     * "P0Y0M0DT0H35M" (years and months, which [Duration] rejects), "PT1H30" (bare trailing
+     * minutes), "PT20.5M", or text such as "1 hr 15 mins". Null when nothing is readable.
+     */
+    private fun lenientMinutes(s: String): Long? {
+        val upper = s.uppercase().replace(" ", "")
+        var minutes = 0.0
+        var read = false
+        if (upper.startsWith("P")) {
+            val t = upper.indexOf('T')
+            val datePart = if (t >= 0) upper.substring(1, t) else upper.substring(1)
+            val timePart = if (t >= 0) upper.substring(t + 1) else ""
+            isoDatePart.findAll(datePart).forEach { m ->
+                val n = number(m.groupValues[1])
+                when (m.groupValues[2]) {
+                    "W" -> minutes += n * 7 * 24 * 60
+                    "D" -> minutes += n * 24 * 60
+                    // Years and months have no fixed length; recipes only ever write them as 0.
+                    else -> if (n != 0.0) return null
+                }
+                read = true
+            }
+            isoTimePart.findAll(timePart).forEach { m ->
+                val n = number(m.groupValues[1])
+                minutes += when (m.groupValues[2]) {
+                    "H" -> n * 60
+                    "S" -> n / 60
+                    else -> n // "M", or a bare trailing number
+                }
+                read = true
+            }
+        } else {
+            textPart.findAll(s).forEach { m ->
+                val n = number(m.groupValues[1])
+                minutes += when (m.groupValues[2].lowercase().first()) {
+                    'd' -> n * 24 * 60
+                    'h' -> n * 60
+                    's' -> n / 60
+                    else -> n
+                }
+                read = true
+            }
+        }
+        return if (read) minutes.roundToLong() else null
+    }
+
+    // --- Instructions ---
+
+    private fun steps(e: JsonElement?, out: MutableList<String>, depth: Int) {
+        if (e == null || depth > MAX_DEPTH) return
+        when (e) {
+            is JsonArray -> e.forEach { steps(it, out, depth + 1) }
+            is JsonObject -> {
+                val items = e["itemListElement"]
+                if (items != null) {
+                    // HowToSection or ItemList: its steps, in order; the heading isn't a step.
+                    steps(items, out, depth + 1)
+                } else {
+                    val text = listOf("text", "name", "description")
+                        .firstNotNullOfOrNull { key -> e[key]?.texts()?.map(::clean)?.firstOrNull { it.isNotEmpty() } }
+                    if (text != null) out += text
+                }
+            }
+            is JsonPrimitive -> e.text()?.let { out += splitSteps(it) }
+        }
+    }
+
+    private val lineBreak = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+
+    /** One instruction string: one step per `<li>` (else `<p>`), else per line. */
+    internal fun splitSteps(raw: String): List<String> {
+        val lines = if ('<' in raw) {
+            val fragment = Jsoup.parseBodyFragment(raw.replace(lineBreak, "\n"))
+            val items = fragment.select("li").ifEmpty { fragment.select("p") }
+            if (items.isNotEmpty()) items.map { it.text() } else fragment.wholeText().lines()
+        } else {
+            raw.lines()
+        }
+        return lines.map(::clean).filter { it.isNotEmpty() }
+    }
+
+    // --- Image ---
+
+    private fun image(e: JsonElement?, ids: Map<String, JsonObject>, base: String, depth: Int): String? {
+        if (e == null || depth > MAX_DEPTH) return null
+        return when (e) {
+            is JsonArray -> e.firstNotNullOfOrNull { image(it, ids, base, depth + 1) }
+            is JsonObject -> {
+                val url = e["url"] ?: e["contentUrl"]
+                if (url != null) {
+                    image(url, ids, base, depth + 1)
+                } else {
+                    // A reference ({"@id": …}) to an ImageObject elsewhere in the same block.
+                    val target = e["@id"]?.text()?.let(ids::get)?.takeIf { it !== e }
+                    image(target, ids, base, depth + 1)
+                }
+            }
+            is JsonPrimitive -> e.text()?.let { resolve(base, it) }
+        }
+    }
+
+    /** [raw] resolved against [base]; null unless the result is an absolute http(s) URL. */
+    internal fun resolve(base: String, raw: String): String? {
+        val ref = raw.trim().replace(" ", "%20").ifEmpty { return null }
+        return try {
+            val refUri = URI(ref)
+            val baseUri = try {
+                URI(base.trim()).takeIf { it.isAbsolute && !it.isOpaque }
+            } catch (e: URISyntaxException) {
+                null
+            }
+            // URI.resolve drops the slash between a path-less base ("https://a.com") and a relative ref.
+            val root = baseUri?.let { if (it.rawPath.isNullOrEmpty()) it.resolve("/") else it }
+            val uri = if (root != null) root.resolve(refUri) else refUri
+            uri.takeIf { it.scheme?.lowercase() in httpSchemes && !it.host.isNullOrEmpty() }?.toString()
+        } catch (e: URISyntaxException) {
+            null
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private val httpSchemes = setOf("http", "https")
+}

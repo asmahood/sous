@@ -14,13 +14,15 @@ kotlin {
 
 dependencies {
     api(libs.kotlinx.serialization.core)
+    // Recipe import: HTML parsing and JSON-LD reading. Both pure JVM; no network code here.
+    implementation(libs.jsoup)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(platform(libs.junit5.bom))
     testImplementation(libs.junit5.jupiter)
     testImplementation(libs.kotest.assertions.core)
     testImplementation(libs.kotest.property)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.kotlinx.serialization.json)
     testRuntimeOnly(libs.junit5.platform.launcher)
 }
 
