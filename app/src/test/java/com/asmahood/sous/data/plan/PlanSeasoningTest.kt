@@ -12,7 +12,8 @@ import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -30,7 +31,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class PlanSeasoningTest {
 
-    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"), dispatcher)
     private val repository by lazy { OfflinePlanRepository(f.db, f.clock, f.settings, f.repository) }
     private val dao get() = f.db.planDao()
     private val tomorrow get() = f.today.plusDays(1)
@@ -40,7 +42,7 @@ class PlanSeasoningTest {
     private var lemonPepper = 0L
 
     @Before
-    fun setUp(): Unit = runBlocking {
+    fun setUp(): Unit = runTest(dispatcher) {
         f.seed()
         f.setSettings { it.copy(dinnerPortions = 2, lunchPortions = 1) }
         lemonPepper = f.recipe("Lemon pepper rub", RecipeType.SPICE_RUB)
@@ -78,7 +80,7 @@ class PlanSeasoningTest {
     // ---- Pre-select ----
 
     @Test
-    fun `planning a rubbed main pre-selects the best rub`() = runBlocking {
+    fun `planning a rubbed main pre-selects the best rub`() = runTest(dispatcher) {
         season(f.garlicChicken)
 
         val added = add()
@@ -93,7 +95,7 @@ class PlanSeasoningTest {
     }
 
     @Test
-    fun `the pre-selected rub skips the one used the last time the main was cooked`() = runBlocking {
+    fun `the pre-selected rub skips the one used the last time the main was cooked`() = runTest(dispatcher) {
         season(f.garlicChicken)
         val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today.minusDays(3))
         f.meals.dish(cooked, f.cajunRub, "Cajun rub", DishRole.SEASONING)
@@ -106,7 +108,7 @@ class PlanSeasoningTest {
     }
 
     @Test
-    fun `a main that isn't rubbed or marinated gets no seasoning`() = runBlocking {
+    fun `a main that isn't rubbed or marinated gets no seasoning`() = runTest(dispatcher) {
         val added = add()
 
         assertNull(added.seasoningId)
@@ -114,7 +116,7 @@ class PlanSeasoningTest {
     }
 
     @Test
-    fun `a marinated main whose marinade starts too late is planned with a warning`() = runBlocking {
+    fun `a marinated main whose marinade starts too late is planned with a warning`() = runTest(dispatcher) {
         season(f.garlicChicken, Seasoning.MARINATED)
         val overnight = marinade("Overnight marinade", 31.0) // tomorrow 18:00 - 31 h = today 11:00, passed
 
@@ -129,7 +131,7 @@ class PlanSeasoningTest {
     // ---- setSeasoning ----
 
     @Test
-    fun `setting a seasoning replaces the meal's, and None removes it`() = runBlocking {
+    fun `setting a seasoning replaces the meal's, and None removes it`() = runTest(dispatcher) {
         season(f.garlicChicken)
         val mealId = add().mealId
 
@@ -146,7 +148,7 @@ class PlanSeasoningTest {
     }
 
     @Test
-    fun `a marinade chosen too late reports its start and minimum hours`() = runBlocking {
+    fun `a marinade chosen too late reports its start and minimum hours`() = runTest(dispatcher) {
         season(f.garlicChicken, Seasoning.MARINATED)
         val quick = marinade("Express marinade", 2.0) // ranks before Overnight by name
         val overnight = marinade("Overnight marinade", 31.0)
@@ -164,7 +166,7 @@ class PlanSeasoningTest {
     }
 
     @Test
-    fun `setting a seasoning is refused for a missing or cooked meal, a missing recipe or the wrong kind`() = runBlocking {
+    fun `setting a seasoning is refused for a missing or cooked meal, a missing recipe or the wrong kind`() = runTest(dispatcher) {
         season(f.garlicChicken)
         val mealId = add().mealId
         val plain = add(f.chickenStew, SlotRef(tomorrow, MealType.LUNCH)).mealId
@@ -182,7 +184,7 @@ class PlanSeasoningTest {
     }
 
     @Test
-    fun `a seasoning that keeps leftovers fewer days clears the slots they no longer cover`() = runBlocking {
+    fun `a seasoning that keeps leftovers fewer days clears the slots they no longer cover`() = runTest(dispatcher) {
         season(f.garlicChicken)
         val mealId = (repository.addMeal(dinner, f.garlicChicken, portions = 4) as AddMealResult.Added).mealId
         repository.setSeasoning(mealId, null)
@@ -199,7 +201,7 @@ class PlanSeasoningTest {
     // ---- Swapping the main ----
 
     @Test
-    fun `swapping the main re-picks the seasoning for the new main`() = runBlocking {
+    fun `swapping the main re-picks the seasoning for the new main`() = runTest(dispatcher) {
         season(f.garlicChicken)
         season(f.chickenStew)
         val mealId = add().mealId
@@ -215,7 +217,7 @@ class PlanSeasoningTest {
     }
 
     @Test
-    fun `swapping a side keeps the seasoning`() = runBlocking {
+    fun `swapping a side keeps the seasoning`() = runTest(dispatcher) {
         season(f.garlicChicken)
         val mealId = (repository.addMeal(dinner, f.garlicChicken, listOf(f.garlicBread)) as AddMealResult.Added).mealId
         val side = dao.getDishes(mealId).single { it.role == DishRole.SIDE }

@@ -14,7 +14,8 @@ import com.asmahood.sous.engine.plan.LeftoverSlot
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.LocalDate
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,7 +29,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class PlanLeftoversTest {
 
-    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"), dispatcher)
     private val repository by lazy { OfflinePlanRepository(f.db, f.clock, f.settings, f.repository) }
     private val dao get() = f.db.planDao()
     private val sql get() = f.db.openHelper.writableDatabase
@@ -38,7 +40,7 @@ class PlanLeftoversTest {
     private fun dinner(n: Long) = SlotRef(day(n), MealType.DINNER)
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         // Lunch eats 1, dinner 2; leftovers at most 2 days after cooking; recipes keep them 3 days.
         f.setSettings { it.copy(dinnerPortions = 2, lunchPortions = 1, maxLeftoverDays = 2) }
@@ -89,7 +91,7 @@ class PlanLeftoversTest {
     // ---- Suggested fill (AC3) ----
 
     @Test
-    fun `a planned meal's suggestion fills the next empty slots within its last date`() = runBlocking {
+    fun `a planned meal's suggestion fills the next empty slots within its last date`() = runTest(dispatcher) {
         // 6 cooked, 2 eaten at the cook slot: 4 left, good through day 3 (2 days after cooking).
         val meal = plan()
 
@@ -111,7 +113,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `the suggestion stops at the recipes' leftovers keep days when that is sooner`() = runBlocking {
+    fun `the suggestion stops at the recipes' leftovers keep days when that is sooner`() = runTest(dispatcher) {
         sql.execSQL("UPDATE recipe SET leftovers_keep_days = 1 WHERE id = ${f.garlicBread}")
         val meal = plan()
 
@@ -123,7 +125,7 @@ class PlanLeftoversTest {
 
     @Test
     fun `accepting the suggestion saves leftover slots with the meal and portions, after which nothing is left to suggest`() =
-        runBlocking {
+        runTest(dispatcher) {
             val meal = plan()
             val fill = repository.suggestLeftoverFill(meal)!!
 
@@ -136,7 +138,7 @@ class PlanLeftoversTest {
         }
 
     @Test
-    fun `a cooked meal's suggestion leaves its frozen leftovers out`() = runBlocking {
+    fun `a cooked meal's suggestion leaves its frozen leftovers out`() = runTest(dispatcher) {
         val meal = cooked()
         leftoverItem(meal, 2.0, useBy = day(1))
         leftoverItem(meal, 3.0, useBy = day(60), location = Location.FREEZER)
@@ -151,7 +153,7 @@ class PlanLeftoversTest {
     // ---- Picking slots (AC3) ----
 
     @Test
-    fun `picked slots are saved with their own portions`() = runBlocking {
+    fun `picked slots are saved with their own portions`() = runTest(dispatcher) {
         val meal = plan()
 
         val result = repository.assignLeftovers(meal, listOf(LeftoverAssignment(dinner(3), portions = 1), LeftoverAssignment(lunch(2))))
@@ -160,7 +162,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `refusals say why and save nothing`() = runBlocking {
+    fun `refusals say why and save nothing`() = runTest(dispatcher) {
         val meal = plan()
         val other = plan(dinner(2), portions = 2)
         val slots = slotCount()
@@ -186,7 +188,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `existing leftover slots count against what is left`() = runBlocking {
+    fun `existing leftover slots count against what is left`() = runTest(dispatcher) {
         val meal = plan()
         assigned(meal, dinner(2), lunch(3))
 
@@ -195,7 +197,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `bad input is rejected`() = runBlocking {
+    fun `bad input is rejected`() = runTest(dispatcher) {
         val meal = plan()
         assertThrows { repository.assignLeftovers(meal, emptyList()) }
         assertThrows { assign(meal, lunch(2), lunch(2)) }
@@ -205,7 +207,7 @@ class PlanLeftoversTest {
     // ---- Later, from any session (AC4) ----
 
     @Test
-    fun `a cooked meal's fridge and frozen leftovers fill slots, frozen ones past max leftover days`() = runBlocking {
+    fun `a cooked meal's fridge and frozen leftovers fill slots, frozen ones past max leftover days`() = runTest(dispatcher) {
         val meal = cooked()
         leftoverItem(meal, 2.0, useBy = day(1))
         leftoverItem(meal, 3.0, useBy = day(60), location = Location.FREEZER)
@@ -222,7 +224,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `a cooked meal's fridge leftovers stop at max leftover days after cooking`() = runBlocking {
+    fun `a cooked meal's fridge leftovers stop at max leftover days after cooking`() = runTest(dispatcher) {
         val meal = cooked() // yesterday: good through tomorrow even though the item says day 5
         leftoverItem(meal, 4.0, useBy = day(5))
 
@@ -230,7 +232,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `leftovers eaten or thrown out since cooking and eaten slots are accounted for`() = runBlocking {
+    fun `leftovers eaten or thrown out since cooking and eaten slots are accounted for`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftoverItem(meal, 3.0, useBy = day(1))
         // An eaten slot doesn't claim: its portions already left the item.
@@ -247,7 +249,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `options for an empty slot list planned and cooked meals with leftovers good that day`() = runBlocking {
+    fun `options for an empty slot list planned and cooked meals with leftovers good that day`() = runTest(dispatcher) {
         val planned = plan(dinner(0), portions = 4) // 2 left, good through day 2
         val frozen = cooked()
         leftoverItem(frozen, 3.0, useBy = day(60), location = Location.FREEZER)
@@ -275,7 +277,7 @@ class PlanLeftoversTest {
     // ---- Unassign ----
 
     @Test
-    fun `unassigning empties an uneaten leftovers slot and nothing else`() = runBlocking {
+    fun `unassigning empties an uneaten leftovers slot and nothing else`() = runTest(dispatcher) {
         val meal = plan()
         assigned(meal, lunch(2))
         repository.skip(dinner(2))
@@ -296,7 +298,7 @@ class PlanLeftoversTest {
     // ---- Move (AC6) ----
 
     @Test
-    fun `moving keeps the cook slot's portions and leftover slots it still covers`() = runBlocking {
+    fun `moving keeps the cook slot's portions and leftover slots it still covers`() = runTest(dispatcher) {
         val meal = plan()
         sql.execSQL("UPDATE plan_slot SET portions = 2 WHERE meal_id = $meal AND kind = 'COOK'")
         assigned(meal, lunch(2), dinner(2), lunch(3))
@@ -314,7 +316,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `moving past its leftover slots clears them all`() = runBlocking {
+    fun `moving past its leftover slots clears them all`() = runTest(dispatcher) {
         val meal = plan()
         assigned(meal, lunch(2), dinner(2), lunch(3))
 
@@ -323,7 +325,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `moving from lunch to dinner eats more at the cook slot and clears what no longer fits`() = runBlocking {
+    fun `moving from lunch to dinner eats more at the cook slot and clears what no longer fits`() = runTest(dispatcher) {
         val meal = plan(lunch(1), portions = 4) // lunch eats 1: 3 left
         assigned(meal, lunch(2), dinner(2))
 
@@ -333,7 +335,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `a move to a taken slot, of a missing or cooked meal, changes nothing`() = runBlocking {
+    fun `a move to a taken slot, of a missing or cooked meal, changes nothing`() = runTest(dispatcher) {
         val meal = plan()
         assigned(meal, lunch(2))
         repository.skip(dinner(3))
@@ -352,7 +354,7 @@ class PlanLeftoversTest {
     // ---- Portions ----
 
     @Test
-    fun `fewer portions clear the leftover slots no longer covered, more clear none`() = runBlocking {
+    fun `fewer portions clear the leftover slots no longer covered, more clear none`() = runTest(dispatcher) {
         val meal = plan()
         assigned(meal, lunch(2), dinner(2), lunch(3))
 
@@ -364,7 +366,7 @@ class PlanLeftoversTest {
     }
 
     @Test
-    fun `swapping to a recipe that keeps leftovers fewer days clears the slots it no longer covers`() = runBlocking {
+    fun `swapping to a recipe that keeps leftovers fewer days clears the slots it no longer covers`() = runTest(dispatcher) {
         val meal = plan()
         assigned(meal, lunch(2), dinner(2), lunch(3))
         val quick = f.recipe("Quick salad", RecipeType.SIDE)
@@ -379,7 +381,7 @@ class PlanLeftoversTest {
     // ---- Uncovered slots ----
 
     @Test
-    fun `uncovered slots are reported, not cleared`() = runBlocking {
+    fun `uncovered slots are reported, not cleared`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftoverItem(meal, 3.0, useBy = day(1))
         assigned(meal, dinner(0), lunch(1))

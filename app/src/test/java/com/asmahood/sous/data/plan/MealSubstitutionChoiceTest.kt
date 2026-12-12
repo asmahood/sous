@@ -9,7 +9,8 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.substitution.SubstituteChoice
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,7 +26,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class MealSubstitutionChoiceTest {
 
-    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"), dispatcher)
     private val repository by lazy { OfflinePlanRepository(f.db, f.clock, f.settings, f.repository) }
     private val substitutions by lazy { OfflineSubstitutionRepository(f.db) }
     private val dao get() = f.db.mealSubstitutionDao()
@@ -49,7 +51,7 @@ class MealSubstitutionChoiceTest {
     private var meal = 0L
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         val lines = f.db.recipeDao().getIngredients(f.chickenStew)
         chickenLine = lines[0].id
@@ -72,7 +74,7 @@ class MealSubstitutionChoiceTest {
     // ---- setSubstitution ----
 
     @Test
-    fun `a pick is saved, replaced, set to the original and dropped back to auto`() = runBlocking {
+    fun `a pick is saved, replaced, set to the original and dropped back to auto`() = runTest(dispatcher) {
         assertEquals(SetSubstitutionResult.Set, repository.setSubstitution(meal, salsaLine, SubstituteChoice.Pick(bySalsa)))
         assertEquals(listOf(row(salsaLine, bySalsa)), rows())
 
@@ -86,13 +88,13 @@ class MealSubstitutionChoiceTest {
     }
 
     @Test
-    fun `a two-way substitution can be picked the other way round`() = runBlocking {
+    fun `a two-way substitution can be picked the other way round`() = runTest(dispatcher) {
         assertEquals(SetSubstitutionResult.Set, repository.setSubstitution(meal, chickenLine, SubstituteChoice.Pick(garlicChicken)))
         assertEquals(listOf(row(chickenLine, garlicChicken)), rows())
     }
 
     @Test
-    fun `a substitution that doesn't replace the line, is hidden or is gone is refused`() = runBlocking {
+    fun `a substitution that doesn't replace the line, is hidden or is gone is refused`() = runTest(dispatcher) {
         for (id in listOf(byTomatoes, hidden, 999L)) {
             assertEquals(SetSubstitutionResult.NotApplicable, repository.setSubstitution(meal, salsaLine, SubstituteChoice.Pick(id)))
         }
@@ -102,7 +104,7 @@ class MealSubstitutionChoiceTest {
     }
 
     @Test
-    fun `a missing meal, a cooked meal or a line of another recipe is refused`() = runBlocking {
+    fun `a missing meal, a cooked meal or a line of another recipe is refused`() = runTest(dispatcher) {
         val pick = SubstituteChoice.Pick(bySalsa)
         assertEquals(SetSubstitutionResult.MealNotFound, repository.setSubstitution(999, salsaLine, pick))
         val cooked = f.meal(f.chickenStew, MealStatus.COOKED, f.today.minusDays(1))
@@ -116,14 +118,14 @@ class MealSubstitutionChoiceTest {
     // ---- Foreign keys and deletes ----
 
     @Test
-    fun `removing the meal removes its choices`() = runBlocking {
+    fun `removing the meal removes its choices`() = runTest(dispatcher) {
         repository.setSubstitution(meal, salsaLine, SubstituteChoice.Pick(bySalsa))
         assertTrue(repository.removeMeal(meal) is RemoveMealResult.Removed)
         assertEquals(0, f.inventory.count("meal_substitution"))
     }
 
     @Test
-    fun `deleting a substitution sends planned picks back to auto and leaves cooked records without it`() = runBlocking {
+    fun `deleting a substitution sends planned picks back to auto and leaves cooked records without it`() = runTest(dispatcher) {
         repository.setSubstitution(meal, salsaLine, SubstituteChoice.Pick(bySalsa))
         repository.setSubstitution(meal, chickenLine, SubstituteChoice.Original)
         val cooked = f.meal(f.chickenStew, MealStatus.COOKED, f.today.minusDays(1))
