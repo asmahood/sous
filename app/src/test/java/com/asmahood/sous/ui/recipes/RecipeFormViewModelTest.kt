@@ -28,14 +28,11 @@ import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.tags.FakeTagRepository
 import com.asmahood.sous.testing.MainDispatcherRule
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,27 +43,39 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class RecipeFormViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val repository = FakeRecipeRepository()
-    private val catalog = FakeCatalogRepository()
-    private val tags = FakeTagRepository()
+    private val fakeRepository = FakeRecipeRepository()
+    private val fakeCatalog = FakeCatalogRepository()
+    private val fakeTags = FakeTagRepository()
 
-    private fun viewModel(recipeId: Long? = null) = RecipeFormViewModel(
-        SavedStateHandle(if (recipeId == null) emptyMap() else mapOf("recipeId" to recipeId)),
-        repository,
-        catalog,
-        tags,
-        FakeRecipePhotos(),
-    )
+    private var current: RecipeFormViewModel? = null
+
+    /** Opens a new form, which [vm] is from then on. */
+    private fun newForm() {
+        current = RecipeFormViewModel(SavedStateHandle(), fakeRepository, fakeCatalog, fakeTags, FakeRecipePhotos())
+    }
+
+    /**
+     * The open form's ViewModel, once the work queued so far has run. Its actions read its own
+     * state, so each call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val vm: RecipeFormViewModel get() = checkNotNull(current) { "No form open" }.also { settle() }
+
+    /** The fakes, likewise: what they recorded after the work queued so far. */
+    private val repository get() = settle().let { fakeRepository }
+    private val catalog get() = settle().let { fakeCatalog }
+    private val tags get() = settle().let { fakeTags }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     @Test
     fun `opens as an untouched Main with the default leftovers days`() {
-        val state = viewModel().uiState
+        newForm()
+        val state = vm.uiState
 
         assertEquals(RecipeType.MAIN, state.form.type)
         assertEquals(RecipeDefaults.LEFTOVERS_KEEP_DAYS.toString(), state.form.leftoversKeepDays)
@@ -78,7 +87,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `editing makes the form dirty, and undoing the edit makes it clean again`() {
-        val vm = viewModel()
+        newForm()
 
         vm.onTypeChange(RecipeType.SIDE)
         assertTrue(vm.uiState.isDirty)
@@ -94,7 +103,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `number fields keep digits only, without leading zeros, at most three`() {
-        val vm = viewModel()
+        newForm()
 
         vm.onServingsChange("4 people")
         assertEquals("4", vm.uiState.form.servings)
@@ -109,8 +118,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `saves the form as a draft, blank numbers as not set`() = runTest {
-        val vm = viewModel()
+    fun `saves the form as a draft, blank numbers as not set`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         vm.onNameChange("Miso salmon")
         vm.onTypeChange(RecipeType.SIDE)
         vm.onServingsChange("4")
@@ -139,7 +148,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `a rub hides leftovers but switching back restores them`() {
-        val vm = viewModel()
+        newForm()
         vm.onLeftoversKeepDaysChange("2")
         vm.onFreezesWellChange(true)
 
@@ -152,11 +161,11 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `an invalid save highlights the missing fields and saves nothing`() = runTest {
+    fun `an invalid save highlights the missing fields and saves nothing`() = runTest(mainDispatcherRule.dispatcher) {
         repository.nextSaveResult = {
             SaveRecipeResult.Invalid(setOf(RecipeField.NAME, RecipeField.SERVINGS, RecipeField.INGREDIENTS), listOf(0))
         }
-        val vm = viewModel()
+        newForm()
 
         vm.save()
 
@@ -167,11 +176,11 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `editing a highlighted field clears only its highlight`() = runTest {
+    fun `editing a highlighted field clears only its highlight`() = runTest(mainDispatcherRule.dispatcher) {
         repository.nextSaveResult = {
             SaveRecipeResult.Invalid(setOf(RecipeField.NAME, RecipeField.SERVINGS, RecipeField.INGREDIENTS))
         }
-        val vm = viewModel()
+        newForm()
         vm.save()
 
         vm.onNameChange("M")
@@ -185,9 +194,9 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `a successful save sets the new recipe's id`() = runTest {
+    fun `a successful save sets the new recipe's id`() = runTest(mainDispatcherRule.dispatcher) {
         repository.nextSaveResult = { SaveRecipeResult.Saved(42) }
-        val vm = viewModel()
+        newForm()
         vm.onNameChange("Miso salmon")
 
         vm.save()
@@ -197,11 +206,11 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `Save while a save is running or after one succeeded does nothing`() = runTest {
+    fun `Save while a save is running or after one succeeded does nothing`() = runTest(mainDispatcherRule.dispatcher) {
         val gate = CompletableDeferred<Unit>()
         repository.saveGate = gate
         repository.nextSaveResult = { SaveRecipeResult.Saved(7) }
-        val vm = viewModel()
+        newForm()
 
         vm.save()
         assertTrue(vm.uiState.isSaving)
@@ -214,9 +223,9 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `a database failure is reported and the form stays as entered`() = runTest {
+    fun `a database failure is reported and the form stays as entered`() = runTest(mainDispatcherRule.dispatcher) {
         repository.nextSaveResult = { throw SQLiteException("disk I/O error") }
-        val vm = viewModel()
+        newForm()
         vm.onNameChange("Miso salmon")
 
         vm.save()
@@ -242,12 +251,13 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `opens with no steps`() {
-        assertTrue(viewModel().uiState.form.steps.isEmpty())
+        newForm()
+        assertTrue(vm.uiState.form.steps.isEmpty())
     }
 
     @Test
     fun `adding a step appends an empty one and asks for focus on it`() {
-        val vm = viewModel()
+        newForm()
 
         vm.onAddStep()
         vm.onAddStep()
@@ -263,7 +273,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `editing and removing a step change only that step`() {
-        val vm = viewModel()
+        newForm()
         val first = vm.addStep("Season")
         vm.addStep("Sear")
         val last = vm.addStep("Rest")
@@ -276,7 +286,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `line breaks in a step become single spaces`() {
-        val vm = viewModel()
+        newForm()
 
         vm.addStep("Mix together.\nRub all over.  \r\n\n Rest 10 minutes.")
 
@@ -285,7 +295,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `Next on the last step adds one, unless the last step is blank`() {
-        val vm = viewModel()
+        newForm()
         val sear = vm.addStep("Sear")
         vm.onStepFocused()
 
@@ -302,7 +312,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `Next on an earlier step moves to the next one`() {
-        val vm = viewModel()
+        newForm()
         val sear = vm.addStep("Sear")
         val rest = vm.addStep("Rest")
         vm.onStepFocused()
@@ -315,7 +325,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `moving a step shifts the steps between and keeps ids`() {
-        val vm = viewModel()
+        newForm()
         val a = vm.addStep("A")
         val b = vm.addStep("B")
         val c = vm.addStep("C")
@@ -333,7 +343,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `a move out of range is clamped, and one to the same place or of an unknown step does nothing`() {
-        val vm = viewModel()
+        newForm()
         val a = vm.addStep("A")
         val b = vm.addStep("B")
         vm.addStep("C")
@@ -352,7 +362,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `blank steps alone don't make the form dirty`() {
-        val vm = viewModel()
+        newForm()
 
         vm.onAddStep()
         assertFalse(vm.uiState.isDirty)
@@ -367,7 +377,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `reordering steps is a change, and putting them back is not`() {
-        val vm = viewModel()
+        newForm()
         val a = vm.addStep("A")
         vm.addStep("B")
         // Stand in for a form that opened with these steps.
@@ -381,8 +391,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `saves the steps in their current order, blank ones left for the repository to drop`() = runTest {
-        val vm = viewModel()
+    fun `saves the steps in their current order, blank ones left for the repository to drop`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         vm.onNameChange("Smoky rub")
         vm.onServingsChange("8")
         vm.addLine("1 tbsp paprika")
@@ -397,8 +407,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `a recipe without steps saves with none`() = runTest {
-        val vm = viewModel()
+    fun `a recipe without steps saves with none`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         vm.onNameChange("Smoky rub")
         vm.onServingsChange("8")
         vm.addLine("1 tbsp paprika")
@@ -422,12 +432,13 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `opens with no ingredient lines`() {
-        assertTrue(viewModel().uiState.form.lines.isEmpty())
+        newForm()
+        assertTrue(vm.uiState.form.lines.isEmpty())
     }
 
     @Test
     fun `adding a line appends an empty row and asks for focus on it`() {
-        val vm = viewModel()
+        newForm()
 
         vm.onAddLine()
         vm.onAddLine()
@@ -443,7 +454,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `typing a line parses it into its parts`() {
-        val vm = viewModel()
+        newForm()
 
         vm.addLine("2 cloves garlic, minced")
 
@@ -456,7 +467,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `a blank row has no parsed parts`() {
-        val vm = viewModel()
+        newForm()
 
         vm.addLine("   ")
 
@@ -465,7 +476,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `editing and removing a line change only that row`() {
-        val vm = viewModel()
+        newForm()
         val garlic = vm.addLine("garlic")
         vm.addLine("salt")
         val pepper = vm.addLine("pepper")
@@ -478,7 +489,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `Next on the last line adds a row, unless the last line is blank`() {
-        val vm = viewModel()
+        newForm()
         val salt = vm.addLine("salt")
 
         vm.onLineNext(salt)
@@ -494,7 +505,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `Next on an earlier line moves to the next one`() {
-        val vm = viewModel()
+        newForm()
         val salt = vm.addLine("salt")
         val pepper = vm.addLine("pepper")
         vm.onLineFocused()
@@ -507,7 +518,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `blank rows alone don't make the form dirty`() {
-        val vm = viewModel()
+        newForm()
 
         vm.onAddLine()
         assertFalse(vm.uiState.isDirty)
@@ -521,8 +532,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `saves every row in order with its parsed parts, a blank amount as to taste`() = runTest {
-        val vm = viewModel()
+    fun `saves every row in order with its parsed parts, a blank amount as to taste`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         vm.addLine("2 cloves garlic, minced")
         vm.addLine("")
         vm.addLine("salt")
@@ -543,9 +554,9 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `adding or editing a line clears the ingredients highlight`() = runTest {
+    fun `adding or editing a line clears the ingredients highlight`() = runTest(mainDispatcherRule.dispatcher) {
         repository.nextSaveResult = { SaveRecipeResult.Invalid(setOf(RecipeField.NAME, RecipeField.INGREDIENTS)) }
-        val vm = viewModel()
+        newForm()
         vm.save()
 
         vm.onAddLine()
@@ -557,8 +568,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `editing an unlinked line clears its highlight only`() = runTest {
-        val vm = viewModel()
+    fun `editing an unlinked line clears its highlight only`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         val garlic = vm.addLine("garlic")
         vm.addLine("salt")
         repository.nextSaveResult = { SaveRecipeResult.Invalid(unlinkedLines = listOf(0, 1)) }
@@ -570,8 +581,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `removing a line moves the later unlinked highlights up`() = runTest {
-        val vm = viewModel()
+    fun `removing a line moves the later unlinked highlights up`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         vm.addLine("garlic")
         val salt = vm.addLine("salt")
         vm.addLine("pepper")
@@ -604,19 +615,19 @@ class RecipeFormViewModelTest {
     }
 
     /** A form over [stockCatalog] with one row per text, each looked up; returns the row ids. */
-    private fun TestScope.linkedForm(vararg texts: String): Pair<RecipeFormViewModel, List<Long>> {
+    private fun TestScope.linkedForm(vararg texts: String): List<Long> {
         stockCatalog()
-        val vm = viewModel()
+        newForm()
         val ids = texts.map { vm.addLine(it) }
-        advanceUntilIdle()
-        return vm to ids
+        testScheduler.advanceUntilIdle()
+        return ids
     }
 
     private fun RecipeFormViewModel.row(id: Long) = uiState.form.lines.single { it.id == id }
 
     @Test
-    fun `a line with a best match is linked to it`() = runTest {
-        val (vm, ids) = linkedForm("2 scallions, sliced")
+    fun `a line with a best match is linked to it`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("2 scallions, sliced")
 
         val row = vm.row(ids.single())
         assertEquals(LineLink(greenOnion.id, "Green onion"), row.link)
@@ -625,8 +636,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `a line without a best match stays unlinked and keeps the candidates`() = runTest {
-        val (vm, ids) = linkedForm("1 onion")
+    fun `a line without a best match stays unlinked and keeps the candidates`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("1 onion")
 
         val row = vm.row(ids.single())
         assertNull(row.link)
@@ -635,42 +646,42 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `the match is looked up once typing pauses, for the text as it is then`() = runTest {
+    fun `the match is looked up once typing pauses, for the text as it is then`() = runTest(mainDispatcherRule.dispatcher) {
         stockCatalog()
-        val vm = viewModel()
+        newForm()
         val id = vm.addLine("2 scallions")
-        advanceTimeBy(100)
+        testScheduler.advanceTimeBy(100.milliseconds)
         vm.onLineChange(id, "2 cloves garlic")
 
-        advanceTimeBy(250)
+        testScheduler.advanceTimeBy(250.milliseconds)
         assertNull(vm.row(id).link)
 
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(LineLink(garlic.id, "Garlic"), vm.row(id).link)
     }
 
     @Test
-    fun `editing the amount or note keeps the link, editing the ingredient looks it up again`() = runTest {
-        val (vm, ids) = linkedForm("1 onion")
+    fun `editing the amount or note keeps the link, editing the ingredient looks it up again`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("1 onion")
         val id = ids.single()
         vm.onOpenPicker(id)
         vm.onPick(redOnion.id)
 
         vm.onLineChange(id, "2 onions, diced")
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(LineLink(redOnion.id, "Red onion"), vm.row(id).link)
         assertTrue(vm.row(id).userPicked)
 
         vm.onLineChange(id, "2 scallions, diced")
         assertNull(vm.row(id).link)
         assertFalse(vm.row(id).userPicked)
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(LineLink(greenOnion.id, "Green onion"), vm.row(id).link)
     }
 
     @Test
-    fun `toggling optional edits the line's text and keeps its link`() = runTest {
-        val (vm, ids) = linkedForm("2 scallions, sliced")
+    fun `toggling optional edits the line's text and keeps its link`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("2 scallions, sliced")
         val id = ids.single()
         val matched = vm.row(id).matchedText
 
@@ -682,7 +693,7 @@ class RecipeFormViewModelTest {
         assertTrue(vm.uiState.isDirty)
 
         vm.onLineOptionalChange(id, false)
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals("2 scallions, sliced", vm.row(id).text)
         assertFalse(vm.row(id).toDraft().optional)
         assertEquals(LineLink(greenOnion.id, "Green onion"), vm.row(id).link)
@@ -690,8 +701,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `typing (optional) marks the line optional, and an optional line saves as one`() = runTest {
-        val (vm, ids) = linkedForm("2 scallions")
+    fun `typing (optional) marks the line optional, and an optional line saves as one`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("2 scallions")
         val id = ids.single()
 
         vm.onLineChange(id, "2 scallions (optional)")
@@ -701,18 +712,18 @@ class RecipeFormViewModelTest {
 
         vm.onNameChange("Salad")
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         val line = repository.createdDrafts.single().lines.single()
         assertTrue(line.optional)
         assertEquals(greenOnion.id, line.ingredientId)
     }
 
     @Test
-    fun `the picker lists the suggestion's candidates first, then search matches`() = runTest {
-        val (vm, ids) = linkedForm("1 onion")
+    fun `the picker lists the suggestion's candidates first, then search matches`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("1 onion")
 
         vm.onOpenPicker(ids.single())
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         val picker = vm.uiState.picker!!
         assertEquals("onion", picker.query)
@@ -725,19 +736,19 @@ class RecipeFormViewModelTest {
         )
 
         vm.onPickerQueryChange("gar")
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals("gar", vm.uiState.picker!!.query)
         assertEquals(listOf(garlic.id), vm.uiState.picker!!.rows.map { it.id })
     }
 
     @Test
-    fun `picking links the row, closes the picker and clears the row's highlight`() = runTest {
-        val (vm, ids) = linkedForm("2 scallions", "1 onion")
+    fun `picking links the row, closes the picker and clears the row's highlight`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("2 scallions", "1 onion")
         repository.nextSaveResult = { SaveRecipeResult.Invalid(unlinkedLines = listOf(1)) }
         vm.save()
 
         vm.onOpenPicker(ids[1])
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         vm.onPick(redOnion.id)
 
         assertNull(vm.uiState.picker)
@@ -747,8 +758,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `dismissing the picker changes nothing`() = runTest {
-        val (vm, ids) = linkedForm("2 scallions")
+    fun `dismissing the picker changes nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("2 scallions")
         val before = vm.row(ids.single())
 
         vm.onOpenPicker(ids.single())
@@ -759,8 +770,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `a new ingredient added from the picker is linked to its row`() = runTest {
-        val (vm, ids) = linkedForm("2 scallions", "1 dragon fruit")
+    fun `a new ingredient added from the picker is linked to its row`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("2 scallions", "1 dragon fruit")
         val dragonFruit = ingredient(9, "Dragon fruit", produce)
         catalog.details.value = mapOf(dragonFruit.id to IngredientDetail(dragonFruit, produce, emptyList(), emptyList()))
 
@@ -768,7 +779,7 @@ class RecipeFormViewModelTest {
         vm.onAddNewIngredient()
         assertNull(vm.uiState.picker)
         vm.onNewIngredient(dragonFruit.id)
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(LineLink(dragonFruit.id, "Dragon fruit"), vm.row(ids[1]).link)
         assertTrue(vm.row(ids[1]).userPicked)
@@ -776,13 +787,13 @@ class RecipeFormViewModelTest {
 
         // Delivered once: a second result has no row waiting for it.
         vm.onNewIngredient(butter.id)
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(dragonFruit.id, vm.row(ids[1]).link!!.ingredientId)
     }
 
     @Test
-    fun `the draft carries each row's ingredient and a range's higher amount`() = runTest {
-        val (vm, _) = linkedForm("2-3 tbsp butter", "1 onion")
+    fun `the draft carries each row's ingredient and a range's higher amount`() = runTest(mainDispatcherRule.dispatcher) {
+        linkedForm("2-3 tbsp butter", "1 onion")
 
         vm.save()
 
@@ -796,53 +807,53 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `saving learns the text of rows whose match the user changed, and only those`() = runTest {
-        val (vm, ids) = linkedForm("2 scallions", "1 onion", "3 cloves garlic, minced", "2 tbsp butter")
+    fun `saving learns the text of rows whose match the user changed, and only those`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("2 scallions", "1 onion", "3 cloves garlic, minced", "2 tbsp butter")
         // Picked when there was no best match.
         vm.onOpenPicker(ids[1])
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         vm.onPick(redOnion.id)
         // Picked the suggested ingredient again: unchanged.
         vm.onOpenPicker(ids[2])
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         vm.onPick(garlic.id)
         // Changed from the suggestion.
         vm.onOpenPicker(ids[3])
         vm.onPickerQueryChange("onion")
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         vm.onPick(greenOnion.id)
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(listOf(redOnion.id to "onion", greenOnion.id to "butter"), catalog.learned)
         assertEquals(1L, vm.uiState.savedId)
     }
 
     @Test
-    fun `nothing is learned when the save is refused`() = runTest {
-        val (vm, ids) = linkedForm("1 onion")
+    fun `nothing is learned when the save is refused`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("1 onion")
         vm.onOpenPicker(ids.single())
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         vm.onPick(redOnion.id)
         repository.nextSaveResult = { SaveRecipeResult.Invalid(setOf(RecipeField.NAME)) }
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(catalog.learned.isEmpty())
     }
 
     @Test
-    fun `a failure learning an alias doesn't undo the save`() = runTest {
-        val (vm, ids) = linkedForm("1 onion")
+    fun `a failure learning an alias doesn't undo the save`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = linkedForm("1 onion")
         vm.onOpenPicker(ids.single())
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         vm.onPick(redOnion.id)
         catalog.learnFailure = SQLiteException("disk I/O error")
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(1, catalog.learned.size)
         assertEquals(1L, vm.uiState.savedId)
@@ -855,24 +866,24 @@ class RecipeFormViewModelTest {
     private val bacon = ingredient(22, "Bacon", pantry).copy(protein = Protein.PORK)
 
     /** A catalog of [beef], [beans], [bacon] and [garlic], with their details; one row per text. */
-    private fun TestScope.proteinForm(vararg texts: String): Pair<RecipeFormViewModel, List<Long>> {
+    private fun TestScope.proteinForm(vararg texts: String): List<Long> {
         catalog.catalog.value = listOf(CategoryWithIngredients(pantry, listOf(beef, beans, bacon, garlic)))
         catalog.details.value = listOf(beef, beans, bacon, garlic).associate { it.id to detail(it) }
-        val vm = viewModel()
+        newForm()
         val ids = texts.map { vm.addLine(it) }
-        advanceUntilIdle()
-        return vm to ids
+        testScheduler.advanceUntilIdle()
+        return ids
     }
 
     @Test
-    fun `the main protein is suggested from the linked lines as they change`() = runTest {
-        val (vm, ids) = proteinForm("800 g kidney beans")
+    fun `the main protein is suggested from the linked lines as they change`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = proteinForm("800 g kidney beans")
         assertEquals(Protein.LEGUMES, vm.uiState.suggestedProtein)
         assertEquals(Protein.LEGUMES, vm.uiState.mainProtein)
         assertTrue(vm.uiState.followsSuggestion)
 
         vm.addLine("500 g ground beef")
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(Protein.BEEF, vm.uiState.mainProtein)
 
         vm.onRemoveLine(ids.single())
@@ -881,29 +892,29 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `an optional line only counts when nothing else has a protein`() = runTest {
-        val (vm, _) = proteinForm("400 g kidney beans", "100 g bacon (optional)")
+    fun `an optional line only counts when nothing else has a protein`() = runTest(mainDispatcherRule.dispatcher) {
+        proteinForm("400 g kidney beans", "100 g bacon (optional)")
 
         assertEquals(Protein.LEGUMES, vm.uiState.mainProtein)
     }
 
     @Test
-    fun `following the suggestion doesn't make the form dirty`() = runTest {
-        val (vm, ids) = proteinForm("500 g ground beef")
+    fun `following the suggestion doesn't make the form dirty`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = proteinForm("500 g ground beef")
         ids.forEach { vm.onRemoveLine(it) }
 
         assertFalse(vm.uiState.isDirty)
     }
 
     @Test
-    fun `a picked main protein sticks until the user goes back to the suggestion`() = runTest {
-        val (vm, _) = proteinForm("500 g ground beef")
+    fun `a picked main protein sticks until the user goes back to the suggestion`() = runTest(mainDispatcherRule.dispatcher) {
+        proteinForm("500 g ground beef")
 
         vm.onMainProteinChange(Protein.LAMB)
         assertTrue(vm.uiState.isDirty)
         assertFalse(vm.uiState.followsSuggestion)
         vm.addLine("800 g kidney beans")
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(Protein.LAMB, vm.uiState.mainProtein)
         assertEquals(Protein.BEEF, vm.uiState.suggestedProtein)
 
@@ -913,19 +924,19 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `saving sends the main protein shown`() = runTest {
-        val (vm, _) = proteinForm("500 g ground beef")
+    fun `saving sends the main protein shown`() = runTest(mainDispatcherRule.dispatcher) {
+        proteinForm("500 g ground beef")
         vm.fillRequired()
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(Protein.BEEF, repository.createdDrafts.single().mainProtein)
         assertEquals(emptySet<Protein>(), repository.createdDrafts.single().suits)
     }
 
     @Test
-    fun `a rub sends its suits and no main protein, and switching type keeps both`() = runTest {
-        val (vm, _) = proteinForm("500 g ground beef")
+    fun `a rub sends its suits and no main protein, and switching type keeps both`() = runTest(mainDispatcherRule.dispatcher) {
+        proteinForm("500 g ground beef")
         vm.fillRequired()
         vm.onMainProteinChange(Protein.PORK)
         vm.onTypeChange(RecipeType.MARINADE)
@@ -938,7 +949,7 @@ class RecipeFormViewModelTest {
         assertEquals(setOf(Protein.CHICKEN, Protein.VEGETABLES), vm.uiState.form.suits)
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         val draft = repository.createdDrafts.single()
         assertNull(draft.mainProtein)
         assertEquals(setOf(Protein.CHICKEN, Protein.VEGETABLES), draft.suits)
@@ -958,14 +969,14 @@ class RecipeFormViewModelTest {
     // ---- Seasoning and marinating time ------------------------------------------------------
 
     @Test
-    fun `a main or side sends its seasoning, other types send none but keep it`() = runTest {
-        val vm = viewModel()
+    fun `a main or side sends its seasoning, other types send none but keep it`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         assertTrue(vm.uiState.form.hasSeasoning)
         assertEquals(Seasoning.NONE, vm.uiState.form.seasoning)
         vm.onSeasoningChange(Seasoning.MARINATED)
         assertTrue(vm.uiState.isDirty)
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(Seasoning.MARINATED, repository.createdDrafts.last().seasoning)
 
         vm.onTypeChange(RecipeType.SPICE_RUB)
@@ -976,15 +987,15 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `a marinade sends its hours, other types send none but keep them`() = runTest {
-        val vm = viewModel()
+    fun `a marinade sends its hours, other types send none but keep them`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         assertFalse(vm.uiState.form.hasMarinateHours)
         vm.onTypeChange(RecipeType.MARINADE)
         assertTrue(vm.uiState.form.hasMarinateHours)
         vm.onMarinateMinHoursChange("4")
         vm.onMarinateMaxHoursChange("24")
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         val draft = repository.createdDrafts.single()
         assertEquals(4.0, draft.marinateMinHours)
         assertEquals(24.0, draft.marinateMaxHours)
@@ -997,8 +1008,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `blank hours send no lead time, and a comma reads as a decimal point`() = runTest {
-        val vm = viewModel()
+    fun `blank hours send no lead time, and a comma reads as a decimal point`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         vm.onTypeChange(RecipeType.MARINADE)
         assertNull(vm.uiState.form.toDraft(Protein.NONE).marinateMinHours)
         vm.onMarinateMinHoursChange("0,5")
@@ -1008,7 +1019,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun `hours fields keep digits and one decimal separator, at most five characters`() {
-        val vm = viewModel()
+        newForm()
         vm.onMarinateMinHoursChange("1.5 h")
         assertEquals("1.5", vm.uiState.form.marinateMinHours)
         vm.onMarinateMinHoursChange("1.2.3")
@@ -1027,8 +1038,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `out-of-range hours are highlighted until edited, and editing the minimum clears both`() = runTest {
-        val vm = viewModel()
+    fun `out-of-range hours are highlighted until edited, and editing the minimum clears both`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         vm.onTypeChange(RecipeType.MARINADE)
         repository.nextSaveResult = {
             SaveRecipeResult.Invalid(
@@ -1037,26 +1048,26 @@ class RecipeFormViewModelTest {
             )
         }
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(setOf(RecipeField.MARINATE_MIN_HOURS, RecipeField.MARINATE_MAX_HOURS), vm.uiState.outOfRange)
 
         vm.onMarinateMaxHoursChange("3")
         assertEquals(setOf(RecipeField.MARINATE_MIN_HOURS), vm.uiState.outOfRange)
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         vm.onMarinateMinHoursChange("2")
         assertEquals(emptySet<RecipeField>(), vm.uiState.outOfRange)
         assertEquals(setOf(RecipeField.NAME), vm.uiState.missing)
     }
 
     @Test
-    fun `a missing minimum clears once the minimum is edited`() = runTest {
-        val vm = viewModel()
+    fun `a missing minimum clears once the minimum is edited`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         vm.onTypeChange(RecipeType.MARINADE)
         repository.nextSaveResult = { SaveRecipeResult.Invalid(missing = setOf(RecipeField.MARINATE_MIN_HOURS)) }
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(setOf(RecipeField.MARINATE_MIN_HOURS), vm.uiState.missing)
         vm.onMarinateMinHoursChange("4")
         assertEquals(emptySet<RecipeField>(), vm.uiState.missing)
@@ -1075,8 +1086,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `lists every cuisine for the sheet`() = runTest {
-        val vm = viewModel()
+    fun `lists every cuisine for the sheet`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         tags.cuisines.emit(listOf(italian, nonna, thai))
 
         assertEquals(listOf(italian, nonna, thai), vm.uiState.allCuisines)
@@ -1087,8 +1098,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `cuisines toggle, keep a listed one's spelling and add the user's own once`() = runTest {
-        val vm = viewModel()
+    fun `cuisines toggle, keep a listed one's spelling and add the user's own once`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         tags.cuisines.emit(listOf(italian, thai))
 
         vm.onToggleCuisine("Thai")
@@ -1106,8 +1117,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `tags are added from the field, by comma or a suggestion, once each`() = runTest {
-        val vm = viewModel()
+    fun `tags are added from the field, by comma or a suggestion, once each`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
 
         vm.onTagQueryChange("weeknight, ")
         assertEquals(listOf("weeknight"), vm.uiState.form.tags)
@@ -1123,39 +1134,39 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `tag suggestions match what's typed, leaving out tags already on the recipe`() = runTest {
-        val vm = viewModel()
+    fun `tag suggestions match what's typed, leaving out tags already on the recipe`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         tags.tags.emit(listOf("Spicy", "Weeknight", "Weekend", "Kid friendly").mapIndexed { i, name -> Tag(i.toLong(), name) })
 
         vm.onTagQueryChange("wee")
         assertEquals(emptyList<String>(), vm.uiState.tagSuggestions)
-        advanceTimeBy(301)
+        testScheduler.advanceTimeBy(301.milliseconds)
         assertEquals(listOf("Weeknight", "Weekend"), vm.uiState.tagSuggestions)
 
         vm.onAddTag("Weeknight")
         assertEquals(emptyList<String>(), vm.uiState.tagSuggestions)
         vm.onTagQueryChange("WEE")
-        advanceTimeBy(301)
+        testScheduler.advanceTimeBy(301.milliseconds)
         assertEquals(listOf("Weekend"), vm.uiState.tagSuggestions)
 
         vm.onTagQueryChange("  ")
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertEquals(emptyList<String>(), vm.uiState.tagSuggestions)
     }
 
     @Test
-    fun `saving writes the recipe, then its cuisines, then its tags with the new id`() = runTest {
-        val vm = viewModel()
+    fun `saving writes the recipe, then its cuisines, then its tags with the new id`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         tags.cuisines.emit(listOf(italian, thai))
         repository.nextSaveResult = { SaveRecipeResult.Saved(42) }
         vm.fillRequired()
         vm.onAddCuisine("Thai")
         vm.onAddCuisine("Sichuan")
         vm.onAddTag("spicy")
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(
             listOf("addCuisine(Thai)", "addCuisine(Sichuan)", "setRecipeCuisines(42, [2, 1000])", "setRecipeTags(42, [spicy])"),
@@ -1165,29 +1176,30 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `nothing is written to tags when the recipe is invalid`() = runTest {
-        val vm = viewModel()
+    fun `nothing is written to tags when the recipe is invalid`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         repository.nextSaveResult = { SaveRecipeResult.Invalid(setOf(RecipeField.NAME)) }
         vm.onAddTag("spicy")
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(tags.calls.isEmpty())
     }
 
     @Test
-    fun `if the tags fail the form stays, says so, and Save again updates the same recipe`() = runTest {
-        val vm = viewModel()
+    fun `if the tags fail the form stays, says so, and Save again updates the same recipe`() = runTest(mainDispatcherRule.dispatcher) {
+        newForm()
         repository.nextSaveResult = { SaveRecipeResult.Saved(42) }
         vm.fillRequired()
         vm.onAddTag("spicy")
         tags.nextRecipeWriteError = SQLiteException("disk full")
         val failure = CompletableDeferred<Unit>()
-        backgroundScope.launch { failure.complete(vm.tagSaveFailures.first()) }
+        val failures = vm.tagSaveFailures
+        backgroundScope.launch { failure.complete(failures.first()) }
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(failure.isCompleted)
         assertNull(vm.uiState.savedId)
@@ -1196,7 +1208,7 @@ class RecipeFormViewModelTest {
 
         vm.onAddTag("smoky")
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(1, repository.createdDrafts.size)
         assertEquals(42L, repository.updatedDrafts.single().first)
@@ -1227,7 +1239,7 @@ class RecipeFormViewModelTest {
      * [stockCatalog] plus Broccoli (grams, with a head unit) and Canned kidney beans (by the can),
      * with their details; one row per text.
      */
-    private fun TestScope.unitForm(vararg texts: String): Pair<RecipeFormViewModel, List<Long>> {
+    private fun TestScope.unitForm(vararg texts: String): List<Long> {
         stockCatalog()
         catalog.catalog.value = catalog.catalog.value.map {
             when (it.category) {
@@ -1245,16 +1257,16 @@ class RecipeFormViewModelTest {
     }
 
     /** A new form over the current catalog, one row per text. */
-    private fun TestScope.unitFormRows(vararg texts: String): Pair<RecipeFormViewModel, List<Long>> {
-        val vm = viewModel()
+    private fun TestScope.unitFormRows(vararg texts: String): List<Long> {
+        newForm()
         val ids = texts.map { vm.addLine(it) }
-        advanceUntilIdle()
-        return vm to ids
+        testScheduler.advanceUntilIdle()
+        return ids
     }
 
     @Test
-    fun `a linked line whose unit doesn't convert asks for its equivalent`() = runTest {
-        val (vm, ids) = unitForm("1 cup broccoli, chopped", "1 head broccoli", "200 g broccoli", "2 tbsp butter")
+    fun `a linked line whose unit doesn't convert asks for its equivalent`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = unitForm("1 cup broccoli, chopped", "1 head broccoli", "200 g broccoli", "2 tbsp butter")
 
         assertEquals(LineLink(broccoli.id, "Broccoli"), vm.row(ids[0]).link)
         assertEquals(cupOfBroccoli, vm.row(ids[0]).unitPrompt)
@@ -1262,8 +1274,8 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `the prompt follows the line's unit as it's edited`() = runTest {
-        val (vm, ids) = unitForm("1 cup broccoli")
+    fun `the prompt follows the line's unit as it's edited`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = unitForm("1 cup broccoli")
         val id = ids.single()
 
         vm.onLineChange(id, "250 g broccoli")
@@ -1274,16 +1286,16 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `picking an ingredient asks about the line's unit`() = runTest {
-        val (vm, ids) = unitForm("1 cup florets")
+    fun `picking an ingredient asks about the line's unit`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = unitForm("1 cup florets")
         assertNull(vm.row(ids.single()).link)
         assertNull(vm.row(ids.single()).unitPrompt)
 
         vm.onOpenPicker(ids.single())
         vm.onPickerQueryChange("broc")
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         vm.onPick(broccoli.id)
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(cupOfBroccoli, vm.row(ids.single()).unitPrompt)
     }
@@ -1332,29 +1344,29 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `lines without a unit share one answer, learned as the each unit when the recipe saves`() = runTest {
-        val (vm, ids) = unitForm("1 broccoli", "2 broccoli, in florets", "1 head broccoli")
+    fun `lines without a unit share one answer, learned as the each unit when the recipe saves`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = unitForm("1 broccoli", "2 broccoli, in florets", "1 head broccoli")
         assertEquals(LineLink(broccoli.id, "Broccoli"), vm.row(ids[0]).link)
         assertEquals(listOf(wholeBroccoli, wholeBroccoli, null), ids.map { vm.row(it).unitPrompt })
 
         vm.onUnitAnswerChange(wholeBroccoli.key, "350")
         assertTrue(catalog.learnedUnits.isEmpty())
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(listOf(FakeCatalogRepository.LearnedUnit(broccoli.id, "each", 350.0)), catalog.learnedUnits)
         val units = catalog.details.value.getValue(broccoli.id).units
         assertEquals(700.0, (UnitConverter.toBase(2.0, null, broccoli, units) as ConversionResult.Converted).amount, 0.0)
 
-        val (next, nextIds) = unitFormRows("3 broccoli")
-        assertNull(next.row(nextIds.single()).unitPrompt)
+        val nextIds = unitFormRows("3 broccoli")
+        assertNull(vm.row(nextIds.single()).unitPrompt)
     }
 
     @Test
-    fun `an unanswered whole item prompt learns nothing`() = runTest {
-        val (vm, _) = unitForm("1 broccoli")
+    fun `an unanswered whole item prompt learns nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        unitForm("1 broccoli")
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(1L, vm.uiState.savedId)
         assertTrue(catalog.learnedUnits.isEmpty())
@@ -1380,15 +1392,15 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `a counted ingredient's answer converts the line and isn't asked again`() = runTest {
-        val (vm, ids) = unitForm("800 g canned kidney beans")
+    fun `a counted ingredient's answer converts the line and isn't asked again`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = unitForm("800 g canned kidney beans")
         val prompt = vm.row(ids.single()).unitPrompt!!
         assertEquals(LineLink(cannedBeans.id, "Canned kidney beans"), vm.row(ids.single()).link)
         assertTrue(prompt.perEach)
 
         vm.onUnitAnswerChange(prompt.key, "400")
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         val learned = catalog.learnedUnits.single()
         assertEquals(cannedBeans.id to "g", learned.ingredientId to learned.unit)
@@ -1396,28 +1408,28 @@ class RecipeFormViewModelTest {
         val units = catalog.details.value.getValue(cannedBeans.id).units
         assertEquals(2.0, (UnitConverter.toBase(800.0, "g", cannedBeans, units) as ConversionResult.Converted).amount, 1e-12)
 
-        val (next, nextIds) = unitFormRows("800 g canned kidney beans", "1 kg canned kidney beans")
-        assertEquals(listOf(null, null), nextIds.map { next.row(it).unitPrompt })
+        val nextIds = unitFormRows("800 g canned kidney beans", "1 kg canned kidney beans")
+        assertEquals(listOf(null, null), nextIds.map { vm.row(it).unitPrompt })
     }
 
     @Test
-    fun `rows asking the same question share an answer, learned once when the recipe saves`() = runTest {
-        val (vm, _) = unitForm("1 cup broccoli", "½ cup broccoli, chopped")
+    fun `rows asking the same question share an answer, learned once when the recipe saves`() = runTest(mainDispatcherRule.dispatcher) {
+        unitForm("1 cup broccoli", "½ cup broccoli, chopped")
 
         vm.onUnitAnswerChange(cupOfBroccoli.key, "1,5 g")
         assertEquals(mapOf(cupOfBroccoli.key to "1,5"), vm.uiState.unitAnswers)
         assertTrue(catalog.learnedUnits.isEmpty())
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(listOf(FakeCatalogRepository.LearnedUnit(broccoli.id, "cup", 1.5)), catalog.learnedUnits)
         assertEquals(1L, vm.uiState.savedId)
     }
 
     @Test
-    fun `answering doesn't change whether the form is dirty`() = runTest {
-        val (vm, ids) = unitForm("1 cup broccoli")
+    fun `answering doesn't change whether the form is dirty`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = unitForm("1 cup broccoli")
         vm.onRemoveLine(ids.single())
         vm.onUnitAnswerChange(cupOfBroccoli.key, "90")
 
@@ -1425,42 +1437,42 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `Save doesn't wait for an answer, and an empty or invalid one is not learned`() = runTest {
-        val (vm, _) = unitForm("1 cup broccoli", "1 tsp broccoli")
+    fun `Save doesn't wait for an answer, and an empty or invalid one is not learned`() = runTest(mainDispatcherRule.dispatcher) {
+        unitForm("1 cup broccoli", "1 tsp broccoli")
         vm.onUnitAnswerChange(UnitKey(broccoli.id, "tsp"), "0")
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(1L, vm.uiState.savedId)
         assertTrue(catalog.learnedUnits.isEmpty())
     }
 
     @Test
-    fun `an answer for a prompt that no longer shows is not learned`() = runTest {
-        val (vm, ids) = unitForm("1 cup broccoli")
+    fun `an answer for a prompt that no longer shows is not learned`() = runTest(mainDispatcherRule.dispatcher) {
+        val ids = unitForm("1 cup broccoli")
         vm.onUnitAnswerChange(cupOfBroccoli.key, "90")
         vm.onLineChange(ids.single(), "200 g broccoli")
 
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertTrue(catalog.learnedUnits.isEmpty())
     }
 
     @Test
-    fun `nothing is learned when the save is refused, and a failure learning doesn't undo the save`() = runTest {
-        val (vm, _) = unitForm("1 cup broccoli")
+    fun `nothing is learned when the save is refused, and a failure learning doesn't undo the save`() = runTest(mainDispatcherRule.dispatcher) {
+        unitForm("1 cup broccoli")
         vm.onUnitAnswerChange(cupOfBroccoli.key, "90")
         repository.nextSaveResult = { SaveRecipeResult.Invalid(setOf(RecipeField.NAME)) }
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
         assertTrue(catalog.learnedUnits.isEmpty())
 
         repository.nextSaveResult = { SaveRecipeResult.Saved(1) }
         catalog.learnUnitFailure = SQLiteException("disk I/O error")
         vm.save()
-        advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
 
         assertEquals(1, catalog.learnedUnits.size)
         assertEquals(1L, vm.uiState.savedId)
