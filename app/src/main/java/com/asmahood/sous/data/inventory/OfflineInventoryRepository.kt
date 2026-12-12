@@ -580,7 +580,7 @@ class OfflineInventoryRepository @Inject constructor(
             mealId = mealId,
             amountDelta = amountDelta,
             levelAfter = level,
-            locationFrom = if (moved) from?.location else null,
+            locationFrom = if (moved) from.location else null,
             locationTo = if (moved) location else null,
             discardReason = discardReason,
             wasUseSoon = wasUseSoon,

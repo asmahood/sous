@@ -452,7 +452,7 @@ class OfflineCookRepository @Inject constructor(
                 mealId = mealId,
                 amountDelta = amountDelta,
                 levelAfter = item.level,
-                locationFrom = if (moved) before?.location else null,
+                locationFrom = if (moved) before.location else null,
                 locationTo = if (moved || before == null) item.location else null,
                 discardReason = null,
                 wasUseSoon = type == EventType.COOK &&
