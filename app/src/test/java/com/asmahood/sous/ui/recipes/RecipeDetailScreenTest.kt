@@ -837,7 +837,7 @@ class RecipeDetailScreenTest {
     )
 
     @Test
-    fun `the Nutrition section shows badges, amounts with % DV, a dash for not reported, and the notes`() {
+    fun `the Nutrition section shows badges, amounts with percent DV, a dash for not reported, and the notes`() {
         show(recipe.copy(nutrition = nutrition))
 
         scrollTo(string(R.string.nutrition_salt_to_taste))

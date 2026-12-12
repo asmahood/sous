@@ -61,7 +61,6 @@ class RecipeDetailNutritionTest {
     fun setUp(): Unit = runBlocking {
         f.seed()
         f.awaitState()
-        Unit
     }
 
     @After
@@ -116,7 +115,7 @@ class RecipeDetailNutritionTest {
     }
 
     @Test
-    fun `shows the 12 nutrients per serving with % DV, not reported ones as absent, and the badges`() {
+    fun `shows the 12 nutrients per serving with percent DV, not reported ones as absent, and the badges`() {
         runBlocking { linkChicken(proteinG = 25.0, sodiumMg = 300.0) }
         val vm = viewModel()
         withState(vm) {

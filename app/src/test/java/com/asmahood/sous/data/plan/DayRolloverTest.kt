@@ -293,7 +293,7 @@ class DayRolloverTest {
         assertEquals(1.0, amount(frozen)!!, 1e-9)
         assertEquals(setOf(good, wentOff), eventDao.getForAction(result.actionId!!).map { it.inventoryItemId }.toSet())
 
-        assertEquals(UndoResult.Undone, inventory.undo(result.actionId!!))
+        assertEquals(UndoResult.Undone, inventory.undo(result.actionId))
         assertEquals(1.0, amount(good)!!, 1e-9)
         assertEquals(1.0, amount(wentOff)!!, 1e-9)
     }

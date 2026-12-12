@@ -342,7 +342,7 @@ class PlanMyWeekRepositoryTest {
         )
         val meal = wedSlots.first()
         assertEquals(MealStatus.PLANNED, meal.meal!!.status)
-        assertEquals(6, meal.meal!!.portions)
+        assertEquals(6, meal.meal.portions)
         assertEquals(
             listOf(DishRole.MAIN to "Garlic chicken", DishRole.SIDE to "Garlic bread"),
             meal.dishes.map { it.role to it.recipeName },

@@ -111,7 +111,7 @@ class GroceryRowsTest {
         val units = mapOf(1L to listOf(IngredientUnit(id = 1, ingredientId = 1, unit = "pack", factor = 500.0)))
         val r = row(ingredientItem(chicken, amounts = listOf(amount(1000.0, "g", "1 kg"))), units = units)
         assertEquals("g", r.unitChoices!!.first())
-        assertTrue("pack" in r.unitChoices!!)
+        assertTrue("pack" in r.unitChoices)
         assertEquals("g", r.defaultUnit)
         val e = row(ingredientItem(eggs, amounts = listOf(amount(4.0, "each", "4 eggs"))))
         assertEquals("egg", e.defaultUnit)
