@@ -26,4 +26,7 @@
     <string name="compose_meal_nothing_missing">Everything\'s in the kitchen.</string>
     <string name="compose_meal_cook_now">Cook now</string>
     <string name="compose_meal_add_to_plan">Add to plan</string>
+    <string name="compose_meal_straight_to_review">Straight to review</string>
+    <!-- The way into Compose a meal from the Recipes tab, a main and an empty plan slot. -->
+    <string name="compose_meal_entry">Compose a meal</string>
 </resources>

@@ -85,6 +85,8 @@ fun PlanScreen(
     onOpenRecipe: (recipeId: Long, mealId: Long?) -> Unit = { _, _ -> },
     /** Add meal on an empty slot, with main [recipeId] when a suggestion was picked. */
     onAddMeal: (slot: SlotRef, recipeId: Long?) -> Unit = { _, _ -> },
+    /** Compose a meal (#34) on an empty slot. */
+    onComposeMeal: (slot: SlotRef) -> Unit = {},
     /** Opens Plan my week's setup (#37). */
     onPlanWeek: () -> Unit = {},
     viewModel: PlanViewModel = hiltViewModel(),
@@ -123,6 +125,10 @@ fun PlanScreen(
             onAddMeal = { slot ->
                 viewModel.onDismissDetail()
                 onAddMeal(slot, null)
+            },
+            onComposeMeal = { slot ->
+                viewModel.onDismissDetail()
+                onComposeMeal(slot)
             },
             onAssignLeftovers = viewModel::onAssignLeftovers,
             onSetBuyOriginal = viewModel::onSetBuyOriginal,

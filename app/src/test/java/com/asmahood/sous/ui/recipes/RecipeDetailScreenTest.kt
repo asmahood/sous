@@ -114,6 +114,7 @@ class RecipeDetailScreenTest {
                         onOpenHistory = { calls += "history($it)" },
                         onCookedIt = { id, portions, _, _ -> calls += "cookedIt($id, $portions)" },
                         onAddToPlan = { calls += "addToPlan($it)" },
+                        onComposeMeal = { calls += "compose($it)" },
                         onAddMissingToList = { calls += "addMissing" },
                         onAddLineToList = { calls += "addLine($it)" },
                         onSwitchSubstitute = { line, substitution -> calls += "switch($line, $substitution)" },
@@ -559,6 +560,24 @@ class RecipeDetailScreenTest {
 
         composeRule.onNodeWithText(string(R.string.recipe_action_duplicate)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_action_add_to_plan)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the menu's Compose a meal starts composing from a main`() {
+        show(recipe)
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_more)).performClick()
+        composeRule.onNodeWithText(string(R.string.compose_meal_entry)).performClick()
+
+        assertEquals(listOf("compose(7)"), calls)
+    }
+
+    @Test
+    fun `a side has no Compose a meal`() {
+        show(recipe.copy(type = RecipeType.SIDE, mainProtein = null))
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_form_more)).performClick()
+
+        composeRule.onNodeWithText(string(R.string.recipe_action_add_to_plan)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.compose_meal_entry)).assertDoesNotExist()
     }
 
     @Test

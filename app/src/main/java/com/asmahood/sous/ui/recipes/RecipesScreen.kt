@@ -63,8 +63,9 @@ import com.asmahood.sous.ui.today.formatDuration
 
 /**
  * Recipes tab home: the recipe library with a name search, filters (ingredients included) and a
- * sort, a New recipe button, and the way into the catalog. With [onBack] it's pushed over another
- * screen ([com.asmahood.sous.ui.navigation.RecipesUsing]) and shows a back arrow.
+ * sort, a New recipe button, and the ways into the catalog and, with [onComposeMeal], into Compose a
+ * meal (#34). With [onBack] it's pushed over another screen
+ * ([com.asmahood.sous.ui.navigation.RecipesUsing]) and shows a back arrow.
  */
 @Composable
 fun RecipesScreen(
@@ -73,6 +74,7 @@ fun RecipesScreen(
     onOpenRecipe: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    onComposeMeal: (() -> Unit)? = null,
     viewModel: RecipesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -93,6 +95,7 @@ fun RecipesScreen(
         ingredientSearch = ingredientSearch.copy(query = ingredientQuery),
         onIngredientQueryChange = viewModel::onIngredientQueryChange,
         onBack = onBack,
+        onComposeMeal = onComposeMeal,
     )
 }
 
@@ -110,6 +113,7 @@ internal fun RecipesScreen(
     ingredientSearch: IngredientSearchState = IngredientSearchState(),
     onIngredientQueryChange: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
+    onComposeMeal: (() -> Unit)? = null,
 ) {
     var openField by rememberSaveable { mutableStateOf<FilterField?>(null) }
     val listState = rememberLazyListState()
@@ -131,6 +135,14 @@ internal fun RecipesScreen(
                 },
                 actions = {
                     if (state.hasRecipes) SortMenuButton(state.sort, onSortChange)
+                    if (onComposeMeal != null) {
+                        IconButton(onClick = onComposeMeal) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_restaurant),
+                                contentDescription = stringResource(R.string.compose_meal_entry),
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenCatalog) {
                         Icon(
                             painter = painterResource(R.drawable.ic_nutrition),

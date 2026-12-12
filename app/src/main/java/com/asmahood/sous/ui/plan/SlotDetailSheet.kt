@@ -78,6 +78,8 @@ internal data class SlotDetailActions(
     val onClearSkip: () -> Unit = {},
     val onUnassign: () -> Unit = {},
     val onAddMeal: (SlotRef) -> Unit = {},
+    /** Compose a meal (#34) for the open empty [SlotRef]. */
+    val onComposeMeal: (SlotRef) -> Unit = {},
     /** Fills the open empty slot with meal [mealId]'s leftovers. */
     val onAssignLeftovers: (mealId: Long) -> Unit = {},
     /** Opens Add meal for [slot] with suggested main [recipeId]. */
@@ -209,6 +211,7 @@ private fun Action(icon: Int, label: String, onClick: () -> Unit) {
 private fun ColumnScope.EmptyDetail(detail: SlotDetailUi.Empty, actions: SlotDetailActions) {
     Headline(stringResource(R.string.plan_detail_nothing_planned))
     Action(R.drawable.ic_add, stringResource(R.string.plan_detail_add_meal)) { actions.onAddMeal(detail.ref) }
+    Action(R.drawable.ic_restaurant, stringResource(R.string.compose_meal_entry)) { actions.onComposeMeal(detail.ref) }
     Action(R.drawable.ic_remove, stringResource(R.string.plan_detail_skip_slot), actions.onSkipSlot)
     SlotPortionsRow(detail.slotPortions, R.string.plan_slot_portions, actions)
 

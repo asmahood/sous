@@ -42,10 +42,11 @@ class RecipesScreenTest {
     private val queries = mutableListOf<String>()
     private var newRecipeTaps = 0
     private var catalogTaps = 0
+    private var composeTaps = 0
     private val sorts = mutableListOf<RecipeSort>()
     private val filterChanges = mutableListOf<RecipeFilters>()
 
-    private fun show(state: RecipesUiState) {
+    private fun show(state: RecipesUiState, composable: Boolean = true) {
         composeRule.setContent {
             SousTheme {
                 RecipesScreen(
@@ -56,6 +57,7 @@ class RecipesScreenTest {
                     onOpenCatalog = { catalogTaps++ },
                     onNewRecipe = { newRecipeTaps++ },
                     onOpenRecipe = { opened += it },
+                    onComposeMeal = if (composable) ({ composeTaps++ }) else null,
                 )
             }
         }
@@ -220,6 +222,22 @@ class RecipesScreenTest {
         composeRule.onNodeWithContentDescription(text(R.string.action_open_catalog)).performClick()
 
         assertEquals(1, catalogTaps)
+    }
+
+    @Test
+    fun `the compose icon opens Compose a meal`() {
+        show(RecipesUiState(isLoaded = true))
+
+        composeRule.onNodeWithContentDescription(text(R.string.compose_meal_entry)).performClick()
+
+        assertEquals(1, composeTaps)
+    }
+
+    @Test
+    fun `without onComposeMeal there's no compose icon`() {
+        show(RecipesUiState(isLoaded = true), composable = false)
+
+        composeRule.onNodeWithContentDescription(text(R.string.compose_meal_entry)).assertDoesNotExist()
     }
 
     // ---- filters and sort ------------------------------------------------------
