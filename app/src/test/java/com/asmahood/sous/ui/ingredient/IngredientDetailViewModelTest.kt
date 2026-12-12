@@ -36,10 +36,8 @@ import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import com.asmahood.sous.ui.catalog.SourceBadge
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.Instant
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,16 +49,30 @@ import org.junit.runner.RunWith
 
 // Robolectric for SavedStateHandle.toRoute and SQLiteConstraintException.
 @RunWith(SousTestRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class IngredientDetailViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val repository = FakeCatalogRepository()
-    private val substitutions = FakeSubstitutionRepository()
-    private lateinit var viewModel: IngredientDetailViewModel
-    private val events = mutableListOf<DetailEvent>()
+    private val fakeRepository = FakeCatalogRepository()
+    private val fakeSubstitutions = FakeSubstitutionRepository()
+    private lateinit var subject: IngredientDetailViewModel
+    private val received = mutableListOf<DetailEvent>()
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = settle().let { subject }
+
+    /** The fakes, likewise: what they recorded, and their data set, after the work queued so far. */
+    private val repository get() = settle().let { fakeRepository }
+    private val substitutions get() = settle().let { fakeSubstitutions }
+
+    /** The events so far, once the work queued so far has run. */
+    private val events: List<DetailEvent> get() = settle().let { received }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val produce = category(1, "Produce", 0)
     private val meat = category(2, "Meat & Poultry", 1)
@@ -120,24 +132,28 @@ class IngredientDetailViewModelTest {
     }
 
     private fun open(id: Long) {
-        viewModel = IngredientDetailViewModel(
+        subject = IngredientDetailViewModel(
             SavedStateHandle(mapOf("ingredientId" to id)),
-            repository,
-            substitutions,
+            fakeRepository,
+            fakeSubstitutions,
             FakeNutritionRepository(),
             FakeSettingsRepository(),
         )
     }
 
     /** Opens ingredient [id] and runs [block] with the state and events collected. */
-    private fun test(id: Long = thigh.id, block: suspend CoroutineScope.() -> Unit) = runTest {
+    private fun test(id: Long = thigh.id, block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
         open(id)
         val collectors = listOf(
-            launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} },
-            launch(mainDispatcherRule.dispatcher) { viewModel.events.collect { events += it } },
+            launch { subject.uiState.collect {} },
+            launch { subject.events.collect { received += it } },
         )
-        block()
-        collectors.forEach { it.cancel() }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collectors.forEach { it.cancel() }
+        }
     }
 
     private val state get() = viewModel.uiState.value as IngredientDetailUiState.Loaded
@@ -705,7 +721,7 @@ class IngredientDetailViewModelTest {
 
     private val editedThigh = thigh.copy(userModified = true, fridgeDays = 5, shelfLifeSource = ShelfLifeSource.CUSTOM)
 
-    private fun withEditedThigh(block: suspend CoroutineScope.() -> Unit) {
+    private fun withEditedThigh(block: suspend TestScope.() -> Unit) {
         repository.details.value = mapOf(thigh.id to thighDetail.copy(ingredient = editedThigh))
         test(block = block)
     }
@@ -838,9 +854,10 @@ class IngredientDetailViewModelTest {
     @Test
     fun `confirming deletes the ingredient and leaves without showing Not found`() = test(id = chiliCrisp.id) {
         val states = mutableListOf<IngredientDetailUiState>()
-        val recorder = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect { states += it } }
+        val recorder = launch { subject.uiState.collect { states += it } }
         viewModel.onDeleteClick()
         viewModel.onDeleteConfirmed()
+        settle()
         recorder.cancel()
 
         assertEquals(listOf(chiliCrisp.id), repository.deletes)
