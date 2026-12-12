@@ -6,13 +6,15 @@ import com.asmahood.sous.data.db.entity.IngredientNutritionEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.seed.CnfFood
 import com.asmahood.sous.data.seed.SeedDatabase
+import com.asmahood.sous.di.DefaultDispatcher
+import com.asmahood.sous.di.IoDispatcher
 import com.asmahood.sous.engine.model.IngredientNutrition
 import com.asmahood.sous.engine.model.NutritionSource
 import java.text.Normalizer
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -25,6 +27,8 @@ import kotlinx.coroutines.withContext
 class OfflineNutritionRepository @Inject constructor(
     private val db: SousDatabase,
     private val seed: SeedDatabase,
+    @param:DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : NutritionRepository {
 
     private val nutritionDao = db.ingredientNutritionDao()
@@ -46,7 +50,7 @@ class OfflineNutritionRepository @Inject constructor(
     override suspend fun searchCnf(query: String): List<CnfFood> {
         val words = searchWords(query)
         if (words.isEmpty()) return emptyList()
-        return withContext(Dispatchers.Default) { cnfIndex().search(words) }
+        return withContext(defaultDispatcher) { cnfIndex().search(words) }
     }
 
     override suspend fun cnfFood(foodCode: Int): CnfFood? = cnfIndex().byCode[foodCode]
@@ -69,7 +73,7 @@ class OfflineNutritionRepository @Inject constructor(
 
     /** The CNF list, read from the seed file (on the IO dispatcher) the first time it's needed. */
     private suspend fun cnfIndex(): CnfIndex = cnf ?: cnfMutex.withLock {
-        cnf ?: withContext(Dispatchers.IO) { CnfIndex(seed.cnfFoods()) }.also { cnf = it }
+        cnf ?: withContext(ioDispatcher) { CnfIndex(seed.cnfFoods()) }.also { cnf = it }
     }
 
     private class CnfIndex(foods: List<CnfFood>) {

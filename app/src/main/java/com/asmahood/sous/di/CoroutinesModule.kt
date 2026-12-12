@@ -21,6 +21,11 @@ annotation class ApplicationScope
 @Retention(AnnotationRetention.BINARY)
 annotation class DefaultDispatcher
 
+/** The dispatcher for blocking file and database I/O. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class IoDispatcher
+
 @Module
 @InstallIn(SingletonComponent::class)
 object CoroutinesModule {
@@ -28,6 +33,10 @@ object CoroutinesModule {
     @Provides
     @DefaultDispatcher
     fun provideDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
+
+    @Provides
+    @IoDispatcher
+    fun provideIoDispatcher(): CoroutineDispatcher = Dispatchers.IO
 
     @Provides
     @Singleton

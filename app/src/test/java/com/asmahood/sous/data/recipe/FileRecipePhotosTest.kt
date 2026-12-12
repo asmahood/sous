@@ -9,6 +9,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,7 +27,8 @@ import org.robolectric.annotation.GraphicsMode
 class FileRecipePhotosTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val photos = FileRecipePhotos(context)
+    private val dispatcher = StandardTestDispatcher()
+    private val photos = FileRecipePhotos(context, dispatcher)
     private val photosDir = File(context.filesDir, RecipePhotos.DIRECTORY)
     private val captureFile = File(File(context.cacheDir, FileRecipePhotos.CAPTURE_DIRECTORY), "capture.jpg")
 
@@ -53,7 +56,7 @@ class FileRecipePhotosTest {
     private fun photoFiles(): List<File> = photosDir.listFiles()?.toList().orEmpty()
 
     @Test
-    fun `import saves a JPEG in the photos directory`() = runTest {
+    fun `import saves a JPEG in the photos directory`() = runTest(dispatcher) {
         val path = photos.import(Uri.fromFile(image(400, 300)))
 
         assertNotNull(path)
@@ -66,14 +69,14 @@ class FileRecipePhotosTest {
     }
 
     @Test
-    fun `import scales a large photo down to the longest edge allowed`() = runTest {
+    fun `import scales a large photo down to the longest edge allowed`() = runTest(dispatcher) {
         val path = photos.import(Uri.fromFile(image(3000, 1500)))!!
 
         assertEquals(RecipePhotos.MAX_EDGE_PX to RecipePhotos.MAX_EDGE_PX / 2, bounds(path))
     }
 
     @Test
-    fun `import of something that isn't an image returns null and leaves nothing`() = runTest {
+    fun `import of something that isn't an image returns null and leaves nothing`() = runTest(dispatcher) {
         val notImage = File(context.cacheDir, "notes.txt").apply { writeText("not a photo") }
 
         assertNull(photos.import(Uri.fromFile(notImage)))
@@ -81,7 +84,7 @@ class FileRecipePhotosTest {
     }
 
     @Test
-    fun `each import is a new file`() = runTest {
+    fun `each import is a new file`() = runTest(dispatcher) {
         val source = Uri.fromFile(image(10, 10))
 
         val first = photos.import(source)
@@ -101,7 +104,7 @@ class FileRecipePhotosTest {
     }
 
     @Test
-    fun `importing the capture imports it and deletes the capture file`() = runTest {
+    fun `importing the capture imports it and deletes the capture file`() = runTest(dispatcher) {
         captureFile.parentFile!!.mkdirs()
         image(200, 100).copyTo(captureFile)
 
@@ -113,7 +116,7 @@ class FileRecipePhotosTest {
     }
 
     @Test
-    fun `a capture that can't be read is deleted too`() = runTest {
+    fun `a capture that can't be read is deleted too`() = runTest(dispatcher) {
         captureFile.parentFile!!.mkdirs()
         captureFile.writeText("half a photo")
 
@@ -123,12 +126,12 @@ class FileRecipePhotosTest {
     }
 
     @Test
-    fun `importing when there's no capture returns null`() = runTest {
+    fun `importing when there's no capture returns null`() = runTest(dispatcher) {
         assertNull(photos.importCapture())
     }
 
     @Test
-    fun `discarding the capture deletes it`() = runTest {
+    fun `discarding the capture deletes it`() = runTest(dispatcher) {
         captureFile.parentFile!!.mkdirs()
         captureFile.writeText("cancelled")
 
@@ -138,7 +141,18 @@ class FileRecipePhotosTest {
     }
 
     @Test
-    fun `deleting unreferenced photos keeps referenced and recent ones`() = runTest {
+    fun `deleting a photo in the background deletes it once its work runs`() = runTest(dispatcher) {
+        val path = photos.import(Uri.fromFile(image(10, 10)))!!
+
+        photos.deleteInBackground(path)
+        assertTrue(File(path).exists())
+        advanceUntilIdle()
+
+        assertFalse(File(path).exists())
+    }
+
+    @Test
+    fun `deleting unreferenced photos keeps referenced and recent ones`() = runTest(dispatcher) {
         photosDir.mkdirs()
         val now = Instant.parse("2026-12-07T12:00:00Z")
         val old = now.minusSeconds(3 * 86_400).toEpochMilli()
@@ -154,7 +168,7 @@ class FileRecipePhotosTest {
     }
 
     @Test
-    fun `deleting unreferenced photos with no photos directory does nothing`() = runTest {
+    fun `deleting unreferenced photos with no photos directory does nothing`() = runTest(dispatcher) {
         photos.deleteUnreferenced(emptySet(), olderThan = Instant.now())
 
         assertFalse(photosDir.exists())

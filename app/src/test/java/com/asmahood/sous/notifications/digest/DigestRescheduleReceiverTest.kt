@@ -12,6 +12,7 @@ import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.di.CoroutinesModule
 import com.asmahood.sous.di.DataStoreModule
 import com.asmahood.sous.di.DefaultDispatcher
+import com.asmahood.sous.di.IoDispatcher
 import com.asmahood.sous.notifications.nudge.AlarmNudgeScheduler
 import com.asmahood.sous.testing.SousTestRunner
 import dagger.hilt.android.testing.BindValue
@@ -72,6 +73,10 @@ class DigestRescheduleReceiverTest {
     @BindValue
     @field:DefaultDispatcher
     val dispatcher: CoroutineDispatcher = StandardTestDispatcher(scheduler)
+
+    @BindValue
+    @field:IoDispatcher
+    val ioDispatcher: CoroutineDispatcher = dispatcher
 
     @BindValue
     @field:ApplicationScope

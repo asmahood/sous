@@ -7,6 +7,8 @@ import android.util.Log
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.plan.DayRolloverRunner
 import com.asmahood.sous.data.seed.SeedMerger
+import com.asmahood.sous.di.ApplicationScope
+import com.asmahood.sous.di.IoDispatcher
 import com.asmahood.sous.notifications.digest.DigestScheduler
 import com.asmahood.sous.notifications.nudge.NudgeDismisser
 import com.asmahood.sous.notifications.nudge.NudgeScheduler
@@ -14,9 +16,8 @@ import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -42,7 +43,14 @@ class SousApplication : Application() {
     @Inject
     lateinit var nudgeDismisser: NudgeDismisser
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Inject
+    @field:ApplicationScope
+    lateinit var appScope: CoroutineScope
+
+    /** The start-up work reads the seed file and the database, so it runs on IO rather than the scope's default. */
+    @Inject
+    @field:IoDispatcher
+    lateinit var ioDispatcher: CoroutineDispatcher
 
     override fun onCreate() {
         super.onCreate()
@@ -56,7 +64,7 @@ class SousApplication : Application() {
         // Takes a posted nudge away once the week gets fully planned.
         nudgeDismisser.start()
         // The catalog fills in as soon as the merge commits; screens observe it through Flows.
-        appScope.launch {
+        appScope.launch(ioDispatcher) {
             try {
                 seedMerger.mergeIfNeeded()
             } catch (e: CancellationException) {
@@ -74,7 +82,7 @@ class SousApplication : Application() {
      * collector leaves, and keeps its value after that, so Today usually finds it ready.
      */
     private fun warmUpKitchenState() {
-        appScope.launch {
+        appScope.launch(ioDispatcher) {
             kitchenState.get().state.filterNotNull().first()
             if (BuildConfig.DEBUG) {
                 val elapsed = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
