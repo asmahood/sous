@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,10 +26,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class ThrowOutTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         listOf(f.chicken, f.garlic, f.salsa, f.cannedTomatoes).forEach { f.keepStocked(it, null) }
     }
@@ -61,7 +63,7 @@ class ThrowOutTest {
     // Exact batches
 
     @Test
-    fun `throwing out all of a batch removes it and records the waste`() = runTest {
+    fun `throwing out all of a batch removes it and records the waste`() = runTest(dispatcher) {
         val id = addChicken(useBy = f.today.plusDays(10))
         val before = checkNotNull(f.item(id))
 
@@ -83,7 +85,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `throwing out part converts it and reduces the batch`() = runTest {
+    fun `throwing out part converts it and reduces the batch`() = runTest(dispatcher) {
         val id = f.repository.addItem(InventoryAdd(f.chicken, Location.FRIDGE, AddQuantity.Exact(1.0, "kg"))).outcome().itemId
 
         val result = f.repository.throwOut(id, DiscardReason.EXPIRED, 0.25, "kg")
@@ -98,7 +100,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `an ingredient unit converts with its factor`() = runTest {
+    fun `an ingredient unit converts with its factor`() = runTest(dispatcher) {
         val id = addGarlic(2.0)
 
         f.repository.throwOut(id, DiscardReason.SPOILED, 5.0, "clove")
@@ -108,7 +110,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `a unit with no known factor saves nothing`() = runTest {
+    fun `a unit with no known factor saves nothing`() = runTest(dispatcher) {
         val id = addChicken()
 
         val result = f.repository.throwOut(id, DiscardReason.OTHER, 1.0, "cup")
@@ -119,7 +121,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `throwing out more than the batch holds empties it`() = runTest {
+    fun `throwing out more than the batch holds empties it`() = runTest(dispatcher) {
         val id = addChicken(grams = 200.0)
 
         val result = f.repository.throwOut(id, DiscardReason.SPOILED, 1.0, "kg")
@@ -130,7 +132,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `a rounding remainder counts as empty`() = runTest {
+    fun `a rounding remainder counts as empty`() = runTest(dispatcher) {
         val id = addGarlic(0.3)
 
         val result = f.repository.throwOut(id, DiscardReason.SPOILED, 3.0, "clove")
@@ -140,7 +142,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `throwing out one batch leaves the ingredient's other batches alone`() = runTest {
+    fun `throwing out one batch leaves the ingredient's other batches alone`() = runTest(dispatcher) {
         val first = addChicken(grams = 300.0)
         val second = addChicken(grams = 400.0)
 
@@ -151,7 +153,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `the result says whether a kept-stocked ingredient is now low`() = runTest {
+    fun `the result says whether a kept-stocked ingredient is now low`() = runTest(dispatcher) {
         f.keepStocked(f.chicken, 300.0)
         val id = addChicken(grams = 500.0)
 
@@ -162,7 +164,7 @@ class ThrowOutTest {
     // Level items
 
     @Test
-    fun `throwing out a level item sets it to Out and keeps it listed`() = runTest {
+    fun `throwing out a level item sets it to Out and keeps it listed`() = runTest(dispatcher) {
         val id = addOil(Level.LOW)
 
         val result = f.repository.throwOut(id, DiscardReason.EXPIRED)
@@ -181,7 +183,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `throwing out a level item that is already Out saves nothing`() = runTest {
+    fun `throwing out a level item that is already Out saves nothing`() = runTest(dispatcher) {
         val id = addOil(Level.OUT)
 
         val result = f.repository.throwOut(id, DiscardReason.EXPIRED)
@@ -193,7 +195,7 @@ class ThrowOutTest {
     // Leftovers
 
     @Test
-    fun `throwing out a whole leftover removes it and records the portions`() = runTest {
+    fun `throwing out a whole leftover removes it and records the portions`() = runTest(dispatcher) {
         val (id, mealId) = leftoverFromMeal(portions = 3.0)
 
         val result = f.repository.throwOut(id, DiscardReason.SPOILED)
@@ -211,7 +213,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `throwing out some portions of a leftover leaves the rest`() = runTest {
+    fun `throwing out some portions of a leftover leaves the rest`() = runTest(dispatcher) {
         val (id, _) = leftoverFromMeal(portions = 3.0)
 
         val result = f.repository.throwOut(id, DiscardReason.OTHER, 1.0)
@@ -222,7 +224,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `throwing out at least the portions left removes the leftover`() = runTest {
+    fun `throwing out at least the portions left removes the leftover`() = runTest(dispatcher) {
         val id = f.leftover(portions = 2.0)
 
         val result = f.repository.throwOut(id, DiscardReason.EXPIRED, 5.0)
@@ -235,7 +237,7 @@ class ThrowOutTest {
     // Reasons, use soon, actions
 
     @Test
-    fun `every reason is stored`() = runTest {
+    fun `every reason is stored`() = runTest(dispatcher) {
         DiscardReason.entries.forEach { reason ->
             val id = addChicken()
             f.repository.throwOut(id, reason)
@@ -244,7 +246,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `was_use_soon records whether the item was in the use-soon window`() = runTest {
+    fun `was_use_soon records whether the item was in the use-soon window`() = runTest(dispatcher) {
         f.settings.setUseSoonWindowDays(3)
         val soon = addChicken(useBy = f.today.plusDays(3))
         val later = addChicken(useBy = f.today.plusDays(4))
@@ -261,7 +263,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `was_use_soon uses the window from settings at the time`() = runTest {
+    fun `was_use_soon uses the window from settings at the time`() = runTest(dispatcher) {
         f.settings.setUseSoonWindowDays(3)
         val id = addChicken(useBy = f.today.plusDays(5))
 
@@ -275,7 +277,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `was_use_soon is set when the batch is removed and false for never-expiring items`() = runTest {
+    fun `was_use_soon is set when the batch is removed and false for never-expiring items`() = runTest(dispatcher) {
         val chicken = addChicken(useBy = f.today.plusDays(1))
         val salt = f.repository.addItem(InventoryAdd(f.salt, Location.PANTRY, AddQuantity.AtLevel())).outcome().itemId
 
@@ -286,7 +288,7 @@ class ThrowOutTest {
     }
 
     @Test
-    fun `each throw-out is its own action`() = runTest {
+    fun `each throw-out is its own action`() = runTest(dispatcher) {
         val id = addChicken()
 
         f.repository.throwOut(id, DiscardReason.SPOILED, 100.0, "g")
@@ -298,12 +300,12 @@ class ThrowOutTest {
     // Invalid calls
 
     @Test
-    fun `a missing item is not found`() = runTest {
+    fun `a missing item is not found`() = runTest(dispatcher) {
         assertEquals(AdjustResult.ItemNotFound, f.repository.throwOut(999, DiscardReason.OTHER))
     }
 
     @Test
-    fun `calls that don't fit the item throw`() = runTest {
+    fun `calls that don't fit the item throw`() = runTest(dispatcher) {
         val chicken = addChicken()
         val oil = addOil()
         val leftover = f.leftover()

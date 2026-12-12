@@ -11,6 +11,7 @@ import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,10 +24,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class ObserveInventoryTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         f.db.ingredientSearchDao().rebuildAll()
     }
@@ -64,12 +66,12 @@ class ObserveInventoryTest {
     private fun ingredientEntries(entries: List<InventoryEntry>) = entries.filterIsInstance<InventoryEntry.Ingredient>()
 
     @Test
-    fun `an empty inventory lists nothing`() = runTest {
+    fun `an empty inventory lists nothing`() = runTest(dispatcher) {
         assertEquals(emptyList<InventoryEntry>(), list())
     }
 
     @Test
-    fun `a location lists only its own items and all lists every location`() = runTest {
+    fun `a location lists only its own items and all lists every location`() = runTest(dispatcher) {
         add(f.chicken, Location.FRIDGE, 500.0, "g")
         add(f.garlic, Location.PANTRY, 2.0)
         addLevel(f.oil, Location.PANTRY, Level.FULL)
@@ -81,7 +83,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `batches of an ingredient in one location are grouped with their total`() = runTest {
+    fun `batches of an ingredient in one location are grouped with their total`() = runTest(dispatcher) {
         val later = add(f.chicken, Location.FRIDGE, 1.0, "kg", useBy = f.today.plusDays(5))
         val sooner = add(f.chicken, Location.FRIDGE, 250.0, "g", useBy = f.today.plusDays(1))
 
@@ -94,7 +96,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `in all, an ingredient has one entry per location`() = runTest {
+    fun `in all, an ingredient has one entry per location`() = runTest(dispatcher) {
         add(f.chicken, Location.FRIDGE, 500.0, "g")
         add(f.chicken, Location.FREEZER, 300.0, "g")
         add(f.chicken, Location.FREEZER, 200.0, "g")
@@ -107,7 +109,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `an entry carries the ingredient's name, category, unit, use-by and opened state`() = runTest {
+    fun `an entry carries the ingredient's name, category, unit, use-by and opened state`() = runTest(dispatcher) {
         f.repository.addItem(
             InventoryAdd(f.salsa, Location.FRIDGE, AddQuantity.Exact(400.0, "ml"), alreadyOpened = true),
         )
@@ -132,7 +134,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `a never-expiring item has no use-by`() = runTest {
+    fun `a never-expiring item has no use-by`() = runTest(dispatcher) {
         addLevel(f.salt, Location.PANTRY, Level.LOW)
 
         val salt = ingredientEntries(list()).single()
@@ -143,7 +145,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `a level item that is out stays listed`() = runTest {
+    fun `a level item that is out stays listed`() = runTest(dispatcher) {
         addLevel(f.oil, Location.PANTRY, Level.OUT)
 
         val oil = ingredientEntries(list(Location.PANTRY)).single()
@@ -153,7 +155,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `an exact batch at zero is not listed`() = runTest {
+    fun `an exact batch at zero is not listed`() = runTest(dispatcher) {
         val kept = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val emptied = add(f.chicken, Location.FRIDGE, 200.0, "g")
         add(f.garlic, Location.PANTRY, 1.0)
@@ -168,7 +170,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `leftovers are listed one per item with their name and portions`() = runTest {
+    fun `leftovers are listed one per item with their name and portions`() = runTest(dispatcher) {
         val chili = insert(leftover("Chili", 3.0))
         val soup = insert(leftover("Chili", 1.5, Location.FREEZER))
         insert(leftover("Curry", 0.0))
@@ -187,7 +189,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `entries are ordered by name ignoring case, leftovers among ingredients`() = runTest {
+    fun `entries are ordered by name ignoring case, leftovers among ingredients`() = runTest(dispatcher) {
         add(f.salsa, Location.PANTRY, 100.0, "ml")
         insert(leftover("beef stew", 2.0))
         add(f.chicken, Location.FRIDGE, 100.0, "g")
@@ -196,7 +198,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `search narrows by ingredient name, plural and several words`() = runTest {
+    fun `search narrows by ingredient name, plural and several words`() = runTest(dispatcher) {
         add(f.chicken, Location.FRIDGE, 500.0, "g")
         add(f.garlic, Location.PANTRY, 1.0)
         addLevel(f.oil, Location.PANTRY, Level.FULL)
@@ -211,7 +213,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `search matches aliases`() = runTest {
+    fun `search matches aliases`() = runTest(dispatcher) {
         f.db.ingredientAliasDao().insert(IngredientAliasEntity(ingredientId = f.salsa, alias = "pico de gallo", isSeeded = false))
         f.db.ingredientSearchDao().rebuild(listOf(f.salsa))
         add(f.salsa, Location.PANTRY, 100.0, "ml")
@@ -221,7 +223,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `search matches leftovers by their label`() = runTest {
+    fun `search matches leftovers by their label`() = runTest(dispatcher) {
         insert(leftover("Smoky chili", 2.0))
         insert(leftover("Green curry", 1.0))
         add(f.chicken, Location.FRIDGE, 500.0, "g")
@@ -232,7 +234,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `an open list re-emits when items are added`() = runTest {
+    fun `an open list re-emits when items are added`() = runTest(dispatcher) {
         f.repository.observeInventory(Location.FRIDGE).test {
             assertEquals(emptyList<InventoryEntry>(), awaitItem())
 
@@ -245,7 +247,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `an open search re-emits when an alias is added`() = runTest {
+    fun `an open search re-emits when an alias is added`() = runTest(dispatcher) {
         add(f.chicken, Location.FRIDGE, 500.0, "g")
 
         f.repository.observeInventory(null, "poultry").test {
@@ -262,7 +264,7 @@ class ObserveInventoryTest {
     }
 
     @Test
-    fun `an ingredient rename shows in the list`() = runTest {
+    fun `an ingredient rename shows in the list`() = runTest(dispatcher) {
         add(f.garlic, Location.PANTRY, 1.0)
         val garlic = f.db.ingredientDao().getById(f.garlic)!!
         f.db.ingredientDao().update(garlic.copy(name = "Garlic bulb"))

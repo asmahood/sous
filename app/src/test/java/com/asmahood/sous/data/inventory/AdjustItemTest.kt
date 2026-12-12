@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,10 +25,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class AdjustItemTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         // The fixture's ingredients are kept stocked at 1 base unit; only the keep-stocked tests want that.
         listOf(f.chicken, f.garlic, f.salsa, f.cannedTomatoes).forEach { f.keepStocked(it, null) }
@@ -50,7 +52,7 @@ class AdjustItemTest {
     // Set amount
 
     @Test
-    fun `setting an amount converts it and logs an ADJUST event`() = runTest {
+    fun `setting an amount converts it and logs an ADJUST event`() = runTest(dispatcher) {
         val id = addChicken(500.0)
         val before = f.item(id)!!
 
@@ -71,7 +73,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `an ingredient unit converts with its factor`() = runTest {
+    fun `an ingredient unit converts with its factor`() = runTest(dispatcher) {
         val id = addGarlic(2.0)
 
         f.repository.setAmount(id, 5.0, "clove")
@@ -80,7 +82,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `a unit with no known factor saves nothing`() = runTest {
+    fun `a unit with no known factor saves nothing`() = runTest(dispatcher) {
         val id = addChicken(500.0)
 
         val result = f.repository.setAmount(id, 2.0, "cup")
@@ -91,7 +93,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `setting zero removes the batch`() = runTest {
+    fun `setting zero removes the batch`() = runTest(dispatcher) {
         val id = addChicken(500.0)
         val before = f.item(id)!!
 
@@ -107,7 +109,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `setting the amount it already has saves nothing`() = runTest {
+    fun `setting the amount it already has saves nothing`() = runTest(dispatcher) {
         val id = addChicken(500.0)
 
         val result = f.repository.setAmount(id, 0.5, "kg")
@@ -119,7 +121,7 @@ class AdjustItemTest {
     // Used some
 
     @Test
-    fun `using some subtracts it in another unit and logs a USE event`() = runTest {
+    fun `using some subtracts it in another unit and logs a USE event`() = runTest(dispatcher) {
         val id = addChicken(1000.0)
         val before = f.item(id)!!
 
@@ -135,7 +137,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `using more than the batch holds empties it`() = runTest {
+    fun `using more than the batch holds empties it`() = runTest(dispatcher) {
         val id = addChicken(300.0)
 
         val result = f.repository.useSome(id, 500.0, "g")
@@ -146,7 +148,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `a rounding remainder counts as empty`() = runTest {
+    fun `a rounding remainder counts as empty`() = runTest(dispatcher) {
         val id = addGarlic(0.3)
 
         val result = f.repository.useSome(id, 3.0, "clove")
@@ -156,7 +158,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `using some in a unit with no known factor saves nothing`() = runTest {
+    fun `using some in a unit with no known factor saves nothing`() = runTest(dispatcher) {
         val id = addChicken(500.0)
 
         assertEquals(AdjustResult.NeedsConversion("cup", BaseUnit.GRAM), f.repository.useSome(id, 1.0, "cup"))
@@ -165,7 +167,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `using some leaves the ingredient's other batches alone`() = runTest {
+    fun `using some leaves the ingredient's other batches alone`() = runTest(dispatcher) {
         val id = addChicken(500.0)
         val other = addChicken(400.0, Location.FREEZER)
         val otherBefore = f.item(other)
@@ -178,7 +180,7 @@ class AdjustItemTest {
     // Used all
 
     @Test
-    fun `using all removes the batch and logs a USE event`() = runTest {
+    fun `using all removes the batch and logs a USE event`() = runTest(dispatcher) {
         val id = addChicken(500.0)
         val before = f.item(id)!!
 
@@ -196,7 +198,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `using all of a leftover removes it and logs a USE event with its portions`() = runTest {
+    fun `using all of a leftover removes it and logs a USE event with its portions`() = runTest(dispatcher) {
         val id = f.leftover(portions = 3.0)
         val before = f.item(id)!!
 
@@ -212,7 +214,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `using all of a level item sets it to Out, keeps it listed and logs a USE event`() = runTest {
+    fun `using all of a level item sets it to Out, keeps it listed and logs a USE event`() = runTest(dispatcher) {
         val id = addOil(Level.LOW)
         val before = f.item(id)!!
 
@@ -230,7 +232,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `using all of a level item that is already Out saves nothing`() = runTest {
+    fun `using all of a level item that is already Out saves nothing`() = runTest(dispatcher) {
         val id = addOil(Level.OUT)
 
         val result = f.repository.useAll(id)
@@ -242,7 +244,7 @@ class AdjustItemTest {
     // Set level
 
     @Test
-    fun `setting a level logs an ADJUST event`() = runTest {
+    fun `setting a level logs an ADJUST event`() = runTest(dispatcher) {
         val id = addOil(Level.FULL)
         val before = f.item(id)!!
 
@@ -259,7 +261,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `an Out item stays listed`() = runTest {
+    fun `an Out item stays listed`() = runTest(dispatcher) {
         val id = addOil(Level.LOW)
 
         f.repository.setLevel(id, Level.OUT)
@@ -270,7 +272,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `setting the level it already has saves nothing`() = runTest {
+    fun `setting the level it already has saves nothing`() = runTest(dispatcher) {
         val id = addOil(Level.FULL)
 
         f.repository.setLevel(id, Level.FULL)
@@ -279,7 +281,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `each change is its own action`() = runTest {
+    fun `each change is its own action`() = runTest(dispatcher) {
         val id = addChicken(1000.0)
 
         f.repository.useSome(id, 100.0, "g")
@@ -292,7 +294,7 @@ class AdjustItemTest {
     // Use soon
 
     @Test
-    fun `was_use_soon records whether the item was in the use-soon window`() = runTest {
+    fun `was_use_soon records whether the item was in the use-soon window`() = runTest(dispatcher) {
         f.settings.setUseSoonWindowDays(3)
         val soon = addChicken(useBy = f.today.plusDays(3))
         val later = addChicken(useBy = f.today.plusDays(4))
@@ -308,7 +310,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `was_use_soon uses the window from settings at the time`() = runTest {
+    fun `was_use_soon uses the window from settings at the time`() = runTest(dispatcher) {
         f.settings.setUseSoonWindowDays(3)
         val id = addChicken(useBy = f.today.plusDays(5))
 
@@ -322,7 +324,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `was_use_soon is set when the batch is removed and false for never-expiring items`() = runTest {
+    fun `was_use_soon is set when the batch is removed and false for never-expiring items`() = runTest(dispatcher) {
         val chicken = addChicken(useBy = f.today.plusDays(1))
         val salt = f.repository.addItem(InventoryAdd(f.salt, Location.PANTRY, AddQuantity.AtLevel())).outcome().itemId
 
@@ -335,7 +337,7 @@ class AdjustItemTest {
     // Invalid calls
 
     @Test
-    fun `a missing item is not found`() = runTest {
+    fun `a missing item is not found`() = runTest(dispatcher) {
         assertEquals(AdjustResult.ItemNotFound, f.repository.setAmount(999, 1.0, null))
         assertEquals(AdjustResult.ItemNotFound, f.repository.useSome(999, 1.0, null))
         assertEquals(AdjustResult.ItemNotFound, f.repository.useAll(999))
@@ -343,7 +345,7 @@ class AdjustItemTest {
     }
 
     @Test
-    fun `calls that don't fit the item throw`() = runTest {
+    fun `calls that don't fit the item throw`() = runTest(dispatcher) {
         val chicken = addChicken()
         val oil = addOil()
         val leftover = f.leftover()

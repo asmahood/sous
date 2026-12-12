@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,10 +26,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class MoveItemTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
@@ -69,7 +71,7 @@ class MoveItemTest {
     // Whole moves
 
     @Test
-    fun `moving a whole batch to the freezer recalculates the use-by and records the frozen date`() = runTest {
+    fun `moving a whole batch to the freezer recalculates the use-by and records the frozen date`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g", useBy = f.today.plusDays(1))
         val before = f.item(id)!!
 
@@ -93,7 +95,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `moving out of the freezer clears the frozen date`() = runTest {
+    fun `moving out of the freezer clears the frozen date`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         f.repository.move(id, Location.FREEZER)
 
@@ -107,7 +109,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `moving between the pantry and the fridge leaves no frozen date`() = runTest {
+    fun `moving between the pantry and the fridge leaves no frozen date`() = runTest(dispatcher) {
         val id = add(f.salsa, Location.PANTRY, 400.0, "ml")
 
         f.repository.move(id, Location.FRIDGE)
@@ -116,7 +118,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `with no shelf life at the new location the move needs a use-by`() = runTest {
+    fun `with no shelf life at the new location the move needs a use-by`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val before = f.item(id)!!
         val eventCount = f.count("inventory_event")
@@ -129,7 +131,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `a use-by from the user is used and stored as user-set`() = runTest {
+    fun `a use-by from the user is used and stored as user-set`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
 
         val result = f.repository.move(id, Location.PANTRY, useBy = f.today.plusDays(1))
@@ -142,7 +144,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `a never-expiring ingredient has no use-by after moving`() = runTest {
+    fun `a never-expiring ingredient has no use-by after moving`() = runTest(dispatcher) {
         val id = addLevel(f.salt, Location.PANTRY)
 
         val result = f.repository.move(id, Location.FRIDGE)
@@ -152,7 +154,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `an opened item moved out of the freezer keeps its after-opening limit`() = runTest {
+    fun `an opened item moved out of the freezer keeps its after-opening limit`() = runTest(dispatcher) {
         val id = add(f.salsa, Location.FRIDGE, 400.0, "ml")
         f.repository.markOpened(id)
         update(id) { it.copy(location = Location.FREEZER) }
@@ -164,7 +166,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `an opened item moved into the freezer gets the freezer shelf life`() = runTest {
+    fun `an opened item moved into the freezer gets the freezer shelf life`() = runTest(dispatcher) {
         f.db.ingredientDao().update(f.db.ingredientDao().getById(f.salsa)!!.copy(freezerDays = 180))
         val id = add(f.salsa, Location.FRIDGE, 400.0, "ml")
         f.repository.markOpened(id)
@@ -175,7 +177,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `the result says whether the item was past its use-by`() = runTest {
+    fun `the result says whether the item was past its use-by`() = runTest(dispatcher) {
         val expired = add(f.chicken, Location.FRIDGE, 500.0, "g", useBy = f.today.minusDays(1))
         val lastDay = add(f.chicken, Location.FRIDGE, 500.0, "g", useBy = f.today)
 
@@ -186,7 +188,7 @@ class MoveItemTest {
     // Partial moves
 
     @Test
-    fun `moving part of a batch splits it`() = runTest {
+    fun `moving part of a batch splits it`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g", useBy = f.today.plusDays(1))
         val before = f.item(id)!!
 
@@ -222,7 +224,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `moving at least the whole batch moves all of it`() = runTest {
+    fun `moving at least the whole batch moves all of it`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
 
         val result = f.repository.move(id, Location.FREEZER, amount = 600.0, unit = "g")
@@ -234,7 +236,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `a unit with no known factor needs a conversion`() = runTest {
+    fun `a unit with no known factor needs a conversion`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val before = f.item(id)!!
 
@@ -247,7 +249,7 @@ class MoveItemTest {
     // Level items
 
     @Test
-    fun `a level item moves whole when its ingredient has none at the new location`() = runTest {
+    fun `a level item moves whole when its ingredient has none at the new location`() = runTest(dispatcher) {
         val id = addLevel(f.soySauce, Location.PANTRY, Level.LOW)
 
         val result = f.repository.move(id, Location.FRIDGE)
@@ -259,7 +261,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `a level item moved onto the ingredient's level item there merges into it`() = runTest {
+    fun `a level item moved onto the ingredient's level item there merges into it`() = runTest(dispatcher) {
         val target = addLevel(f.soySauce, Location.FRIDGE, Level.LOW)
         f.repository.setUseBy(target, f.today.plusDays(10))
         val openedEarlier = f.now.minusSeconds(86_400)
@@ -289,7 +291,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `a merge takes the moved item's use-by when it is earlier`() = runTest {
+    fun `a merge takes the moved item's use-by when it is earlier`() = runTest(dispatcher) {
         val target = addLevel(f.soySauce, Location.FRIDGE, Level.LOW)
         f.repository.setUseBy(target, f.today.plusDays(400))
         val id = addLevel(f.soySauce, Location.PANTRY, Level.FULL)
@@ -303,7 +305,7 @@ class MoveItemTest {
     // Leftovers
 
     @Test
-    fun `leftovers moved to the freezer keep for the freezer default`() = runTest {
+    fun `leftovers moved to the freezer keep for the freezer default`() = runTest(dispatcher) {
         val id = leftoverFromMeal(portions = 4.0, 4)
 
         val result = f.repository.move(id, Location.FREEZER)
@@ -317,7 +319,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `part of a leftover moves as a new leftover`() = runTest {
+    fun `part of a leftover moves as a new leftover`() = runTest(dispatcher) {
         val id = leftoverFromMeal(portions = 4.0, 4)
         val before = f.item(id)!!
 
@@ -333,7 +335,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `leftovers moved to the fridge keep for the lowest keep days of the meal's recipes`() = runTest {
+    fun `leftovers moved to the fridge keep for the lowest keep days of the meal's recipes`() = runTest(dispatcher) {
         val id = leftoverFromMeal(portions = 2.0, 4, 2, null)
         update(id) { it.copy(location = Location.FREEZER, frozenAt = f.now) }
 
@@ -342,7 +344,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `leftovers with no recipe keep days moved to the fridge use the default`() = runTest {
+    fun `leftovers with no recipe keep days moved to the fridge use the default`() = runTest(dispatcher) {
         val id = f.leftover(location = Location.FREEZER)
 
         val result = f.repository.move(id, Location.FRIDGE).moved()
@@ -351,7 +353,7 @@ class MoveItemTest {
     }
 
     @Test
-    fun `leftovers moved to the pantry need a use-by`() = runTest {
+    fun `leftovers moved to the pantry need a use-by`() = runTest(dispatcher) {
         val id = f.leftover()
 
         assertEquals(MoveResult.NeedsUseBy(Location.PANTRY), f.repository.move(id, Location.PANTRY))
@@ -361,12 +363,12 @@ class MoveItemTest {
     // Errors
 
     @Test
-    fun `a missing item is not found`() = runTest {
+    fun `a missing item is not found`() = runTest(dispatcher) {
         assertEquals(MoveResult.ItemNotFound, f.repository.move(999, Location.FREEZER))
     }
 
     @Test
-    fun `calls that don't fit the item throw`() = runTest {
+    fun `calls that don't fit the item throw`() = runTest(dispatcher) {
         val chicken = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val oil = addLevel(f.oil, Location.PANTRY)
         val leftover = f.leftover()

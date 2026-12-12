@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -15,16 +16,17 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class AddItemsTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
 
     @Test
-    fun `every item is saved with an add event under one action id`() = runTest {
+    fun `every item is saved with an add event under one action id`() = runTest(dispatcher) {
         val result = f.repository.addItems(
             listOf(
                 InventoryAdd(f.chicken, Location.FRIDGE, AddQuantity.Exact(1.0, "kg")),
@@ -41,7 +43,7 @@ class AddItemsTest {
     }
 
     @Test
-    fun `any problem saves nothing and reports every problem by index`() = runTest {
+    fun `any problem saves nothing and reports every problem by index`() = runTest(dispatcher) {
         val result = f.repository.addItems(
             listOf(
                 InventoryAdd(f.chicken, Location.FRIDGE, AddQuantity.Exact(1.0, "kg")),
@@ -66,7 +68,7 @@ class AddItemsTest {
     }
 
     @Test
-    fun `a value the form never sends rolls back the whole add`() = runTest {
+    fun `a value the form never sends rolls back the whole add`() = runTest(dispatcher) {
         try {
             f.repository.addItems(
                 listOf(
@@ -83,7 +85,7 @@ class AddItemsTest {
     }
 
     @Test
-    fun `a later level add in the same bulk updates the item an earlier one made`() = runTest {
+    fun `a later level add in the same bulk updates the item an earlier one made`() = runTest(dispatcher) {
         val result = f.repository.addItems(
             listOf(
                 InventoryAdd(f.oil, Location.PANTRY, AddQuantity.AtLevel(Level.LOW)),

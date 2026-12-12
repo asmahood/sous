@@ -4,6 +4,7 @@ import com.asmahood.sous.data.db.category
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -15,10 +16,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class ThawedTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         // Chicken is raw poultry; garlic stays in Produce.
         val meat = f.db.categoryDao().insertAll(listOf(category(name = "Meat & Poultry", sortOrder = 2))).single()
@@ -42,7 +44,7 @@ class ThawedTest {
     private suspend fun refreeze() = f.repository.observeRefreeze().first()
 
     @Test
-    fun `chicken moved out of the freezer is not advised to go back`() = runTest {
+    fun `chicken moved out of the freezer is not advised to go back`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FREEZER, 500.0, "g")
         move(id, Location.FRIDGE)
 
@@ -53,7 +55,7 @@ class ThawedTest {
     }
 
     @Test
-    fun `a partial thaw marks only the part that came out`() = runTest {
+    fun `a partial thaw marks only the part that came out`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FREEZER, 500.0, "g")
         val part = move(id, Location.FRIDGE, 200.0, "g").itemId
 
@@ -63,7 +65,7 @@ class ThawedTest {
     }
 
     @Test
-    fun `thawed leftovers and other ingredients may go back with a note`() = runTest {
+    fun `thawed leftovers and other ingredients may go back with a note`() = runTest(dispatcher) {
         val leftover = f.leftover("Chili", location = Location.FREEZER)
         move(leftover, Location.FRIDGE)
         val garlic = add(f.garlic, Location.FREEZER, 2.0, null)
@@ -76,7 +78,7 @@ class ThawedTest {
     }
 
     @Test
-    fun `never frozen, still frozen, or moved between fridge and pantry is OK`() = runTest {
+    fun `never frozen, still frozen, or moved between fridge and pantry is OK`() = runTest(dispatcher) {
         val fridge = add(f.chicken, Location.FRIDGE, 300.0, "g")
         val frozen = add(f.chicken, Location.FREEZER, 300.0, "g")
         val moved = add(f.garlic, Location.FRIDGE, 2.0, null)
@@ -88,7 +90,7 @@ class ThawedTest {
     }
 
     @Test
-    fun `refrozen it is OK in the freezer, and thawed again once it comes out`() = runTest {
+    fun `refrozen it is OK in the freezer, and thawed again once it comes out`() = runTest(dispatcher) {
         val leftover = f.leftover("Chili", location = Location.FREEZER)
         move(leftover, Location.FRIDGE)
         move(leftover, Location.FREEZER)
@@ -100,7 +102,7 @@ class ThawedTest {
     }
 
     @Test
-    fun `undoing the thaw makes it never thawed`() = runTest {
+    fun `undoing the thaw makes it never thawed`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FREEZER, 500.0, "g")
         val thaw = move(id, Location.FRIDGE)
 

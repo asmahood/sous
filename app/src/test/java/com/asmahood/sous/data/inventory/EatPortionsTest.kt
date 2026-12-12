@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,10 +24,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class EatPortionsTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
@@ -45,7 +47,7 @@ class EatPortionsTest {
     private fun AdjustResult.action() = checkNotNull((this as AdjustResult.Updated).actionId)
 
     @Test
-    fun `eating a portion leaves the rest and records it`() = runTest {
+    fun `eating a portion leaves the rest and records it`() = runTest(dispatcher) {
         val (id, mealId) = leftoverFromMeal(portions = 3.0)
         val before = checkNotNull(f.item(id))
 
@@ -70,7 +72,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `one portion is eaten by default`() = runTest {
+    fun `one portion is eaten by default`() = runTest(dispatcher) {
         val id = f.leftover(portions = 2.0)
 
         f.repository.eatPortions(id)
@@ -80,7 +82,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `several portions can be eaten at once`() = runTest {
+    fun `several portions can be eaten at once`() = runTest(dispatcher) {
         val id = f.leftover(portions = 4.0)
 
         f.repository.eatPortions(id, 3.0)
@@ -90,7 +92,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `part of a portion can be eaten`() = runTest {
+    fun `part of a portion can be eaten`() = runTest(dispatcher) {
         val id = f.leftover(portions = 2.0)
 
         f.repository.eatPortions(id, 1.5)
@@ -103,7 +105,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `eating the last portions removes the leftover`() = runTest {
+    fun `eating the last portions removes the leftover`() = runTest(dispatcher) {
         val id = f.leftover(portions = 2.0)
 
         val result = f.repository.eatPortions(id, 2.0)
@@ -118,7 +120,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `eating more than is left removes it and records only what was there`() = runTest {
+    fun `eating more than is left removes it and records only what was there`() = runTest(dispatcher) {
         val id = f.leftover(portions = 1.5)
 
         val result = f.repository.eatPortions(id, 2.0)
@@ -129,7 +131,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `a rounding remainder counts as empty`() = runTest {
+    fun `a rounding remainder counts as empty`() = runTest(dispatcher) {
         val id = f.leftover(portions = 1.0)
 
         val result = f.repository.eatPortions(id, 0.9999999)
@@ -139,7 +141,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `eating one leftover leaves the others alone`() = runTest {
+    fun `eating one leftover leaves the others alone`() = runTest(dispatcher) {
         val chili = f.leftover(name = "Chili", portions = 2.0)
         val curry = f.leftover(name = "Curry", portions = 3.0)
 
@@ -150,7 +152,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `was_use_soon records whether the leftover was in the use-soon window`() = runTest {
+    fun `was_use_soon records whether the leftover was in the use-soon window`() = runTest(dispatcher) {
         f.settings.setUseSoonWindowDays(3)
         val soon = f.leftover(portions = 3.0) // use-by in 3 days
 
@@ -167,7 +169,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `each eat is its own action`() = runTest {
+    fun `each eat is its own action`() = runTest(dispatcher) {
         val id = f.leftover(portions = 3.0)
 
         val first = f.repository.eatPortions(id).action()
@@ -180,7 +182,7 @@ class EatPortionsTest {
     // Undo
 
     @Test
-    fun `undoing eating some portions restores them and removes the event`() = runTest {
+    fun `undoing eating some portions restores them and removes the event`() = runTest(dispatcher) {
         val id = f.leftover(portions = 3.0)
         val before = checkNotNull(f.item(id))
         val actionId = f.repository.eatPortions(id, 2.0).action()
@@ -192,7 +194,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `undoing eating the last portions recreates the leftover under its id`() = runTest {
+    fun `undoing eating the last portions recreates the leftover under its id`() = runTest(dispatcher) {
         val (id, mealId) = leftoverFromMeal(portions = 1.5)
         val before = checkNotNull(f.item(id))
         val actionId = f.repository.eatPortions(id, 2.0).action()
@@ -211,7 +213,7 @@ class EatPortionsTest {
     }
 
     @Test
-    fun `an eat can only be undone while it is the leftover's latest change`() = runTest {
+    fun `an eat can only be undone while it is the leftover's latest change`() = runTest(dispatcher) {
         val id = f.leftover(portions = 3.0)
         val first = f.repository.eatPortions(id).action()
         val second = f.repository.eatPortions(id).action()
@@ -228,12 +230,12 @@ class EatPortionsTest {
     // Invalid calls
 
     @Test
-    fun `a missing item is not found`() = runTest {
+    fun `a missing item is not found`() = runTest(dispatcher) {
         assertEquals(AdjustResult.ItemNotFound, f.repository.eatPortions(999))
     }
 
     @Test
-    fun `calls that don't fit the item throw and save nothing`() = runTest {
+    fun `calls that don't fit the item throw and save nothing`() = runTest(dispatcher) {
         val leftover = f.leftover(portions = 2.0)
         val chicken = f.repository.addItem(InventoryAdd(f.chicken, Location.FRIDGE, AddQuantity.Exact(500.0, "g"))).outcome().itemId
         val oil = f.repository.addItem(InventoryAdd(f.oil, Location.PANTRY, AddQuantity.AtLevel())).outcome().itemId

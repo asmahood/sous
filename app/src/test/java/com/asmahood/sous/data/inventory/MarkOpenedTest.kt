@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,10 +22,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class MarkOpenedTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
@@ -36,7 +38,7 @@ class MarkOpenedTest {
         f.repository.addItem(InventoryAdd(ingredientId, location, AddQuantity.AtLevel(level))).outcome().itemId
 
     @Test
-    fun `opening recalculates the use-by from today and moves to the after-opening location`() = runTest {
+    fun `opening recalculates the use-by from today and moves to the after-opening location`() = runTest(dispatcher) {
         val id = add(f.salsa, Location.PANTRY, 400.0, "ml")
         val before = f.item(id)!!
 
@@ -60,7 +62,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `an item already at the after-opening location stays there`() = runTest {
+    fun `an item already at the after-opening location stays there`() = runTest(dispatcher) {
         val id = add(f.salsa, Location.FRIDGE, 400.0, "ml")
 
         val result = f.repository.markOpened(id)
@@ -73,7 +75,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `the use-by never gets later than it was`() = runTest {
+    fun `the use-by never gets later than it was`() = runTest(dispatcher) {
         val id = add(f.salsa, Location.PANTRY, 400.0, "ml")
         f.repository.setUseBy(id, f.today.plusDays(3))
 
@@ -84,7 +86,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `opening replaces a user-set use-by`() = runTest {
+    fun `opening replaces a user-set use-by`() = runTest(dispatcher) {
         val id = add(f.salsa, Location.PANTRY, 400.0, "ml")
         f.repository.setUseBy(id, f.today.plusDays(100))
 
@@ -96,7 +98,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `items opening doesn't affect are left alone`() = runTest {
+    fun `items opening doesn't affect are left alone`() = runTest(dispatcher) {
         val chicken = add(f.chicken, Location.FRIDGE, 500.0, "g")
         val salt = addLevel(f.salt, Location.PANTRY)
         val leftover = f.leftover()
@@ -112,7 +114,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `opening twice saves nothing the second time`() = runTest {
+    fun `opening twice saves nothing the second time`() = runTest(dispatcher) {
         val id = add(f.salsa, Location.PANTRY, 400.0, "ml")
         f.repository.markOpened(id)
         val item = f.item(id)
@@ -126,13 +128,13 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `an unknown item saves nothing`() = runTest {
+    fun `an unknown item saves nothing`() = runTest(dispatcher) {
         assertEquals(MarkOpenedResult.ItemNotFound, f.repository.markOpened(999))
         assertEquals(0, f.count("inventory_event"))
     }
 
     @Test
-    fun `an amount that isn't positive and finite is rejected`() = runTest {
+    fun `an amount that isn't positive and finite is rejected`() = runTest(dispatcher) {
         val id = add(f.cannedTomatoes, Location.PANTRY, 3.0)
         for (amount in listOf(0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)) {
             assertThrowsIllegalArgument { f.repository.markOpened(id, amount) }
@@ -141,7 +143,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `opening part of a batch splits it`() = runTest {
+    fun `opening part of a batch splits it`() = runTest(dispatcher) {
         val id = add(f.cannedTomatoes, Location.PANTRY, 3.0)
         val before = f.item(id)!!
 
@@ -179,7 +181,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `a split batch shows in both places`() = runTest {
+    fun `a split batch shows in both places`() = runTest(dispatcher) {
         val id = add(f.cannedTomatoes, Location.PANTRY, 3.0)
 
         f.repository.markOpened(id, amount = 1.0)
@@ -192,7 +194,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `an amount of the whole batch or more opens the whole batch`() = runTest {
+    fun `an amount of the whole batch or more opens the whole batch`() = runTest(dispatcher) {
         val whole = add(f.cannedTomatoes, Location.PANTRY, 3.0)
         val more = add(f.cannedTomatoes, Location.PANTRY, 2.0)
 
@@ -206,7 +208,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `a level item ignores the amount and moves whole`() = runTest {
+    fun `a level item ignores the amount and moves whole`() = runTest(dispatcher) {
         val id = addLevel(f.soySauce, Location.PANTRY, Level.LOW)
 
         val result = f.repository.markOpened(id, amount = 1.0)
@@ -219,7 +221,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `a level item moving onto another is merged into it`() = runTest {
+    fun `a level item moving onto another is merged into it`() = runTest(dispatcher) {
         val fridge = addLevel(f.soySauce, Location.FRIDGE, Level.FULL)
         val pantry = addLevel(f.soySauce, Location.PANTRY, Level.LOW)
         val fridgeBefore = f.item(fridge)!!
@@ -248,7 +250,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `a merge keeps the earlier use-by and whether it was user-set`() = runTest {
+    fun `a merge keeps the earlier use-by and whether it was user-set`() = runTest(dispatcher) {
         val fridge = addLevel(f.soySauce, Location.FRIDGE, Level.FULL)
         f.repository.setUseBy(fridge, f.today.plusDays(10))
         val pantry = addLevel(f.soySauce, Location.PANTRY, Level.LOW)
@@ -262,7 +264,7 @@ class MarkOpenedTest {
     }
 
     @Test
-    fun `adding at the merged location still updates the one level item`() = runTest {
+    fun `adding at the merged location still updates the one level item`() = runTest(dispatcher) {
         addLevel(f.soySauce, Location.FRIDGE, Level.LOW)
         val pantry = addLevel(f.soySauce, Location.PANTRY, Level.FULL)
         f.repository.markOpened(pantry)

@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -18,10 +19,11 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class ObserveHistoryTest {
 
-    private val f = InventoryFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = InventoryFixture(testDispatcher = dispatcher)
 
     @Before
-    fun setUp() = runTest { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.db.close()
@@ -38,7 +40,7 @@ class ObserveHistoryTest {
     private fun List<ItemHistoryEvent>.summary() = map { Triple(it.event.inventoryItemId, it.event.type, it.inherited) }
 
     @Test
-    fun `an item's history is its own events, oldest first`() = runTest {
+    fun `an item's history is its own events, oldest first`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0)
         f.repository.useSome(id, 100.0, "g")
         f.repository.setUseBy(id, f.today.plusDays(3))
@@ -53,7 +55,7 @@ class ObserveHistoryTest {
     }
 
     @Test
-    fun `a part moved off a batch has the batch's events from before the split, not after`() = runTest {
+    fun `a part moved off a batch has the batch's events from before the split, not after`() = runTest(dispatcher) {
         val original = add(f.chicken, Location.FRIDGE, 500.0)
         f.repository.useSome(original, 100.0, "g")
         val part = (f.repository.move(original, Location.FREEZER, 200.0, "g") as MoveResult.Moved).itemId
@@ -74,7 +76,7 @@ class ObserveHistoryTest {
     }
 
     @Test
-    fun `a part of a part goes back to the first batch`() = runTest {
+    fun `a part of a part goes back to the first batch`() = runTest(dispatcher) {
         val first = add(f.chicken, Location.FRIDGE, 500.0)
         val second = (f.repository.move(first, Location.FREEZER, 300.0, "g") as MoveResult.Moved).itemId
         val third = (f.repository.move(second, Location.FRIDGE, 100.0, "g") as MoveResult.Moved).itemId
@@ -90,7 +92,7 @@ class ObserveHistoryTest {
     }
 
     @Test
-    fun `the batch a part was split off keeps its own side of the split`() = runTest {
+    fun `the batch a part was split off keeps its own side of the split`() = runTest(dispatcher) {
         val original = add(f.cannedTomatoes, Location.PANTRY, 3.0, unit = null)
         f.repository.markOpened(original, 1.0)
 
@@ -102,7 +104,7 @@ class ObserveHistoryTest {
     }
 
     @Test
-    fun `a level item merged into another stays out of its history`() = runTest {
+    fun `a level item merged into another stays out of its history`() = runTest(dispatcher) {
         val pantry = addLevel(f.soySauce, Location.PANTRY)
         val fridge = addLevel(f.soySauce, Location.FRIDGE)
         f.repository.markOpened(pantry)
@@ -114,7 +116,7 @@ class ObserveHistoryTest {
     }
 
     @Test
-    fun `an undone action leaves the history`() = runTest {
+    fun `an undone action leaves the history`() = runTest(dispatcher) {
         val id = add(f.chicken, Location.FRIDGE, 500.0)
         val result = f.repository.useSome(id, 100.0, "g") as AdjustResult.Updated
         f.repository.undo(checkNotNull(result.actionId))
@@ -123,7 +125,7 @@ class ObserveHistoryTest {
     }
 
     @Test
-    fun `a leftover has a history too`() = runTest {
+    fun `a leftover has a history too`() = runTest(dispatcher) {
         val id = f.leftover(portions = 3.0)
         f.repository.throwOut(id, DiscardReason.EXPIRED, 1.0)
 
