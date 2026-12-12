@@ -11,11 +11,9 @@ import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.DayOfWeek
 import java.time.LocalTime
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,18 +24,32 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val repository = FakeSettingsRepository(Settings(dinnerPortions = 4))
+    private val fakeRepository = FakeSettingsRepository(Settings(dinnerPortions = 4))
     private val notifications = FakeDigestNotifications(allowed = true)
-    private val scheduler = ExactScheduler()
-    private val digestState = FakeDigestStateStore()
+    private val fakeScheduler = ExactScheduler()
+    private val fakeDigestState = FakeDigestStateStore()
     private val nudgeNotifications = FakeNudgeNotifications(allowed = true)
-    private val viewModel by lazy { SettingsViewModel(repository, notifications, scheduler, digestState, nudgeNotifications) }
+    private val subject by lazy {
+        SettingsViewModel(fakeRepository, notifications, fakeScheduler, fakeDigestState, nudgeNotifications)
+    }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    /** The fakes, likewise: what they recorded after the work queued so far. */
+    private val repository get() = settle().let { fakeRepository }
+    private val scheduler get() = settle().let { fakeScheduler }
+    private val digestState get() = settle().let { fakeDigestState }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val saved get() = repository.settings.value
     private val loaded get() = viewModel.uiState.value as SettingsUiState.Loaded
@@ -53,10 +65,14 @@ class SettingsViewModelTest {
         override fun canScheduleExact(): Boolean = exactAllowed
     }
 
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        block()
-        collector.cancel()
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
