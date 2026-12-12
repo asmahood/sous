@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.today
 
+import app.cash.turbine.test
 import com.asmahood.sous.engine.score.ScoredRecipe
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.engine.model.IngredientNutrition
@@ -57,12 +58,12 @@ import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -95,7 +96,7 @@ class TodayViewModelTest {
      * Runs [block] with the state flows subscribed. Unless [cardsLoaded] is false, the rating, Use
      * soon and Leftovers cards have loaded empty first (the list waits for them); tests can emit more.
      */
-    private fun runWithState(cardsLoaded: Boolean = true, block: suspend CoroutineScope.() -> Unit) = runTest {
+    private fun runWithState(cardsLoaded: Boolean = true, block: suspend TestScope.() -> Unit) = runTest {
         if (cardsLoaded) {
             emitUseSoon(emptyList())
             emitInventory()
@@ -823,7 +824,8 @@ class TodayViewModelTest {
 
         assertEquals(listOf(7L), ratings.dismissed)
         assertEquals(listOf(7L to mapOf<Long, Rating?>(70L to Rating.MEH)), ratings.rated)
-        assertNull(withTimeoutOrNull(1_000) { viewModel.messages.first() })
+        runCurrent()
+        viewModel.messages.test { expectNoEvents() }
     }
 
     @Test
