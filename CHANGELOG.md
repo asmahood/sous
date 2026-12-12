@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Cooking
 - Start cooking on a recipe, a planned meal's details or Today's Tonight card opens cook mode with the portions, substitutes and rub or marinade you chose. Cook mode lets you switch between a meal's dishes, labels the rub or marinade steps that come first ("Rub: Cajun rub", or "Use your made-ahead Lemon marinade"), warns on the marinade's first step when it won't fit before dinner, and shows each dish's latest cook note.
+- In cook mode, tap a time in a step ("simmer 20 minutes") to start a timer. Running timers count down above the steps and can be cancelled there or from the notification; a timer keeps going with the app closed, and tapping its alert opens cook mode for that dish. Sous asks once to allow exact alarms, since alerts may be a few minutes late without them.
 
 ## [1.2.0] - 2026-12-11
 

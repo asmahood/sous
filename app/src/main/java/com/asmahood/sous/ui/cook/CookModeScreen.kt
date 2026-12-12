@@ -1,8 +1,16 @@
 package com.asmahood.sous.ui.cook
 
+import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,17 +45,23 @@ import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -54,10 +69,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -67,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.cook.CookStep
+import com.asmahood.sous.engine.cook.StepDuration
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.ui.navigation.MarkCooked
@@ -79,8 +102,14 @@ import com.asmahood.sous.ui.recipes.caveatText
 import com.asmahood.sous.ui.recipes.noteDateText
 import com.asmahood.sous.ui.recipes.rememberNoteDateFormat
 import com.asmahood.sous.ui.theme.SousTheme
-import kotlinx.coroutines.flow.distinctUntilChanged
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -89,6 +118,10 @@ import kotlinx.coroutines.launch
  * steps one page each (a rub or marinade's first, labelled), and the dish's latest cook note. Done
  * on the last step opens the Mark cooked review ([onDone], given the route to open); [onClose]
  * leaves, and runs by itself when the recipe or meal is gone.
+ *
+ * A time in a step starts a timer (#47 AC4); running timers count down above the steps. The first
+ * timer on this screen asks for notifications if they're off, then, once ever, to
+ * allow exact alarms when they're off.
  */
 @Composable
 fun CookModeScreen(
@@ -98,6 +131,16 @@ fun CookModeScreen(
     viewModel: CookModeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val timers by viewModel.timers.collectAsStateWithLifecycle()
+    val exactPrompt by viewModel.exactPrompt.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // Notifications are asked for once per screen; the system stops asking after two denials anyway.
+    var askedNotifications by rememberSaveable { mutableStateOf(false) }
+    var awaitingNotifications by rememberSaveable { mutableStateOf(false) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        awaitingNotifications = false
+    }
+    val askExactAlarms = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     val currentOnClose by rememberUpdatedState(onClose)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state is CookModeUiState.Gone) {
@@ -113,8 +156,48 @@ fun CookModeScreen(
             onTabChange = viewModel::onTabChange,
             onPageChange = viewModel::onPageChange,
             onDone = { onDone(viewModel.markCookedRoute()) },
+            onStartTimer = { tab, step, duration ->
+                viewModel.onStartTimer(tab, step, duration)
+                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (!granted && !askedNotifications) {
+                    askedNotifications = true
+                    awaitingNotifications = true
+                    askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            onCancelTimer = viewModel::onCancelTimer,
         ),
+        timers = timers,
+        clock = viewModel.clock,
         modifier = modifier,
+    )
+    // After the notification prompt, so the two don't stack.
+    if (exactPrompt && !awaitingNotifications) {
+        ExactAlarmDialog(
+            onAllow = {
+                viewModel.onExactPromptAnswered()
+                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", context.packageName, null))
+                try {
+                    askExactAlarms.launch(intent)
+                } catch (e: ActivityNotFoundException) {
+                    // No settings screen to open: timers still go off, maybe late.
+                }
+            },
+            onNotNow = viewModel::onExactPromptAnswered,
+        )
+    }
+}
+
+/** Asks once to allow exact alarms, saying a timer's alert may be late without them. */
+@Composable
+private fun ExactAlarmDialog(onAllow: () -> Unit, onNotNow: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onNotNow,
+        title = { Text(stringResource(R.string.cook_mode_exact_title)) },
+        text = { Text(stringResource(R.string.cook_mode_exact_text)) },
+        confirmButton = { TextButton(onClick = onAllow) { Text(stringResource(R.string.cook_mode_exact_allow)) } },
+        dismissButton = { TextButton(onClick = onNotNow) { Text(stringResource(R.string.cook_mode_exact_not_now)) } },
     )
 }
 
@@ -128,6 +211,10 @@ internal data class CookModeActions(
     val onPageChange: (Int) -> Unit = {},
     /** Done on the last step: open the Mark cooked review. */
     val onDone: () -> Unit = {},
+    /** A duration was tapped: start a timer for it, in tab [Int]'s step [Int] (an index into its steps). */
+    val onStartTimer: (Int, Int, StepDuration) -> Unit = { _, _, _ -> },
+    /** Cancel the running timer [Int]. */
+    val onCancelTimer: (Int) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -136,6 +223,8 @@ internal fun CookModeScreen(
     state: CookModeUiState,
     actions: CookModeActions,
     modifier: Modifier = Modifier,
+    timers: List<CookTimerView> = emptyList(),
+    clock: Clock = Clock.systemUTC(),
 ) {
     KeepScreenOnFullScreen()
     val loaded = state as? CookModeUiState.Loaded
@@ -179,9 +268,11 @@ internal fun CookModeScreen(
             if (loaded.tabs.size > 1) {
                 DishTabs(loaded.tabs, loaded.tab, actions.onTabChange)
             }
+            RunningTimersBar(timers, clock, actions.onCancelTimer)
             // A pager of its own per tab: each dish keeps its page.
             key(tab.recipeId) {
-                CookTabPager(tab, loaded.ticked, actions, Modifier.weight(1f))
+                val index = loaded.tab
+                CookTabPager(tab, loaded.ticked, actions, { step, duration -> actions.onStartTimer(index, step, duration) }, Modifier.weight(1f))
             }
         }
     }
@@ -202,7 +293,13 @@ private fun DishTabs(tabs: List<CookModeTab>, selected: Int, onTabChange: (Int) 
 }
 
 @Composable
-private fun CookTabPager(tab: CookModeTab, ticked: Set<Long>, actions: CookModeActions, modifier: Modifier = Modifier) {
+private fun CookTabPager(
+    tab: CookModeTab,
+    ticked: Set<Long>,
+    actions: CookModeActions,
+    onStartTimer: (Int, StepDuration) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val pagerState = rememberPagerState(initialPage = tab.page) { tab.pageCount }
     val currentOnPageChange by rememberUpdatedState(actions.onPageChange)
     LaunchedEffect(pagerState) {
@@ -214,7 +311,7 @@ private fun CookTabPager(tab: CookModeTab, ticked: Set<Long>, actions: CookModeA
                 Checklist(tab.lines, tab.latestNote, ticked, actions.onTickedChange)
             } else {
                 // The note tops the dish's steps as well as its checklist.
-                StepPage(number = page, tab = tab, note = tab.latestNote.takeIf { page == 1 })
+                StepPage(number = page, tab = tab, note = tab.latestNote.takeIf { page == 1 }, onStartTimer = { onStartTimer(page - 1, it) })
             }
         }
         PagerButtons(pagerState, actions.onDone)
@@ -292,7 +389,7 @@ private fun substituteText(option: SubstituteOptionView): String {
  * step, the warning when the marinade won't fit before dinner on its first, and [note] on top.
  */
 @Composable
-private fun StepPage(number: Int, tab: CookModeTab, note: NoteView?) {
+private fun StepPage(number: Int, tab: CookModeTab, note: NoteView?, onStartTimer: (StepDuration) -> Unit) {
     val step = tab.steps[number - 1]
     val seasoning = tab.seasonings[step.recipeId]?.takeIf { step.recipeId != tab.recipeId }
     Column(
@@ -316,14 +413,100 @@ private fun StepPage(number: Int, tab: CookModeTab, note: NoteView?) {
             )
         }
         step.marinadeWontFit?.let { MarinadeWarning(it) }
-        val text = when (step) {
-            is CookStep.Text -> step.text
+        when (step) {
+            is CookStep.Text -> StepText(step, onStartTimer)
             // A rub or marinade cooked on its own is the tab's dish.
-            is CookStep.UseMadeAhead -> stringResource(R.string.cook_mode_use_made_ahead, seasoning?.name ?: tab.name)
-            is CookStep.NoSteps -> stringResource(R.string.cook_mode_no_steps)
+            is CookStep.UseMadeAhead ->
+                Text(stringResource(R.string.cook_mode_use_made_ahead, seasoning?.name ?: tab.name), style = MaterialTheme.typography.headlineSmall)
+            is CookStep.NoSteps -> Text(stringResource(R.string.cook_mode_no_steps), style = MaterialTheme.typography.headlineSmall)
         }
-        Text(text, style = MaterialTheme.typography.headlineSmall)
     }
+}
+
+/** A step's text with each duration in it a link that starts a timer for it, and a hint under it. */
+@Composable
+private fun StepText(step: CookStep.Text, onStartTimer: (StepDuration) -> Unit) {
+    val currentOnStartTimer by rememberUpdatedState(onStartTimer)
+    val linkStyle = TextLinkStyles(
+        SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline),
+    )
+    val text = remember(step, linkStyle) {
+        buildAnnotatedString {
+            append(step.text)
+            step.durations.filter { it.range.first >= 0 && it.range.last < step.text.length }.forEach { duration ->
+                addLink(
+                    LinkAnnotation.Clickable(tag = "timer:${duration.range.first}", styles = linkStyle) { currentOnStartTimer(duration) },
+                    start = duration.range.first,
+                    end = duration.range.last + 1,
+                )
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text, style = MaterialTheme.typography.headlineSmall)
+        if (step.durations.isNotEmpty()) {
+            Text(
+                stringResource(R.string.cook_mode_timer_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * The running timers (#47 AC4), soonest first: each one's label, its countdown, ticking on [clock]
+ * each second, and Cancel. Nothing while none are running.
+ */
+@Composable
+private fun RunningTimersBar(timers: List<CookTimerView>, clock: Clock, onCancel: (Int) -> Unit) {
+    if (timers.isEmpty()) return
+    var now by remember { mutableStateOf(clock.instant()) }
+    LaunchedEffect(clock, timers) {
+        while (true) {
+            now = clock.instant()
+            // Wakes when the soonest countdown shows its next second.
+            val wait = timers.minOf { timer ->
+                Duration.between(now, timer.endsAt).toMillis().mod(1000L).takeIf { it > 0 } ?: 1000L
+            }
+            delay(wait)
+        }
+    }
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+            timers.forEach { timer -> TimerRow(timer, now, onCancel) }
+        }
+    }
+}
+
+@Composable
+private fun TimerRow(timer: CookTimerView, now: Instant, onCancel: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(painterResource(R.drawable.ic_timer), contentDescription = null)
+        Text(
+            timer.label,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            countdownText(Duration.between(now, timer.endsAt)),
+            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+        )
+        IconButton(onClick = { onCancel(timer.id) }) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cook_mode_timer_cancel, timer.label))
+        }
+    }
+}
+
+/** [remaining], rounded up to the second, as "19:58", or "1:05:00" from an hour; "00:00" when it's up. */
+internal fun countdownText(remaining: Duration): String {
+    val seconds = (remaining.toMillis().coerceAtLeast(0) + 999) / 1000
+    val h = seconds / 3600
+    val m = seconds % 3600 / 60
+    val s = seconds % 60
+    return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%02d:%02d", m, s)
 }
 
 /** The marinade's minimum time won't fit before dinner, worded as the recipe view words it. */
@@ -475,6 +658,8 @@ private fun CookModeScreenPreview() {
                 ticked = emptySet(),
             ),
             actions = CookModeActions(),
+            timers = listOf(CookTimerView(1, "Rice · 20 minutes", Instant.parse("2026-12-12T18:20:00Z"))),
+            clock = Clock.fixed(Instant.parse("2026-12-12T18:07:30Z"), ZoneOffset.UTC),
         )
     }
 }

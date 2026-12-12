@@ -8,6 +8,7 @@ import java.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -69,5 +70,36 @@ class CookTimerStoreTest {
         assertTrue(store.all().isEmpty())
         val added = store.add("Eggs", 420, t0.plusSeconds(420))
         assertEquals(listOf(added), store.all())
+    }
+
+    @Test
+    fun `a timer's cook-mode target is stored with it`() = runTest {
+        val store = testCookTimerStore(backgroundScope, file)
+        val target = CookTimerTarget(recipeId = 3, portions = 4, substitutes = listOf(9L), seasoningId = 5, sideRecipeIds = listOf(6L))
+
+        val added = store.add("Rice · 20 minutes", 1200, t0.plusSeconds(1200), target)
+
+        assertEquals(target, added.target)
+        assertEquals(listOf(added), store.all())
+    }
+
+    @Test
+    fun `a timer stored before targets reads back without one`() = runTest {
+        val dataStore = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { file })
+        val endsAt = t0.plusSeconds(600).toEpochMilli()
+        dataStore.edit { it[stringPreferencesKey("timers")] = """[{"id":4,"label":"Pasta","endsAtMillis":$endsAt,"seconds":600}]""" }
+        val store = DataStoreCookTimerStore(dataStore)
+
+        assertEquals(listOf(CookTimer(4, "Pasta", t0.plusSeconds(600), 600, target = null)), store.all())
+    }
+
+    @Test
+    fun `the exact-alarm prompt is remembered once answered`() = runTest {
+        val store = testCookTimerStore(backgroundScope, file)
+        assertFalse(store.exactPromptAnswered.first())
+
+        store.setExactPromptAnswered()
+
+        assertTrue(store.exactPromptAnswered.first())
     }
 }

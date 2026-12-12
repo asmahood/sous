@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ComponentName
+import android.content.Intent
 import android.media.AudioAttributes
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.MainActivity
@@ -14,6 +15,7 @@ import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,6 +81,37 @@ class CookTimerNotificationsTest {
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
         assertNotNull(channel.sound)
         assertEquals(AudioAttributes.USAGE_ALARM, channel.audioAttributes.usage)
+    }
+
+    @Test
+    fun `tapping a timer started in cook mode opens that cook mode`() {
+        grant()
+        val target = CookTimerTarget(recipeId = 3, portions = 4, substitutes = listOf(9L), seasoningId = 5, sideRecipeIds = listOf(6L, 8L))
+        val started = timer.copy(target = target)
+
+        notifications.showRunning(started)
+        val running = shadowOf(postedFor(7)!!.contentIntent)
+        notifications.showDone(started)
+        val done = shadowOf(postedFor(7)!!.contentIntent)
+
+        for (tap in listOf(running, done)) {
+            assertTrue(tap.isActivity)
+            assertEquals(ComponentName(app, MainActivity::class.java), tap.savedIntent.component)
+            assertEquals(ACTION_OPEN_COOK_MODE, tap.savedIntent.action)
+            assertEquals(target, tap.savedIntent.cookModeTarget())
+            assertEquals(7, tap.requestCode)
+        }
+    }
+
+    @Test
+    fun `a planned meal's target reads back with only the meal`() {
+        val target = CookTimerTarget(mealId = 12)
+
+        val intent = Intent(ACTION_OPEN_COOK_MODE).putCookModeTarget(target)
+
+        assertEquals(target, intent.cookModeTarget())
+        assertNull(Intent(Intent.ACTION_MAIN).putCookModeTarget(target).cookModeTarget())
+        assertNull(Intent(ACTION_OPEN_COOK_MODE).cookModeTarget())
     }
 
     @Test

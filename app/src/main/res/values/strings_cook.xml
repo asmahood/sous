@@ -20,4 +20,11 @@
     <string name="cook_mode_next">Next</string>
     <string name="cook_mode_start_steps">Start steps</string>
     <string name="cook_mode_done">Done</string>
+    <!-- Step timers (#47 AC4) -->
+    <string name="cook_mode_timer_cancel">Cancel %1$s timer</string>
+    <string name="cook_mode_timer_hint">Tap a time to start a timer</string>
+    <string name="cook_mode_exact_title">Let timers go off on time?</string>
+    <string name="cook_mode_exact_text">Without Alarms &amp; reminders, a timer’s alert may be a few minutes late.</string>
+    <string name="cook_mode_exact_allow">Allow</string>
+    <string name="cook_mode_exact_not_now">Not now</string>
 </resources>

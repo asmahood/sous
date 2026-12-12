@@ -14,14 +14,18 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.cook.CookStep
+import com.asmahood.sous.engine.cook.StepDuration
+import com.asmahood.sous.engine.cook.StepDurations
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.notifications.timer.TickingClock
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.recipes.DetailLine
@@ -29,6 +33,8 @@ import com.asmahood.sous.ui.recipes.LineStatusView
 import com.asmahood.sous.ui.recipes.NoteView
 import com.asmahood.sous.ui.recipes.SubstituteOptionView
 import com.asmahood.sous.ui.theme.SousTheme
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
@@ -327,5 +333,80 @@ class CookModeScreenTest {
         composeRule.runOnIdle { assertTrue(view.keepScreenOn) }
         shown = false
         composeRule.runOnIdle { assertFalse(view.keepScreenOn) }
+    }
+
+    // ---- Step timers (#47 AC4) ----
+
+    private val simmer = "Simmer 20 minutes."
+    private val simmerDuration = StepDurations.find(simmer).single()
+
+    private fun timerTab() = tab(
+        steps = listOf(CookStep.Text(1, "Brown the chicken.", emptyList()), CookStep.Text(1, simmer, listOf(simmerDuration))),
+        page = 2,
+    )
+
+    @Test
+    fun `tapping a duration in a step starts a timer for it`() {
+        val started = mutableListOf<Triple<Int, Int, StepDuration>>()
+        state = loaded(timerTab())
+        composeRule.setContent {
+            SousTheme { CookModeScreen(state = state, actions = actions.copy(onStartTimer = { t, s, d -> started += Triple(t, s, d) })) }
+        }
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_timer_hint)).assertIsDisplayed()
+        composeRule.onNodeWithText(simmer).performFirstLinkClick()
+
+        composeRule.runOnIdle { assertEquals(listOf(Triple(0, 1, simmerDuration)), started) }
+        // No timers running: no bar.
+        composeRule.onNodeWithText(string(R.string.cook_mode_timer_cancel, "Stew · 20 minutes")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a step without a duration has no timer hint`() {
+        show(loaded(tab(page = 1)))
+
+        composeRule.onNodeWithText("Brown the chicken.").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_timer_hint)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a running timer counts down above the steps and cancels`() {
+        val cancelled = mutableListOf<Int>()
+        val t0 = Instant.parse("2026-12-12T22:00:00Z")
+        composeRule.mainClock.autoAdvance = false
+        val start = composeRule.mainClock.currentTime
+        val clock = TickingClock { t0.plusMillis(composeRule.mainClock.currentTime - start) }
+        val timer = CookTimerView(7, "Stew · 20 minutes", t0.plusSeconds(1200))
+        state = loaded(timerTab())
+        composeRule.setContent {
+            SousTheme {
+                CookModeScreen(
+                    state = state,
+                    actions = actions.copy(onCancelTimer = { cancelled += it }),
+                    timers = listOf(timer),
+                    clock = clock,
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        composeRule.onNodeWithText("Stew · 20 minutes").assertIsDisplayed()
+        composeRule.onNodeWithText("20:00").assertIsDisplayed()
+
+        composeRule.mainClock.advanceTimeBy(2_000)
+        composeRule.onNodeWithText("19:58").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(string(R.string.cook_mode_timer_cancel, "Stew · 20 minutes")).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals(listOf(7), cancelled)
+    }
+
+    @Test
+    fun `countdowns round up to the second and show hours from an hour`() {
+        assertEquals("20:00", countdownText(Duration.ofSeconds(1200)))
+        assertEquals("20:00", countdownText(Duration.ofMillis(1_199_001)))
+        assertEquals("19:59", countdownText(Duration.ofMillis(1_199_000)))
+        assertEquals("1:30:00", countdownText(Duration.ofMinutes(90)))
+        assertEquals("00:00", countdownText(Duration.ofSeconds(-3)))
     }
 }
