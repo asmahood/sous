@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose a meal (#34) -->
+    <string name="compose_meal_title">Compose a meal</string>
+    <string name="compose_meal_cuisine">Cuisine</string>
+    <string name="compose_meal_any_cuisine">Any cuisine</string>
+    <string name="compose_meal_search_mains">Search mains</string>
+    <string name="compose_meal_mains">Mains</string>
+    <string name="compose_meal_mains_of">%1$s mains</string>
+    <string name="compose_meal_no_mains_match">No mains match \"%1$s\"</string>
+    <string name="compose_meal_no_mains_of">No %1$s mains yet</string>
+    <string name="compose_meal_no_mains">No mains yet</string>
+    <string name="compose_meal_main">Main</string>
+    <string name="compose_meal_change_main">Change</string>
+    <string name="compose_meal_off_cuisine">Not %1$s. Sides follow %1$s.</string>
+    <string name="compose_meal_rub">Rub</string>
+    <string name="compose_meal_marinade">Marinade</string>
+    <string name="compose_meal_portions">Portions</string>
+    <string name="compose_meal_portions_note">Every dish is scaled to these portions.</string>
+    <string name="compose_meal_in_meal">Sides in the meal</string>
+    <string name="compose_meal_suggested_sides">Suggested sides</string>
+    <string name="compose_meal_no_sides">No sides to suggest</string>
+    <string name="compose_meal_goes_with_anything">Goes with anything</string>
+    <string name="compose_meal_this_meal">This meal</string>
+    <string name="compose_meal_missing">Missing: %1$s</string>
+    <string name="compose_meal_nothing_missing">Everything\'s in the kitchen.</string>
+    <string name="compose_meal_cook_now">Cook now</string>
+    <string name="compose_meal_add_to_plan">Add to plan</string>
+</resources>
