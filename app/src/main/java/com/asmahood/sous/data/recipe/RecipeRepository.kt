@@ -2,6 +2,7 @@ package com.asmahood.sous.data.recipe
 
 import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import java.time.Duration
@@ -38,6 +39,13 @@ data class RecipeDraft(
     val marinateMinHours: Double? = null,
     /** Marinade only: the longest time to marinate, in hours; null for no limit. Needs [marinateMinHours]. */
     val marinateMaxHours: Double? = null,
+    /** Where the recipe came from: [RecipeSource.MANUAL] unless it was imported. Kept by [RecipeRepository.updateRecipe]. */
+    val source: RecipeSource = RecipeSource.MANUAL,
+    /**
+     * The page an imported recipe came from; null for none. Saved normalised by
+     * [RecipeRepository.createRecipe] and kept by [RecipeRepository.updateRecipe].
+     */
+    val sourceUrl: String? = null,
 )
 
 /** One ingredient row of a [RecipeDraft]. */
@@ -148,8 +156,7 @@ interface RecipeRepository {
     fun observeRecipeSummaries(): Flow<List<RecipeSummary>>
 
     /**
-     * Saves [draft] as a new, manually entered recipe, with its ingredient lines and steps, in
-     * one transaction.
+     * Saves [draft] as a new recipe, with its ingredient lines and steps, in one transaction.
      *
      * Nothing is saved, and the result is [SaveRecipeResult.Invalid], when the name is blank,
      * the type is null, servings are missing or not positive, no ingredient row has anything in
@@ -168,6 +175,8 @@ interface RecipeRepository {
      *   [RecipeDraft.suits] and no main protein.
      * - Mains and sides store [RecipeDraft.seasoning]; other types store [Seasoning.NONE].
      *   Marinades store the marinating hours; other types store none.
+     * - [RecipeDraft.source] is stored as given, and [RecipeDraft.sourceUrl] normalised with
+     *   [com.asmahood.sous.engine.importer.SourceUrl.normalise] so [findBySourceUrl] can match it; a blank URL is stored as null.
      * - Cuisines and tags aren't part of the draft: save them through the tag repository with the
      *   new id.
      *
@@ -183,6 +192,12 @@ interface RecipeRepository {
      * exist. Cuisines and tags come from the tag repository.
      */
     suspend fun getRecipeDraft(id: Long): RecipeDraft?
+
+    /**
+     * The oldest saved recipe whose source URL is [url], compared after [com.asmahood.sous.engine.importer.SourceUrl.normalise] so
+     * links to the same page match however they're written; null if there's none or [url] is blank.
+     */
+    suspend fun findBySourceUrl(url: String): RecipeSummary?
 
     /**
      * Recipe [id]'s steps, suits and cook notes; re-emits whenever any of them change, and emits

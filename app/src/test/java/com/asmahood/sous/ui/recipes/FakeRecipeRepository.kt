@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.map
  * [createRecipe] records each draft and answers with [nextSaveResult]; [updateRecipe] records
  * each and answers [nextUpdateResult]. [getRecipeDraft] reads [drafts]; [duplicateRecipe],
  * [upcomingPlannedDays] and [deleteRecipe] answer from their `next…` properties, recording calls.
+ * [findBySourceUrl] records each url and answers [nextSourceUrlMatch].
  */
 class FakeRecipeRepository : RecipeRepository {
 
@@ -44,6 +45,17 @@ class FakeRecipeRepository : RecipeRepository {
     val drafts = mutableMapOf<Long, RecipeDraft>()
 
     override suspend fun getRecipeDraft(id: Long): RecipeDraft? = drafts[id]
+
+    /** Every url passed to [findBySourceUrl], in order. */
+    val sourceUrlLookups = mutableListOf<String>()
+
+    /** What [findBySourceUrl] returns for a url, or throws. */
+    var nextSourceUrlMatch: (String) -> RecipeSummary? = { null }
+
+    override suspend fun findBySourceUrl(url: String): RecipeSummary? {
+        sourceUrlLookups += url
+        return nextSourceUrlMatch(url)
+    }
 
     /** What [observeRecipeExtras] emits, by recipe id; an id not in it is a recipe that doesn't exist. */
     val extras = MutableStateFlow<Map<Long, RecipeExtras>>(emptyMap())

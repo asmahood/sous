@@ -39,6 +39,10 @@ interface RecipeDao {
     fun observeSummaries(): Flow<List<RecipeSummary>>
 
     /** Every photo path a recipe stores. */
+    /** The oldest recipe whose stored source URL is exactly [url]; the caller normalises it. */
+    @Query("SELECT id, name, type FROM recipe WHERE source_url = :url ORDER BY id LIMIT 1")
+    suspend fun findBySourceUrl(url: String): RecipeSummary?
+
     @Query("SELECT photo_path FROM recipe WHERE photo_path IS NOT NULL")
     suspend fun getPhotoPaths(): List<String>
 

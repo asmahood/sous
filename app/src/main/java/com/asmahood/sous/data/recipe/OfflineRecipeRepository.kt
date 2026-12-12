@@ -8,11 +8,11 @@ import com.asmahood.sous.data.db.entity.RecipeStepEntity
 import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.tag.TagRepository
+import com.asmahood.sous.engine.importer.SourceUrl
 import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Protein
-import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
@@ -59,8 +59,8 @@ class OfflineRecipeRepository @Inject constructor(
                     seasoning = valid.seasoning,
                     marinateMinHours = valid.marinateMinHours,
                     marinateMaxHours = valid.marinateMaxHours,
-                    source = RecipeSource.MANUAL,
-                    sourceUrl = null,
+                    source = draft.source,
+                    sourceUrl = draft.sourceUrl?.takeIf { it.isNotBlank() }?.let(SourceUrl::normalise),
                     createdAt = now,
                     updatedAt = now,
                 ),
@@ -100,8 +100,13 @@ class OfflineRecipeRepository @Inject constructor(
             seasoning = recipe.seasoning,
             marinateMinHours = recipe.marinateMinHours,
             marinateMaxHours = recipe.marinateMaxHours,
+            source = recipe.source,
+            sourceUrl = recipe.sourceUrl,
         )
     }
+
+    override suspend fun findBySourceUrl(url: String): RecipeSummary? =
+        if (url.isBlank()) null else recipeDao.findBySourceUrl(SourceUrl.normalise(url))
 
     override fun observeRecipeExtras(id: Long): Flow<RecipeExtras?> =
         recipeDao.observeExtras(id).map { row ->

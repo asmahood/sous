@@ -196,6 +196,41 @@ class CreateRecipeTest {
         assertTrue(db.recipeDao().getSuits(marinade).isEmpty())
     }
 
+    // --- Source ---
+
+    @Test
+    fun `an imported recipe saves its source and normalised source URL`() = runTest(dispatcher) {
+        val id = saved(
+            draft().copy(source = RecipeSource.URL, sourceUrl = "  http://Example.com/dal/?utm_source=share&id=4#step-3 "),
+        )
+
+        val recipe = db.recipeDao().getById(id)!!
+        assertEquals(RecipeSource.URL, recipe.source)
+        assertEquals("https://example.com/dal?id=4", recipe.sourceUrl)
+        val draft = repository.getRecipeDraft(id)!!
+        assertEquals(RecipeSource.URL, draft.source)
+        assertEquals("https://example.com/dal?id=4", draft.sourceUrl)
+    }
+
+    @Test
+    fun `a recipe entered by hand is manual with no source URL`() = runTest(dispatcher) {
+        val id = saved(draft())
+
+        val recipe = db.recipeDao().getById(id)!!
+        assertEquals(RecipeSource.MANUAL, recipe.source)
+        assertNull(recipe.sourceUrl)
+        val draft = repository.getRecipeDraft(id)!!
+        assertEquals(RecipeSource.MANUAL, draft.source)
+        assertNull(draft.sourceUrl)
+    }
+
+    @Test
+    fun `a blank source URL is stored as null`() = runTest(dispatcher) {
+        val id = saved(draft().copy(source = RecipeSource.URL, sourceUrl = "  "))
+
+        assertNull(db.recipeDao().getById(id)!!.sourceUrl)
+    }
+
     // --- Validation ---
 
     @Test
