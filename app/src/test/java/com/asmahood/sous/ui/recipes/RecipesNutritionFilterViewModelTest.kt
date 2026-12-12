@@ -26,6 +26,7 @@ import com.asmahood.sous.ui.today.recipe
 import com.asmahood.sous.ui.today.suggestion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -38,7 +39,7 @@ import org.junit.Test
 class RecipesNutritionFilterViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
     private val recipes = FakeRecipeRepository()
     private val kitchen = FakeKitchenStateRepository()

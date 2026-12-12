@@ -25,6 +25,7 @@ import com.asmahood.sous.ui.catalog.FakeNutritionRepository.Companion.toNutritio
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,7 +41,7 @@ import org.junit.runner.RunWith
 class IngredientDetailNutritionTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
     private val repository = FakeCatalogRepository()
     private val nutritionRepository = FakeNutritionRepository()

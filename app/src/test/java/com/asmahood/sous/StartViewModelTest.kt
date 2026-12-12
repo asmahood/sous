@@ -8,6 +8,7 @@ import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.navigation.Setup
 import com.asmahood.sous.ui.navigation.TodayGraph
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,7 +22,7 @@ import org.junit.runner.RunWith
 class StartViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
     @Test
     fun `first launch starts on the welcome`() {

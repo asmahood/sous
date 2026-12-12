@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.grocery
 import com.asmahood.sous.testing.MainDispatcherRule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,7 +15,7 @@ import org.junit.Test
 class GroceryCategoryOrderViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()
+    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
 
     private val grocery = FakeGroceryRepository().apply {
         categories.value = listOf(category(1, "Produce"), category(2, "Meat"), category(3, "Dairy"), category(4, "Other"))

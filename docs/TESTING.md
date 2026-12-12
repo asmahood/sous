@@ -15,7 +15,7 @@ New and changed tests must follow this guide. #281 and #282 bring existing tests
 - **Production code never hard-codes `Dispatchers.IO` or `Dispatchers.Default`.** Inject a `CoroutineDispatcher` (or scope) so tests can pass a `TestDispatcher`. Code that switches to a real dispatcher runs on threads the test can't control, and that's where timing bugs come from.
 - **Use one `TestCoroutineScheduler` per test.** Create test dispatchers from `testScheduler` (or after `Dispatchers.setMain`). Two schedulers mean two clocks, and `advanceUntilIdle()` drives only one of them.
 - **ViewModel tests use the `MainDispatcherRule`** (`setMain` in `starting`, `resetMain` in `finished`). Default to `StandardTestDispatcher`; use `UnconfinedTestDispatcher` only for flow collectors and simple state checks.
-- `MainDispatcherRule` still defaults to `UnconfinedTestDispatcher` until #282; pass a `StandardTestDispatcher` in new tests.
+- `MainDispatcherRule()` defaults to `StandardTestDispatcher`. Some older ViewModel test classes still pass `MainDispatcherRule(UnconfinedTestDispatcher())`; they're legacy, waiting to be converted, so don't copy them.
 
 ### 3. Flows
 - Assert on `StateFlow.value` for the settled state; StateFlow conflates, so intermediate values depend on timing.
