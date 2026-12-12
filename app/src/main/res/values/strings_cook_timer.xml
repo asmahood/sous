@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cook timers (#47 AC4): notification channels and texts. -->
+    <string name="cook_timer_done_channel_name">Cook timers</string>
+    <string name="cook_timer_done_channel_description">Sounds the alarm when a cooking timer is done.</string>
+    <string name="cook_timer_running_channel_name">Running timers</string>
+    <string name="cook_timer_running_channel_description">A quiet countdown for each cooking timer that’s running.</string>
+    <string name="cook_timer_done_title">Timer done</string>
+    <string name="cook_timer_cancel">Cancel</string>
+</resources>
