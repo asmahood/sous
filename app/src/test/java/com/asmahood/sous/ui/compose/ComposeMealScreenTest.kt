@@ -140,9 +140,9 @@ class ComposeMealScreenTest {
         recipeCuisines = cuisines,
     ).let { it.copy(simulation = PlanSimulator.simulate(it.snapshot)) }
 
-    private fun show(route: ComposeMeal = ComposeMeal(tonight), kitchenState: KitchenState? = state()) {
+    private fun show(route: ComposeMeal = ComposeMeal(tonight), kitchenState: KitchenState? = state(), emitCuisines: Boolean = true) {
         kitchen.state.value = kitchenState
-        tags.cuisines.tryEmit(listOf(italian, mexican))
+        if (emitCuisines) tags.cuisines.tryEmit(listOf(italian, mexican))
         val viewModel = ComposeMealViewModel(route, kitchen, tags, fakePlan, main.dispatcher)
         composeRule.setContent {
             SousTheme {
@@ -270,10 +270,24 @@ class ComposeMealScreenTest {
         text("Spaghetti").performClick()
         assertGone("Not Mexican. Sides follow Mexican.")
 
+        text("Garlic bread").performClick()
+
         text("Mexican").performClick()
 
         text("Spaghetti").assertIsDisplayed()
         text("Not Mexican. Sides follow Mexican.").assertIsDisplayed()
+        // Garlic bread stays in the meal but is Italian, not untagged: only Plain rice goes with anything.
+        text("Garlic bread").assertIsDisplayed()
+        composeRule.onAllNodes(hasText("Goes with anything")).assertCountEquals(1)
+    }
+
+    @Test
+    fun `a cuisine chosen off-screen is scrolled into view`() {
+        val many = (1..15L).map { Cuisine(500 + it, "Cuisine $it") }
+        tags.cuisines.tryEmit(many)
+        show(ComposeMeal(tonight, cuisineId = 515), emitCuisines = false)
+
+        text("Cuisine 15").assertIsDisplayed().assertIsSelected()
     }
 
     // ---- Rub or marinade (AC4) ----

@@ -2,19 +2,20 @@ package com.asmahood.sous.ui.compose
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -36,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -178,18 +180,30 @@ private fun slotTitle(slot: SlotRef, today: LocalDate): String = stringResource(
 
 @Composable
 private fun CuisineChips(cuisines: List<CuisineUi>, onPick: (Long?) -> Unit) {
+    val listState = rememberLazyListState()
+    // Item 0 is "Any cuisine"; a chosen cuisine (from the route, say) is scrolled into view.
+    val selectedIndex = cuisines.indexOfFirst { it.selected } + 1
+    LaunchedEffect(selectedIndex, cuisines.size) {
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val info = visible.firstOrNull { it.index == selectedIndex }
+        val fullyVisible = info != null && info.offset >= 0 && info.offset + info.size <= listState.layoutInfo.viewportEndOffset
+        if (!fullyVisible) listState.animateScrollToItem(selectedIndex)
+    }
     Column {
         SectionLabel(stringResource(R.string.compose_meal_cuisine))
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
-                selected = cuisines.none { it.selected },
-                onClick = { onPick(null) },
-                label = { Text(stringResource(R.string.compose_meal_any_cuisine)) },
-            )
-            cuisines.forEach { cuisine ->
+            item(key = "any") {
+                FilterChip(
+                    selected = selectedIndex == 0,
+                    onClick = { onPick(null) },
+                    label = { Text(stringResource(R.string.compose_meal_any_cuisine)) },
+                )
+            }
+            items(cuisines, key = { it.id }) { cuisine ->
                 FilterChip(
                     selected = cuisine.selected,
                     // Tapping the chosen cuisine again goes back to any.
@@ -266,13 +280,17 @@ private fun LazyListScope.mealItems(state: ComposeMealUiState.Ready, main: Compo
 
     if (state.chosenSides.isNotEmpty()) {
         item(key = "chosenLabel") { SectionLabel(stringResource(R.string.compose_meal_in_meal)) }
-        items(state.chosenSides, key = { "chosen-${it.id}" }) { SideRow(it, checked = true, onToggle = actions.onToggleSide) }
+        // A chosen side kept across a cuisine change may not share it without being untagged: no label.
+        items(state.chosenSides, key = { "chosen-${it.id}" }) { SideRow(it, checked = true, goesWithAnything = false, onToggle = actions.onToggleSide) }
     }
     item(key = "suggestedLabel") { SectionLabel(stringResource(R.string.compose_meal_suggested_sides)) }
     if (state.suggestedSides.isEmpty()) {
         item(key = "noSides") { EmptyText(stringResource(R.string.compose_meal_no_sides)) }
     }
-    items(state.suggestedSides, key = { "side-${it.id}" }) { SideRow(it, checked = false, onToggle = actions.onToggleSide) }
+    // Suggested sides are of the cuisine or untagged, so one not sharing it goes with anything.
+    items(state.suggestedSides, key = { "side-${it.id}" }) {
+        SideRow(it, checked = false, goesWithAnything = !it.sharesCuisine, onToggle = actions.onToggleSide)
+    }
 
     state.combined?.let { combined -> item(key = "combined") { CombinedCard(combined) } }
 }
@@ -311,10 +329,10 @@ private fun Portions(portions: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
-private fun SideRow(side: SideOptionUi, checked: Boolean, onToggle: (Long) -> Unit) {
+private fun SideRow(side: SideOptionUi, checked: Boolean, goesWithAnything: Boolean, onToggle: (Long) -> Unit) {
     ListItem(
         headlineContent = { Text(side.name) },
-        supportingContent = if (side.sharesCuisine) null else ({ Text(stringResource(R.string.compose_meal_goes_with_anything)) }),
+        supportingContent = if (!goesWithAnything) null else ({ Text(stringResource(R.string.compose_meal_goes_with_anything)) }),
         leadingContent = { Checkbox(checked = checked, onCheckedChange = null) },
         trailingContent = side.bucket?.let { { RecipeBucketBadge(it) } },
         modifier = Modifier.clickable(role = Role.Checkbox, onClick = { onToggle(side.id) }),
