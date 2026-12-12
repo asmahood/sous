@@ -11,6 +11,7 @@ import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -23,6 +24,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class OrphanPhotosTest {
 
+    private val dispatcher = StandardTestDispatcher()
+
     private val now = Instant.parse("2026-12-07T12:00:00Z")
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val photosDir = File(context.filesDir, RecipePhotos.DIRECTORY)
@@ -31,9 +34,9 @@ class OrphanPhotosTest {
     private var garlic = 0L
 
     @Before
-    fun setUp() = runTest {
-        db = inMemoryDatabase()
-        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC))
+    fun setUp() = runTest(dispatcher) {
+        db = inMemoryDatabase(dispatcher)
+        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC), dispatcher)
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
         garlic = db.ingredientDao().insert(ingredient(categoryId, "Garlic"))
         photosDir.mkdirs()
@@ -63,7 +66,7 @@ class OrphanPhotosTest {
     }
 
     @Test
-    fun `deletes old photos no recipe stores and keeps the rest`() = runTest {
+    fun `deletes old photos no recipe stores and keeps the rest`() = runTest(dispatcher) {
         val twoDays = java.time.Duration.ofDays(2)
         val saved = photo("saved.jpg", twoDays)
         val orphan = photo("orphan.jpg", twoDays)

@@ -29,6 +29,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +37,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.withTimeout
 
 /** A clock the test moves by hand. */
@@ -46,21 +48,33 @@ class MutableClock(var now: Instant, private val zoneId: ZoneId = ZoneOffset.UTC
 }
 
 /**
- * The inventory fixture's ingredients, a few recipes, and a repository running
- * on real dispatchers with a hand-driven day ticker.
+ * The inventory fixture's ingredients, a few recipes, and a repository with a
+ * hand-driven day ticker.
+ *
+ * Given a [testDispatcher], the database, the repository's scope and its
+ * computation all run on it: run the test with `runTest(testDispatcher)`
+ * (docs/TESTING.md rule 5). Without one they run on real dispatchers.
  */
-class KitchenFixture(now: Instant = Instant.parse("2026-12-02T12:00:00Z")) {
-    val inventory = InventoryFixture(now)
+class KitchenFixture(
+    now: Instant = Instant.parse("2026-12-02T12:00:00Z"),
+    private val testDispatcher: TestDispatcher? = null,
+) {
+    val inventory = InventoryFixture(now, testDispatcher)
     val db = inventory.db
     val today: LocalDate = inventory.today
     val clock = MutableClock(now)
     val settings = FakeSettingsRepository()
     val days = MutableStateFlow(today)
     val meals = MealFixtures(db)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The test dispatcher, or [Dispatchers.Default] on real dispatchers. */
+    val dispatcher: CoroutineDispatcher = testDispatcher ?: Dispatchers.Default
+
+    /** The repositories' application scope; [close] cancels it. Not a background scope, so `advanceUntilIdle()` drives it. */
+    val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
     val repository by lazy {
-        OfflineKitchenStateRepository(db, clock, settings, { days }, scope, Dispatchers.Default)
+        OfflineKitchenStateRepository(db, clock, settings, { days }, scope, dispatcher)
     }
 
     /** Ready: chicken 500 g, garlic 2 cloves, salt to taste. */
@@ -226,9 +240,14 @@ class KitchenFixture(now: Instant = Instant.parse("2026-12-02T12:00:00Z")) {
         settings.settings.value = update(settings.settings.value)
     }
 
-    /** The first state that satisfies [predicate]. */
-    suspend fun awaitState(timeout: Duration = 5.seconds, predicate: (KitchenState) -> Boolean = { true }): KitchenState =
-        withTimeout(timeout) { repository.state.filterNotNull().first(predicate) }
+    /**
+     * The first state that satisfies [predicate]. On the test dispatcher this just suspends
+     * (runTest's timeout is the backstop); on real dispatchers it waits at most [timeout].
+     */
+    suspend fun awaitState(timeout: Duration = 5.seconds, predicate: (KitchenState) -> Boolean = { true }): KitchenState {
+        val state = repository.state.filterNotNull()
+        return if (testDispatcher != null) state.first(predicate) else withTimeout(timeout) { state.first(predicate) }
+    }
 
     fun close() {
         scope.cancel()

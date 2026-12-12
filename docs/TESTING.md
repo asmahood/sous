@@ -32,7 +32,23 @@ New and changed tests must follow this guide. #281 and #282 bring existing tests
 
 ### 5. Use fakes in screen and ViewModel tests; save Room for data tests
 - **Screen and ViewModel tests use fake repositories** (hand-written fakes over a `MutableStateFlow`, with switches for failures). Don't use mocks or a real database. Fakes are fast, deterministic and survive refactors.
-- **Real in-memory Room is for DAO, repository, migration and kitchen-state tests.** Close the database in `@After`. Bind it to the test dispatcher with `setQueryCoroutineContext(testDispatcher)` (Room 2.7+) so Flow emissions run on the test scheduler, not on Room's own threads.
+- **Real in-memory Room is for DAO, repository, migration and kitchen-state tests.** Close the database in `@After`.
+- **Run Room on the test's clock.** Build the database with `inMemoryDatabase(dispatcher)`, which calls `setQueryCoroutineContext`, so queries and Flow re-emissions run on the test scheduler, not on Room's own threads. `KitchenFixture(testDispatcher = dispatcher)` and `InventoryFixture(now, dispatcher)` do the same for their database, and the kitchen fixture also runs its repository scope and computation on it. Without a dispatcher they still run on real dispatchers, for the screen tests not yet converted.
+  ```kotlin
+  private val dispatcher = StandardTestDispatcher()
+  private val f = KitchenFixture(testDispatcher = dispatcher)
+
+  @Before fun setUp() = runTest(dispatcher) { f.seed() }
+  @After fun tearDown() = f.close()
+
+  @Test fun `a write recomputes`() = runTest(dispatcher) {
+      f.batch(f.inventory.salsa, 200.0, useBy = f.today)
+      f.awaitState { it.snapshot.batchesOf(f.inventory.salsa).isNotEmpty() }
+  }
+  ```
+- **Every `@Before` and test body runs in `runTest` on that same dispatcher.** A `runBlocking`, or a `runTest` with its own scheduler, hangs: Room's queries wait on a scheduler nothing is driving. Reusing the one dispatcher in `@Before` and in the test is fine.
+- **Wait by suspending:** Turbine's `flow.test { awaitItem() }`, `flow.first { predicate }`, or `delay(n)` to let virtual time pass (for "nothing recomputes" checks; it runs everything due by then). No `withTimeout` and no polling loops; `runTest`'s timeout is the backstop.
+- **`advanceUntilIdle()` doesn't run `backgroundScope` work**, and that includes the Room queries a `backgroundScope` collector starts. A `backgroundScope.launch { dao.observeX().collect { … } }` followed by `advanceUntilIdle()` sees no first item, and later emissions lag one write behind. After a `backgroundScope` collector, wait by suspending (above) or call `runCurrent()`. `advanceUntilIdle()` is fine for work started outside `backgroundScope`: a collector `launch`ed in the test (cancel it before the end) or the fixture's repository scope.
 
 ### 6. Keep few whole-app tests
 - Follow the test pyramid: many small tests, a few large ones. Test a screen on its own with fakes.

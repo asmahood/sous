@@ -21,11 +21,18 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.test.TestDispatcher
 
-/** An in-memory database with a few ingredients covering each tracking and shelf-life case. */
-class InventoryFixture(val now: Instant = Instant.parse("2026-12-02T18:00:00Z")) {
+/**
+ * An in-memory database with a few ingredients covering each tracking and shelf-life case.
+ * Given a [testDispatcher], the database runs its queries on it (docs/TESTING.md rule 5).
+ */
+class InventoryFixture(
+    val now: Instant = Instant.parse("2026-12-02T18:00:00Z"),
+    testDispatcher: TestDispatcher? = null,
+) {
     val today: LocalDate = LocalDate.ofInstant(now, ZoneOffset.UTC)
-    val db: SousDatabase = inMemoryDatabase()
+    val db: SousDatabase = inMemoryDatabase(testDispatcher)
     val settings = FakeSettingsRepository()
     val repository = OfflineInventoryRepository(db, Clock.fixed(now, ZoneOffset.UTC), settings)
 

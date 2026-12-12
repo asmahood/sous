@@ -10,10 +10,9 @@ import com.asmahood.sous.testing.SousTestRunner
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -26,6 +25,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class RecipeExtrasTest {
 
+    private val dispatcher = StandardTestDispatcher()
+
     private val now = Instant.parse("2026-12-02T18:00:00Z")
     private lateinit var db: SousDatabase
     private lateinit var repository: OfflineRecipeRepository
@@ -33,9 +34,9 @@ class RecipeExtrasTest {
     private var salt = 0L
 
     @Before
-    fun setUp() = runBlocking {
-        db = inMemoryDatabase()
-        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC))
+    fun setUp() = runTest(dispatcher) {
+        db = inMemoryDatabase(dispatcher)
+        repository = recipeRepository(db, Clock.fixed(now, ZoneOffset.UTC), dispatcher)
         meals = MealFixtures(db)
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
         salt = db.ingredientDao().insert(ingredient(categoryId, "Salt"))
@@ -57,10 +58,10 @@ class RecipeExtrasTest {
     }
 
     private suspend fun awaitExtras(id: Long, predicate: (RecipeExtras?) -> Boolean): RecipeExtras? =
-        withTimeout(5.seconds) { repository.observeRecipeExtras(id).first(predicate) }
+        repository.observeRecipeExtras(id).first(predicate)
 
     @Test
-    fun `steps come in order, with suits and notes newest first`() = runBlocking {
+    fun `steps come in order, with suits and notes newest first`() = runTest(dispatcher) {
         val id = create(RecipeType.SPICE_RUB, steps = listOf("Mix.", "Rub on."), suits = setOf(Protein.PORK, Protein.CHICKEN))
         meals.note(id, "First", createdAt = 1_000)
         meals.note(id, "Second", createdAt = 2_000)
@@ -74,7 +75,7 @@ class RecipeExtrasTest {
     }
 
     @Test
-    fun `a recipe with none has empty extras`() = runBlocking {
+    fun `a recipe with none has empty extras`() = runTest(dispatcher) {
         val id = create(RecipeType.MAIN)
 
         val extras = awaitExtras(id) { true }!!
@@ -85,7 +86,7 @@ class RecipeExtrasTest {
     }
 
     @Test
-    fun `re-emits when the recipe changes, and emits null once it's deleted`() = runBlocking {
+    fun `re-emits when the recipe changes, and emits null once it's deleted`() = runTest(dispatcher) {
         val id = create(RecipeType.MAIN, steps = listOf("Cook."))
         awaitExtras(id) { it?.steps == listOf("Cook.") }
 
@@ -101,7 +102,7 @@ class RecipeExtrasTest {
     }
 
     @Test
-    fun `a recipe that doesn't exist emits null`() = runBlocking {
+    fun `a recipe that doesn't exist emits null`() = runTest(dispatcher) {
         assertNull(awaitExtras(42) { true })
     }
 }

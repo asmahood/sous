@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.grocery
 
+import com.asmahood.sous.data.catalog.assertThrowsIllegalArgument
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.engine.grocery.GroceryList
@@ -12,16 +13,10 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.shelflife.UseByEstimate
 import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.testing.SousTestRunner
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,37 +28,34 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Put away over a real database, grocery list and inventory repository. Runs on real
- * dispatchers, so list waits are wall-clock with timeouts.
+ * Put away over a real database, grocery list and inventory repository. Runs on the test
+ * dispatcher, so list waits are virtual time.
  */
 @RunWith(SousTestRunner::class)
 class OfflinePutAwayRepositoryTest {
 
-    private val f = KitchenFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(testDispatcher = dispatcher)
     private val db = f.db
     private val dao = db.groceryDao()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val grocery = OfflineGroceryRepository(db, f.clock, f.repository, f.settings, scope, Dispatchers.Default)
+    private val grocery = OfflineGroceryRepository(db, f.clock, f.repository, f.settings, f.scope, f.dispatcher)
     private val repository = OfflinePutAwayRepository(db, f.clock, grocery, f.inventory.repository)
     private val i get() = f.inventory
     private val today get() = f.today
     private val tomorrow get() = f.today.plusDays(1)
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         // The shared fixture keeps 1 of every exact ingredient stocked; here only planned meals count.
         db.runInTransaction { db.openHelper.writableDatabase.execSQL("UPDATE ingredient SET keep_stocked_min = NULL") }
     }
 
     @After
-    fun tearDown() {
-        scope.cancel()
-        f.close()
-    }
+    fun tearDown() = f.close()
 
-    private suspend fun awaitList(timeout: Duration = 5.seconds, predicate: (GroceryList) -> Boolean = { true }): GroceryList =
-        withTimeout(timeout) { grocery.list.filterNotNull().first(predicate) }
+    private suspend fun awaitList(predicate: (GroceryList) -> Boolean = { true }): GroceryList =
+        grocery.list.filterNotNull().first(predicate)
 
     private fun GroceryList.toBuyIds(): Set<Long> =
         groups.flatMap { it.items }.filterIsInstance<GroceryListItem.IngredientItem>().map { it.ingredient.id }.toSet()
@@ -99,7 +91,7 @@ class OfflinePutAwayRepositoryTest {
     // ---- Defaults (AC2, AC4) ----
 
     @Test
-    fun `rows default to the amount bought, else the amount needed, at the usual location`() = runBlocking {
+    fun `rows default to the amount bought, else the amount needed, at the usual location`() = runTest(dispatcher) {
         fillCart()
         val draft = repository.prepare()
 
@@ -130,7 +122,7 @@ class OfflinePutAwayRepositoryTest {
     }
 
     @Test
-    fun `amounts that don't combine are a row each, and a row with no amount needs one`() = runBlocking {
+    fun `amounts that don't combine are a row each, and a row with no amount needs one`() = runTest(dispatcher) {
         planGarlicChicken(days = 1)
         grocery.addIngredientItem(i.chicken, amount = 1.0, unit = "tray")
         grocery.tickIngredient(i.chicken)
@@ -146,7 +138,7 @@ class OfflinePutAwayRepositoryTest {
     // ---- Freezer suggestion and thaw flag (AC3) ----
 
     @Test
-    fun `a meal after the fridge use-by suggests the freezer, and freezing flags a thaw the day before`() = runBlocking {
+    fun `a meal after the fridge use-by suggests the freezer, and freezing flags a thaw the day before`() = runTest(dispatcher) {
         val meal = planGarlicChicken(days = 6)
         grocery.tickIngredient(i.chicken, amountBought = 500.0, unit = "g")
         awaitList { i.chicken in it.inCartIds() }
@@ -178,7 +170,7 @@ class OfflinePutAwayRepositoryTest {
     }
 
     @Test
-    fun `no freezer suggestion when the meal is within the fridge use-by`() = runBlocking {
+    fun `no freezer suggestion when the meal is within the fridge use-by`() = runTest(dispatcher) {
         planGarlicChicken(days = 2)
         grocery.tickIngredient(i.chicken)
         awaitList { i.chicken in it.inCartIds() }
@@ -191,7 +183,7 @@ class OfflinePutAwayRepositoryTest {
     // ---- Edits ----
 
     @Test
-    fun `edits change the amount, location and use-by`() = runBlocking {
+    fun `edits change the amount, location and use-by`() = runTest(dispatcher) {
         fillCart()
         val draft = repository.prepare()
         val key = draft.row(i.cannedTomatoes).key
@@ -220,7 +212,7 @@ class OfflinePutAwayRepositoryTest {
     }
 
     @Test
-    fun `invalid edits are rejected`() = runBlocking {
+    fun `invalid edits are rejected`() = runTest(dispatcher) {
         fillCart()
         val draft = repository.prepare()
         val tomatoes = draft.row(i.cannedTomatoes).key
@@ -242,7 +234,7 @@ class OfflinePutAwayRepositoryTest {
     // ---- Off-list items (AC5) ----
 
     @Test
-    fun `an item bought off the list is added as a row, can be removed, and is put away`() = runBlocking {
+    fun `an item bought off the list is added as a row, can be removed, and is put away`() = runTest(dispatcher) {
         planGarlicChicken(days = 6)
         awaitList { i.chicken in it.toBuyIds() }
         val draft = repository.prepare()
@@ -262,20 +254,19 @@ class OfflinePutAwayRepositoryTest {
         assertEquals(withChicken, withOil.remove(withOil.row(i.oil).key))
 
         assertNull(repository.addOffList(draft, 9_999))
-        assertThrows(IllegalArgumentException::class.java) { runBlocking { repository.addOffList(draft, i.chicken, amount = -1.0) } }
+        assertThrowsIllegalArgument { repository.addOffList(draft, i.chicken, amount = -1.0) }
 
         // Frozen, it keeps until the meal, so the list's chicken is covered.
         val done = repository.confirm(withChicken.setLocation(chicken.key, Location.FREEZER)) as PutAwayResult.Done
         assertTrue(i.items(i.chicken).any { it.amount == 800.0 && it.location == Location.FREEZER })
         assertEquals(today.plusDays(5), done.thawReminders.single().thawOn)
         awaitList { i.chicken !in it.toBuyIds() }
-        Unit
     }
 
     // ---- Confirm (AC6, AC7) ----
 
     @Test
-    fun `confirm adds every row as one action, clears what was bought, and leaves the rest`() = runBlocking {
+    fun `confirm adds every row as one action, clears what was bought, and leaves the rest`() = runTest(dispatcher) {
         val foil = fillCart()
         val oilBefore = f.level(i.oil, Level.LOW)
         val tomatoBatches = i.items(i.cannedTomatoes).size
@@ -301,11 +292,10 @@ class OfflinePutAwayRepositoryTest {
 
         // 4 cans needed and 3 bought: the tomatoes stay on the list; the salsa is covered.
         awaitList { it.inCart.isEmpty() && it.toBuyIds() == setOf(i.cannedTomatoes) }
-        Unit
     }
 
     @Test
-    fun `items ticked after the draft was made stay in the cart`() = runBlocking {
+    fun `items ticked after the draft was made stay in the cart`() = runTest(dispatcher) {
         val foil = fillCart()
         val draft = repository.prepare()
         grocery.tickManualItem(foil)
@@ -317,7 +307,7 @@ class OfflinePutAwayRepositoryTest {
     }
 
     @Test
-    fun `a row with a problem saves nothing`() = runBlocking {
+    fun `a row with a problem saves nothing`() = runTest(dispatcher) {
         fillCart()
         val draft = repository.prepare()
         val salsa = draft.row(i.salsa).key
@@ -343,7 +333,7 @@ class OfflinePutAwayRepositoryTest {
     }
 
     @Test
-    fun `text items alone are cleared without an inventory action`() = runBlocking {
+    fun `text items alone are cleared without an inventory action`() = runTest(dispatcher) {
         grocery.tickManualItem(grocery.addTextItem("Paper towels"))
         awaitList { it.inCart.size == 1 }
 
@@ -363,7 +353,7 @@ class OfflinePutAwayRepositoryTest {
     // ---- Undo ----
 
     @Test
-    fun `undo takes the batches back out and puts the cart back`() = runBlocking {
+    fun `undo takes the batches back out and puts the cart back`() = runTest(dispatcher) {
         fillCart()
         val oil = f.level(i.oil, Level.LOW)
         val before = dao.loadOverlays()
@@ -383,7 +373,7 @@ class OfflinePutAwayRepositoryTest {
     }
 
     @Test
-    fun `undo after a later change to a put-away batch changes nothing`() = runBlocking {
+    fun `undo after a later change to a put-away batch changes nothing`() = runTest(dispatcher) {
         fillCart()
         val done = repository.confirm(repository.prepare()) as PutAwayResult.Done
         val salsa = i.items(i.salsa).single { it.amount == 200.0 }

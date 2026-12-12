@@ -5,7 +5,8 @@ import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.Duration
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,21 +21,22 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class OfflineGroceryAddsTest {
 
-    private val f = KitchenFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(testDispatcher = dispatcher)
     private val dao = f.db.groceryDao()
     private val adds = OfflineGroceryAdds(f.db, f.clock)
     private val i get() = f.inventory
 
     @Before
-    fun setUp() = runBlocking { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.close()
 
-    private fun rows(): List<GroceryManualItemEntity> = runBlocking { dao.loadOverlays().manualItems }
+    private suspend fun rows(): List<GroceryManualItemEntity> = dao.loadOverlays().manualItems
 
     @Test
-    fun `a recipe's needs go on the list as manual items for it, named by the note`() = runBlocking {
+    fun `a recipe's needs go on the list as manual items for it, named by the note`() = runTest(dispatcher) {
         val add = adds.addForRecipe(
             f.garlicChicken,
             "  Garlic chicken ",
@@ -52,7 +54,7 @@ class OfflineGroceryAddsTest {
     }
 
     @Test
-    fun `adding for the same recipe again replaces its item instead of adding another`() = runBlocking {
+    fun `adding for the same recipe again replaces its item instead of adding another`() = runTest(dispatcher) {
         adds.addForRecipe(f.garlicChicken, "Garlic chicken", listOf(GroceryNeed(i.chicken, 200.0, "g")))
         val first = rows().single()
         // The user wrote their own note meanwhile; it stays.
@@ -78,7 +80,7 @@ class OfflineGroceryAddsTest {
     }
 
     @Test
-    fun `another recipe, or a plain add, gets its own item`() = runBlocking {
+    fun `another recipe, or a plain add, gets its own item`() = runTest(dispatcher) {
         adds.addForRecipe(f.garlicChicken, "Garlic chicken", listOf(GroceryNeed(i.chicken, 200.0, "g")))
         adds.addForRecipe(f.chickenStew, "Chicken stew", listOf(GroceryNeed(i.chicken, 300.0, "g")))
         adds.addIngredient(i.chicken)
@@ -87,7 +89,7 @@ class OfflineGroceryAddsTest {
     }
 
     @Test
-    fun `a plain add of an ingredient already on the list on its own changes nothing`() = runBlocking {
+    fun `a plain add of an ingredient already on the list on its own changes nothing`() = runTest(dispatcher) {
         // An item for a recipe doesn't count: the plain add still goes on.
         adds.addForRecipe(f.garlicChicken, "Garlic chicken", listOf(GroceryNeed(i.chicken, 200.0, "g")))
         val first = adds.addIngredient(i.chicken)
@@ -105,7 +107,7 @@ class OfflineGroceryAddsTest {
     }
 
     @Test
-    fun `undo removes what was added and puts back what was replaced`() = runBlocking {
+    fun `undo removes what was added and puts back what was replaced`() = runTest(dispatcher) {
         adds.addForRecipe(f.garlicChicken, "Garlic chicken", listOf(GroceryNeed(i.chicken, 200.0, "g")))
         val before = rows().single()
         val add = adds.addForRecipe(
@@ -120,7 +122,7 @@ class OfflineGroceryAddsTest {
     }
 
     @Test
-    fun `undo leaves items the user removed since removed`() = runBlocking {
+    fun `undo leaves items the user removed since removed`() = runTest(dispatcher) {
         adds.addForRecipe(f.garlicChicken, "Garlic chicken", listOf(GroceryNeed(i.chicken, 200.0, "g")))
         val add = adds.addForRecipe(f.garlicChicken, "Garlic chicken", listOf(GroceryNeed(i.chicken, 300.0, "g")))
         dao.deleteManualItem(rows().single().id)
@@ -131,7 +133,7 @@ class OfflineGroceryAddsTest {
     }
 
     @Test
-    fun `undo of an add that changed nothing does nothing`() = runBlocking {
+    fun `undo of an add that changed nothing does nothing`() = runTest(dispatcher) {
         val recipe = f.recipe("Toast", RecipeType.SIDE)
         val nothing = adds.addForRecipe(recipe, "Toast", emptyList())
         assertFalse(nothing.changedAnything)
