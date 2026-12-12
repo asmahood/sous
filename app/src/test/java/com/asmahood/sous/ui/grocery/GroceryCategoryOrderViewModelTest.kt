@@ -2,10 +2,8 @@ package com.asmahood.sous.ui.grocery
 
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousJUnitRunner
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,34 +14,51 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class GroceryCategoryOrderViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val grocery = FakeGroceryRepository().apply {
+    private val fakeGrocery = FakeGroceryRepository().apply {
         categories.value = listOf(category(1, "Produce"), category(2, "Meat"), category(3, "Dairy"), category(4, "Other"))
     }
-    private val viewModel by lazy { GroceryCategoryOrderViewModel(grocery) }
+    private val subject by lazy { GroceryCategoryOrderViewModel(fakeGrocery) }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    /** The fake, likewise: what it recorded after the work queued so far. */
+    private val grocery get() = settle().let { fakeGrocery }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val state get() = viewModel.uiState.value
     private val names get() = state.rows.map { it.name }
 
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        block()
-        collector.cancel()
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
-    fun `loading until the categories arrive`() = runTest {
+    fun `loading until the categories arrive`() = runTest(mainDispatcherRule.dispatcher) {
         grocery.categories.value = null
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        assertFalse(state.isLoaded)
-        grocery.categories.value = listOf(category(1, "Produce"))
-        assertTrue(state.isLoaded)
-        collector.cancel()
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            assertFalse(state.isLoaded)
+            grocery.categories.value = listOf(category(1, "Produce"))
+            assertTrue(state.isLoaded)
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test

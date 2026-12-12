@@ -11,12 +11,10 @@ import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.recipes.FakeRecipeRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,17 +25,27 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class GroceryViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val grocery = FakeGroceryRepository()
+    private val fakeGrocery = FakeGroceryRepository()
     private val recipes = FakeRecipeRepository()
     private val kitchen = FakeKitchenStateRepository()
     private val days = MutableStateFlow(TODAY)
-    private val viewModel by lazy { GroceryViewModel(grocery, recipes, kitchen, DayTicker { days }) }
+    private val subject by lazy { GroceryViewModel(fakeGrocery, recipes, kitchen, DayTicker { days }) }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    /** The fake, likewise: what it recorded after the work queued so far. */
+    private val grocery get() = settle().let { fakeGrocery }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val meat = category(4, "Meat")
     private val spices = category(5, "Spices")
@@ -47,10 +55,14 @@ class GroceryViewModelTest {
     private val chickenManual = manual(5, ingredientId = 1, amount = 2.0, unit = "pack", note = "skin on", recipeId = 9)
     private val towels = manual(6, text = "Paper towels", amount = 2.0, unit = "roll", note = "big")
 
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        block()
-        collector.cancel()
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
     private val state get() = viewModel.uiState.value
@@ -175,7 +187,7 @@ class GroceryViewModelTest {
     }
 
     @Test
-    fun `a failed edit says so`() = runTest {
+    fun `a failed edit says so`() = runTest(mainDispatcherRule.dispatcher) {
         grocery.updateFailure = android.database.sqlite.SQLiteException("nope")
         viewModel.onEdit(listOf(ManualItemEdit(6, "Foil", null, null, null)))
         assertEquals(GroceryMessage.EDIT_FAILED, viewModel.messages.first())

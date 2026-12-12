@@ -11,9 +11,7 @@ import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,21 +23,31 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class GroceryAddItemViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val catalog = FakeCatalogRepository()
-    private val grocery = FakeGroceryRepository()
+    private val fakeGrocery = FakeGroceryRepository()
 
     private val meat = category(4, "Meat")
     private val produce = category(5, "Produce")
     private val chicken = groceryIngredient(1, "Chicken thighs").copy(categoryId = meat.id)
     private val garlic = groceryIngredient(2, "Garlic", baseUnit = BaseUnit.EACH, eachUnitName = "bulb").copy(categoryId = produce.id)
 
-    private fun viewModel() = GroceryAddItemViewModel(catalog, grocery)
+    private val subject by lazy { GroceryAddItemViewModel(catalog, fakeGrocery) }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val vm get() = subject.also { settle() }
+
+    /** The fake, likewise: what it recorded after the work queued so far. */
+    private val grocery get() = settle().let { fakeGrocery }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     @Before
     fun setUp() {
@@ -56,7 +64,7 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `opens on an empty search with nothing offered`() {
-        val state = viewModel().uiState
+        val state = vm.uiState
 
         assertTrue(state.searching)
         assertNull(state.picked)
@@ -67,8 +75,6 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `no match offers the text item first`() {
-        val vm = viewModel()
-
         vm.onQueryChange("paper towels")
 
         assertEquals(emptyList<IngredientPickerRow>(), vm.uiState.results)
@@ -78,8 +84,6 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `matches come first, with the text item after them`() {
-        val vm = viewModel()
-
         vm.onQueryChange("chick")
 
         assertEquals(listOf(IngredientPickerRow(chicken.id, "Chicken thighs", detail = "Meat")), vm.uiState.results)
@@ -89,8 +93,6 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `text that names a match isn't offered as a text item`() {
-        val vm = viewModel()
-
         vm.onQueryChange("Garlic ")
         assertFalse(vm.uiState.offersTextItem)
 
@@ -102,8 +104,6 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `picking an ingredient offers its units with no amount`() {
-        val vm = viewModel()
-
         vm.onPick(garlic.id)
 
         val picked = vm.uiState.picked as GroceryAddPick.Ingredient
@@ -120,7 +120,6 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `New ingredient's result is picked`() {
-        val vm = viewModel()
         vm.onQueryChange("chicken th")
 
         vm.onNewIngredient(chicken.id)
@@ -129,9 +128,7 @@ class GroceryAddItemViewModelTest {
     }
 
     @Test
-    fun `a deleted ingredient says so and stays on the search`() = runTest {
-        val vm = viewModel()
-
+    fun `a deleted ingredient says so and stays on the search`() = runTest(mainDispatcherRule.dispatcher) {
         vm.onPick(99)
 
         assertTrue(vm.uiState.searching)
@@ -145,7 +142,6 @@ class GroceryAddItemViewModelTest {
         grocery.list.value = GroceryList.EMPTY.copy(
             groups = listOf(GroceryGroup(meat, listOf(ingredientItem(chicken, manualItems = listOf(forRecipe, own))))),
         )
-        val vm = viewModel()
 
         vm.onPick(chicken.id)
 
@@ -164,7 +160,6 @@ class GroceryAddItemViewModelTest {
         grocery.list.value = GroceryList.EMPTY.copy(
             inCart = listOf(ingredientItem(chicken, manualItems = listOf(manual(8, ingredientId = chicken.id, recipeId = 3)))),
         )
-        val vm = viewModel()
 
         vm.onPick(chicken.id)
 
@@ -173,7 +168,6 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `the search text can be taken as a text item`() {
-        val vm = viewModel()
         vm.onQueryChange("  paper towels ")
 
         vm.onPickText()
@@ -186,7 +180,6 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `change goes back to the search and cancel returns to the details`() {
-        val vm = viewModel()
         vm.onPick(chicken.id)
 
         vm.onChangePick()
@@ -201,7 +194,6 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `an amount that isn't a positive number blocks saving`() {
-        val vm = viewModel()
         vm.onPick(chicken.id)
 
         vm.onAmountChange("0")
@@ -214,7 +206,6 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `a text item needs a name`() {
-        val vm = viewModel()
         vm.onQueryChange("foil")
         vm.onPickText()
 
@@ -224,8 +215,7 @@ class GroceryAddItemViewModelTest {
     }
 
     @Test
-    fun `saving an ingredient adds it and resets for the next item`() = runTest {
-        val vm = viewModel()
+    fun `saving an ingredient adds it and resets for the next item`() = runTest(mainDispatcherRule.dispatcher) {
         vm.onQueryChange("chick")
         vm.onPick(chicken.id)
         vm.onAmountChange("1.5")
@@ -242,7 +232,6 @@ class GroceryAddItemViewModelTest {
 
     @Test
     fun `no amount saves no unit or note`() {
-        val vm = viewModel()
         vm.onPick(chicken.id)
 
         vm.save()
@@ -251,8 +240,7 @@ class GroceryAddItemViewModelTest {
     }
 
     @Test
-    fun `saving a text item adds it with its typed unit`() = runTest {
-        val vm = viewModel()
+    fun `saving a text item adds it with its typed unit`() = runTest(mainDispatcherRule.dispatcher) {
         vm.onQueryChange("paper towels")
         vm.onPickText()
         vm.onTextChange("Paper towels")
@@ -268,11 +256,10 @@ class GroceryAddItemViewModelTest {
     }
 
     @Test
-    fun `saving the user's own item updates it`() = runTest {
+    fun `saving the user's own item updates it`() = runTest(mainDispatcherRule.dispatcher) {
         grocery.list.value = GroceryList.EMPTY.copy(
             groups = listOf(GroceryGroup(meat, listOf(ingredientItem(chicken, manualItems = listOf(manual(7, ingredientId = chicken.id)))))),
         )
-        val vm = viewModel()
         vm.onPick(chicken.id)
         vm.onAmountChange("3")
 
@@ -283,9 +270,8 @@ class GroceryAddItemViewModelTest {
     }
 
     @Test
-    fun `a failed save keeps the form`() = runTest {
+    fun `a failed save keeps the form`() = runTest(mainDispatcherRule.dispatcher) {
         grocery.updateFailure = SQLiteException("nope")
-        val vm = viewModel()
         vm.onPick(chicken.id)
         vm.onAmountChange("2")
 
