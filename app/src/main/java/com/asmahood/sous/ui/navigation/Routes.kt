@@ -202,6 +202,36 @@ data class AddMeal(
 }
 
 /**
+ * Compose a meal (#34): a main, its sides and its rub or marinade, at one portion count, with the
+ * combined bucket. Starts from cuisine [cuisineId] ("Italian night"), from main [mainId], or from
+ * neither. For the [mealType] slot on [date] when opened from a slot; read it back with [slot].
+ * Build it from a slot with [ComposeMeal.Companion.invoke].
+ *
+ * @param date ISO-8601 local date (`2026-11-30`), set with [mealType].
+ * @param mealType a [MealType] name.
+ */
+@Serializable
+data class ComposeMeal(
+    val cuisineId: Long? = null,
+    val mainId: Long? = null,
+    val date: String? = null,
+    val mealType: String? = null,
+) {
+    /** The slot it was opened from; null unless both [date] and [mealType] are set. */
+    val slot: SlotRef?
+        get() {
+            val date = date ?: return null
+            val mealType = mealType ?: return null
+            return SlotRef(LocalDate.parse(date), MealType.valueOf(mealType))
+        }
+
+    companion object {
+        operator fun invoke(slot: SlotRef?, cuisineId: Long? = null, mainId: Long? = null) =
+            ComposeMeal(cuisineId, mainId, slot?.date?.toString(), slot?.mealType?.name)
+    }
+}
+
+/**
  * Picks the day and slot to plan recipe [recipeId] in (#36 AC1), then opens [AddMeal] for it,
  * pre-filled, in its place. Open it with [openAddToPlan].
  */
