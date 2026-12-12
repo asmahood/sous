@@ -14,7 +14,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -39,7 +39,10 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import com.asmahood.sous.di.HiltTestDispatcherRule
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -59,11 +62,16 @@ import org.robolectric.annotation.Config
 @Config(application = HiltTestApplication::class)
 class SetupNavigationTest {
 
+    // The app's dispatchers, scope, database and settings run on this one test clock, which the
+    // Compose rule drives: nothing in the app runs on a real thread (#279).
     @get:Rule(order = 0)
-    val hiltRule = HiltAndroidRule(this)
+    val dispatcherRule = HiltTestDispatcherRule()
 
     @get:Rule(order = 1)
-    val composeRule = createEmptyComposeRule()
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 2)
+    val composeRule = createEmptyComposeRule(effectContext = dispatcherRule.dispatcher)
 
     @Inject
     lateinit var db: SousDatabase
@@ -107,7 +115,18 @@ class SetupNavigationTest {
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
 
-    private fun setupCompleted() = runBlocking { settings.settings.first().setupCompleted }
+    /**
+     * Runs [block] on the test clock (where the app's database and settings run) and returns its
+     * result. The Compose rule drives the clock while it waits, so the main thread never blocks.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> onClock(block: suspend CoroutineScope.() -> T): T {
+        val result = CoroutineScope(dispatcherRule.dispatcher).async(block = block)
+        composeRule.waitUntil(timeoutMillis = 5_000) { result.isCompleted }
+        return result.getCompleted()
+    }
+
+    private fun setupCompleted() = onClock { settings.settings.first().setupCompleted }
 
     /** Whether something in the app handles Back; if not, Back leaves the app. */
     private fun backIsHandled(): Boolean {
@@ -119,7 +138,7 @@ class SetupNavigationTest {
     private fun pressBack() = scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
     /** A seeded catalog with two starter staples (salt, white rice) and one other ingredient. */
-    private fun seedCatalog(): Long = runBlocking {
+    private fun seedCatalog(): Long = onClock {
         val pantry = db.categoryDao().insertAll(listOf(category("Pantry"))).single()
         db.ingredientDao().insert(ingredient(pantry, name = "Salt", seedKey = "salt"))
         db.ingredientDao().insert(ingredient(pantry, name = "White rice", seedKey = "white-rice"))
@@ -157,17 +176,22 @@ class SetupNavigationTest {
         }
     }
 
-    private fun digestStore() = runBlocking { digestState.state.first() }
+    private fun digestStore() = onClock { digestState.state.first() }
 
     /**
-     * Waits for the prompt to be saved as answered. DataStore runs the edit on its caller's context,
-     * the view model's main thread, so this runs the main looper while it waits: blocking it
-     * (runBlocking) would stop the write from ever finishing, and the compose rule's waits don't
-     * run tasks posted to it.
+     * Waits for the prompt to be saved as answered. The digest's own store isn't on the test clock,
+     * so this also runs the main looper while it waits.
      */
-    private fun awaitPromptAnswered() = composeRule.waitUntil(timeoutMillis = 5_000) {
-        shadowOf(Looper.getMainLooper()).idle()
-        digestStore().promptAnswered
+    private fun awaitPromptAnswered() {
+        val answered = CoroutineScope(dispatcherRule.dispatcher).async { digestState.state.first { it.promptAnswered } }
+        try {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                answered.isCompleted
+            }
+        } finally {
+            answered.cancel()
+        }
     }
 
     /** From the welcome, through portions and the digest (notifications already allowed) to the kitchen step. */
@@ -289,7 +313,7 @@ class SetupNavigationTest {
         clickText(R.string.setup_action_next)
         assertOnStep(R.string.setup_digest_title)
         composeRule.onNodeWithText(string(R.string.setup_step, 2, 3)).assertIsDisplayed()
-        assertEquals(3, runBlocking { settings.settings.first().dinnerPortions })
+        assertEquals(3, onClock { settings.settings.first().dinnerPortions })
 
         assertEquals(true, backIsHandled())
         pressBack()
@@ -316,7 +340,7 @@ class SetupNavigationTest {
         clickText(R.string.setup_action_skip)
 
         assertOnToday()
-        assertEquals(true, runBlocking { settings.settings.first().digestEnabled })
+        assertEquals(true, onClock { settings.settings.first().digestEnabled })
         composeRule.onNodeWithText(string(R.string.digest_prompt_allow)).assertDoesNotExist()
     }
 
@@ -355,7 +379,7 @@ class SetupNavigationTest {
     @Test
     fun `an install with kitchen items opens on Today`() {
         val garlic = seedCatalog()
-        runBlocking { inventory.addItem(InventoryAdd(garlic, Location.PANTRY, AddQuantity.Exact(1.0, null))) }
+        onClock { inventory.addItem(InventoryAdd(garlic, Location.PANTRY, AddQuantity.Exact(1.0, null))) }
 
         launch()
 
@@ -366,7 +390,7 @@ class SetupNavigationTest {
     @Test
     fun `an install with recipes opens on Today`() {
         seedCatalog()
-        runBlocking { db.insertRecipe("Dal") }
+        onClock { db.insertRecipe("Dal") }
 
         launch()
 
@@ -377,7 +401,7 @@ class SetupNavigationTest {
     @Test
     fun `once set up, the app opens on Today`() {
         seedCatalog()
-        runBlocking { settings.setSetupCompleted(true) }
+        onClock { settings.setSetupCompleted(true) }
 
         launch()
 
