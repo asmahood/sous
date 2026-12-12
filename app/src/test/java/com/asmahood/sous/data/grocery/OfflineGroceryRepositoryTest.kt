@@ -10,18 +10,13 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.testing.SousTestRunner
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -33,17 +28,17 @@ import org.junit.runner.RunWith
 
 /**
  * The grocery list over a real database and kitchen state: overlay writes,
- * live updates and stale cleanup. Runs on real dispatchers, so waits are
- * wall-clock with timeouts.
+ * live updates and stale cleanup. Runs on the test dispatcher, so waits
+ * are virtual time.
  */
 @RunWith(SousTestRunner::class)
 class OfflineGroceryRepositoryTest {
 
-    private val f = KitchenFixture()
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(testDispatcher = dispatcher)
     private val db = f.db
     private val dao = db.groceryDao()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val repository = OfflineGroceryRepository(db, f.clock, f.repository, f.settings, scope, Dispatchers.Default)
+    private val repository = OfflineGroceryRepository(db, f.clock, f.repository, f.settings, f.scope, f.dispatcher)
     private val i get() = f.inventory
     private val tomorrow get() = f.today.plusDays(1)
 
@@ -51,7 +46,7 @@ class OfflineGroceryRepositoryTest {
     private var produce = 0L
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         // The shared fixture keeps 1 of every exact ingredient stocked; here only planned meals count.
         db.runInTransaction { db.openHelper.writableDatabase.execSQL("UPDATE ingredient SET keep_stocked_min = NULL") }
@@ -59,13 +54,10 @@ class OfflineGroceryRepositoryTest {
     }
 
     @After
-    fun tearDown() {
-        scope.cancel()
-        f.close()
-    }
+    fun tearDown() = f.close()
 
-    private suspend fun awaitList(timeout: Duration = 5.seconds, predicate: (GroceryList) -> Boolean = { true }): GroceryList =
-        withTimeout(timeout) { repository.list.filterNotNull().first(predicate) }
+    private suspend fun awaitList(predicate: (GroceryList) -> Boolean = { true }): GroceryList =
+        repository.list.filterNotNull().first(predicate)
 
     private fun GroceryList.toBuy(): List<GroceryListItem> = groups.flatMap { it.items }
 
@@ -89,7 +81,7 @@ class OfflineGroceryRepositoryTest {
     // ---- Live list ----
 
     @Test
-    fun `planning a meal and adding stock update the list without a refresh`() = runBlocking {
+    fun `planning a meal and adding stock update the list without a refresh`() = runTest(dispatcher) {
         assertTrue(awaitList().toBuy().isEmpty())
 
         planStew()
@@ -99,13 +91,12 @@ class OfflineGroceryRepositoryTest {
 
         f.batch(i.salsa, 500.0, useBy = f.today.plusDays(30))
         awaitList { it.toBuyIds() == setOf(i.cannedTomatoes) }
-        Unit
     }
 
     // ---- Manual items ----
 
     @Test
-    fun `manual items are added, edited and removed`() = runBlocking {
+    fun `manual items are added, edited and removed`() = runTest(dispatcher) {
         val towels = repository.addTextItem("  Paper towels ", amount = 2.0, unit = "roll", note = "  ")
         val oil = repository.addIngredientItem(i.oil, note = " extra virgin ")
 
@@ -127,11 +118,10 @@ class OfflineGroceryRepositoryTest {
         repository.removeManualItem(towels)
         repository.removeManualItem(oil)
         awaitList { it.texts().isEmpty() && it.row(i.oil) == null }
-        Unit
     }
 
     @Test
-    fun `invalid manual items are rejected`() = runBlocking {
+    fun `invalid manual items are rejected`() = runTest(dispatcher) {
         val oil = repository.addIngredientItem(i.oil)
         val rejected: List<suspend () -> Unit> = listOf(
             { repository.addTextItem("   ") },
@@ -142,7 +132,7 @@ class OfflineGroceryRepositoryTest {
             { repository.tickIngredient(i.oil, amountBought = Double.POSITIVE_INFINITY) },
         )
         for (call in rejected) {
-            assertThrows(IllegalArgumentException::class.java) { runBlocking { call() } }
+            assertThrows(IllegalArgumentException::class.java) { runTest(dispatcher) { call() } }
         }
         // Updating an item that's gone does nothing.
         repository.updateManualItem(9_999, amount = 1.0, unit = null, note = null)
@@ -152,7 +142,7 @@ class OfflineGroceryRepositoryTest {
     // ---- Cart ----
 
     @Test
-    fun `ticking moves a row to the cart, ticking again updates the amount, unticking brings it back`() = runBlocking {
+    fun `ticking moves a row to the cart, ticking again updates the amount, unticking brings it back`() = runTest(dispatcher) {
         planStew()
         awaitList { i.cannedTomatoes in it.toBuyIds() }
 
@@ -169,11 +159,10 @@ class OfflineGroceryRepositoryTest {
 
         repository.untickIngredient(i.cannedTomatoes)
         awaitList { it.inCart.isEmpty() && i.cannedTomatoes in it.toBuyIds() }
-        Unit
     }
 
     @Test
-    fun `an ingredient's row ticked through its manual item is unticked as a whole`() = runBlocking {
+    fun `an ingredient's row ticked through its manual item is unticked as a whole`() = runTest(dispatcher) {
         val oil = repository.addIngredientItem(i.oil, amount = 1.0, unit = "bottle")
         repository.tickManualItem(oil)
         repository.tickIngredient(i.oil)
@@ -185,7 +174,7 @@ class OfflineGroceryRepositoryTest {
     }
 
     @Test
-    fun `a text item is ticked and unticked, and removing it removes its tick`() = runBlocking {
+    fun `a text item is ticked and unticked, and removing it removes its tick`() = runTest(dispatcher) {
         val towels = repository.addTextItem("Paper towels")
         repository.tickManualItem(towels, amountBought = 4.0)
         val ticked = awaitList { it.inCart.isNotEmpty() }
@@ -204,7 +193,7 @@ class OfflineGroceryRepositoryTest {
     // ---- Dismissals ----
 
     @Test
-    fun `a dismissed item stays hidden while its need shrinks and returns, cleared, when it grows`() = runBlocking {
+    fun `a dismissed item stays hidden while its need shrinks and returns, cleared, when it grows`() = runTest(dispatcher) {
         planStew()
         val salsa = awaitList { i.salsa in it.toBuyIds() }.row(i.salsa)!!.auto!!
 
@@ -223,14 +212,15 @@ class OfflineGroceryRepositoryTest {
         f.meal(f.bigFeast, MealStatus.PLANNED, tomorrow.plusDays(1))
         val back = awaitList { i.salsa in it.toBuyIds() }
         assertEquals(260.0, back.row(i.salsa)!!.auto!!.amount!!, 1e-9)
-        withTimeout(5.seconds) { while (dao.loadOverlays().dismissals.isNotEmpty()) delay(20) }
+        advanceUntilIdle()
+        assertTrue(dao.loadOverlays().dismissals.isEmpty())
         delay(500)
         assertTrue(dao.loadOverlays().dismissals.isEmpty())
         assertTrue(i.salsa in repository.list.value!!.toBuyIds())
     }
 
     @Test
-    fun `undo shows a dismissed item again`() = runBlocking {
+    fun `undo shows a dismissed item again`() = runTest(dispatcher) {
         planStew()
         val tomatoes = awaitList { i.cannedTomatoes in it.toBuyIds() }.row(i.cannedTomatoes)!!.auto!!
 
@@ -238,11 +228,10 @@ class OfflineGroceryRepositoryTest {
         awaitList { i.cannedTomatoes !in it.toBuyIds() }
         repository.undoDismiss(i.cannedTomatoes)
         awaitList { i.cannedTomatoes in it.toBuyIds() }
-        Unit
     }
 
     @Test
-    fun `a staple dismissed at Low comes back when it runs Out`() = runBlocking {
+    fun `a staple dismissed at Low comes back when it runs Out`() = runTest(dispatcher) {
         val oilItem = f.level(i.oil, Level.LOW)
         val oil = awaitList { i.oil in it.toBuyIds() }.row(i.oil)!!.auto!!
         assertEquals(Level.LOW, oil.stapleLevel)
@@ -256,22 +245,24 @@ class OfflineGroceryRepositoryTest {
         val item = db.inventoryItemDao().getById(oilItem)!!
         db.inventoryItemDao().update(item.copy(level = Level.OUT))
         awaitList { i.oil in it.toBuyIds() }
-        withTimeout(5.seconds) { while (dao.loadOverlays().dismissals.isNotEmpty()) delay(20) }
+        advanceUntilIdle()
+        assertTrue(dao.loadOverlays().dismissals.isEmpty())
     }
 
     @Test
-    fun `a dismissal whose item is gone is cleared`() = runBlocking {
+    fun `a dismissal whose item is gone is cleared`() = runTest(dispatcher) {
         planStew()
         val tomatoes = awaitList { i.cannedTomatoes in it.toBuyIds() }.row(i.cannedTomatoes)!!.auto!!
         repository.dismiss(tomatoes)
         awaitList { i.cannedTomatoes !in it.toBuyIds() }
 
         f.batch(i.cannedTomatoes, 5.0, useBy = f.today.plusDays(300), location = Location.PANTRY)
-        withTimeout(5.seconds) { while (dao.loadOverlays().dismissals.isNotEmpty()) delay(20) }
+        advanceUntilIdle()
+        assertTrue(dao.loadOverlays().dismissals.isEmpty())
     }
 
     @Test
-    fun `a stale check never removes a newer dismissal`() = runBlocking {
+    fun `a stale check never removes a newer dismissal`() = runTest(dispatcher) {
         val first = f.clock.now
         dao.upsertDismissal(GroceryDismissalEntity(i.salsa, dismissedShortfall = 10.0, dismissedLevel = null, dismissedAt = first))
         dao.upsertDismissal(
@@ -286,7 +277,7 @@ class OfflineGroceryRepositoryTest {
     // ---- Stale cart entries ----
 
     @Test
-    fun `a cart entry for an ingredient that no longer exists is cleared, and the list settles`() = runBlocking {
+    fun `a cart entry for an ingredient that no longer exists is cleared, and the list settles`() = runTest(dispatcher) {
         val sql = db.openHelper.writableDatabase
         sql.execSQL("PRAGMA foreign_keys = OFF")
         db.runInTransaction {
@@ -296,19 +287,21 @@ class OfflineGroceryRepositoryTest {
         val valid = repository.tickIngredient(i.oil)
 
         val seen = mutableListOf<GroceryList>()
-        val collector = launch(Dispatchers.Default) { repository.list.filterNotNull().collect { synchronized(seen) { seen += it } } }
-        withTimeout(5.seconds) { while (dao.loadOverlays().cartEntries.size != 1) delay(20) }
+        // Launched in the test, not backgroundScope, so advanceUntilIdle() drives it (TESTING.md rule 5).
+        val collector = launch { repository.list.filterNotNull().collect { seen += it } }
+        advanceUntilIdle()
+        assertEquals(1, dao.loadOverlays().cartEntries.size)
         assertEquals(valid, dao.loadOverlays().cartEntries.single().id)
         awaitList { it.staleCartEntryIds.isEmpty() }
         delay(500)
-        val settled = synchronized(seen) { seen.size }
+        val settled = seen.size
         delay(500)
-        assertEquals(settled, synchronized(seen) { seen.size })
+        assertEquals(settled, seen.size)
         collector.cancel()
     }
 
     @Test
-    fun `orphan cleanup keeps entries whose ingredient or text item exists`() = runBlocking {
+    fun `orphan cleanup keeps entries whose ingredient or text item exists`() = runTest(dispatcher) {
         val towels = repository.addTextItem("Paper towels")
         val oil = repository.addIngredientItem(i.oil)
         val ids = listOf(
@@ -325,7 +318,7 @@ class OfflineGroceryRepositoryTest {
     // ---- Category order ----
 
     @Test
-    fun `groups follow the saved category order, new categories go last, and reset restores the catalog order`() = runBlocking {
+    fun `groups follow the saved category order, new categories go last, and reset restores the catalog order`() = runTest(dispatcher) {
         val pantry = db.categoryDao().insertAll(listOf(category("Pantry", sortOrder = 2))).single()
         db.openHelper.writableDatabase.let { sql ->
             db.runInTransaction { sql.execSQL("UPDATE ingredient SET category_id = $pantry WHERE id = ${i.cannedTomatoes}") }
@@ -338,22 +331,17 @@ class OfflineGroceryRepositoryTest {
         assertEquals(listOf(pantry, produce), repository.observeCategoryOrder().first().map { it.id })
 
         val frozen = db.categoryDao().insertAll(listOf(category("Frozen", sortOrder = 0))).single()
-        withTimeout(5.seconds) {
-            repository.observeCategoryOrder().first { order -> order.map { it.id } == listOf(pantry, produce, frozen) }
-        }
+        repository.observeCategoryOrder().first { order -> order.map { it.id } == listOf(pantry, produce, frozen) }
 
         repository.resetCategoryOrder()
-        withTimeout(5.seconds) {
-            repository.observeCategoryOrder().first { order -> order.map { it.id } == listOf(frozen, produce, pantry) }
-        }
+        repository.observeCategoryOrder().first { order -> order.map { it.id } == listOf(frozen, produce, pantry) }
         awaitList { list -> list.groups.map { it.category?.id } == listOf(produce, pantry) }
-        Unit
     }
 
     // ---- Buy the original instead ----
 
     @Test
-    fun `buy-original choices are stored, removed, and go with their meal`() = runBlocking {
+    fun `buy-original choices are stored, removed, and go with their meal`() = runTest(dispatcher) {
         val meal = planStew()
 
         repository.setBuyOriginal(meal, i.salsa, buyOriginal = true)
@@ -379,7 +367,7 @@ class OfflineGroceryRepositoryTest {
     }
 
     @Test
-    fun `adding a substitute in stock drops the covered need off the list without a refresh`() = runBlocking {
+    fun `adding a substitute in stock drops the covered need off the list without a refresh`() = runTest(dispatcher) {
         f.level(i.soySauce, Level.FULL)
         val meal = planStew()
         awaitList { it.toBuyIds() == setOf(i.cannedTomatoes, i.salsa) }
@@ -393,7 +381,7 @@ class OfflineGroceryRepositoryTest {
     }
 
     @Test
-    fun `a hidden substitution covers nothing`() = runBlocking {
+    fun `a hidden substitution covers nothing`() = runTest(dispatcher) {
         stockSoySauceForSalsa(hidden = true)
         planStew()
 
@@ -403,7 +391,7 @@ class OfflineGroceryRepositoryTest {
     }
 
     @Test
-    fun `buying the original puts a covered need back on the list, and undoing it covers it again`() = runBlocking {
+    fun `buying the original puts a covered need back on the list, and undoing it covers it again`() = runTest(dispatcher) {
         stockSoySauceForSalsa()
         val meal = planStew()
         awaitList { it.toBuyIds() == setOf(i.cannedTomatoes) }
@@ -414,6 +402,5 @@ class OfflineGroceryRepositoryTest {
 
         repository.setBuyOriginal(meal, i.salsa, buyOriginal = false)
         awaitList { it.toBuyIds() == setOf(i.cannedTomatoes) }
-        Unit
     }
 }
