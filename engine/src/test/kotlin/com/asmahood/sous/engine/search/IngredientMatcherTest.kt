@@ -17,6 +17,8 @@ class IngredientMatcherTest {
 
     private fun best(text: String): String? = IngredientMatcher.match(text, catalog).bestId?.let(names::getValue)
 
+    private fun confident(text: String): Boolean = IngredientMatcher.match(text, catalog).confident
+
     private fun ranked(text: String, limit: Int = IngredientMatcher.DEFAULT_LIMIT): List<String> =
         IngredientMatcher.match(text, catalog, limit).rankedIds.map(names::getValue)
 
@@ -136,5 +138,31 @@ class IngredientMatcherTest {
         IngredientMatcher.match(" , ", catalog) shouldBe IngredientMatch(null, emptyList())
         IngredientMatcher.match("dragonfruit", catalog) shouldBe IngredientMatch(null, emptyList())
         IngredientMatcher.match("large", catalog) shouldBe IngredientMatch(null, emptyList())
+    }
+
+    @Test
+    fun `only whole-text and descriptor-free matches are confident`() {
+        standardCatalog()
+        // tier 0: the whole text is a name or an alias
+        confident("scallions") shouldBe true
+        confident("Garlic") shouldBe true
+        confident("fresh basil") shouldBe true
+        // tier 1: the text without descriptors
+        confident("large eggs") shouldBe true
+        confident("fresh chopped spinach") shouldBe true
+        // tier 2: pre-selected by the head noun, but not confident
+        best("extra virgin olive oil") shouldBe "Olive oil"
+        confident("extra virgin olive oil") shouldBe false
+        best("baby spinach") shouldBe "Spinach"
+        confident("baby spinach") shouldBe false
+        // tier 3: a run earlier in the text
+        best("garlic paste") shouldBe null
+        confident("garlic paste") shouldBe false
+        // tier 4: a name holding every typed word
+        ranked("cheddar") shouldBe listOf("Cheddar cheese")
+        confident("cheddar") shouldBe false
+        // nothing matches
+        confident("dragonfruit") shouldBe false
+        confident("") shouldBe false
     }
 }

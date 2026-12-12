@@ -97,7 +97,8 @@ class FakeCatalogRepository : CatalogRepository {
             aliases.value.flatMap { (id, list) -> list.map { CatalogEntry(id, it, isAlias = true) } }
         val match = IngredientMatcher.match(ingredientText, entries)
         val candidates = match.rankedIds.map { id -> all.first { it.id == id } }
-        return MatchSuggestion(candidates.firstOrNull { it.id == match.bestId }, candidates)
+        val best = candidates.firstOrNull { it.id == match.bestId }
+        return MatchSuggestion(best, candidates, confident = best != null && match.confident)
     }
 
     /** Names passed to [findDuplicate], in order. */

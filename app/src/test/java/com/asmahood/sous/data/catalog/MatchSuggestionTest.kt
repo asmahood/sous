@@ -15,6 +15,7 @@ import java.time.Clock
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -101,5 +102,24 @@ class MatchSuggestionTest {
         catalog.addAlias(garlicId, "Spring garlic shoots")
 
         assertEquals("Garlic", catalog.best("spring garlic shoots"))
+    }
+
+    @Test
+    fun `exact names and aliases are confident, partial matches are not`() = withSeededCatalog { catalog, db ->
+        assertTrue(catalog.suggestMatch("scallions").confident)
+        assertTrue(catalog.suggestMatch(IngredientLineParser.parse("3 medium eggs").ingredient).confident)
+
+        val olive = catalog.suggestMatch("cold-pressed olive oil")
+        assertEquals("Olive oil", olive.best?.name)
+        assertFalse(olive.confident)
+
+        assertFalse(catalog.suggestMatch("garlic salt").confident)
+        assertFalse(catalog.suggestMatch("dragonfruit").confident)
+        assertFalse(catalog.suggestMatch("   ").confident)
+
+        assertFalse(catalog.suggestMatch("spring garlic shoots").confident)
+        val garlicId = db.ingredientDao().getAll().single { it.name == "Garlic" }.id
+        catalog.addAlias(garlicId, "Spring garlic shoots")
+        assertTrue(catalog.suggestMatch("spring garlic shoots").confident)
     }
 }
