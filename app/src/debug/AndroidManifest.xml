@@ -17,6 +17,7 @@
                 <data android:host="settings" />
                 <data android:host="recipes-using" />
                 <data android:host="mark-cooked" />
+                <data android:host="cook" />
                 <data android:host="recipe" />
                 <data android:host="digest" />
             </intent-filter>
