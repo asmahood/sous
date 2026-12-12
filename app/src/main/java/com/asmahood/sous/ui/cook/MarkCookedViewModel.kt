@@ -98,7 +98,8 @@ private data class Transient(
  * in stock or back to the original (#30 AC3), and a line on the original by choice can switch to a
  * substitute in stock. The review starts with the meal's saved choices, or for a recipe off the plan
  * those made on its recipe view ([MarkCookedRoute.substitutes]). A recipe off the plan is cooked with
- * the rub or marinade chosen on its view ([MarkCookedRoute.seasoningId]), when it still is one. A stale plan is planned again from the current kitchen for the
+ * the rub or marinade chosen on its view ([MarkCookedRoute.seasoningId]), when it still is one, and
+ * with any sides it was cooked with ([MarkCookedRoute.sideRecipeIds]). A stale plan is planned again from the current kitchen for the
  * user to check; a taken slot offers the other meal type.
  *
  * An optional note for next time (#45 AC1, AC2) is saved once the cook is, to the recipe cooked
@@ -377,16 +378,23 @@ class MarkCookedViewModel @Inject constructor(
             )
         }
         val recipe = route.recipeId?.let { snapshot.recipe(it) } ?: return null
+        // Sides are mains or sides only: a gone one, or a rub or marinade given as one, is dropped.
+        val sides = route.sideRecipeIds.distinct()
+            .filter { it != recipe.id }
+            .mapNotNull { snapshot.recipe(it) }
+            .filter { it.type in MEAL_TYPES }
+        val meal = listOf(recipe) + sides
         val seasoning = route.seasoningId
             ?.let { snapshot.recipe(it) }
-            ?.takeIf { it.id != recipe.id && it.type in SEASONING_TYPES && recipe.type in MEAL_TYPES }
+            ?.takeIf { it.id != recipe.id && it.type in SEASONING_TYPES && meal.any { dish -> dish.type in MEAL_TYPES } }
+        val dishes = meal + listOfNotNull(seasoning)
         return CookTarget(
-            title = listOfNotNull(recipe, seasoning).joinToString(" & ") { it.name },
-            recipeIds = listOfNotNull(recipe.id, seasoning?.id),
+            title = dishes.joinToString(" & ") { it.name },
+            recipeIds = dishes.map { it.id },
             mealId = null,
             portions = recipe.servings,
             mealType = null,
-            leftoversAllowed = recipe.type in MEAL_TYPES,
+            leftoversAllowed = meal.any { it.type in MEAL_TYPES },
             noteRecipeId = recipe.id,
             noteRecipeName = recipe.name,
         )

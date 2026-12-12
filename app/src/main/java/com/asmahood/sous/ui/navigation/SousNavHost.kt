@@ -629,17 +629,26 @@ internal fun NavHostController.openRecipe(recipeId: Long, slot: SlotRef? = null)
 /**
  * Opens the Mark as cooked review of recipe [recipeId] at [portions] over the current screen
  * (recipe detail, Today), starting with the [substitutes] chosen on the recipe view and cooking
- * the rub or marinade [seasoningId] chosen there with it. Confirming or closing it returns there;
- * the shell offers the undo.
+ * the rub or marinade [seasoningId] chosen there and the [sides] with it. Confirming or closing it
+ * returns there; the shell offers the undo.
  */
 internal fun NavHostController.openMarkCooked(
     recipeId: Long,
     portions: Int,
     substitutes: Map<Long, Long?> = emptyMap(),
     seasoningId: Long? = null,
+    sides: List<Long> = emptyList(),
 ) {
     val encoded = substitutes.takeIf { it.isNotEmpty() }?.let { RecipeDetailViewModel.encodeChosen(it) }
-    navigate(MarkCooked(recipeId = recipeId, portions = portions, substitutes = encoded, seasoningId = seasoningId))
+    navigate(
+        MarkCooked(
+            recipeId = recipeId,
+            portions = portions,
+            substitutes = encoded,
+            seasoningId = seasoningId,
+            sideRecipeIds = sides,
+        ),
+    )
 }
 
 /**

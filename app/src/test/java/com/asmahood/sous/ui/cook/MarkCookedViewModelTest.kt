@@ -12,6 +12,9 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.RecipeSource
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.engine.model.MealSubstitution
@@ -56,6 +59,7 @@ class MarkCookedViewModelTest {
 
     private companion object {
         const val JAR = 400L
+        const val RICE = 5L
     }
 
     @get:Rule
@@ -92,6 +96,7 @@ class MarkCookedViewModelTest {
                     route.mealId?.let { "mealId" to it },
                     route.substitutes?.let { "substitutes" to it },
                     route.seasoningId?.let { "seasoningId" to it },
+                    route.sideRecipeIds.takeIf { it.isNotEmpty() }?.let { "sideRecipeIds" to it.toLongArray() },
                 ).toMap() + saved,
             ),
             kitchen,
@@ -299,6 +304,70 @@ class MarkCookedViewModelTest {
     fun `a seasoning that isn't a rub or marinade, or is gone, is left out`() = runTest(mainDispatcherRule.dispatcher) {
         assertEquals("Stew", viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = SOUP)).loaded.title)
         assertEquals("Stew", viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = 999L)).loaded.title)
+    }
+
+    // ---- Sides off the plan (#298) ----
+
+    /** The fixture recipes plus [RICE], a side with no lines. */
+    private fun withRice(): KitchenState = CookFixtures.state(
+        recipes = listOf(
+            recipe(STEW, "Stew", RecipeType.MAIN, 2),
+            recipe(RUB, "Cajun rub", RecipeType.SPICE_RUB, 1),
+            recipe(SOUP, "Soup", RecipeType.MAIN, 2),
+            recipe(RICE, "Rice", RecipeType.SIDE, 2),
+        ),
+    )
+
+    private fun recipe(id: Long, name: String, type: RecipeType, servings: Int) = Recipe(
+        id = id,
+        name = name,
+        type = type,
+        servings = servings,
+        source = RecipeSource.MANUAL,
+        createdAt = CookFixtures.EVENING,
+        updatedAt = CookFixtures.EVENING,
+    )
+
+    @Test
+    fun `an off-plan cook with sides and a rub cooks them all at the review's portions`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = RUB, sideRecipeIds = listOf(RICE, SOUP))
+        val viewModel = viewModel(route = route, state = withRice())
+        assertEquals("Stew & Rice & Soup & Cajun rub", viewModel.loaded.title)
+        assertFalse(viewModel.loaded.planned)
+        assertTrue(viewModel.loaded.portions.showLeftovers)
+
+        viewModel.onConfirm()
+        val request = cooks.requests.single()
+        assertEquals(listOf(CookDish(STEW, 4), CookDish(RICE, 4), CookDish(SOUP, 4), CookDish(RUB, 4)), request.plan.dishes)
+        assertNull(request.plan.mealId)
+        assertEquals(MealType.DINNER, request.mealType)
+    }
+
+    @Test
+    fun `a deleted side is dropped, and the main or a repeat isn't cooked twice`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = MarkCooked(recipeId = STEW, portions = 4, sideRecipeIds = listOf(RICE, 999L, STEW, RICE))
+        val viewModel = viewModel(route = route, state = withRice())
+        assertEquals("Stew & Rice", viewModel.loaded.title)
+        viewModel.onConfirm()
+        assertEquals(listOf(CookDish(STEW, 4), CookDish(RICE, 4)), cooks.requests.single().plan.dishes)
+    }
+
+    @Test
+    fun `a seasoning given as a side is ignored`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = MarkCooked(recipeId = STEW, portions = 4, sideRecipeIds = listOf(RUB)), state = withRice())
+        assertEquals("Stew", viewModel.loaded.title)
+        viewModel.onConfirm()
+        assertEquals(listOf(CookDish(STEW, 4)), cooks.requests.single().plan.dishes)
+    }
+
+    @Test
+    fun `the note for next time of a cook with sides goes to the main`() = runTest(mainDispatcherRule.dispatcher) {
+        cooks.results += CookFixtures.cooked(mealId = 61)
+        val viewModel = viewModel(route = MarkCooked(recipeId = STEW, portions = 4, sideRecipeIds = listOf(RICE)), state = withRice())
+        assertEquals("Stew", viewModel.loaded.noteRecipe)
+        viewModel.onNoteChange("More rice")
+        viewModel.onConfirm()
+        assertEquals(listOf(FakeCookNoteRepository.Added(STEW, "More rice", 61)), notes.added)
     }
 
     // ---- Made-ahead batch (#257) ----
