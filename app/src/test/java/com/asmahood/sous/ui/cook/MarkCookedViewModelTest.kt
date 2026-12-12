@@ -37,10 +37,8 @@ import com.asmahood.sous.ui.cook.CookFixtures.TOMATO_LINE
 import com.asmahood.sous.ui.navigation.MarkCooked
 import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import com.asmahood.sous.data.note.FakeCookNoteRepository
 import com.asmahood.sous.engine.model.DishRole
@@ -53,7 +51,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(SousTestRunner::class)
 class MarkCookedViewModelTest {
 
@@ -62,13 +59,24 @@ class MarkCookedViewModelTest {
     }
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val kitchen = FakeKitchenStateRepository()
-    private val cooks = FakeCookRepository()
-    private val store = CookUndoStore()
-    private val notes = FakeCookNoteRepository()
-    private val events = mutableListOf<MarkCookedEvent>()
+    private val fakeCooks = FakeCookRepository()
+    private val undoStore = CookUndoStore()
+    private val fakeNotes = FakeCookNoteRepository()
+    private val received = mutableListOf<MarkCookedEvent>()
+
+    /** The fakes, once the work queued so far has run: what they recorded after the last call. */
+    private val cooks get() = settle().let { fakeCooks }
+    private val store get() = settle().let { undoStore }
+    private val notes get() = settle().let { fakeNotes }
+
+    /** The events so far, once the work queued so far has run. */
+    private val events get() = settle().let { received }
+
+    /** Runs the ViewModel work queued so far: a recompute, an edit or a save. */
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private fun TestScope.viewModel(
         route: MarkCooked = MarkCooked(recipeId = STEW, portions = 4),
@@ -87,18 +95,20 @@ class MarkCookedViewModelTest {
                 ).toMap() + saved,
             ),
             kitchen,
-            cooks,
-            store,
+            fakeCooks,
+            undoStore,
             mainDispatcherRule.dispatcher,
-            notes,
+            fakeNotes,
         )
         backgroundScope.launch { viewModel.uiState.collect {} }
-        backgroundScope.launch { viewModel.events.collect { events += it } }
+        backgroundScope.launch { viewModel.events.collect { received += it } }
+        testScheduler.runCurrent()
         return viewModel
     }
 
+    /** The loaded state, once the work queued so far has run. */
     private val MarkCookedViewModel.loaded: MarkCookedUiState.Loaded
-        get() = uiState.value as MarkCookedUiState.Loaded
+        get() = settle().let { uiState.value as MarkCookedUiState.Loaded }
 
     private fun MarkCookedUiState.Loaded.line(id: Long) = lines.single { it.lineId == id }
 
@@ -474,6 +484,7 @@ class MarkCookedViewModelTest {
         cooks.results += MarkCookedResult.SlotTaken(TODAY, MealType.LUNCH, SlotKind.LEFTOVERS, mealId = 8)
         val viewModel = viewModel()
         viewModel.onConfirm()
+        settle()
         viewModel.onUseOtherSlot()
         assertEquals(CookDialog.NoFreeSlot, viewModel.loaded.dialog)
         viewModel.onDismissDialog()
@@ -612,7 +623,9 @@ class MarkCookedViewModelTest {
         val viewModel = viewModel()
         val before = viewModel.loaded
         viewModel.onConfirm()
+        settle()
         kitchen.state.value = CookFixtures.state(recipes = emptyList())
+        settle()
         assertEquals(before.lines, (viewModel.uiState.value as MarkCookedUiState.Loaded).lines)
     }
 

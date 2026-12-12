@@ -5,9 +5,7 @@ import com.asmahood.sous.data.cook.PendingCookUndo
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousJUnitRunner
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -17,11 +15,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class CookUndoViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val store = CookUndoStore()
     private val cooks = FakeCookRepository()
@@ -35,6 +32,7 @@ class CookUndoViewModelTest {
 
         viewModel.onUndo("a")
         viewModel.onUndo("a")
+        testScheduler.runCurrent()
 
         assertEquals(listOf(cooked), cooks.undone)
         assertNull(viewModel.pending.value)
@@ -44,6 +42,7 @@ class CookUndoViewModelTest {
     fun `undo of a cook no longer pending does nothing`() = runTest(mainDispatcherRule.dispatcher) {
         store.offer(PendingCookUndo("Stew", CookFixtures.cooked("b")))
         viewModel.onUndo("a")
+        testScheduler.runCurrent()
         assertTrue(cooks.undone.isEmpty())
     }
 
@@ -54,9 +53,11 @@ class CookUndoViewModelTest {
         cooks.undoResult = UndoResult.Superseded
         store.offer(PendingCookUndo("Stew", CookFixtures.cooked("a")))
         viewModel.onUndo("a")
+        testScheduler.runCurrent()
         cooks.undoResult = UndoResult.NotFound
         store.offer(PendingCookUndo("Stew", CookFixtures.cooked("b")))
         viewModel.onUndo("b")
+        testScheduler.runCurrent()
         assertEquals(listOf(CookUndoProblem.SUPERSEDED, CookUndoProblem.ALREADY_UNDONE), problems)
     }
 
