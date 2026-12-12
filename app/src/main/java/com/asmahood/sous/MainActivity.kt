@@ -15,6 +15,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.notifications.digest.opensDigest
 import com.asmahood.sous.notifications.nudge.opensPlanWeek
+import com.asmahood.sous.notifications.timer.CookTimerTarget
+import com.asmahood.sous.notifications.timer.cookModeTarget
 import com.asmahood.sous.ui.navigation.SousNavHost
 import com.asmahood.sous.ui.theme.SousTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -33,6 +35,9 @@ class MainActivity : ComponentActivity() {
     /** Like [openDigest], for a tap on the weekly nudge: Plan my week's setup opens (#53 AC2). */
     private var openPlanWeek by mutableStateOf(false)
 
+    /** Like [openDigest], for a tap on a cook timer's notification: its cook mode opens. */
+    private var openCookMode by mutableStateOf<CookTimerTarget?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -41,10 +46,11 @@ class MainActivity : ComponentActivity() {
         val tapped = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         if (tapped && intent.opensDigest()) openDigest = true
         if (tapped && intent.opensPlanWeek()) openPlanWeek = true
+        if (tapped) openCookMode = intent.cookModeTarget()
         holdSplashUntilFirstScreenIsReady(
             splash,
-            // A restored back stack, or the digest or Plan my week opening on top: Today may never show first.
-            waitForToday = savedInstanceState == null && !openDigest && !openPlanWeek,
+            // A restored back stack, or the digest, Plan my week or cook mode opening on top: Today may never show first.
+            waitForToday = savedInstanceState == null && !openDigest && !openPlanWeek && openCookMode == null,
         )
         setContent {
             val startDestination by startViewModel.startDestination.collectAsStateWithLifecycle()
@@ -56,6 +62,8 @@ class MainActivity : ComponentActivity() {
                         onDigestOpened = { openDigest = false },
                         openPlanWeek = openPlanWeek,
                         onPlanWeekOpened = { openPlanWeek = false },
+                        openCookMode = openCookMode,
+                        onCookModeOpened = { openCookMode = null },
                         onTodayReady = startViewModel::onTodayReady,
                     )
                 }
@@ -64,14 +72,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The digest or weekly nudge notification tapped while the app is open: the digest screen or
-     * Plan my week opens over the current one.
+     * The digest, weekly nudge or a cook timer's notification tapped while the app is open: the
+     * digest screen, Plan my week or the timer's cook mode opens over the current one.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.opensDigest()) openDigest = true
         if (intent.opensPlanWeek()) openPlanWeek = true
+        intent.cookModeTarget()?.let { openCookMode = it }
     }
 
     /**

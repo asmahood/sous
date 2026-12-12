@@ -17,8 +17,11 @@ import javax.inject.Singleton
  */
 interface CookTimerScheduler {
 
-    /** Starts a timer for [label] that ends [seconds] from now, with its alarm and running notification. */
-    suspend fun start(label: String, seconds: Long): CookTimer
+    /**
+     * Starts a timer for [label] that ends [seconds] from now, with its alarm and running notification;
+     * its notifications open [target]'s cook mode.
+     */
+    suspend fun start(label: String, seconds: Long, target: CookTimerTarget? = null): CookTimer
 
     /** Cancels the timer [id]: its running notification and alarm go at once, then it leaves the store. */
     suspend fun cancel(id: Int)
@@ -47,9 +50,9 @@ class AlarmCookTimerScheduler @Inject constructor(
 
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
 
-    override suspend fun start(label: String, seconds: Long): CookTimer {
+    override suspend fun start(label: String, seconds: Long, target: CookTimerTarget?): CookTimer {
         require(seconds > 0) { "A timer needs a positive duration, not $seconds s" }
-        val timer = store.add(label, seconds, clock.instant().plusSeconds(seconds))
+        val timer = store.add(label, seconds, clock.instant().plusSeconds(seconds), target)
         setAlarm(timer)
         notifications.showRunning(timer)
         return timer

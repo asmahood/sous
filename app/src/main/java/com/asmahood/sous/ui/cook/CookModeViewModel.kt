@@ -10,6 +10,8 @@ import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.cook.CookSessionDish
 import com.asmahood.sous.engine.cook.CookSessionPlanner
+import com.asmahood.sous.engine.cook.CookStep
+import com.asmahood.sous.engine.cook.StepDuration
 import com.asmahood.sous.engine.match.MadeAhead
 import com.asmahood.sous.engine.match.MatchedDish
 import com.asmahood.sous.engine.match.RecipeMatch
@@ -19,27 +21,38 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.notifications.timer.CookTimerScheduler
+import com.asmahood.sous.notifications.timer.CookTimerStore
 import com.asmahood.sous.ui.navigation.CookMode
 import com.asmahood.sous.ui.navigation.MarkCooked
+import com.asmahood.sous.ui.navigation.toTimerTarget
 import com.asmahood.sous.ui.recipes.DetailLine
 import com.asmahood.sous.ui.recipes.NoteView
 import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
 import com.asmahood.sous.ui.recipes.toView
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Clock
+import java.time.Duration
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * Cook mode (#47 AC2, AC5, AC6, AC7): what's being cooked, one tab per dish. Each tab has the
@@ -54,6 +67,9 @@ import kotlinx.coroutines.flow.stateIn
  *
  * Ticked lines, the tab in view and each tab's page are kept in the [SavedStateHandle].
  * [markCookedRoute] is where finishing goes.
+ *
+ * A duration in a step starts a timer (#47 AC4) through [CookTimerScheduler], carrying this cook
+ * mode's route so its notification opens it again. [timers] are the running ones, every cook's.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -61,6 +77,10 @@ class CookModeViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val kitchen: KitchenStateRepository,
     private val recipes: RecipeRepository,
+    private val timerScheduler: CookTimerScheduler,
+    private val timerStore: CookTimerStore,
+    /** The time the timers count down by; the screen's countdown reads it too. */
+    val clock: Clock,
     @DefaultDispatcher private val dispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -80,6 +100,70 @@ class CookModeViewModel @Inject constructor(
         .flatMapLatest { target -> if (target == null) flowOf(CookModeUiState.Gone) else loaded(target) }
         .flowOn(dispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), CookModeUiState.Loading)
+
+    /**
+     * The running timers, soonest to end first. One drops when its end passes on [clock], even
+     * before its alarm (which may be late) clears it from the store.
+     */
+    val timers: StateFlow<List<CookTimerView>> = timerStore.timers
+        .flatMapLatest { stored ->
+            flow {
+                var running = stored
+                while (true) {
+                    val now = clock.instant()
+                    running = running.filter { it.endsAt.isAfter(now) }
+                    emit(running.map { CookTimerView(it.id, it.label, it.endsAt) })
+                    val next = running.minOfOrNull { it.endsAt } ?: break
+                    delay(Duration.between(now, next).toMillis().coerceAtLeast(1))
+                }
+            }
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    private val _exactPrompt = MutableStateFlow(false)
+
+    /**
+     * True while "let timers go off on time" should show: a timer was started, exact alarms are
+     * off and the prompt was never answered.
+     */
+    val exactPrompt: StateFlow<Boolean> = _exactPrompt.asStateFlow()
+
+    /**
+     * Starts a timer for [duration] in step [step] (an index into its steps) of tab [tab], labelled
+     * "dish · the duration as written". Does nothing if the duration isn't that step's.
+     */
+    fun onStartTimer(tab: Int, step: Int, duration: StepDuration) {
+        val loaded = uiState.value as? CookModeUiState.Loaded ?: return
+        val cookTab = loaded.tabs.getOrNull(tab) ?: return
+        val text = cookTab.steps.getOrNull(step) as? CookStep.Text ?: return
+        if (duration !in text.durations || duration.seconds <= 0) return
+        val dish = cookTab.seasonings[text.recipeId]?.name?.takeIf { text.recipeId != cookTab.recipeId } ?: cookTab.name
+        val label = "$dish · ${text.text.substring(duration.range)}"
+        viewModelScope.launch {
+            timerScheduler.start(label, duration.seconds, route.toTimerTarget())
+            if (!timerScheduler.canScheduleExact() && !timerStore.exactPromptAnswered.first()) _exactPrompt.value = true
+        }
+    }
+
+    /** Cancels the running timer [id]. */
+    fun onCancelTimer(id: Int) {
+        viewModelScope.launch { timerScheduler.cancel(id) }
+    }
+
+    /**
+     * Notifications were just allowed: timers started before that get their countdown notification
+     * now (the scheduler sets every running timer again).
+     */
+    fun onNotificationsAllowed() {
+        viewModelScope.launch { timerScheduler.reschedule() }
+    }
+
+    /** The exact-alarm prompt was answered (Allow or Not now): it isn't asked again. */
+    fun onExactPromptAnswered() {
+        _exactPrompt.value = false
+        viewModelScope.launch { timerStore.setExactPromptAnswered() }
+    }
 
     /** Ticks line [lineId] off the checklist, or back on. */
     fun onTickedChange(lineId: Long, ticked: Boolean) {

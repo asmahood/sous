@@ -74,7 +74,7 @@ class SystemCookTimerNotifications @Inject constructor(
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-            .setContentIntent(openAppPendingIntent(context))
+            .setContentIntent(openTimerPendingIntent(context, timer))
             .addAction(0, context.getString(R.string.cook_timer_cancel), cancelPendingIntent(context, timer.id))
             .build()
         notify(timer.id, notification)
@@ -91,7 +91,7 @@ class SystemCookTimerNotifications @Inject constructor(
             .setShowWhen(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setContentIntent(openAppPendingIntent(context))
+            .setContentIntent(openTimerPendingIntent(context, timer))
             .setAutoCancel(true)
             .build()
         notify(timer.id, notification)
@@ -157,9 +157,24 @@ internal fun cancelPendingIntent(context: Context, id: Int): PendingIntent = Pen
 )
 
 /**
- * Brings the app forward as the launcher does, so it shows where it was (cook mode, if that's open).
- * A timer doesn't yet know its recipe or meal, so it can't open cook mode for it directly.
+ * What tapping [timer]'s notification opens: its cook mode ([ACTION_OPEN_COOK_MODE], which
+ * [MainActivity], on top, gets in onNewIntent), or, for a timer without a target, the app as the
+ * launcher brings it forward. The request code is the timer's id, so each keeps its own target.
  */
+internal fun openTimerPendingIntent(context: Context, timer: CookTimer): PendingIntent {
+    val target = timer.target ?: return openAppPendingIntent(context)
+    return PendingIntent.getActivity(
+        context,
+        timer.id,
+        Intent(context, MainActivity::class.java)
+            .setAction(ACTION_OPEN_COOK_MODE)
+            .putCookModeTarget(target)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+}
+
+/** Brings the app forward as the launcher does, so it shows where it was. */
 internal fun openAppPendingIntent(context: Context): PendingIntent = PendingIntent.getActivity(
     context,
     0,
@@ -169,3 +184,41 @@ internal fun openAppPendingIntent(context: Context): PendingIntent = PendingInte
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
 )
+
+/** The action of a timer notification's tap that opens its cook mode. */
+const val ACTION_OPEN_COOK_MODE = "com.asmahood.sous.action.OPEN_COOK_MODE"
+
+private const val EXTRA_RECIPE_ID = "cook_recipe_id"
+private const val EXTRA_MEAL_ID = "cook_meal_id"
+private const val EXTRA_PORTIONS = "cook_portions"
+private const val EXTRA_SUBSTITUTES = "cook_substitutes"
+private const val EXTRA_SEASONING_ID = "cook_seasoning_id"
+private const val EXTRA_SIDE_RECIPE_IDS = "cook_side_recipe_ids"
+
+internal fun Intent.putCookModeTarget(target: CookTimerTarget): Intent = apply {
+    target.recipeId?.let { putExtra(EXTRA_RECIPE_ID, it) }
+    target.mealId?.let { putExtra(EXTRA_MEAL_ID, it) }
+    target.portions?.let { putExtra(EXTRA_PORTIONS, it) }
+    target.substitutes?.let { putExtra(EXTRA_SUBSTITUTES, it.toLongArray()) }
+    target.seasoningId?.let { putExtra(EXTRA_SEASONING_ID, it) }
+    putExtra(EXTRA_SIDE_RECIPE_IDS, target.sideRecipeIds.toLongArray())
+}
+
+/**
+ * The cook mode a timer notification's tap opens, or null for any other intent, or one naming
+ * neither a recipe nor a meal.
+ */
+fun Intent?.cookModeTarget(): CookTimerTarget? {
+    if (this?.action != ACTION_OPEN_COOK_MODE) return null
+    val target = CookTimerTarget(
+        recipeId = longExtraOrNull(EXTRA_RECIPE_ID),
+        mealId = longExtraOrNull(EXTRA_MEAL_ID),
+        portions = if (hasExtra(EXTRA_PORTIONS)) getIntExtra(EXTRA_PORTIONS, 0) else null,
+        substitutes = getLongArrayExtra(EXTRA_SUBSTITUTES)?.toList(),
+        seasoningId = longExtraOrNull(EXTRA_SEASONING_ID),
+        sideRecipeIds = getLongArrayExtra(EXTRA_SIDE_RECIPE_IDS)?.toList().orEmpty(),
+    )
+    return target.takeIf { it.recipeId != null || it.mealId != null }
+}
+
+private fun Intent.longExtraOrNull(name: String): Long? = if (hasExtra(name)) getLongExtra(name, 0) else null

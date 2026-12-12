@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.cook.CookStep
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.ui.recipes.DetailLine
 import com.asmahood.sous.ui.recipes.NoteView
+import java.time.Instant
 
 /** What cook mode shows (#47). */
 sealed interface CookModeUiState {
@@ -52,3 +53,6 @@ data class CookModeTab(
 
 /** A rub or marinade whose steps come first on a tab, labelled "Rub: [name]" or "Marinade: [name]". */
 data class CookSeasoning(val name: String, val marinade: Boolean)
+
+/** A running cook timer (#47 AC4): [label] ("Rice · 20 minutes") ends at [endsAt]. */
+data class CookTimerView(val id: Int, val label: String, val endsAt: Instant)

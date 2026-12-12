@@ -11,6 +11,10 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.notifications.timer.CookTimerTarget
+import com.asmahood.sous.notifications.timer.FakeCookTimerScheduler
+import com.asmahood.sous.notifications.timer.FakeCookTimerStore
+import com.asmahood.sous.notifications.timer.TickingClock
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.cook.CookFixtures.BY_LEEK
@@ -30,12 +34,15 @@ import com.asmahood.sous.ui.recipes.LineStatusView
 import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import java.time.Duration
+import java.time.Instant
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -43,6 +50,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(SousTestRunner::class)
 class CookModeViewModelTest {
 
@@ -64,6 +72,11 @@ class CookModeViewModelTest {
         )
     }
 
+    private val t0: Instant = Instant.parse("2026-12-12T22:00:00Z")
+    private val clock = TickingClock { t0.plusMillis(mainDispatcherRule.dispatcher.scheduler.currentTime) }
+    private val timerStore = FakeCookTimerStore()
+    private val timerScheduler = FakeCookTimerScheduler(timerStore, clock)
+
     /** Runs the ViewModel work queued so far. */
     private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
@@ -75,8 +88,9 @@ class CookModeViewModelTest {
         handle: SavedStateHandle = handleOf(route),
     ): CookModeViewModel {
         kitchen.state.value = state
-        val viewModel = CookModeViewModel(handle, kitchen, recipes, mainDispatcherRule.dispatcher)
+        val viewModel = CookModeViewModel(handle, kitchen, recipes, timerScheduler, timerStore, clock, mainDispatcherRule.dispatcher)
         backgroundScope.launch { viewModel.uiState.collect {} }
+        backgroundScope.launch { viewModel.timers.collect {} }
         testScheduler.runCurrent()
         return viewModel
     }
@@ -429,5 +443,124 @@ class CookModeViewModelTest {
 
         assertEquals(listOf(STEW), viewModel.loaded.tabs.map { it.recipeId })
         assertEquals("Stew", viewModel.loaded.title)
+    }
+
+    // ---- Step timers (#47 AC4) ----
+
+    /** Step [step] of tab [tab]'s durations. */
+    private fun CookModeViewModel.durations(tab: Int = 0, step: Int) = (loaded.tabs[tab].steps[step] as CookStep.Text).durations
+
+    @Test
+    fun `tapping a duration starts a timer labelled with the dish, carrying the route`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = CookMode(recipeId = STEW, portions = 4, substitutes = longArrayOf(BY_ONION), sideRecipeIds = listOf(RICE))
+        val viewModel = viewModel(route = route, state = withRice())
+
+        viewModel.onStartTimer(tab = 0, step = 1, duration = viewModel.durations(step = 1).single())
+        settle()
+
+        val timer = timerScheduler.started.single()
+        assertEquals("Stew · 20 minutes", timer.label)
+        assertEquals(1200L, timer.seconds)
+        assertEquals(CookTimerTarget(recipeId = STEW, portions = 4, substitutes = listOf(BY_ONION), sideRecipeIds = listOf(RICE)), timer.target)
+        assertEquals(listOf(CookTimerView(timer.id, "Stew · 20 minutes", t0.plusSeconds(1200))), viewModel.timers.value)
+    }
+
+    @Test
+    fun `a range starts at its low end, labelled with the rub its step is from`() = runTest(mainDispatcherRule.dispatcher) {
+        recipes.extras.value += RUB to extras("Mix the spices.", "Rest 10-15 min.")
+        val viewModel = viewModel(route = CookMode(recipeId = STEW, seasoningId = RUB))
+        val tab = viewModel.loaded.tabs.single()
+        val step = tab.steps.indexOfFirst { it is CookStep.Text && it.text == "Rest 10-15 min." }
+
+        viewModel.onStartTimer(tab = 0, step = step, duration = viewModel.durations(step = step).single())
+        settle()
+
+        val timer = timerScheduler.started.single()
+        assertEquals("Cajun rub · 10-15 min", timer.label)
+        assertEquals(600L, timer.seconds)
+    }
+
+    @Test
+    fun `a planned meal's timer carries the meal`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = CookMode(mealId = MEAL), state = planned())
+
+        viewModel.onStartTimer(tab = 0, step = 1, duration = viewModel.durations(step = 1).single())
+        settle()
+
+        assertEquals(CookTimerTarget(mealId = MEAL), timerScheduler.started.single().target)
+    }
+
+    @Test
+    fun `a duration that isn't the step's starts nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        val duration = viewModel.durations(step = 1).single()
+
+        viewModel.onStartTimer(tab = 0, step = 0, duration = duration)
+        viewModel.onStartTimer(tab = 3, step = 1, duration = duration)
+        settle()
+
+        assertTrue(timerScheduler.started.isEmpty())
+    }
+
+    @Test
+    fun `cancelling a timer cancels it through the scheduler`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onStartTimer(tab = 0, step = 1, duration = viewModel.durations(step = 1).single())
+        settle()
+        val id = viewModel.timers.value.single().id
+
+        viewModel.onCancelTimer(id)
+        settle()
+
+        assertEquals(listOf(id), timerScheduler.cancelled)
+        assertTrue(viewModel.timers.value.isEmpty())
+    }
+
+    @Test
+    fun `a timer drops once it ends, before its alarm clears it`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.onStartTimer(tab = 0, step = 1, duration = viewModel.durations(step = 1).single())
+        settle()
+
+        testScheduler.advanceTimeBy(1_199_999)
+        settle()
+        assertEquals(1, viewModel.timers.value.size)
+
+        testScheduler.advanceTimeBy(1)
+        settle()
+        assertTrue(viewModel.timers.value.isEmpty())
+        assertEquals(1, timerStore.all().size)
+    }
+
+    @Test
+    fun `the exact-alarm prompt shows once, only when exact alarms are off`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        val duration = viewModel.durations(step = 1).single()
+
+        viewModel.onStartTimer(tab = 0, step = 1, duration = duration)
+        settle()
+        assertFalse(viewModel.exactPrompt.value)
+
+        timerScheduler.exact = false
+        viewModel.onStartTimer(tab = 0, step = 1, duration = duration)
+        settle()
+        assertTrue(viewModel.exactPrompt.value)
+
+        viewModel.onExactPromptAnswered()
+        settle()
+        assertFalse(viewModel.exactPrompt.value)
+        viewModel.onStartTimer(tab = 0, step = 1, duration = duration)
+        settle()
+        assertFalse(viewModel.exactPrompt.value)
+    }
+
+    @Test
+    fun `allowing notifications sets the running timers again, so their countdowns show`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+
+        viewModel.onNotificationsAllowed()
+        settle()
+
+        assertEquals(1, timerScheduler.reschedules)
     }
 }

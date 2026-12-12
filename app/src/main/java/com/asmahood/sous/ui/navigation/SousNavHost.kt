@@ -43,6 +43,7 @@ import androidx.navigation.toRoute
 import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.cook.CookModeScreen
 import com.asmahood.sous.ui.cook.CookUndoEffect
@@ -94,7 +95,9 @@ import com.asmahood.sous.ui.usesoon.UseSoonViewModel
  *
  * While [openDigest] is true (the digest notification was tapped), it opens [Digest] over the
  * current screen, then calls [onDigestOpened]. Likewise [openPlanWeek] (the weekly nudge was
- * tapped) opens [PlanMyWeek] unless it is already open, then calls [onPlanWeekOpened].
+ * tapped) opens [PlanMyWeek] unless it is already open, then calls [onPlanWeekOpened]. And
+ * [openCookMode] (a cook timer's notification was tapped) opens that cook mode, unless it is
+ * already on top, then calls [onCookModeOpened].
  *
  * [onTodayReady] is called once Today's first content shows (its load gate opens), so the
  * launch splash can stay up until then.
@@ -108,8 +111,17 @@ fun SousNavHost(
     onDigestOpened: () -> Unit = {},
     openPlanWeek: Boolean = false,
     onPlanWeekOpened: () -> Unit = {},
+    openCookMode: CookTimerTarget? = null,
+    onCookModeOpened: () -> Unit = {},
     onTodayReady: () -> Unit = {},
 ) {
+    LaunchedEffect(openCookMode) {
+        if (openCookMode != null) {
+            val top = navController.currentBackStackEntry?.takeIf { it.destination.hasRoute<CookMode>() }?.toRoute<CookMode>()
+            if (top?.toTimerTarget() != openCookMode) navController.navigate(openCookMode.toCookMode())
+            onCookModeOpened()
+        }
+    }
     LaunchedEffect(openDigest) {
         if (openDigest) {
             navController.navigate(Digest) { launchSingleTop = true }
@@ -691,6 +703,25 @@ internal fun NavHostController.openMarkCooked(
  * detail), with the [substitutes] and the rub or marinade [seasoningId] chosen there, as
  * [openMarkCooked] starts the review. Finishing replaces it with that review; Back returns there.
  */
+/** The cook mode a timer started from this route opens again. */
+fun CookMode.toTimerTarget() = CookTimerTarget(
+    recipeId = recipeId,
+    mealId = mealId,
+    portions = portions,
+    substitutes = substitutes?.toList(),
+    seasoningId = seasoningId,
+    sideRecipeIds = sideRecipeIds,
+)
+
+internal fun CookTimerTarget.toCookMode() = CookMode(
+    recipeId = recipeId,
+    mealId = mealId,
+    portions = portions,
+    substitutes = substitutes?.toLongArray(),
+    seasoningId = seasoningId,
+    sideRecipeIds = sideRecipeIds,
+)
+
 internal fun NavHostController.openCookMode(
     recipeId: Long,
     portions: Int,
