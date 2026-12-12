@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.note
 
+import com.asmahood.sous.data.catalog.assertThrowsIllegalArgument
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.entity.CookNoteEntity
@@ -18,14 +19,12 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.Duration
 import java.time.Instant
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -34,6 +33,8 @@ import org.junit.runner.RunWith
 /** Adding, editing and deleting cook notes over a real database (#247). */
 @RunWith(SousTestRunner::class)
 class CookNoteRepositoryTest {
+
+    private val dispatcher = StandardTestDispatcher()
 
     private val start = Instant.parse("2026-12-02T18:00:00Z")
     private val clock = MutableClock(start)
@@ -45,9 +46,9 @@ class CookNoteRepositoryTest {
     private var otherRecipeId = 0L
 
     @Before
-    fun setUp() = runBlocking {
-        db = inMemoryDatabase()
-        recipes = recipeRepository(db, clock)
+    fun setUp() = runTest(dispatcher) {
+        db = inMemoryDatabase(dispatcher)
+        recipes = recipeRepository(db, clock, dispatcher)
         repository = OfflineCookNoteRepository(db, clock)
         meals = MealFixtures(db)
         val categoryId = db.categoryDao().insertAll(listOf(category())).single()
@@ -70,9 +71,7 @@ class CookNoteRepositoryTest {
         (repository.add(recipeId, text, mealId) as NoteResult.Saved).id
 
     private suspend fun awaitNotes(predicate: (List<String>) -> Boolean): List<String> =
-        withTimeout(5.seconds) {
-            recipes.observeRecipeExtras(recipeId).first { it != null && predicate(it.notes.map { n -> n.text }) }
-        }!!.notes.map { it.text }
+        recipes.observeRecipeExtras(recipeId).first { it != null && predicate(it.notes.map { n -> n.text }) }!!.notes.map { it.text }
 
     /** A cooked meal with [recipeId] as its main. */
     private fun cookedMeal(recipe: Long = recipeId): Long {
@@ -82,7 +81,7 @@ class CookNoteRepositoryTest {
     }
 
     @Test
-    fun `add saves the trimmed text unlinked, created and updated now`() = runBlocking<Unit> {
+    fun `add saves the trimmed text unlinked, created and updated now`() = runTest(dispatcher) {
         val id = add("  More garlic next time.  ")
 
         val saved = note(id)!!
@@ -94,7 +93,7 @@ class CookNoteRepositoryTest {
     }
 
     @Test
-    fun `add with a cook links the note to it`() = runBlocking<Unit> {
+    fun `add with a cook links the note to it`() = runTest(dispatcher) {
         val mealId = cookedMeal()
 
         val id = add("Rest it longer.", mealId)
@@ -103,7 +102,7 @@ class CookNoteRepositoryTest {
     }
 
     @Test
-    fun `add with a cook that's gone saves the note unlinked`() = runBlocking<Unit> {
+    fun `add with a cook that's gone saves the note unlinked`() = runTest(dispatcher) {
         val id = add("Rest it longer.", mealId = 999)
 
         val saved = note(id)!!
@@ -112,25 +111,25 @@ class CookNoteRepositoryTest {
     }
 
     @Test
-    fun `add with a cook of another recipe throws and saves nothing`() = runBlocking<Unit> {
+    fun `add with a cook of another recipe throws and saves nothing`() = runTest(dispatcher) {
         val mealId = cookedMeal(otherRecipeId)
 
-        assertThrows(IllegalArgumentException::class.java) { runBlocking { repository.add(recipeId, "Nope", mealId) } }
+        assertThrowsIllegalArgument { repository.add(recipeId, "Nope", mealId) }
         assertTrue(awaitNotes { true }.isEmpty())
     }
 
     @Test
-    fun `add with blank text throws`() {
-        assertThrows(IllegalArgumentException::class.java) { runBlocking { repository.add(recipeId, "   ") } }
+    fun `add with blank text throws`() = runTest(dispatcher) {
+        assertThrowsIllegalArgument { repository.add(recipeId, "   ") }
     }
 
     @Test
-    fun `add to a recipe that's gone is RecipeNotFound`() = runBlocking<Unit> {
+    fun `add to a recipe that's gone is RecipeNotFound`() = runTest(dispatcher) {
         assertEquals(NoteResult.RecipeNotFound, repository.add(42, "Lost"))
     }
 
     @Test
-    fun `update changes the text and updated-at, keeping the rest and the order`() = runBlocking<Unit> {
+    fun `update changes the text and updated-at, keeping the rest and the order`() = runTest(dispatcher) {
         val mealId = cookedMeal()
         val first = add("First", mealId)
         clock.now = start.plus(Duration.ofHours(1))
@@ -151,7 +150,7 @@ class CookNoteRepositoryTest {
     }
 
     @Test
-    fun `update with the same text changes nothing`() = runBlocking<Unit> {
+    fun `update with the same text changes nothing`() = runTest(dispatcher) {
         val id = add("Same")
         clock.now = start.plus(Duration.ofDays(1))
 
@@ -161,20 +160,20 @@ class CookNoteRepositoryTest {
     }
 
     @Test
-    fun `update of a note that's gone is NoteNotFound`() = runBlocking<Unit> {
+    fun `update of a note that's gone is NoteNotFound`() = runTest(dispatcher) {
         assertEquals(NoteResult.NoteNotFound, repository.update(42, "Lost"))
     }
 
     @Test
-    fun `update with blank text throws and keeps the note`() = runBlocking<Unit> {
+    fun `update with blank text throws and keeps the note`() = runTest(dispatcher) {
         val id = add("Keep me")
 
-        assertThrows(IllegalArgumentException::class.java) { runBlocking { repository.update(id, "") } }
+        assertThrowsIllegalArgument { repository.update(id, "") }
         assertEquals("Keep me", note(id)!!.text)
     }
 
     @Test
-    fun `delete removes the note, and deleting again is ignored`() = runBlocking<Unit> {
+    fun `delete removes the note, and deleting again is ignored`() = runTest(dispatcher) {
         val id = add("Bye")
 
         repository.delete(id)
@@ -184,7 +183,7 @@ class CookNoteRepositoryTest {
     }
 
     @Test
-    fun `the recipe's notes re-emit on add, edit and delete, newest first`() = runBlocking<Unit> {
+    fun `the recipe's notes re-emit on add, edit and delete, newest first`() = runTest(dispatcher) {
         assertEquals(emptyList<String>(), awaitNotes { true })
 
         val first = add("First")
@@ -201,7 +200,7 @@ class CookNoteRepositoryTest {
     }
 
     @Test
-    fun `deleting the cook unlinks its notes and deleting the recipe removes them`() = runBlocking<Unit> {
+    fun `deleting the cook unlinks its notes and deleting the recipe removes them`() = runTest(dispatcher) {
         val mealId = cookedMeal()
         val id = add("Linked", mealId)
 
