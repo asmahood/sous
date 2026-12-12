@@ -38,9 +38,10 @@ import org.junit.runner.Description
 
 /**
  * In every Hilt test, the app's threads are the test's clock: the default and IO dispatchers, the
- * application scope, Room and the settings store all run on the dispatcher [HiltTestDispatcherRule]
- * installs. Pass that dispatcher to the Compose rule as its `effectContext`, so composition, view
- * models and the data layer share one scheduler (docs/TESTING.md rules 2, 4 and 5).
+ * application scope, Room, the settings store and the digest and nudge stores
+ * ([TestNotificationStoresModule]) all run on the dispatcher [HiltTestDispatcherRule] installs.
+ * Pass that dispatcher to the Compose rule as its `effectContext`, so composition, view models and
+ * the data layer share one scheduler (docs/TESTING.md rules 2, 4 and 5).
  *
  * A Hilt test without the rule gets a fresh dispatcher that nothing drives: its app work never runs.
  */
