@@ -7,6 +7,7 @@ import android.content.Intent
 import android.util.Log
 import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.notifications.nudge.NudgeScheduler
+import com.asmahood.sous.notifications.timer.CookTimerScheduler
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlin.time.Duration
@@ -39,9 +40,9 @@ class DigestAlarmReceiver : BroadcastReceiver() {
 }
 
 /**
- * Reschedules the digest and the weekly nudge when alarms are lost or out of date: after a reboot
- * or an app update (both clear alarms), when the clock or time zone changes, and when the Alarms &
- * reminders permission changes.
+ * Reschedules the digest, the weekly nudge and the running cook timers when alarms are lost or out
+ * of date: after a reboot or an app update (both clear alarms), when the clock or time zone changes,
+ * and when the Alarms & reminders permission changes.
  */
 @AndroidEntryPoint
 class DigestRescheduleReceiver : BroadcastReceiver() {
@@ -53,17 +54,24 @@ class DigestRescheduleReceiver : BroadcastReceiver() {
     lateinit var nudgeScheduler: NudgeScheduler
 
     @Inject
+    lateinit var cookTimerScheduler: CookTimerScheduler
+
+    @Inject
     @ApplicationScope
     lateinit var scope: CoroutineScope
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in ACTIONS) return
         doAsync(scope, TAG) {
-            // Each on its own, so one failing doesn't leave the other unscheduled.
+            // Each on its own, so one failing doesn't leave the others unscheduled.
             try {
                 scheduler.reschedule()
             } finally {
-                withContext(NonCancellable) { nudgeScheduler.reschedule() }
+                try {
+                    withContext(NonCancellable) { nudgeScheduler.reschedule() }
+                } finally {
+                    withContext(NonCancellable) { cookTimerScheduler.reschedule() }
+                }
             }
         }
     }

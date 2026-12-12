@@ -8,6 +8,8 @@ import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.di.HiltTestDispatcherRule
 import com.asmahood.sous.notifications.nudge.AlarmNudgeScheduler
+import com.asmahood.sous.notifications.timer.AlarmCookTimerScheduler
+import com.asmahood.sous.notifications.timer.CookTimerScheduler
 import com.asmahood.sous.testing.SousTestRunner
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -62,6 +64,9 @@ class DigestRescheduleReceiverTest {
 
     @Inject
     lateinit var settingsRepository: SettingsRepository
+
+    @Inject
+    lateinit var cookTimerScheduler: CookTimerScheduler
 
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
@@ -137,6 +142,18 @@ class DigestRescheduleReceiverTest {
                 .single { it.dayOfWeek == DayOfWeek.SUNDAY && it.toLocalTime() == LocalTime.of(10, 0) }
             assertTrue(action, !nudge.toLocalDate().isBefore(LocalDate.now(ZoneId.of("America/Toronto"))))
         }
+    }
+
+    @Test
+    fun `after a reboot a running cook timer's alarm is set again`() = test {
+        val timer = cookTimerScheduler.start("Braise", 2 * 60 * 60)
+        advanceUntilIdle()
+        app.getSystemService(AlarmManager::class.java).cancel(AlarmCookTimerScheduler.alarmIntent(app, timer.id))
+
+        receive(Intent.ACTION_BOOT_COMPLETED)
+
+        assertEquals(2, alarms.scheduledAlarms.size)
+        assertTrue(alarms.scheduledAlarms.any { it.triggerAtMs == timer.endsAt.toEpochMilli() })
     }
 
     @Test

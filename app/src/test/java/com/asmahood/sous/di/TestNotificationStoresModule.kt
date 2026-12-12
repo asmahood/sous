@@ -21,6 +21,14 @@ import com.asmahood.sous.notifications.nudge.NudgeNotifications
 import com.asmahood.sous.notifications.nudge.NudgeScheduler
 import com.asmahood.sous.notifications.nudge.NudgeStateStore
 import com.asmahood.sous.notifications.nudge.SystemNudgeNotifications
+import com.asmahood.sous.notifications.timer.AlarmCookTimerScheduler
+import com.asmahood.sous.notifications.timer.CookTimerDataStore
+import com.asmahood.sous.notifications.timer.CookTimerModule
+import com.asmahood.sous.notifications.timer.CookTimerNotifications
+import com.asmahood.sous.notifications.timer.CookTimerScheduler
+import com.asmahood.sous.notifications.timer.CookTimerStore
+import com.asmahood.sous.notifications.timer.DataStoreCookTimerStore
+import com.asmahood.sous.notifications.timer.SystemCookTimerNotifications
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -31,14 +39,14 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 
 /**
- * In every Hilt test, the digest's and the nudge's own stores run on the application scope, and so
+ * In every Hilt test, the digest's, the nudge's and the cook timers' own stores run on the application scope, and so
  * on the test's clock like the settings store (see [TestCoroutinesModule]). The other bindings are
  * the app's, unchanged.
  */
 @Module
 @TestInstallIn(
     components = [SingletonComponent::class],
-    replaces = [DigestModule::class, NudgeModule::class],
+    replaces = [DigestModule::class, NudgeModule::class, CookTimerModule::class],
 )
 abstract class TestNotificationStoresModule {
 
@@ -59,6 +67,15 @@ abstract class TestNotificationStoresModule {
 
     @Binds
     abstract fun bindNudgeNotifications(impl: SystemNudgeNotifications): NudgeNotifications
+
+    @Binds
+    abstract fun bindCookTimerStore(impl: DataStoreCookTimerStore): CookTimerStore
+
+    @Binds
+    abstract fun bindCookTimerScheduler(impl: AlarmCookTimerScheduler): CookTimerScheduler
+
+    @Binds
+    abstract fun bindCookTimerNotifications(impl: SystemCookTimerNotifications): CookTimerNotifications
 
     companion object {
         @Provides
@@ -81,6 +98,17 @@ abstract class TestNotificationStoresModule {
         ): DataStore<Preferences> = PreferenceDataStoreFactory.create(
             scope = scope,
             produceFile = { context.preferencesDataStoreFile("nudge") },
+        )
+
+        @Provides
+        @Singleton
+        @CookTimerDataStore
+        fun provideCookTimerDataStore(
+            @ApplicationContext context: Context,
+            @ApplicationScope scope: CoroutineScope,
+        ): DataStore<Preferences> = PreferenceDataStoreFactory.create(
+            scope = scope,
+            produceFile = { context.preferencesDataStoreFile(CookTimerModule.FILE_NAME) },
         )
     }
 }
