@@ -24,7 +24,19 @@ New and changed tests must follow this guide. #281 and #282 bring existing tests
 
 ### 4. Compose UI tests
 - **Use the v2 rules:** `androidx.compose.ui.test.junit4.v2.createComposeRule` / `createAndroidComposeRule`, or `androidx.compose.ui.test.v2.runComposeUiTest`. The v1 rules are deprecated. They run effects on an `UnconfinedTestDispatcher`, so a background emission can recompose on the wrong thread (`CalledFromWrongThreadException`, #279).
-- Under v2, launched work is queued until the clock advances. If an assertion still sees Loading, call `waitForIdle()` / `runOnIdle {}` first.
+- **Moving a class to v2 is usually just the import.** `setContent`, every finder and assertion, every `perform…` and `mainClock.advanceTimeBy` already wait for the UI to go idle, so they need no `waitForIdle()` around them.
+- **`waitForIdle()` is for reading test-side state.** After a bare snapshot-state write in the test (`action = …`), with no rule call since, call `waitForIdle()` (or read inside `runOnIdle {}`) before asserting on a callback list or counter the screen updates.
+- **`waitForIdle()` doesn't move virtual time.** It runs work that is due now; a `delay()` in launched work (a debounce, a snackbar timeout) stays pending. Move the clock with `mainClock.advanceTimeBy(ms)`.
+- **A screen test with a ViewModel on a test dispatcher shares one scheduler with the rule.** The v2 rule makes its own `StandardTestDispatcher` when the rule is constructed. That is before `MainDispatcherRule` calls `setMain`, so the rule doesn't pick up a `TestDispatcher` installed as Main: it gets a second clock, and the ViewModel's work never runs. Pass the Main dispatcher in:
+  ```kotlin
+  @get:Rule(order = 0) val main = MainDispatcherRule(StandardTestDispatcher())
+  @get:Rule(order = 1) val composeRule = createComposeRule(effectContext = main.dispatcher)
+
+  // composeRule.mainClock.scheduler === main.dispatcher.scheduler
+  // A viewModelScope delay(500) runs on composeRule.mainClock.advanceTimeBy(500).
+  ```
+  Give `MainDispatcherRule` `order = 0` so Main is set first and reset after the compose rule tears down. Pass `StandardTestDispatcher()` (rule 2), so ViewModel work is queued on the shared clock like the composition's.
+- **A ViewModel without `MainDispatcherRule` runs on Robolectric's real main looper**, which the compose clock doesn't drive. Its delays need the looper moved: `shadowOf(Looper.getMainLooper()).idleFor(…)`, then `waitForIdle()` (see `NewIngredientRoundTripTest`). Prefer the shared-scheduler setup above in new tests.
 - Don't combine the compose rule with a separate `runTest`: that's two clocks. Use `runComposeUiTest {}`, or pass `mainClock.scheduler` to `runTest`.
 - **Every explicit wait has a timeout:** `waitUntil(timeoutMillis = …)` or `waitUntilAtLeastOneExists` / `waitUntilDoesNotExist`. Never write "retry until it succeeds" without a limit.
 - A screen with a never-ending loop (a custom `withFrameNanos` / `LaunchedEffect` loop) never goes idle. Set `mainClock.autoAdvance = false` and advance a fixed amount.
