@@ -14,12 +14,10 @@ import com.asmahood.sous.ui.plan.TODAY
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,34 +27,53 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class PlanWeekSetupViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private fun day(offset: Long): LocalDate = TODAY.plusDays(offset)
 
     /** The next 7 days from TODAY (a Tuesday), cooking Tue, Thu and Sat. */
     private val week = (0L until 7L).map(::day).toSet()
-    private val repo = FakePlanMyWeekRepository(WeekSetup(week, setOf(day(0), day(2), day(4))))
-    private val plan = FakePlanRepository()
+    private val fakeRepo = FakePlanMyWeekRepository(WeekSetup(week, setOf(day(0), day(2), day(4))))
+    private val fakePlan = FakePlanRepository()
     private val fixture = PlanFixture()
     private val days = MutableStateFlow(TODAY)
 
-    private val viewModel by lazy { PlanWeekSetupViewModel(repo, plan, DayTicker { days }) }
+    private val subject by lazy { PlanWeekSetupViewModel(fakeRepo, fakePlan, DayTicker { days }) }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = settle().let { subject }
+
+    /** The fakes, likewise: what they recorded after the work queued so far. */
+    private val repo get() = settle().let { fakeRepo }
+    private val plan get() = settle().let { fakePlan }
 
     private val ready get() = viewModel.uiState.value as PlanWeekSetupUiState.Ready
 
-    private val events = mutableListOf<PlanWeekSetupEvent>()
+    private val received = mutableListOf<PlanWeekSetupEvent>()
 
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        plan.entries.value = fixture.entries()
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        val eventCollector = launch(mainDispatcherRule.dispatcher) { viewModel.events.toList(events) }
-        block()
-        collector.cancel()
-        eventCollector.cancel()
+    /** The events so far, once the work queued so far has run. */
+    private val events get() = settle().let { received }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        fakePlan.entries.value = fixture.entries()
+        val collectors = listOf(
+            launch { subject.uiState.collect {} },
+            launch { subject.events.toList(received) },
+        )
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collectors.forEach { it.cancel() }
+        }
     }
 
     private fun draft() = WeekDraft(
@@ -71,15 +88,19 @@ class PlanWeekSetupViewModelTest {
     )
 
     @Test
-    fun `loading until the default setup is read`() = runTest {
-        repo.setupReady = CompletableDeferred()
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+    fun `loading until the default setup is read`() = runTest(mainDispatcherRule.dispatcher) {
+        fakeRepo.setupReady = CompletableDeferred()
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            testScheduler.runCurrent()
 
-        assertEquals(PlanWeekSetupUiState.Loading, viewModel.uiState.value)
+            assertEquals(PlanWeekSetupUiState.Loading, viewModel.uiState.value)
 
-        repo.setupReady.complete(Unit)
-        assertTrue(viewModel.uiState.value is PlanWeekSetupUiState.Ready)
-        collector.cancel()
+            repo.setupReady.complete(Unit)
+            assertTrue(viewModel.uiState.value is PlanWeekSetupUiState.Ready)
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
@@ -93,7 +114,7 @@ class PlanWeekSetupViewModelTest {
     }
 
     @Test
-    fun `dinners on the plan are kept and not cook dinners, lunches show as kept`() = runTest {
+    fun `dinners on the plan are kept and not cook dinners, lunches show as kept`() {
         fixture.meal(1, "Chili", "Rice")
         fixture.cook(1, 0, DINNER)
         fixture.leftovers(1, 1, LUNCH)
@@ -114,7 +135,7 @@ class PlanWeekSetupViewModelTest {
     @Test
     fun `a dinner planned meanwhile becomes kept`() = runWithState {
         fixture.skip(2, DINNER)
-        plan.entries.value = fixture.entries()
+        fakePlan.entries.value = fixture.entries()
 
         assertEquals(DinnerChoice.Kept(KeptSlot.Skipped), ready.days[2].dinner)
         assertEquals(listOf(day(0), day(4)), ready.cookDinners)
@@ -190,7 +211,7 @@ class PlanWeekSetupViewModelTest {
     }
 
     @Test
-    fun `plan leaves kept dinners out of the cook dinners`() = runTest {
+    fun `plan leaves kept dinners out of the cook dinners`() {
         fixture.skip(2, DINNER)
         runWithState {
             repo.buildResult = ::draft
