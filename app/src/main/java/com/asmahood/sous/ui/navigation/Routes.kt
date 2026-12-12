@@ -94,6 +94,24 @@ data class RecipeDetail(
     val sideRecipeIds: List<Long> = emptyList(),
 )
 
+/**
+ * Cook mode (#47): the ingredient checklist and the steps of recipe [recipeId] off-plan, or of
+ * planned meal [mealId] (its dishes at its portions; every other argument is then ignored), one
+ * tab per dish. Finishing opens [MarkCooked] with the same arguments. [portions] are the
+ * portions cooked off-plan: the recipe's servings when null. [substitutes] are the substitutes
+ * chosen on the recipe's view, as [com.asmahood.sous.ui.recipes.RecipeDetailViewModel.encodeChosen]
+ * pairs them. [seasoningId] is the rub or marinade cooked with it, and [sideRecipeIds] the sides
+ * cooked with it, filtered as [MarkCooked] filters them.
+ */
+@Serializable data class CookMode(
+    val recipeId: Long? = null,
+    val mealId: Long? = null,
+    val portions: Int? = null,
+    val substitutes: LongArray? = null,
+    val seasoningId: Long? = null,
+    val sideRecipeIds: List<Long> = emptyList(),
+)
+
 @Serializable data object AddItem
 
 /**

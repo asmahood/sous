@@ -1,0 +1,421 @@
+package com.asmahood.sous.ui.cook
+
+import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.recipe.RecipeExtras
+import com.asmahood.sous.engine.cook.CookStep
+import com.asmahood.sous.engine.model.CookNote
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealDish
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.RecipeSource
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousTestRunner
+import com.asmahood.sous.ui.cook.CookFixtures.BY_LEEK
+import com.asmahood.sous.ui.cook.CookFixtures.BY_ONION
+import com.asmahood.sous.ui.cook.CookFixtures.CHICKEN_LINE
+import com.asmahood.sous.ui.cook.CookFixtures.EVENING
+import com.asmahood.sous.ui.cook.CookFixtures.RUB
+import com.asmahood.sous.ui.cook.CookFixtures.SHALLOT_LINE
+import com.asmahood.sous.ui.cook.CookFixtures.SOUP
+import com.asmahood.sous.ui.cook.CookFixtures.STEW
+import com.asmahood.sous.ui.cook.CookFixtures.TODAY
+import com.asmahood.sous.ui.cook.CookFixtures.TOMATO_LINE
+import com.asmahood.sous.ui.navigation.CookMode
+import com.asmahood.sous.ui.recipes.FakeRecipeRepository
+import com.asmahood.sous.ui.recipes.LineStatusView
+import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
+import com.asmahood.sous.ui.today.FakeKitchenStateRepository
+import java.time.Duration
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(SousTestRunner::class)
+class CookModeViewModelTest {
+
+    private companion object {
+        const val RICE = 5L
+        const val MEAL = 50L
+    }
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    private val kitchen = FakeKitchenStateRepository(matchFromState = true)
+    private val recipes = FakeRecipeRepository().apply {
+        extras.value = mapOf(
+            STEW to extras("Brown the chicken.", "Simmer 20 minutes."),
+            RUB to extras("Mix the spices.", "Rub them in."),
+            SOUP to extras("Sweat the shallot."),
+            RICE to extras("Rinse the rice.", "Steam it."),
+        )
+    }
+
+    /** Runs the ViewModel work queued so far. */
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+    private fun extras(vararg steps: String, notes: List<CookNote> = emptyList()) = RecipeExtras(steps.toList(), emptySet(), notes)
+
+    private fun TestScope.viewModel(
+        route: CookMode = CookMode(recipeId = STEW, portions = 4),
+        state: KitchenState? = CookFixtures.state(),
+        handle: SavedStateHandle = handleOf(route),
+    ): CookModeViewModel {
+        kitchen.state.value = state
+        val viewModel = CookModeViewModel(handle, kitchen, recipes, mainDispatcherRule.dispatcher)
+        backgroundScope.launch { viewModel.uiState.collect {} }
+        testScheduler.runCurrent()
+        return viewModel
+    }
+
+    private fun handleOf(route: CookMode) = SavedStateHandle(
+        listOfNotNull(
+            route.recipeId?.let { "recipeId" to it },
+            route.mealId?.let { "mealId" to it },
+            route.portions?.let { "portions" to it },
+            route.substitutes?.let { "substitutes" to it },
+            route.seasoningId?.let { "seasoningId" to it },
+            route.sideRecipeIds.takeIf { it.isNotEmpty() }?.let { "sideRecipeIds" to it.toLongArray() },
+        ).toMap(),
+    )
+
+    private val CookModeViewModel.state: CookModeUiState get() = settle().let { uiState.value }
+
+    private val CookModeViewModel.loaded: CookModeUiState.Loaded get() = state as CookModeUiState.Loaded
+
+    private fun CookModeTab.texts() = steps.map { (it as CookStep.Text).text }
+
+    private fun recipe(id: Long, name: String, type: RecipeType, servings: Int) = Recipe(
+        id = id,
+        name = name,
+        type = type,
+        servings = servings,
+        source = RecipeSource.MANUAL,
+        createdAt = EVENING,
+        updatedAt = EVENING,
+    )
+
+    private fun withRice() = CookFixtures.state(
+        recipes = CookFixtures.recipesWithMarinade() + recipe(RICE, "Rice", RecipeType.SIDE, 2),
+    )
+
+    /** The stew planned for [portions] as meal [MEAL], with [extra] dishes. */
+    private fun planned(portions: Int = 3, status: MealStatus = MealStatus.PLANNED, extra: List<MealDish> = emptyList()): KitchenState {
+        val (meal, dish, slot) = CookFixtures.plannedStew(MEAL, portions, status)
+        return CookFixtures.state(
+            recipes = CookFixtures.recipesWithMarinade() + recipe(RICE, "Rice", RecipeType.SIDE, 2),
+            meals = listOf(meal),
+            mealDishes = listOf(dish) + extra,
+            planSlots = listOf(slot),
+        )
+    }
+
+    private fun note(id: Long, recipeId: Long, text: String, daysAgo: Long) = EVENING.minus(Duration.ofDays(daysAgo)).let {
+        CookNote(id = id, recipeId = recipeId, text = text, createdAt = it, updatedAt = it)
+    }
+
+    // ---- A recipe ----
+
+    @Test
+    fun `a recipe is one tab, scaled, with its steps after the checklist`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel().loaded
+
+        assertEquals("Stew", loaded.title)
+        assertEquals(4, loaded.portions)
+        val tab = loaded.tabs.single()
+        assertEquals(STEW, tab.recipeId)
+        assertEquals(DishRole.MAIN, tab.role)
+        assertEquals("800 g chicken", tab.lines.single { it.lineId == CHICKEN_LINE }.text)
+        assertEquals(listOf("Brown the chicken.", "Simmer 20 minutes."), tab.texts())
+        assertEquals(0, tab.page)
+        assertEquals(3, tab.pageCount)
+        assertEquals(0, loaded.tab)
+        assertTrue(loaded.ticked.isEmpty())
+    }
+
+    @Test
+    fun `without portions a recipe cooks at its servings`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel(route = CookMode(recipeId = STEW)).loaded
+
+        assertEquals(2, loaded.portions)
+        assertEquals("400 g chicken", loaded.tabs.single().lines.single { it.lineId == CHICKEN_LINE }.text)
+    }
+
+    @Test
+    fun `a recipe without steps has one no-steps page`() = runTest(mainDispatcherRule.dispatcher) {
+        recipes.extras.value += STEW to extras()
+
+        val tab = viewModel().loaded.tabs.single()
+
+        assertEquals(listOf(CookStep.NoSteps(STEW)), tab.steps)
+    }
+
+    @Test
+    fun `finishing goes to Mark cooked with the route's arguments`() = runTest(mainDispatcherRule.dispatcher) {
+        val substitutes = RecipeDetailViewModel.encodeChosen(mapOf(SHALLOT_LINE to BY_LEEK))
+        val route = CookMode(recipeId = STEW, portions = 4, substitutes = substitutes, seasoningId = RUB, sideRecipeIds = listOf(RICE))
+
+        val next = viewModel(route = route, state = withRice()).markCookedRoute()
+
+        assertEquals(STEW, next.recipeId)
+        assertEquals(4, next.portions)
+        assertNull(next.mealId)
+        assertArrayEquals(substitutes, next.substitutes)
+        assertEquals(RUB, next.seasoningId)
+        assertEquals(listOf(RICE), next.sideRecipeIds)
+    }
+
+    // ---- A planned meal ----
+
+    @Test
+    fun `a planned meal cooks its dishes at its portions`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel(route = CookMode(mealId = MEAL), state = planned(portions = 3)).loaded
+
+        assertEquals(3, loaded.portions)
+        assertEquals("600 g chicken", loaded.tabs.single().lines.single { it.lineId == CHICKEN_LINE }.text)
+    }
+
+    @Test
+    fun `a planned meal ignores the route's recipe, portions and sides`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = CookMode(recipeId = SOUP, mealId = MEAL, portions = 8, seasoningId = RUB, sideRecipeIds = listOf(RICE))
+
+        val loaded = viewModel(route = route, state = planned(portions = 3)).loaded
+
+        assertEquals(3, loaded.portions)
+        assertEquals(listOf(STEW), loaded.tabs.map { it.recipeId })
+        assertTrue(loaded.tabs.single().seasonings.isEmpty())
+    }
+
+    @Test
+    fun `finishing a planned meal goes to its Mark cooked`() = runTest(mainDispatcherRule.dispatcher) {
+        val next = viewModel(route = CookMode(mealId = MEAL), state = planned()).markCookedRoute()
+
+        assertEquals(MEAL, next.mealId)
+        assertNull(next.recipeId)
+        assertNull(next.portions)
+    }
+
+    // ---- A composed meal ----
+
+    @Test
+    fun `a recipe cooked with sides has a tab per dish, the main first`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = CookMode(recipeId = STEW, portions = 4, sideRecipeIds = listOf(SOUP, RICE))
+
+        val loaded = viewModel(route = route, state = withRice()).loaded
+
+        assertEquals("Stew & Soup & Rice", loaded.title)
+        assertEquals(listOf(STEW, SOUP, RICE), loaded.tabs.map { it.recipeId })
+        assertEquals(listOf(DishRole.MAIN, DishRole.SIDE, DishRole.SIDE), loaded.tabs.map { it.role })
+        assertEquals(listOf(SHALLOT_LINE), loaded.tabs[1].lines.map { it.lineId })
+        assertEquals(listOf("Rinse the rice.", "Steam it."), loaded.tabs[2].texts())
+    }
+
+    @Test
+    fun `sides that are gone, repeated or not a main or side are dropped`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = CookMode(recipeId = STEW, sideRecipeIds = listOf(RICE, 999L, STEW, RICE, RUB))
+
+        val loaded = viewModel(route = route, state = withRice()).loaded
+
+        assertEquals(listOf(STEW, RICE), loaded.tabs.map { it.recipeId })
+    }
+
+    @Test
+    fun `a planned meal with a side has a tab per dish`() = runTest(mainDispatcherRule.dispatcher) {
+        val side = MealDish(id = 2, mealId = MEAL, recipeId = RICE, recipeName = "Rice", role = DishRole.SIDE)
+
+        val loaded = viewModel(route = CookMode(mealId = MEAL), state = planned(extra = listOf(side))).loaded
+
+        assertEquals(listOf(STEW, RICE), loaded.tabs.map { it.recipeId })
+        assertEquals(listOf(3, 3), loaded.tabs.map { it.pageCount })
+    }
+
+    // ---- Seasoning first ----
+
+    @Test
+    fun `a rub's steps come first on the main's tab, its lines on the main's checklist`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel(route = CookMode(recipeId = STEW, portions = 4, seasoningId = RUB)).loaded
+
+        assertEquals("Stew & Cajun rub", loaded.title)
+        val tab = loaded.tabs.single()
+        assertEquals(listOf("Mix the spices.", "Rub them in.", "Brown the chicken.", "Simmer 20 minutes."), tab.texts())
+        assertEquals(listOf(RUB, RUB, STEW, STEW), tab.steps.map { it.recipeId })
+        assertEquals(mapOf(RUB to "Cajun rub"), tab.seasonings)
+        assertTrue(105L in tab.lines.map { it.lineId })
+    }
+
+    @Test
+    fun `a planned meal's rub comes first`() = runTest(mainDispatcherRule.dispatcher) {
+        val rub = MealDish(id = 2, mealId = MEAL, recipeId = RUB, recipeName = "Cajun rub", role = DishRole.SEASONING)
+
+        val tab = viewModel(route = CookMode(mealId = MEAL), state = planned(extra = listOf(rub))).loaded.tabs.single()
+
+        assertEquals(listOf(RUB, RUB, STEW, STEW), tab.steps.map { it.recipeId })
+        assertTrue(105L in tab.lines.map { it.lineId })
+    }
+
+    @Test
+    fun `a made-ahead rub is one step to use it`() = runTest(mainDispatcherRule.dispatcher) {
+        val state = CookFixtures.state(stock = CookFixtures.defaultStock() + CookFixtures.prepared(300, RUB, "Cajun rub"))
+
+        val tab = viewModel(route = CookMode(recipeId = STEW, seasoningId = RUB), state = state).loaded.tabs.single()
+
+        assertEquals(CookStep.UseMadeAhead(RUB), tab.steps.first())
+        assertEquals(listOf(RUB, STEW, STEW), tab.steps.map { it.recipeId })
+    }
+
+    @Test
+    fun `a rub cooked on its own has its own tab`() = runTest(mainDispatcherRule.dispatcher) {
+        val tab = viewModel(route = CookMode(recipeId = RUB)).loaded.tabs.single()
+
+        assertEquals(RUB, tab.recipeId)
+        assertEquals(DishRole.SEASONING, tab.role)
+        assertEquals(listOf("Mix the spices.", "Rub them in."), tab.texts())
+        assertEquals(listOf(105L), tab.lines.map { it.lineId })
+    }
+
+    // ---- Substitutes ----
+
+    @Test
+    fun `a line a substitute covers shows it`() = runTest(mainDispatcherRule.dispatcher) {
+        val line = viewModel(route = CookMode(recipeId = SOUP)).loaded.tabs.single().lines.single()
+
+        val status = line.status as LineStatusView.Substitute
+        assertEquals(BY_ONION, status.option.substitutionId)
+        assertEquals(BY_ONION, line.substitute!!.options.first().substitutionId)
+    }
+
+    @Test
+    fun `the substitute chosen on the recipe view is the one shown`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = CookMode(recipeId = SOUP, substitutes = RecipeDetailViewModel.encodeChosen(mapOf(SHALLOT_LINE to BY_LEEK)))
+
+        val line = viewModel(route = route).loaded.tabs.single().lines.single()
+
+        assertEquals(BY_LEEK, (line.status as LineStatusView.Substitute).option.substitutionId)
+    }
+
+    // ---- Latest note ----
+
+    @Test
+    fun `each tab shows its dish's latest note`() = runTest(mainDispatcherRule.dispatcher) {
+        recipes.extras.value += STEW to extras(
+            "Brown the chicken.",
+            notes = listOf(note(2, STEW, "Less salt", daysAgo = 1), note(1, STEW, "More garlic", daysAgo = 10)),
+        )
+        val route = CookMode(recipeId = STEW, sideRecipeIds = listOf(RICE))
+
+        val tabs = viewModel(route = route, state = withRice()).loaded.tabs
+
+        assertEquals("Less salt", tabs[0].latestNote!!.text)
+        assertEquals(TODAY.minusDays(1), tabs[0].latestNote!!.addedOn)
+        assertNull(tabs[1].latestNote)
+    }
+
+    @Test
+    fun `a note follows when it is added`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        assertNull(viewModel.loaded.tabs.single().latestNote)
+
+        recipes.extras.value += STEW to extras("Brown the chicken.", notes = listOf(note(1, STEW, "Less salt", daysAgo = 0)))
+
+        assertEquals("Less salt", viewModel.loaded.tabs.single().latestNote!!.text)
+    }
+
+    // ---- Ticked, tab and page ----
+
+    @Test
+    fun `ticks, the tab and each tab's page are kept across a new view model`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = CookMode(recipeId = STEW, sideRecipeIds = listOf(RICE))
+        val handle = handleOf(route)
+        val first = viewModel(route = route, state = withRice(), handle = handle)
+        settle()
+        first.onTickedChange(CHICKEN_LINE, true)
+        first.onTickedChange(TOMATO_LINE, true)
+        first.onTickedChange(TOMATO_LINE, false)
+        first.onPageChange(2)
+        first.onTabChange(1)
+        settle()
+        first.onPageChange(1)
+
+        val loaded = viewModel(route = route, state = withRice(), handle = handle).loaded
+
+        assertEquals(setOf(CHICKEN_LINE), loaded.ticked)
+        assertEquals(1, loaded.tab)
+        assertEquals(listOf(2, 1), loaded.tabs.map { it.page })
+    }
+
+    @Test
+    fun `a tab or page past the end is clamped`() = runTest(mainDispatcherRule.dispatcher) {
+        val handle = handleOf(CookMode(recipeId = STEW)).apply {
+            set(CookModeViewModel.TAB_KEY, 5)
+            set(CookModeViewModel.PAGES_KEY, longArrayOf(STEW, 9))
+        }
+
+        val viewModel = viewModel(handle = handle)
+        val loaded = viewModel.loaded
+        viewModel.onPageChange(7)
+
+        assertEquals(0, loaded.tab)
+        assertEquals(2, loaded.tabs.single().page)
+        assertEquals(2, viewModel.loaded.tabs.single().page)
+    }
+
+    // ---- Leaving ----
+
+    @Test
+    fun `a recipe that is gone leaves`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        viewModel.loaded
+
+        kitchen.state.value = CookFixtures.state(recipes = CookFixtures.recipesWithMarinade().filter { it.id != STEW })
+
+        assertSame(CookModeUiState.Gone, viewModel.state)
+    }
+
+    @Test
+    fun `a planned meal that is cooked leaves`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = CookMode(mealId = MEAL), state = planned())
+        viewModel.loaded
+
+        kitchen.state.value = planned(status = MealStatus.COOKED)
+
+        assertSame(CookModeUiState.Gone, viewModel.state)
+    }
+
+    @Test
+    fun `a planned meal that doesn't exist leaves`() = runTest(mainDispatcherRule.dispatcher) {
+        assertSame(CookModeUiState.Gone, viewModel(route = CookMode(mealId = 999L)).state)
+    }
+
+    @Test
+    fun `it loads once the kitchen does`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(state = null)
+        assertSame(CookModeUiState.Loading, viewModel.state)
+
+        kitchen.state.value = CookFixtures.state()
+
+        assertEquals(STEW, viewModel.loaded.tabs.single().recipeId)
+    }
+
+    @Test
+    fun `a side deleted meanwhile drops out`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = CookMode(recipeId = STEW, sideRecipeIds = listOf(RICE)), state = withRice())
+        assertEquals(2, viewModel.loaded.tabs.size)
+
+        kitchen.state.value = CookFixtures.state()
+
+        assertEquals(listOf(STEW), viewModel.loaded.tabs.map { it.recipeId })
+        assertEquals("Stew", viewModel.loaded.title)
+    }
+}

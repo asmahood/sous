@@ -1,0 +1,274 @@
+package com.asmahood.sous.ui.cook
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.recipe.RecipeExtras
+import com.asmahood.sous.data.recipe.RecipeRepository
+import com.asmahood.sous.di.DefaultDispatcher
+import com.asmahood.sous.engine.cook.CookSessionDish
+import com.asmahood.sous.engine.cook.CookSessionPlanner
+import com.asmahood.sous.engine.match.MadeAhead
+import com.asmahood.sous.engine.match.MatchedDish
+import com.asmahood.sous.engine.match.RecipeMatch
+import com.asmahood.sous.engine.match.TonightCaveat
+import com.asmahood.sous.engine.model.CookNote
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.ui.navigation.CookMode
+import com.asmahood.sous.ui.navigation.MarkCooked
+import com.asmahood.sous.ui.recipes.DetailLine
+import com.asmahood.sous.ui.recipes.NoteView
+import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
+import com.asmahood.sous.ui.recipes.toView
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+
+/**
+ * Cook mode (#47 AC2, AC5, AC6, AC7): what's being cooked, one tab per dish. Each tab has the
+ * dish's ingredient checklist, scaled and with the substitutes in use, then its steps in
+ * [CookSessionPlanner]'s order (a main's rub or marinade first, or the made-ahead batch to use),
+ * and the dish's latest cook note.
+ *
+ * A planned meal ([CookMode.mealId]) cooks its dishes at its portions with its saved substitutes.
+ * A recipe off the plan cooks at [CookMode.portions] (its servings when null), with the substitutes,
+ * rub or marinade and sides from the route, filtered as the Mark cooked review filters them. A
+ * gone recipe, or a planned meal gone or already cooked, is [CookModeUiState.Gone].
+ *
+ * Ticked lines, the tab in view and each tab's page are kept in the [SavedStateHandle].
+ * [markCookedRoute] is where finishing goes.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class CookModeViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
+    private val kitchen: KitchenStateRepository,
+    private val recipes: RecipeRepository,
+    @DefaultDispatcher private val dispatcher: CoroutineDispatcher,
+) : ViewModel() {
+
+    private val route = savedStateHandle.toRoute<CookMode>()
+
+    private val selection: Flow<Selection> = combine(
+        savedStateHandle.getStateFlow<LongArray?>(TICKED_KEY, null),
+        savedStateHandle.getStateFlow(TAB_KEY, 0),
+        savedStateHandle.getStateFlow<LongArray?>(PAGES_KEY, null),
+    ) { ticked, tab, pages ->
+        Selection(ticked?.toSet().orEmpty(), tab, decodePages(pages))
+    }
+
+    val uiState: StateFlow<CookModeUiState> = kitchen.state.filterNotNull()
+        .map { target(it.snapshot) }
+        .distinctUntilChanged()
+        .flatMapLatest { target -> if (target == null) flowOf(CookModeUiState.Gone) else loaded(target) }
+        .flowOn(dispatcher)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), CookModeUiState.Loading)
+
+    /** Ticks line [lineId] off the checklist, or back on. */
+    fun onTickedChange(lineId: Long, ticked: Boolean) {
+        val current = savedStateHandle.get<LongArray>(TICKED_KEY)?.toSet().orEmpty()
+        savedStateHandle[TICKED_KEY] = (if (ticked) current + lineId else current - lineId).toLongArray()
+    }
+
+    /** Shows tab [index]; it keeps the page it was on. */
+    fun onTabChange(index: Int) {
+        savedStateHandle[TAB_KEY] = index.coerceAtLeast(0)
+    }
+
+    /** The tab in view moved to [page]: 0 is the checklist, n is step n. */
+    fun onPageChange(page: Int) {
+        val loaded = uiState.value as? CookModeUiState.Loaded ?: return
+        val tab = loaded.tabs[loaded.tab]
+        val pages = decodePages(savedStateHandle.get<LongArray>(PAGES_KEY)) + (tab.recipeId to page.coerceIn(0, tab.pageCount - 1))
+        savedStateHandle[PAGES_KEY] = pages.flatMap { (recipeId, p) -> listOf(recipeId, p.toLong()) }.toLongArray()
+    }
+
+    /** The Mark cooked review to finish on, with the route's own recipe, meal, portions and choices. */
+    fun markCookedRoute(): MarkCooked = MarkCooked(
+        recipeId = route.recipeId,
+        portions = route.portions,
+        mealId = route.mealId,
+        substitutes = route.substitutes,
+        seasoningId = route.seasoningId,
+        sideRecipeIds = route.sideRecipeIds,
+    )
+
+    // ---- Building the state ----
+
+    private data class Selection(val ticked: Set<Long>, val tab: Int, val pages: Map<Long, Int>)
+
+    private data class Dish(val recipeId: Long, val name: String, val role: DishRole)
+
+    /** What's being cooked; distinct only when the dishes, portions or choices change. */
+    private data class Target(
+        val title: String,
+        val dishes: List<Dish>,
+        val portions: Int,
+        val mealId: Long?,
+        val chosen: Map<Long, Long?>,
+    ) {
+        val main: Dish? get() = dishes.firstOrNull { it.role == DishRole.MAIN }
+
+        /** The rub or marinade matched with the main; null without a main or one. */
+        val mainSeasoning: Dish? get() = main?.let { dishes.firstOrNull { it.role == DishRole.SEASONING } }
+
+        /** The dishes matched on their own: every one but [mainSeasoning]. */
+        val matched: List<Dish> get() = dishes - setOfNotNull(mainSeasoning)
+
+        /** The tab a dish's lines go on: a seasoning's go on the main's, when there is one. */
+        fun tabOf(dish: Dish): Long = main?.takeIf { dish.role == DishRole.SEASONING }?.recipeId ?: dish.recipeId
+    }
+
+    /** Null when the recipe or meal is gone, or the meal is already cooked. */
+    private fun target(snapshot: KitchenSnapshot): Target? {
+        val mealId = route.mealId
+        if (mealId != null) {
+            val meal = snapshot.meals.firstOrNull { it.id == mealId }?.takeIf { it.status == MealStatus.PLANNED } ?: return null
+            val dishes = snapshot.dishesOf(mealId).mapNotNull { dish ->
+                dish.recipeId?.let { snapshot.recipe(it) }?.let { Dish(it.id, it.name, dish.role) }
+            }.distinctBy { it.recipeId }
+            if (dishes.isEmpty()) return null
+            return Target(
+                title = dishes.joinToString(" & ") { it.name },
+                dishes = dishes,
+                portions = meal.portions.coerceIn(1, MAX_PORTIONS),
+                mealId = mealId,
+                chosen = emptyMap(),
+            )
+        }
+        val recipe = route.recipeId?.let { snapshot.recipe(it) } ?: return null
+        val sides = route.sideRecipeIds.distinct()
+            .filter { it != recipe.id }
+            .mapNotNull { snapshot.recipe(it) }
+            .filter { it.type in MEAL_TYPES }
+        val hasMeal = recipe.type in MEAL_TYPES || sides.isNotEmpty()
+        val seasoning = route.seasoningId
+            ?.let { snapshot.recipe(it) }
+            ?.takeIf { it.id != recipe.id && it.type in SEASONING_TYPES && hasMeal }
+        val first = Dish(recipe.id, recipe.name, if (recipe.type in MEAL_TYPES) DishRole.MAIN else DishRole.SEASONING)
+        val dishes = listOf(first) +
+            sides.map { Dish(it.id, it.name, DishRole.SIDE) } +
+            listOfNotNull(seasoning?.let { Dish(it.id, it.name, DishRole.SEASONING) })
+        return Target(
+            title = dishes.joinToString(" & ") { it.name },
+            dishes = dishes,
+            portions = (route.portions ?: recipe.servings).coerceIn(1, MAX_PORTIONS),
+            mealId = null,
+            chosen = RecipeDetailViewModel.decodeChosen(route.substitutes),
+        )
+    }
+
+    private fun loaded(target: Target): Flow<CookModeUiState> {
+        val matches = combine(target.matched.map { dish -> matchOf(target, dish) }) { it.toList() }
+        val extras = combine(target.dishes.map { recipes.observeRecipeExtras(it.recipeId) }) { it.toList() }
+        return combine(kitchen.state.filterNotNull(), matches, extras, selection) { state, m, e, s ->
+            build(state.snapshot, target, target.matched.zip(m).toMap(), target.dishes.zip(e).toMap(), s)
+        }
+    }
+
+    private fun matchOf(target: Target, dish: Dish): Flow<RecipeMatch?> = kitchen.observeMatch(
+        recipeId = dish.recipeId,
+        portions = target.portions,
+        forMealId = target.mealId,
+        chosen = target.chosen,
+        seasoningId = target.mainSeasoning?.recipeId?.takeIf { dish == target.main },
+    )
+
+    private fun build(
+        snapshot: KitchenSnapshot,
+        target: Target,
+        matches: Map<Dish, RecipeMatch?>,
+        extras: Map<Dish, RecipeExtras?>,
+        selection: Selection,
+    ): CookModeUiState {
+        // A dish deleted meanwhile drops out; without its main, or anything, the cook is gone.
+        val main = target.main
+        if (main != null && (matches[main] == null || extras[main] == null)) return CookModeUiState.Gone
+        val seasoning = target.mainSeasoning?.takeIf { extras[it] != null }
+        val dishes = target.dishes.filter { extras[it] != null && (it == seasoning || matches[it] != null) }
+        if (dishes.isEmpty()) return CookModeUiState.Gone
+        val mainMatch = main?.let { matches[it] }
+        val madeAhead = dishes.filter { it.role == DishRole.SEASONING && MadeAhead.batchFor(snapshot, it.recipeId, snapshot.today) != null }
+        val session = CookSessionPlanner.plan(
+            dishes = dishes.map { CookSessionDish(it.recipeId, it.name, it.role, extras.getValue(it)!!.steps) },
+            madeAheadSeasoningIds = madeAhead.map { it.recipeId }.toSet(),
+            marinadeWontFit = mainMatch?.caveats?.filterIsInstance<TonightCaveat.MarinadeWontFit>()?.firstOrNull(),
+        )
+        val linesByTab = dishes.filter { it in matches }.groupBy { target.tabOf(it) }
+            .mapValues { (_, onTab) -> onTab.flatMap { lines(matches.getValue(it)!!, snapshot) } }
+        val names = dishes.associate { it.recipeId to it.name }
+        val tabs = session.tabs.map { tab ->
+            val notes = dishes.first { it.recipeId == tab.recipeId }.let { extras.getValue(it)!!.notes }
+            val pageCount = tab.steps.size + 1
+            CookModeTab(
+                recipeId = tab.recipeId,
+                name = tab.name,
+                role = tab.role,
+                lines = linesByTab[tab.recipeId].orEmpty(),
+                steps = tab.steps,
+                seasonings = tab.steps.map { it.recipeId }.filter { it != tab.recipeId }.distinct().associateWith { names.getValue(it) },
+                latestNote = notes.firstOrNull()?.toView(snapshot),
+                page = (selection.pages[tab.recipeId] ?: 0).coerceIn(0, pageCount - 1),
+            )
+        }
+        return CookModeUiState.Loaded(
+            title = target.title,
+            portions = target.portions,
+            tabs = tabs,
+            tab = selection.tab.coerceIn(0, tabs.size - 1),
+            ticked = selection.ticked,
+        )
+    }
+
+    /** [match]'s lines as the recipe view shows them; a rub or marinade's at its own scale. */
+    private fun lines(match: RecipeMatch, snapshot: KitchenSnapshot): List<DetailLine> = match.lines.map { line ->
+        val factor = if (line.dish == MatchedDish.SEASONING) match.seasoning?.factor ?: 1.0 else match.recipe.factor
+        line.toView(factor, snapshot)
+    }
+
+    /** Worded and dated as the recipe view's notes. */
+    private fun CookNote.toView(snapshot: KitchenSnapshot) = NoteView(
+        id = id,
+        text = text,
+        addedOn = createdAt.atZone(snapshot.zone).toLocalDate(),
+        cookedOn = mealId?.let { id -> snapshot.meals.firstOrNull { it.id == id } }?.let { snapshot.mealDate(it) },
+        edited = updatedAt.isAfter(createdAt),
+    )
+
+    companion object {
+        const val MAX_PORTIONS = 99
+
+        /** Where the ticked recipe line ids are kept. */
+        const val TICKED_KEY = "ticked"
+
+        /** Where the index of the tab in view is kept. */
+        const val TAB_KEY = "tab"
+
+        /** Where each tab's page is kept, as pairs of the tab's recipe id and its page. */
+        const val PAGES_KEY = "pages"
+
+        private const val STOP_TIMEOUT_MILLIS = 5_000L
+        private val MEAL_TYPES = setOf(RecipeType.MAIN, RecipeType.SIDE)
+        private val SEASONING_TYPES = setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE)
+
+        private fun decodePages(encoded: LongArray?): Map<Long, Int> =
+            encoded?.toList()?.chunked(2)?.filter { it.size == 2 }?.associate { (recipeId, page) -> recipeId to page.toInt() }.orEmpty()
+    }
+}
