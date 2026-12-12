@@ -4,6 +4,7 @@ import com.asmahood.sous.data.inventory.AddQuantity
 import com.asmahood.sous.data.inventory.InventoryAdd
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.bulkadd.BulkAddFixtures.garlic
 import com.asmahood.sous.ui.bulkadd.BulkAddFixtures.milk
 import com.asmahood.sous.ui.bulkadd.BulkAddFixtures.salt
@@ -13,7 +14,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class BulkAddReviewTest {
 
     private val today = LocalDate.of(2026, 12, 7)

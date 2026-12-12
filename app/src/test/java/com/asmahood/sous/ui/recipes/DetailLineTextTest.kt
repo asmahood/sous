@@ -9,10 +9,13 @@ import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.scaling.RecipeScaler
 import com.asmahood.sous.engine.snapshot.RecipeLine
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** How a recipe line reads on the detail screen: as typed at its own servings (#6 AC6), amount swapped when scaled. */
+@RunWith(SousJUnitRunner::class)
 class DetailLineTextTest {
 
     private val chicken = Ingredient(

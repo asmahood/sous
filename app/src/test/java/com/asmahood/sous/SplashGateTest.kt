@@ -2,12 +2,15 @@ package com.asmahood.sous
 
 import com.asmahood.sous.SplashGate.MAX_WAIT_FOR_TODAY_MS
 import com.asmahood.sous.SplashGate.keepOnScreen
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.navigation.Setup
 import com.asmahood.sous.ui.navigation.TodayGraph
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class SplashGateTest {
 
     @Test

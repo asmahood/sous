@@ -11,6 +11,7 @@ import com.asmahood.sous.notifications.digest.FakeDigestStateStore
 import com.asmahood.sous.notifications.digest.digestKitchen
 import com.asmahood.sous.notifications.digest.emptyDigestKitchen
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.Instant
 import java.time.LocalTime
@@ -27,8 +28,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** The digest's prompt and fallback card on Today (#52 AC7). */
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class DigestCardViewModelTest {
 

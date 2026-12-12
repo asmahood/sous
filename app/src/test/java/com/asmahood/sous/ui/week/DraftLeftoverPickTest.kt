@@ -6,6 +6,7 @@ import com.asmahood.sous.data.week.WeekDraft
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.plan.LeftoverSlot
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.plan.DisabledReason
 import com.asmahood.sous.ui.plan.PlanFixture
 import com.asmahood.sous.ui.plan.TODAY
@@ -14,12 +15,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * Where a draft session's leftovers can go. In [sampleDraft], Beef chili cooks 5 portions tonight
  * (dinner eats 2, so 3 left over) and eats them tomorrow (lunch 1, dinner 2); Beef stew cooks on
  * day 2; day 3 is a cook dinner with nothing to propose. Leftovers last up to 2 days.
  */
+@RunWith(SousJUnitRunner::class)
 class DraftLeftoverPickTest {
 
     private fun ref(days: Long, type: com.asmahood.sous.engine.model.MealType) = SlotRef(day(days), type)

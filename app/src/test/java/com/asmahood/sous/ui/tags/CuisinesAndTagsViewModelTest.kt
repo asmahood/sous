@@ -6,6 +6,7 @@ import com.asmahood.sous.data.tag.RenameResult
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Tag
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,7 +21,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class CuisinesAndTagsViewModelTest {
 

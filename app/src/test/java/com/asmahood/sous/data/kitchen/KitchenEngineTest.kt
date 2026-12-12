@@ -23,6 +23,7 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.snapshot.KitchenSettings
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.NutritionPreferences
+import com.asmahood.sous.testing.SousJUnitRunner
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -31,7 +32,9 @@ import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class KitchenEngineTest {
 
     @Test

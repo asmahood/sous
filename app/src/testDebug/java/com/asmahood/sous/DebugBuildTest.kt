@@ -2,13 +2,13 @@ package com.asmahood.sous
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.testing.SousTestRunner
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Debug builds must install beside the real app, never over it. */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(SousTestRunner::class)
 class DebugBuildTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

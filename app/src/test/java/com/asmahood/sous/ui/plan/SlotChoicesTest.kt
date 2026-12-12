@@ -4,9 +4,12 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class SlotChoicesTest {
 
     private val fixture = PlanFixture()

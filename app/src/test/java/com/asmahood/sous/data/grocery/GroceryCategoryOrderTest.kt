@@ -4,9 +4,12 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class GroceryCategoryOrderTest {
 
     private fun category(id: Long, sortOrder: Int) = Category(

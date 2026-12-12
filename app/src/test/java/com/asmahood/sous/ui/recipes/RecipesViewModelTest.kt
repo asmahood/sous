@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.ui.tags.FakeTagRepository
@@ -32,7 +33,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecipesViewModelTest {
 

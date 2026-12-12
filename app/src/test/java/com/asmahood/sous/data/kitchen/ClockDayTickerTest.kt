@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.kitchen
 
+import com.asmahood.sous.testing.SousJUnitRunner
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -16,7 +17,9 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class ClockDayTickerTest {
 

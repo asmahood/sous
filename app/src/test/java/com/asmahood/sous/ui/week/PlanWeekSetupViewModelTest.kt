@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.plan.DraftSummary
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.plan.FakePlanRepository
 import com.asmahood.sous.ui.plan.PlanFixture
 import com.asmahood.sous.ui.plan.TODAY
@@ -25,7 +26,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlanWeekSetupViewModelTest {
 

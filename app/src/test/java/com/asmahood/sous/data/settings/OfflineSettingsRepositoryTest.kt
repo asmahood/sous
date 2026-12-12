@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import app.cash.turbine.test
 import com.asmahood.sous.engine.model.Nutrient
+import com.asmahood.sous.testing.SousJUnitRunner
 import java.io.File
 import java.io.IOException
 import java.time.DayOfWeek
@@ -34,7 +35,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class OfflineSettingsRepositoryTest {
 

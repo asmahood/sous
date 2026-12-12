@@ -7,6 +7,7 @@ import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import com.asmahood.sous.ui.plan.FakePlanRepository
 import java.time.Instant
@@ -24,8 +25,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** One weekly nudge run (#53 AC1, AC3): a reminder unless the next 7 days are fully planned. */
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class NudgeRunnerTest {
 

@@ -1,14 +1,17 @@
 package com.asmahood.sous.data.week
 
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.plan.PlanFixture
 import com.asmahood.sous.ui.week.candidate
 import com.asmahood.sous.ui.week.day
 import com.asmahood.sous.ui.week.side
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** How long a draft session's leftovers last, and how many there are. Dinners eat 2 portions. */
+@RunWith(SousJUnitRunner::class)
 class WeekDraftsLeftoverTest {
 
     private fun kitchen(maxLeftoverDays: Int): KitchenSnapshot {

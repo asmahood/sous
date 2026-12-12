@@ -5,6 +5,7 @@ import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.plan.FakePlanRepository
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -14,8 +15,10 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** A posted nudge goes away once the next 7 days are fully planned (#53 AC3). */
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class NudgeDismisserTest {
 

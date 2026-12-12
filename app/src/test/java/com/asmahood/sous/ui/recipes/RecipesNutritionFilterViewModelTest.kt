@@ -17,6 +17,7 @@ import com.asmahood.sous.engine.nutrition.NutritionBadge.HIGH_FIBRE
 import com.asmahood.sous.engine.nutrition.NutritionBadge.HIGH_IRON
 import com.asmahood.sous.engine.nutrition.NutritionBadge.HIGH_PROTEIN
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.tags.FakeTagRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
@@ -35,8 +36,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** The Recipes tab's Nutrition filter, on its own and with the other filters (#68 AC1, AC2). */
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecipesNutritionFilterViewModelTest {
 

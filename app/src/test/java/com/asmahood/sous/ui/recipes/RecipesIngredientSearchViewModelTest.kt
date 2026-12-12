@@ -18,6 +18,7 @@ import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.tags.FakeTagRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
@@ -38,8 +39,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** Searching the Recipes tab by ingredient (#12 AC1-AC4) and opening it pre-filled (AC5). */
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecipesIngredientSearchViewModelTest {
 

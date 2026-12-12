@@ -5,13 +5,16 @@ import com.asmahood.sous.engine.nutrition.NutritionBadge.CAUTION_SUGARS
 import com.asmahood.sous.engine.nutrition.NutritionBadge.HIGH_CALCIUM
 import com.asmahood.sous.engine.nutrition.NutritionBadge.HIGH_FIBRE
 import com.asmahood.sous.engine.nutrition.NutritionBadge.HIGH_IRON
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** [NutritionFilter] on its own (#68 AC1). */
+@RunWith(SousJUnitRunner::class)
 class NutritionFilterTest {
 
     @Test

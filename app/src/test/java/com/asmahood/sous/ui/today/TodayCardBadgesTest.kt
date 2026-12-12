@@ -14,11 +14,14 @@ import com.asmahood.sous.engine.score.NutritionPoints
 import com.asmahood.sous.engine.score.Score
 import com.asmahood.sous.engine.score.ScoreFactor
 import com.asmahood.sous.engine.score.ScoredRecipe
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.suggest.ReasonUi
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** A suggestion card's nutrition badges (#66 AC6). */
+@RunWith(SousJUnitRunner::class)
 class TodayCardBadgesTest {
 
     // Each serves 2.

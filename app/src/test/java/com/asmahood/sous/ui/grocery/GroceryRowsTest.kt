@@ -9,12 +9,15 @@ import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class GroceryRowsTest {
 
     private val chicken = groceryIngredient(1, "Chicken thighs")

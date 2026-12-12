@@ -10,12 +10,15 @@ import com.asmahood.sous.engine.score.FactorScore
 import com.asmahood.sous.engine.score.NutritionPoints
 import com.asmahood.sous.engine.score.Score
 import com.asmahood.sous.engine.score.ScoreFactor
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.suggest.ReasonUi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** A suggestion card's reason chips (#32 AC1-AC2, #29 AC2). */
+@RunWith(SousJUnitRunner::class)
 class TodayCardReasonsTest {
 
     private fun scored(recipe: Recipe, vararg points: Pair<ScoreFactor, Double>) =

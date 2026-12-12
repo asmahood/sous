@@ -44,15 +44,18 @@ import com.asmahood.sous.engine.model.SubstitutionPart
 import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.engine.model.Tag
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.SousJUnitRunner
 import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * Domain → entity → domain is lossless. Every field gets a distinct non-default
  * value so a swapped or dropped field fails.
  */
+@RunWith(SousJUnitRunner::class)
 class MappersTest {
 
     private val t1 = Instant.parse("2026-11-30T17:05:00Z")

@@ -1,9 +1,12 @@
 package com.asmahood.sous.ui.theme
 
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class ThemeTest {
 
     @Test

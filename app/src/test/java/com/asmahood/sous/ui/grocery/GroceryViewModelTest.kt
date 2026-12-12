@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.recipes.FakeRecipeRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import kotlinx.coroutines.CoroutineScope
@@ -23,7 +24,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class GroceryViewModelTest {
 

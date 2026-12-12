@@ -1,12 +1,15 @@
 package com.asmahood.sous.ui.recipes
 
 import com.asmahood.sous.engine.recipes.IngredientLineParser
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class IngredientLineTextTest {
 
     private fun amount(line: String) = IngredientLineText.amount(IngredientLineParser.parse(line))

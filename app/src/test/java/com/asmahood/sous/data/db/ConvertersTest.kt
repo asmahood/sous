@@ -3,12 +3,15 @@ package com.asmahood.sous.data.db
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousJUnitRunner
 import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class ConvertersTest {
 
     private val converters = Converters()

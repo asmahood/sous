@@ -21,6 +21,7 @@ import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotPortions
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.Shortfall
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
 import java.time.ZoneOffset
@@ -29,7 +30,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class SlotDetailMappingTest {
 
     private val plan = PlanFixture()

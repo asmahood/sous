@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.bulkadd.BulkAddFixtures.flour
 import com.asmahood.sous.ui.bulkadd.BulkAddFixtures.garlic
 import com.asmahood.sous.ui.bulkadd.BulkAddFixtures.lime
@@ -40,7 +41,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class BulkAddViewModelTest {
 

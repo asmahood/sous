@@ -1,11 +1,14 @@
 package com.asmahood.sous.data.plan
 
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.testing.SousJUnitRunner
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class LeftoverCoverageTest {
 
     private val today = LocalDate.of(2026, 12, 2)
