@@ -350,7 +350,8 @@ object RecipePageParser {
 
     internal fun servings(e: JsonElement?): Int? = servingsIn(e?.texts().orEmpty())
 
-    private fun servingsIn(values: List<String>): Int? = values.firstNotNullOfOrNull { s ->
+    /** First positive whole number in [values] ("4 servings" → 4); null when there's none. */
+    internal fun servingsIn(values: List<String>): Int? = values.firstNotNullOfOrNull { s ->
         wholeNumber.find(s)?.value?.toIntOrNull()?.takeIf { it > 0 }
     }
 
