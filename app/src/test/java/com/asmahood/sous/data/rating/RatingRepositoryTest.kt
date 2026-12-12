@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.rating
 
+import com.asmahood.sous.data.catalog.assertThrowsIllegalArgument
 import com.asmahood.sous.data.cook.Leftovers
 import com.asmahood.sous.data.cook.MarkCooked
 import com.asmahood.sous.data.cook.MarkCookedResult
@@ -20,13 +21,12 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -36,12 +36,13 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class RatingRepositoryTest {
 
-    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"), dispatcher)
     private val repository by lazy { OfflineRatingRepository(f.db, f.clock) }
     private val cookDao get() = f.db.cookDao()
 
     @Before
-    fun setUp() = runBlocking { f.seed() }
+    fun setUp() = runTest(dispatcher) { f.seed() }
 
     @After
     fun tearDown() = f.close()
@@ -73,7 +74,7 @@ class RatingRepositoryTest {
     private val earlier = Instant.parse("2026-12-01T18:00:00Z")
 
     @Test
-    fun `rating the main sets it with rated-at now, leaves the side and closes the prompt`() = runBlocking {
+    fun `rating the main sets it with rated-at now, leaves the side and closes the prompt`() = runTest(dispatcher) {
         val mealId = cooked(earlier, f.garlicChicken to DishRole.MAIN, f.garlicBread to DishRole.SIDE)
         val prompt = repository.unratedMeals.first().single()
         assertEquals(mealId, prompt.mealId)
@@ -91,7 +92,7 @@ class RatingRepositoryTest {
     }
 
     @Test
-    fun `the main and a side are rated together and a changed rating gets a new rated-at`() = runBlocking {
+    fun `the main and a side are rated together and a changed rating gets a new rated-at`() = runTest(dispatcher) {
         val mealId = cooked(earlier, f.garlicChicken to DishRole.MAIN, f.garlicBread to DishRole.SIDE)
         val (main, side) = dishes(mealId).map { it.id }
         repository.rate(mealId, mapOf(main to Rating.UP, side to Rating.MEH))
@@ -108,7 +109,7 @@ class RatingRepositoryTest {
     }
 
     @Test
-    fun `clearing a rating nulls it and doesn't reopen the prompt`() = runBlocking {
+    fun `clearing a rating nulls it and doesn't reopen the prompt`() = runTest(dispatcher) {
         val mealId = cooked(earlier, f.garlicChicken to DishRole.MAIN)
         val main = dishes(mealId).single().id
         repository.rate(mealId, mapOf(main to Rating.DOWN))
@@ -122,7 +123,7 @@ class RatingRepositoryTest {
     }
 
     @Test
-    fun `dismissing closes the prompt without rating, twice is harmless`() = runBlocking {
+    fun `dismissing closes the prompt without rating, twice is harmless`() = runTest(dispatcher) {
         val mealId = cooked(earlier, f.garlicChicken to DishRole.MAIN)
 
         assertEquals(RateResult.Saved, repository.dismiss(mealId))
@@ -137,7 +138,7 @@ class RatingRepositoryTest {
     }
 
     @Test
-    fun `unrated meals are the open prompts, newest cooked first, with their dishes`() = runBlocking {
+    fun `unrated meals are the open prompts, newest cooked first, with their dishes`() = runTest(dispatcher) {
         val older = cooked(earlier, f.chickenStew to DishRole.MAIN)
         val newer = cooked(
             earlier.plus(Duration.ofHours(20)),
@@ -162,19 +163,18 @@ class RatingRepositoryTest {
     }
 
     @Test
-    fun `unrated meals emit again when a meal is cooked or rated`() = runBlocking {
+    fun `unrated meals emit again when a meal is cooked or rated`() = runTest(dispatcher) {
         assertTrue(unrated().isEmpty())
         val mealId = cooked(earlier, f.garlicChicken to DishRole.MAIN)
-        withTimeout(5_000) { repository.unratedMeals.first { it.map(UnratedMeal::mealId) == listOf(mealId) } }
+        repository.unratedMeals.first { it.map(UnratedMeal::mealId) == listOf(mealId) }
 
         repository.rate(mealId, mapOf(dishes(mealId).single().id to Rating.UP))
 
-        withTimeout(5_000) { repository.unratedMeals.first { it.isEmpty() } }
-        Unit
+        repository.unratedMeals.first { it.isEmpty() }
     }
 
     @Test
-    fun `a missing or planned meal is refused and nothing changes`() = runBlocking {
+    fun `a missing or planned meal is refused and nothing changes`() = runTest(dispatcher) {
         val planned = cooked(earlier, f.garlicChicken to DishRole.MAIN, status = MealStatus.PLANNED)
         val dish = dishes(planned).single().id
 
@@ -188,7 +188,7 @@ class RatingRepositoryTest {
     }
 
     @Test
-    fun `the seasoning dish is rated as the pairing with the main and alone`() = runBlocking {
+    fun `the seasoning dish is rated as the pairing with the main and alone`() = runTest(dispatcher) {
         val mealId = cooked(earlier, f.garlicChicken to DishRole.MAIN, f.cajunRub to DishRole.SEASONING)
         val prompt = repository.unratedMeals.first().single()
         assertEquals(f.cajunRub, prompt.seasoning?.recipeId)
@@ -208,21 +208,19 @@ class RatingRepositoryTest {
     }
 
     @Test
-    fun `a meal without a seasoning has no pairing to rate`() = runBlocking {
+    fun `a meal without a seasoning has no pairing to rate`() = runTest(dispatcher) {
         cooked(earlier, f.garlicChicken to DishRole.MAIN, f.garlicBread to DishRole.SIDE)
         assertNull(repository.unratedMeals.first().single().seasoning)
     }
 
     @Test
-    fun `another meal's dish can't be rated and nothing changes`() = runBlocking {
+    fun `another meal's dish can't be rated and nothing changes`() = runTest(dispatcher) {
         val mealId = cooked(earlier, f.garlicChicken to DishRole.MAIN, f.cajunRub to DishRole.SEASONING)
         val other = cooked(earlier, f.chickenStew to DishRole.MAIN)
         val main = dishes(mealId).first().id
         val otherDish = dishes(other).single().id
 
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { repository.rate(mealId, mapOf(main to Rating.UP, otherDish to Rating.UP)) }
-        }
+        assertThrowsIllegalArgument { repository.rate(mealId, mapOf(main to Rating.UP, otherDish to Rating.UP)) }
 
         assertTrue(dishes(mealId).all { it.rating == null })
         assertNull(dishes(other).single().rating)
@@ -230,7 +228,7 @@ class RatingRepositoryTest {
     }
 
     @Test
-    fun `the most recent cook's rating is the recipe's and clearing it falls back to the older one`() = runBlocking {
+    fun `the most recent cook's rating is the recipe's and clearing it falls back to the older one`() = runTest(dispatcher) {
         val older = f.meal(f.garlicChicken, MealStatus.COOKED, f.today.minusDays(5))
         val newer = f.meal(f.garlicChicken, MealStatus.COOKED, f.today.minusDays(1))
         repository.rate(older, mapOf(dishes(older).single().id to Rating.DOWN))
@@ -247,7 +245,7 @@ class RatingRepositoryTest {
     }
 
     @Test
-    fun `rating a real cook writes no inventory events and its undo is refused`() = runBlocking {
+    fun `rating a real cook writes no inventory events and its undo is refused`() = runTest(dispatcher) {
         val cook = OfflineCookRepository(f.db, f.clock, f.settings, f.inventory.repository)
         val snapshot = KitchenEngine.snapshot(f.db.kitchenStateDao().load(f.today), f.settings.settings.value, f.clock.now, ZoneOffset.UTC)
         val plan = CookDeductionPlanner.plan(snapshot, listOf(CookDish(f.garlicChicken, 2), CookDish(f.garlicBread, 2)), null)
