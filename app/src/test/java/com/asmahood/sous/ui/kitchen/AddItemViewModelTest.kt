@@ -22,9 +22,7 @@ import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,18 +34,20 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class AddItemViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val catalog = FakeCatalogRepository()
     private val inventory = FakeInventoryRepository()
     private val today = LocalDate.of(2026, 12, 7)
     private val clock = Clock.fixed(today.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
 
-    private fun viewModel() = AddItemViewModel(catalog, inventory, clock)
+    private fun viewModel() = AddItemViewModel(catalog, inventory, clock).also { settle() }
+
+    /** Runs the ViewModel work queued so far: a search, a pick or a save. */
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     @Before
     fun setUp() {
@@ -66,12 +66,12 @@ class AddItemViewModelTest {
         ).associateBy { it.ingredient.id }
     }
 
-    private fun picked(ingredient: Ingredient) = viewModel().apply { onPick(ingredient.id) }
+    private fun picked(ingredient: Ingredient) = viewModel().apply { onPick(ingredient.id) }.also { settle() }
 
     // ---- Search and pick -----------------------------------------------------------------------
 
     @Test
-    fun `opens on an empty search`() {
+    fun `opens on an empty search`() = runTest(mainDispatcherRule.dispatcher) {
         val state = viewModel().uiState
 
         assertTrue(state.searching)
@@ -82,10 +82,11 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `search shows matches with their category and aliases`() {
+    fun `search shows matches with their category and aliases`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel()
 
         vm.onQueryChange("gar")
+        settle()
 
         assertEquals("gar", vm.uiState.query)
         assertEquals(
@@ -93,11 +94,12 @@ class AddItemViewModelTest {
             vm.uiState.results,
         )
         vm.onQueryChange("  ")
+        settle()
         assertEquals(emptyList<IngredientPickerRow>(), vm.uiState.results)
     }
 
     @Test
-    fun `picking an exact ingredient starts at its usual location and base unit`() {
+    fun `picking an exact ingredient starts at its usual location and base unit`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(chicken)
 
         val state = vm.uiState
@@ -113,13 +115,13 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `the usual location follows the ingredient`() {
+    fun `the usual location follows the ingredient`() = runTest(mainDispatcherRule.dispatcher) {
         assertEquals(Location.PANTRY, picked(rice).uiState.location)
         assertEquals(Location.FRIDGE, picked(chicken).uiState.location)
     }
 
     @Test
-    fun `a level ingredient starts at Full and can save straight away`() {
+    fun `a level ingredient starts at Full and can save straight away`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(salt)
 
         assertEquals(Level.FULL, vm.uiState.level)
@@ -127,7 +129,7 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `units are those that convert, base unit first, with the ingredient's own`() {
+    fun `units are those that convert, base unit first, with the ingredient's own`() = runTest(mainDispatcherRule.dispatcher) {
         // Rice's cup is a volume, so the other volumes convert through it.
         assertEquals(
             listOf("g", "mg", "kg", "oz", "lb", "ml", "l", "tsp", "tbsp", "cup"),
@@ -137,21 +139,24 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `New ingredient's result is picked`() {
+    fun `New ingredient's result is picked`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel()
         vm.onQueryChange("garl")
+        settle()
 
         vm.onNewIngredient(garlic.id)
+        settle()
 
         assertEquals(garlic, vm.uiState.picked?.ingredient)
         assertFalse(vm.uiState.searching)
     }
 
     @Test
-    fun `picking an ingredient that no longer exists says so and stays on the search`() = runTest {
+    fun `picking an ingredient that no longer exists says so and stays on the search`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = viewModel()
 
         vm.onPick(999)
+        settle()
 
         assertTrue(vm.uiState.searching)
         assertNull(vm.uiState.picked)
@@ -159,7 +164,7 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `Change goes back to the search and back again keeps the form`() {
+    fun `Change goes back to the search and back again keeps the form`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(chicken)
         vm.onAmountChange("500")
 
@@ -173,13 +178,14 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `picking another ingredient resets the form to its defaults`() {
+    fun `picking another ingredient resets the form to its defaults`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(salsa)
         vm.onAlreadyOpenedChange(true)
         vm.onLevelChange(Level.LOW)
 
         vm.onChangeIngredient()
         vm.onPick(rice.id)
+        settle()
 
         val state = vm.uiState
         assertEquals(rice, state.picked?.ingredient)
@@ -192,7 +198,7 @@ class AddItemViewModelTest {
     // ---- Amount ---------------------------------------------------------------------------------
 
     @Test
-    fun `the amount must be a positive number`() {
+    fun `the amount must be a positive number`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(chicken)
 
         listOf("", "0", ".", "0,0", "1.2.3").forEach {
@@ -208,12 +214,13 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `saving an exact item sends the amount in the chosen unit`() {
+    fun `saving an exact item sends the amount in the chosen unit`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(chicken)
         vm.onAmountChange("1,5")
         vm.onUnitChange("kg")
 
         vm.save()
+        settle()
 
         assertEquals(
             listOf(InventoryAdd(chicken.id, Location.FRIDGE, AddQuantity.Exact(1.5, "kg"))),
@@ -225,21 +232,23 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `saving a level item sends the level`() {
+    fun `saving a level item sends the level`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(salt)
         vm.onLevelChange(Level.LOW)
 
         vm.save()
+        settle()
 
         assertEquals(listOf(InventoryAdd(salt.id, Location.PANTRY, AddQuantity.AtLevel(Level.LOW))), inventory.adds)
     }
 
     @Test
-    fun `an each ingredient sends its each unit`() {
+    fun `an each ingredient sends its each unit`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(garlic)
         vm.onAmountChange("2")
 
         vm.save()
+        settle()
 
         assertEquals(AddQuantity.Exact(2.0, "bulb"), inventory.adds.single().quantity)
     }
@@ -247,7 +256,7 @@ class AddItemViewModelTest {
     // ---- Already opened ------------------------------------------------------------------------
 
     @Test
-    fun `Already opened is offered only when opening matters`() {
+    fun `Already opened is offered only when opening matters`() = runTest(mainDispatcherRule.dispatcher) {
         assertTrue(picked(salsa).uiState.picked!!.canOpen)
         assertFalse(picked(chicken).uiState.picked!!.canOpen)
         // Salt has an opened shelf life but never expires.
@@ -255,7 +264,7 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `ticking Already opened moves to the opened location, and unticking moves back`() {
+    fun `ticking Already opened moves to the opened location, and unticking moves back`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(salsa)
         assertEquals(Location.PANTRY, vm.uiState.location)
 
@@ -267,7 +276,7 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `a location the user chose stays when Already opened is ticked`() {
+    fun `a location the user chose stays when Already opened is ticked`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(salsa)
         vm.onLocationChange(Location.FREEZER)
 
@@ -277,11 +286,12 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `an opened add is sent as opened at the location shown`() {
+    fun `an opened add is sent as opened at the location shown`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(salsa)
         vm.onAlreadyOpenedChange(true)
 
         vm.save()
+        settle()
 
         assertEquals(
             listOf(InventoryAdd(salsa.id, Location.FRIDGE, AddQuantity.AtLevel(Level.FULL), alreadyOpened = true)),
@@ -292,7 +302,7 @@ class AddItemViewModelTest {
     // ---- Use-by --------------------------------------------------------------------------------
 
     @Test
-    fun `a location the ingredient isn't kept at needs a use-by before saving`() {
+    fun `a location the ingredient isn't kept at needs a use-by before saving`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(chicken)
         vm.onAmountChange("500")
 
@@ -304,6 +314,7 @@ class AddItemViewModelTest {
         vm.onUseByChange(date)
         assertTrue(vm.uiState.canSave)
         vm.save()
+        settle()
 
         assertEquals(
             InventoryAdd(chicken.id, Location.PANTRY, AddQuantity.Exact(500.0, "g"), useBy = date),
@@ -312,7 +323,7 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `changing the location clears the use-by and the need for one`() {
+    fun `changing the location clears the use-by and the need for one`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(chicken)
         vm.onLocationChange(Location.PANTRY)
         vm.onUseByChange(today.plusDays(3))
@@ -324,7 +335,7 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `an opened item takes its after-opening use-by wherever it is`() {
+    fun `an opened item takes its after-opening use-by wherever it is`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(salsa)
         vm.onLocationChange(Location.FREEZER)
         assertTrue(vm.uiState.needsUseBy)
@@ -336,12 +347,13 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `NeedsUseBy from the save asks for a use-by`() {
+    fun `NeedsUseBy from the save asks for a use-by`() = runTest(mainDispatcherRule.dispatcher) {
         inventory.onAdd = { AddItemResult.Invalid(AddProblem.NeedsUseBy(it.location)) }
         val vm = picked(chicken)
         vm.onAmountChange("1")
 
         vm.save()
+        settle()
 
         assertTrue(vm.uiState.needsUseBy)
         assertFalse(vm.uiState.saved)
@@ -352,7 +364,7 @@ class AddItemViewModelTest {
     // ---- Other problems ------------------------------------------------------------------------
 
     @Test
-    fun `NeedsConversion offers the units the ingredient has now and resets to the base unit`() {
+    fun `NeedsConversion offers the units the ingredient has now and resets to the base unit`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(rice)
         vm.onAmountChange("2")
         vm.onUnitChange("cup")
@@ -361,6 +373,7 @@ class AddItemViewModelTest {
         inventory.onAdd = { AddItemResult.Invalid(AddProblem.NeedsConversion("cup", BaseUnit.GRAM)) }
 
         vm.save()
+        settle()
 
         val state = vm.uiState
         assertTrue(state.conversionFailed)
@@ -374,11 +387,12 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `IngredientNotFound from the save goes back to the search`() = runTest {
+    fun `IngredientNotFound from the save goes back to the search`() = runTest(mainDispatcherRule.dispatcher) {
         inventory.onAdd = { AddItemResult.Invalid(AddProblem.IngredientNotFound) }
         val vm = picked(salt)
 
         vm.save()
+        settle()
 
         assertTrue(vm.uiState.searching)
         assertNull(vm.uiState.picked)
@@ -386,11 +400,12 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `a database failure keeps the form and says so`() = runTest {
+    fun `a database failure keeps the form and says so`() = runTest(mainDispatcherRule.dispatcher) {
         inventory.onAdd = { throw SQLiteException("disk full") }
         val vm = picked(salt)
 
         vm.save()
+        settle()
 
         assertFalse(vm.uiState.saved)
         assertFalse(vm.uiState.isSaving)
@@ -399,10 +414,11 @@ class AddItemViewModelTest {
     }
 
     @Test
-    fun `save does nothing until the form can save`() {
+    fun `save does nothing until the form can save`() = runTest(mainDispatcherRule.dispatcher) {
         val vm = picked(chicken)
 
         vm.save()
+        settle()
 
         assertTrue(inventory.adds.isEmpty())
     }

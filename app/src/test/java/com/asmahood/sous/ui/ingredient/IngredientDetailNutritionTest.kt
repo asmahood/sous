@@ -23,10 +23,8 @@ import com.asmahood.sous.ui.catalog.FakeNutritionRepository
 import com.asmahood.sous.ui.catalog.FakeNutritionRepository.Companion.food
 import com.asmahood.sous.ui.catalog.FakeNutritionRepository.Companion.toNutrition
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,17 +37,30 @@ import org.junit.runner.RunWith
 
 /** The ingredient detail's Nutrition section (#276): nutrition, badges, the CNF link and the gram prompt. */
 @RunWith(SousTestRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class IngredientDetailNutritionTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val repository = FakeCatalogRepository()
-    private val nutritionRepository = FakeNutritionRepository()
+    private val fakeNutrition = FakeNutritionRepository()
     private val settings = FakeSettingsRepository(Settings(proteinThresholdGrams = 20))
-    private lateinit var viewModel: IngredientDetailViewModel
-    private val events = mutableListOf<DetailEvent>()
+    private lateinit var subject: IngredientDetailViewModel
+    private val received = mutableListOf<DetailEvent>()
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = settle().let { subject }
+
+    /** The nutrition fake, likewise: what it recorded, and its data set, after the work queued so far. */
+    private val nutritionRepository get() = settle().let { fakeNutrition }
+
+    /** The events so far, once the work queued so far has run. */
+    private val events: List<DetailEvent> get() = settle().let { received }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val produce = Category(
         id = 1,
@@ -89,20 +100,24 @@ class IngredientDetailNutritionTest {
         )
     }
 
-    private fun test(id: Long = lentils.id, block: suspend CoroutineScope.() -> Unit) = runTest {
-        viewModel = IngredientDetailViewModel(
+    private fun test(id: Long = lentils.id, block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        subject = IngredientDetailViewModel(
             SavedStateHandle(mapOf("ingredientId" to id)),
             repository,
             FakeSubstitutionRepository(),
-            nutritionRepository,
+            fakeNutrition,
             settings,
         )
         val collectors = listOf(
-            launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} },
-            launch(mainDispatcherRule.dispatcher) { viewModel.events.collect { events += it } },
+            launch { subject.uiState.collect {} },
+            launch { subject.events.collect { received += it } },
         )
-        block()
-        collectors.forEach { it.cancel() }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collectors.forEach { it.cancel() }
+        }
     }
 
     private val state get() = viewModel.uiState.value as IngredientDetailUiState.Loaded
@@ -323,6 +338,7 @@ class IngredientDetailNutritionTest {
     @Test
     fun `saving the weight learns a g unit and keeps the form clean`() = test(id = duckEgg.id) {
         viewModel.onSaveGrams("70")
+        settle()
 
         val learned = repository.learnedUnits.single()
         assertEquals(duckEgg.id, learned.ingredientId)

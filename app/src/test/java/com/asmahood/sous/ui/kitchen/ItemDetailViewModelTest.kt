@@ -41,10 +41,9 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import org.junit.Assert.assertEquals
@@ -57,31 +56,51 @@ import org.junit.runner.RunWith
 
 // Robolectric for SavedStateHandle.toRoute and SQLiteException.
 @RunWith(SousTestRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class ItemDetailViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val now = Instant.parse("2026-12-07T18:00:00Z")
     private val today = LocalDate.of(2026, 12, 7)
-    private val inventory = FakeInventoryRepository()
+    private val fakeInventory = FakeInventoryRepository()
     private val catalog = FakeCatalogRepository()
     private val settings = FakeSettingsRepository()
     private val kitchen = FakeKitchenStateRepository()
-    private val groceryAdds = FakeGroceryAdds()
+    private val fakeGroceryAdds = FakeGroceryAdds()
     private val savedState = SavedStateHandle(mapOf("itemId" to ITEM_ID))
-    private val viewModel by lazy {
-        ItemDetailViewModel(savedState, inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen, groceryAdds)
+    private val subject by lazy {
+        ItemDetailViewModel(savedState, fakeInventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen, fakeGroceryAdds)
     }
-    private val messages = mutableListOf<ItemDetailMessage>()
 
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        val messageCollector = launch(mainDispatcherRule.dispatcher) { viewModel.messages.collect { messages += it } }
-        block()
-        collector.cancel()
-        messageCollector.cancel()
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = settle().let { subject }
+
+    /** The fakes, likewise: what they recorded, and their answers set, after the work queued so far. */
+    private val inventory get() = settle().let { fakeInventory }
+    private val groceryAdds get() = settle().let { fakeGroceryAdds }
+
+    private val received = mutableListOf<ItemDetailMessage>()
+
+    /** The messages so far, once the work queued so far has run. */
+    private val messages: List<ItemDetailMessage> get() = settle().let { received }
+
+    /** The value once the work queued so far has run. */
+    private val <T> StateFlow<T>.settled: T get() = settle().let { value }
+
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        val messageCollector = launch { subject.messages.collect { received += it } }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+            messageCollector.cancel()
+        }
     }
 
     private val loaded get() = (viewModel.uiState.value as ItemDetailUiState.Loaded).item
@@ -166,9 +185,15 @@ class ItemDetailViewModelTest {
         preparedType = type,
     )
 
+    /** Emits [detail] as item [id] and lets the screen take it in. */
     private fun show(detail: InventoryItemDetail?, id: Long = ITEM_ID) {
-        check(inventory.item(id).tryEmit(detail))
+        settle()
+        check(fakeInventory.item(id).tryEmit(detail))
+        settle()
     }
+
+    /** Runs the work queued so far: what Unconfined Main used to run on the spot. */
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     @Test
     fun `loading until the item arrives, gone when it doesn't exist`() = runWithState {
@@ -372,6 +397,7 @@ class ItemDetailViewModelTest {
         show(item(amount = 3.0))
         inventory.onMarkOpened = { _, _ -> MarkOpenedResult.Opened(NEW_ID, today.plusDays(5), Location.FRIDGE, FakeInventoryRepository.ACTION_ID) }
         viewModel.onMarkOpened()
+        settle()
 
         assertEquals(NEW_ID, savedState.get<Long>(ItemDetailViewModel.KEY_ITEM_ID))
     }
@@ -892,9 +918,9 @@ class ItemDetailViewModelTest {
         viewModel.onEatIncrease()
 
         val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen, groceryAdds)
-        val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
+        val collector = launch { restored.uiState.collect {} }
         show(leftoverWith(3.0))
-        assertEquals(EatDialog(1.5, 3.0), (restored.uiState.value as ItemDetailUiState.Loaded).eat)
+        assertEquals(EatDialog(1.5, 3.0), (restored.uiState.settled as ItemDetailUiState.Loaded).eat)
         collector.cancel()
     }
 
@@ -951,11 +977,11 @@ class ItemDetailViewModelTest {
         viewModel.onThrowOutReasonChange(DiscardReason.SPOILED)
 
         val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen, groceryAdds)
-        val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
+        val collector = launch { restored.uiState.collect {} }
         show(item(ingredient = salsa, amount = 100.0))
         assertEquals(
             ThrowOutDialog(false, "40", "ml", DiscardReason.SPOILED),
-            (restored.uiState.value as ItemDetailUiState.Loaded).throwOut,
+            (restored.uiState.settled as ItemDetailUiState.Loaded).throwOut,
         )
         collector.cancel()
     }
@@ -1293,11 +1319,11 @@ class ItemDetailViewModelTest {
         viewModel.onMoveUseByChange(today.plusDays(3))
 
         val restored = ItemDetailViewModel(SavedStateHandle(savedState.keys().associateWith { savedState.get<Any?>(it) }), inventory, catalog, settings, Clock.fixed(now, ZoneOffset.UTC), kitchen, groceryAdds)
-        val collector = launch(mainDispatcherRule.dispatcher) { restored.uiState.collect {} }
+        val collector = launch { restored.uiState.collect {} }
         show(item(ingredient = freezable, amount = 500.0, location = Location.FRIDGE, useBy = today.minusDays(1)))
         assertEquals(
             MoveDialog(Location.PANTRY, whole = false, amount = "200", unit = "g", useBy = today.plusDays(3), needsUseBy = true),
-            (restored.uiState.value as ItemDetailUiState.Loaded).move,
+            (restored.uiState.settled as ItemDetailUiState.Loaded).move,
         )
         collector.cancel()
     }

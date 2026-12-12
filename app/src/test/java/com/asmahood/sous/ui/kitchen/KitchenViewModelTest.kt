@@ -22,11 +22,9 @@ import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.components.UndoableAction
 import java.time.Instant
 import java.time.LocalDate
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import org.junit.Assert.assertEquals
@@ -38,11 +36,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class KitchenViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val now = Instant.parse("2026-12-07T18:00:00Z")
     private val today = LocalDate.of(2026, 12, 7)
@@ -59,13 +56,18 @@ class KitchenViewModelTest {
     private val produce = CategoryRef(2, "Produce", 0)
     private val pantry = CategoryRef(3, "Pantry staples", 5)
 
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        block()
-        collector.cancel()
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { viewModel.uiState.collect {} }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
-    private val state get() = viewModel.uiState.value
+    /** The state once the work queued so far has run. */
+    private val state get() = mainDispatcherRule.dispatcher.scheduler.runCurrent().let { viewModel.uiState.value }
 
     private suspend fun emitAll(vararg entries: InventoryEntry) = inventory.inventory(null).emit(entries.toList())
 
@@ -566,9 +568,11 @@ class KitchenViewModelTest {
         viewModel.onQueryChange(" chi ")
 
         assertEquals(" chi ", viewModel.query)
+        testScheduler.runCurrent()
         assertEquals(null to "chi", inventory.requested.last() to inventory.requestedQueries.last())
 
         viewModel.onSelectTab(KitchenTab.FRIDGE)
+        testScheduler.runCurrent()
         assertEquals(Location.FRIDGE to "chi", inventory.requested.last() to inventory.requestedQueries.last())
     }
 
@@ -642,9 +646,10 @@ class KitchenViewModelTest {
     @Test
     fun `undo undoes the change and stops offering it`() = runWithState {
         val problems = mutableListOf<UndoProblem>()
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.undoProblems.collect { problems += it } }
+        val collector = launch { viewModel.undoProblems.collect { problems += it } }
         viewModel.onUndoable(usedAll)
         viewModel.onUndo("use-1")
+        testScheduler.runCurrent()
 
         assertEquals(listOf("use-1"), inventory.undos)
         assertNull(viewModel.undoAction)
@@ -655,11 +660,13 @@ class KitchenViewModelTest {
     @Test
     fun `undo that can't be done says why`() = runWithState {
         val problems = mutableListOf<UndoProblem>()
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.undoProblems.collect { problems += it } }
+        val collector = launch { viewModel.undoProblems.collect { problems += it } }
         inventory.onUndo = { UndoResult.Superseded }
         viewModel.onUndo("a")
+        testScheduler.runCurrent()
         inventory.onUndo = { UndoResult.NotFound }
         viewModel.onUndo("b")
+        testScheduler.runCurrent()
 
         assertEquals(listOf(UndoProblem.SUPERSEDED, UndoProblem.ALREADY_UNDONE), problems)
         collector.cancel()
@@ -724,6 +731,7 @@ class KitchenViewModelTest {
         inventory.useSoon(tomorrow).emit(UseSoonList(emptyList(), listOf(dueItem(1, today))))
 
         days.value = tomorrow
+        testScheduler.runCurrent()
 
         assertEquals(listOf(today, tomorrow), inventory.useSoonCountDays)
         assertEquals(UseSoonCount(useSoon = 0, pastUseBy = 1), state.useSoon)

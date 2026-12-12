@@ -20,10 +20,8 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,15 +33,25 @@ import org.junit.runner.RunWith
 
 // Robolectric for SavedStateHandle.toRoute and SQLiteConstraintException.
 @RunWith(SousTestRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class SubstitutionFormViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val catalog = FakeCatalogRepository()
-    private val substitutions = FakeSubstitutionRepository()
-    private lateinit var viewModel: SubstitutionFormViewModel
+    private val fakeSubstitutions = FakeSubstitutionRepository()
+    private lateinit var subject: SubstitutionFormViewModel
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = settle().let { subject }
+
+    /** The substitutions fake, likewise: what it recorded, and its answers set, after the work queued so far. */
+    private val substitutions get() = settle().let { fakeSubstitutions }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val dairy = Category(
         id = 1,
@@ -70,7 +78,7 @@ class SubstitutionFormViewModelTest {
             put("ingredientId", ingredientId)
             substitutionId?.let { put("substitutionId", it) }
         }
-        viewModel = SubstitutionFormViewModel(SavedStateHandle(args), catalog, substitutions)
+        subject = SubstitutionFormViewModel(SavedStateHandle(args), catalog, fakeSubstitutions)
     }
 
     private val state get() = viewModel.uiState as SubstitutionFormUiState.Loaded
@@ -84,7 +92,7 @@ class SubstitutionFormViewModelTest {
     // ---- Add ---------------------------------------------------------------------------------
 
     @Test
-    fun `adding starts at 1 of the ingredient's base unit with no parts`() = runTest {
+    fun `adding starts at 1 of the ingredient's base unit with no parts`() = runTest(mainDispatcherRule.dispatcher) {
         open()
 
         assertFalse(state.isEdit)
@@ -99,7 +107,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `an each ingredient without a unit name starts as a plain count, saved as each`() = runTest {
+    fun `an each ingredient without a unit name starts as a plain count, saved as each`() = runTest(mainDispatcherRule.dispatcher) {
         open(garlic.id)
         assertNull(fields.original.unit)
         pick(milk.id)
@@ -110,7 +118,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `saving with no parts shows the error and saves nothing`() = runTest {
+    fun `saving with no parts shows the error and saves nothing`() = runTest(mainDispatcherRule.dispatcher) {
         open()
         assertFalse(state.errors.noParts)
 
@@ -125,7 +133,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `amounts that aren't above zero are errors on their fields`() = runTest {
+    fun `amounts that aren't above zero are errors on their fields`() = runTest(mainDispatcherRule.dispatcher) {
         open()
         pick(milk.id)
         pick(lemonJuice.id)
@@ -145,7 +153,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `saving creates the draft and finishes`() = runTest {
+    fun `saving creates the draft and finishes`() = runTest(mainDispatcherRule.dispatcher) {
         open()
         viewModel.onOriginalUnitChange("cup")
         pick(milk.id)
@@ -170,7 +178,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `a part starts at 1 of its base unit, and can be removed`() = runTest {
+    fun `a part starts at 1 of its base unit, and can be removed`() = runTest(mainDispatcherRule.dispatcher) {
         open()
         pick(egg.id)
 
@@ -186,7 +194,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `the picker leaves out the ingredient replaced and parts already listed`() = runTest {
+    fun `the picker leaves out the ingredient replaced and parts already listed`() = runTest(mainDispatcherRule.dispatcher) {
         open()
         pick(milk.id)
         viewModel.onOpenPicker()
@@ -203,7 +211,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `an ingredient added from the picker as new becomes a part`() = runTest {
+    fun `an ingredient added from the picker as new becomes a part`() = runTest(mainDispatcherRule.dispatcher) {
         open()
         viewModel.onOpenPicker()
         viewModel.onAddNewIngredient()
@@ -220,7 +228,7 @@ class SubstitutionFormViewModelTest {
     // ---- Two-way ------------------------------------------------------------------------------
 
     @Test
-    fun `works both ways saves with a single part`() = runTest {
+    fun `works both ways saves with a single part`() = runTest(mainDispatcherRule.dispatcher) {
         open()
         viewModel.onTwoWayChange(true)
         assertFalse("not offered without a part", fields.twoWay)
@@ -233,7 +241,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `a second part turns works both ways off`() = runTest {
+    fun `a second part turns works both ways off`() = runTest(mainDispatcherRule.dispatcher) {
         open()
         pick(milk.id)
         viewModel.onTwoWayChange(true)
@@ -272,7 +280,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `editing a built-in substitution loads it and warns it becomes yours`() = runTest {
+    fun `editing a built-in substitution loads it and warns it becomes yours`() = runTest(mainDispatcherRule.dispatcher) {
         list(buttermilk.id, shown(7, SubstitutionSource.SEED))
         open(buttermilk.id, 7)
 
@@ -286,7 +294,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `editing your own substitution doesn't warn`() = runTest {
+    fun `editing your own substitution doesn't warn`() = runTest(mainDispatcherRule.dispatcher) {
         list(buttermilk.id, shown(7, SubstitutionSource.USER))
         open(buttermilk.id, 7)
 
@@ -294,7 +302,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `saving an edit updates it`() = runTest {
+    fun `saving an edit updates it`() = runTest(mainDispatcherRule.dispatcher) {
         list(buttermilk.id, shown(7, SubstitutionSource.SEED))
         open(buttermilk.id, 7)
         viewModel.onPartAmountChange(fields.parts[1].key, "2")
@@ -309,7 +317,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `a two-way substitution opened from its part's side edits the way it's stored`() = runTest {
+    fun `a two-way substitution opened from its part's side edits the way it's stored`() = runTest(mainDispatcherRule.dispatcher) {
         // Buttermilk = milk, both ways, listed on Milk's page from its part's side.
         val stored = NamedAmount(buttermilk.id, "Buttermilk", 1.0, "cup")
         val part = NamedAmount(milk.id, "Milk", 1.0, "cup")
@@ -330,7 +338,7 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `a stored unit outside the choices stays selectable`() = runTest {
+    fun `a stored unit outside the choices stays selectable`() = runTest(mainDispatcherRule.dispatcher) {
         val original = NamedAmount(buttermilk.id, "Buttermilk", 1.0, "carton")
         list(buttermilk.id, shown(7, SubstitutionSource.USER, original = original))
         open(buttermilk.id, 7)
@@ -340,14 +348,14 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `a substitution that's gone closes the form`() = runTest {
+    fun `a substitution that's gone closes the form`() = runTest(mainDispatcherRule.dispatcher) {
         open(buttermilk.id, 99)
 
         assertEquals(SubstitutionFormUiState.Gone, viewModel.uiState)
     }
 
     @Test
-    fun `a substitution deleted while editing closes the form on save`() = runTest {
+    fun `a substitution deleted while editing closes the form on save`() = runTest(mainDispatcherRule.dispatcher) {
         list(buttermilk.id, shown(7, SubstitutionSource.USER))
         open(buttermilk.id, 7)
         substitutions.updateResult = SaveSubstitutionResult.NotFound
@@ -358,14 +366,15 @@ class SubstitutionFormViewModelTest {
     }
 
     @Test
-    fun `a failed save keeps the form and says so`() = runTest {
+    fun `a failed save keeps the form and says so`() = runTest(mainDispatcherRule.dispatcher) {
         open()
         pick(milk.id)
         substitutions.saveFailure = SQLiteConstraintException("FOREIGN KEY constraint failed")
         val messages = mutableListOf<SubstitutionFormMessage>()
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.messages.toList(messages) }
+        val collector = launch { subject.messages.toList(messages) }
 
         viewModel.save()
+        settle()
 
         assertEquals(listOf(SubstitutionFormMessage.SaveFailed), messages)
         assertFalse(state.saved)
