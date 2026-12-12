@@ -29,7 +29,11 @@ import java.time.LocalDate
 /** A side that goes with the main, matched and scored for the meal. */
 data class SideSuggestion(
     val scored: ScoredRecipe,
-    /** True when the side shares a cuisine with the main; false for an untagged side that goes with anything. */
+    /**
+     * True when the side shares a cuisine with the main, or with the chosen
+     * cuisines when they're given; false for an untagged side that goes with
+     * anything.
+     */
     val sharesCuisine: Boolean,
 ) {
     val recipe: Recipe get() = scored.match.recipe.recipe
@@ -44,6 +48,9 @@ data class SideSuggestion(
  *   with no cuisine ("goes with anything", always offered). Sides tagged only
  *   with other cuisines are left out. A main with no cuisine has nothing to
  *   filter by, so every side is offered.
+ * - When cuisines are chosen (an "Italian night"), they replace the main's:
+ *   sides sharing one of them, plus untagged sides, whatever the main's
+ *   cuisines are.
  * - Not a side that repeats the main: one whose [mainIngredients] overlap the
  *   main's, or with the same main protein (other than [Protein.NONE] and
  *   [Protein.VEGETABLES]).
@@ -72,6 +79,11 @@ object SideSuggester {
     /**
      * Sides for main [mainId] in the [mealType] slot on [date], at [portions];
      * null if there's no such recipe.
+     *
+     * [cuisineIds] are the chosen cuisines: when set, sides must share one of
+     * them or have no cuisine, and the main's own cuisines are ignored; an
+     * empty set offers only untagged sides. Null filters by the main's
+     * cuisines.
      */
     fun suggest(
         kitchen: KitchenSnapshot,
@@ -79,19 +91,22 @@ object SideSuggester {
         date: LocalDate,
         mealType: MealType,
         portions: Int,
+        cuisineIds: Set<Long>? = null,
         weights: ScoringWeights = ScoringWeights.DEFAULT,
     ): List<SideSuggestion>? {
         require(portions > 0) { "portions must be positive, was $portions" }
         val main = kitchen.recipe(mainId) ?: return null
-        val mainCuisines = kitchen.cuisinesOf(mainId)
+        val filterCuisines = cuisineIds ?: kitchen.cuisinesOf(mainId)
+        // Chosen cuisines always filter, even an empty set; a main with no cuisine doesn't.
+        val filters = cuisineIds != null || filterCuisines.isNotEmpty()
         val mainIngredients = mainIngredients(kitchen, mainId)
         val mainProtein = mainProtein(kitchen, main)
         val candidates = kitchen.recipes
             .filter { it.type == RecipeType.SIDE && it.id != mainId }
             .mapNotNull { side ->
                 val cuisines = kitchen.cuisinesOf(side.id)
-                val shares = (cuisines intersect mainCuisines).isNotEmpty()
-                if (mainCuisines.isNotEmpty() && cuisines.isNotEmpty() && !shares) return@mapNotNull null
+                val shares = (cuisines intersect filterCuisines).isNotEmpty()
+                if (filters && cuisines.isNotEmpty() && !shares) return@mapNotNull null
                 if (repeats(kitchen, side, mainIngredients, mainProtein)) return@mapNotNull null
                 side.id to shares
             }
