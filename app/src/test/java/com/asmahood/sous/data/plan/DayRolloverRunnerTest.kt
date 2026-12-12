@@ -2,17 +2,10 @@ package com.asmahood.sous.data.plan
 
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.After
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,7 +14,6 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class DayRolloverRunnerTest {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val days = MutableStateFlow(LocalDate.of(2026, 12, 2))
     private val calls = MutableStateFlow(0)
 
@@ -38,20 +30,17 @@ class DayRolloverRunnerTest {
         override suspend fun correctNotEaten(slot: SlotRef): NotEatenResult = error("not used")
     }
 
-    @After
-    fun tearDown() = scope.cancel()
-
     @Test
-    fun `rolls over on start and again each new day, after a failure too, once however often it is started`() = runBlocking {
-        val runner = DayRolloverRunner(rollover, { days }, scope)
+    fun `rolls over on start and again each new day, after a failure too, once however often it is started`() = runTest {
+        val runner = DayRolloverRunner(rollover, { days }, backgroundScope)
         runner.start()
         runner.start()
-        withTimeout(5.seconds) { calls.first { it == 1 } }
+        calls.first { it == 1 }
 
         days.value = days.value.plusDays(1)
-        withTimeout(5.seconds) { calls.first { it == 2 } }
+        calls.first { it == 2 }
         days.value = days.value.plusDays(1)
-        withTimeout(5.seconds) { calls.first { it == 3 } }
+        calls.first { it == 3 }
         assertEquals(3, calls.value)
     }
 }

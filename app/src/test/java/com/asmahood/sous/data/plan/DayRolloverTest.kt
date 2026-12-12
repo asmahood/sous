@@ -17,10 +17,9 @@ import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -34,7 +33,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class DayRolloverTest {
 
-    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"), dispatcher)
     private val inventory by lazy { OfflineInventoryRepository(f.db, f.clock, f.settings) }
     private val rollover by lazy { OfflineDayRollover(f.db, f.clock, f.settings, inventory, { f.days }) }
     private val planDao get() = f.db.planDao()
@@ -45,7 +45,7 @@ class DayRolloverTest {
     private fun day(n: Long): LocalDate = f.today.plusDays(n)
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         // Lunch eats 1, dinner 2; leftovers at most 3 days after cooking.
         f.setSettings { it.copy(lunchPortions = 1, dinnerPortions = 2, maxLeftoverDays = 3) }
@@ -116,7 +116,7 @@ class DayRolloverTest {
     // ---- Eating a past leftovers slot ----
 
     @Test
-    fun `a past leftovers slot of a cooked meal is eaten from its leftovers and marked consumed`() = runBlocking {
+    fun `a past leftovers slot of a cooked meal is eaten from its leftovers and marked consumed`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftover(meal, 4.0, useBy = day(2))
         leftoverSlot(meal, day(-1), MealType.LUNCH)
@@ -134,7 +134,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `a slot's own portions win over the default`() = runBlocking {
+    fun `a slot's own portions win over the default`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftover(meal, 4.0, useBy = day(2))
         leftoverSlot(meal, day(-1), MealType.DINNER, portions = 3)
@@ -145,7 +145,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `running again changes nothing`() = runBlocking {
+    fun `running again changes nothing`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftover(meal, 4.0, useBy = day(2))
         leftoverSlot(meal, day(-1), MealType.DINNER)
@@ -158,7 +158,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `missed days are caught up in slot order across meals, and today and later wait`() = runBlocking {
+    fun `missed days are caught up in slot order across meals, and today and later wait`() = runTest(dispatcher) {
         val first = cooked(day(-4))
         val second = cooked(day(-3))
         val a = leftover(first, 10.0, useBy = day(5))
@@ -186,7 +186,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `the clock moving on rolls the next day over`() = runBlocking {
+    fun `the clock moving on rolls the next day over`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftover(meal, 4.0, useBy = day(3))
         leftoverSlot(meal, day(0), MealType.DINNER)
@@ -200,7 +200,7 @@ class DayRolloverTest {
     // ---- Eaten by hand on the day ----
 
     @Test
-    fun `portions eaten by hand on the day count toward that day's slots in slot order`() = runBlocking {
+    fun `portions eaten by hand on the day count toward that day's slots in slot order`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftover(meal, 6.0, useBy = day(2))
         leftoverSlot(meal, day(-1), MealType.LUNCH)
@@ -221,7 +221,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `slots covered by hand deduct nothing, and extra hand eats stay extra`() = runBlocking {
+    fun `slots covered by hand deduct nothing, and extra hand eats stay extra`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftover(meal, 6.0, useBy = day(2))
         leftoverSlot(meal, day(-1), MealType.DINNER)
@@ -236,7 +236,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `hand eats on another day, of another meal or undone don't count`() = runBlocking {
+    fun `hand eats on another day, of another meal or undone don't count`() = runTest(dispatcher) {
         val meal = cooked()
         val other = cooked(day(-4))
         val item = leftover(meal, 10.0, useBy = day(2))
@@ -254,7 +254,7 @@ class DayRolloverTest {
     // ---- Leftovers gone or short ----
 
     @Test
-    fun `a slot whose leftovers are gone is marked consumed without eating anything`() = runBlocking {
+    fun `a slot whose leftovers are gone is marked consumed without eating anything`() = runTest(dispatcher) {
         val meal = cooked()
         leftoverSlot(meal, day(-1), MealType.DINNER)
         val events = eventCount()
@@ -265,7 +265,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `a slot with too few leftovers eats what is there, and the last portion removes the item`() = runBlocking {
+    fun `a slot with too few leftovers eats what is there, and the last portion removes the item`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftover(meal, 0.5, useBy = day(2))
         leftoverSlot(meal, day(-1), MealType.DINNER)
@@ -277,7 +277,7 @@ class DayRolloverTest {
     // ---- Which leftovers ----
 
     @Test
-    fun `items good on the slot's day go first, then the rest under one action that undoes together`() = runBlocking {
+    fun `items good on the slot's day go first, then the rest under one action that undoes together`() = runTest(dispatcher) {
         val meal = cooked()
         val wentOff = leftover(meal, 1.0, useBy = day(-2))
         val frozen = leftover(meal, 1.0, useBy = day(-2), location = Location.FREEZER)
@@ -299,7 +299,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `leftovers past max leftover days count as gone off`() = runBlocking {
+    fun `leftovers past max leftover days count as gone off`() = runTest(dispatcher) {
         // Cooked 5 days ago: unfrozen leftovers stopped being good 2 days ago, whatever their use-by.
         val meal = cooked(day(-5))
         val stale = leftover(meal, 1.0, useBy = day(5))
@@ -315,7 +315,7 @@ class DayRolloverTest {
     // ---- What isn't touched ----
 
     @Test
-    fun `cook and skip slots, and leftovers of a meal not yet cooked, are left alone until it is cooked`() = runBlocking {
+    fun `cook and skip slots, and leftovers of a meal not yet cooked, are left alone until it is cooked`() = runTest(dispatcher) {
         val meal = planned(day(-2))
         leftoverSlot(meal, day(-1), MealType.LUNCH)
         sql.execSQL("INSERT INTO plan_slot (date, meal_type, kind) VALUES (?, 'LUNCH', 'SKIP')", arrayOf<Any>(day(-2).toEpochDay()))
@@ -335,7 +335,7 @@ class DayRolloverTest {
     // ---- Didn't eat ----
 
     @Test
-    fun `didn't eat puts the slot's portions back and empties the slot, so it doesn't roll again`() = runBlocking {
+    fun `didn't eat puts the slot's portions back and empties the slot, so it doesn't roll again`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftover(meal, 4.0, useBy = day(2))
         leftoverSlot(meal, day(-1), MealType.DINNER)
@@ -351,7 +351,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `didn't eat brings back a used-up item`() = runBlocking {
+    fun `didn't eat brings back a used-up item`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftover(meal, 1.0, useBy = day(2))
         leftoverSlot(meal, day(-1), MealType.LUNCH)
@@ -363,7 +363,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `a slot that ate nothing is just emptied`() = runBlocking {
+    fun `a slot that ate nothing is just emptied`() = runTest(dispatcher) {
         val meal = cooked()
         leftoverSlot(meal, day(-1), MealType.DINNER)
         rollover.rollOver()
@@ -375,7 +375,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `a slot superseded by a later slot eating the same item changes nothing until that one is corrected`() = runBlocking {
+    fun `a slot superseded by a later slot eating the same item changes nothing until that one is corrected`() = runTest(dispatcher) {
         val meal = cooked()
         val item = leftover(meal, 4.0, useBy = day(2))
         leftoverSlot(meal, day(-2), MealType.LUNCH)
@@ -393,7 +393,7 @@ class DayRolloverTest {
     }
 
     @Test
-    fun `only a rolled-over leftovers slot can be corrected`() = runBlocking {
+    fun `only a rolled-over leftovers slot can be corrected`() = runTest(dispatcher) {
         val meal = cooked()
         leftover(meal, 4.0, useBy = day(2))
         leftoverSlot(meal, day(1), MealType.LUNCH)
@@ -408,7 +408,7 @@ class DayRolloverTest {
     // ---- Missed meals ----
 
     @Test
-    fun `missed meals are past cook slots of meals still planned, in slot order, following the day`() = runBlocking {
+    fun `missed meals are past cook slots of meals still planned, in slot order, following the day`() = runTest(dispatcher) {
         val missedDinner = planned(day(-1))
         val missedLunch = planned(day(-1), MealType.LUNCH)
         val earlier = planned(day(-3))
@@ -434,7 +434,7 @@ class DayRolloverTest {
     }
 
     private suspend fun awaitMissed(predicate: (List<PlanEntry>) -> Boolean): List<PlanEntry> =
-        withTimeout(5.seconds) { rollover.observeMissedMeals().first(predicate) }
+        rollover.observeMissedMeals().first(predicate)
 
     @Test
     fun `the action id names the slot`() {

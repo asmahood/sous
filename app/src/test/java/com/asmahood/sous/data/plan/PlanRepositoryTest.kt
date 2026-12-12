@@ -11,10 +11,9 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,14 +27,15 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class PlanRepositoryTest {
 
-    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"), dispatcher)
     private val repository by lazy { OfflinePlanRepository(f.db, f.clock, f.settings, f.repository) }
     private val dao get() = f.db.planDao()
     private val tomorrow get() = f.today.plusDays(1)
     private val dinner get() = SlotRef(tomorrow, MealType.DINNER)
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         f.setSettings { it.copy(dinnerPortions = 2, lunchPortions = 1) }
     }
@@ -57,7 +57,7 @@ class PlanRepositoryTest {
     // ---- Add ----
 
     @Test
-    fun `adding a meal writes a planned meal, its dishes and a cook slot`() = runBlocking {
+    fun `adding a meal writes a planned meal, its dishes and a cook slot`() = runTest(dispatcher) {
         val added = add(sides = listOf(f.garlicBread), portions = 3)
 
         assertEquals(3, added.portions)
@@ -77,7 +77,7 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `portions default to the main's servings when that is larger than the slot's`() = runBlocking {
+    fun `portions default to the main's servings when that is larger than the slot's`() = runTest(dispatcher) {
         val feast = f.recipe("Feast", RecipeType.MAIN, servings = 6)
 
         assertEquals(6, add(main = feast, sides = listOf(f.garlicBread)).portions)
@@ -85,7 +85,7 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `portions default to the slot's portions when those are larger than the servings`() = runBlocking {
+    fun `portions default to the slot's portions when those are larger than the servings`() = runTest(dispatcher) {
         f.setSettings { it.copy(dinnerPortions = 5, lunchPortions = 3) }
 
         assertEquals(5, add().portions)
@@ -95,14 +95,14 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `sides are added once and never repeat the main`() = runBlocking {
+    fun `sides are added once and never repeat the main`() = runTest(dispatcher) {
         val added = add(sides = listOf(f.garlicBread, f.garlicChicken, f.garlicBread))
 
         assertEquals(listOf(DishRole.MAIN, DishRole.SIDE), f.db.cookDao().getDishes(added.mealId).map { it.role })
     }
 
     @Test
-    fun `a taken slot, a skip included, is refused with its occupant and nothing is saved`() = runBlocking {
+    fun `a taken slot, a skip included, is refused with its occupant and nothing is saved`() = runTest(dispatcher) {
         val first = add()
         val skipped = SlotRef(tomorrow, MealType.LUNCH)
         repository.skip(skipped)
@@ -124,7 +124,7 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `a deleted main or side is refused and nothing is saved`() = runBlocking {
+    fun `a deleted main or side is refused and nothing is saved`() = runTest(dispatcher) {
         val before = rows()
 
         assertEquals(AddMealResult.RecipeNotFound, repository.addMeal(dinner, 9_999))
@@ -133,7 +133,7 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `bad input is rejected`() = runBlocking {
+    fun `bad input is rejected`() = runTest(dispatcher) {
         assertThrows { repository.addMeal(dinner, f.garlicChicken, portions = 0) }
         assertThrows { repository.addMeal(dinner, f.cajunRub) }
         assertThrows { repository.addMeal(dinner, f.garlicChicken, listOf(f.cajunRub)) }
@@ -143,7 +143,7 @@ class PlanRepositoryTest {
     // ---- Skip ----
 
     @Test
-    fun `skip marks an empty slot and leaves an existing skip as it is`() = runBlocking {
+    fun `skip marks an empty slot and leaves an existing skip as it is`() = runTest(dispatcher) {
         assertEquals(SkipResult.Skipped, repository.skip(dinner))
         assertEquals(SkipResult.Skipped, repository.skip(dinner))
 
@@ -155,7 +155,7 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `skip refuses a slot holding a meal or leftovers`() = runBlocking {
+    fun `skip refuses a slot holding a meal or leftovers`() = runTest(dispatcher) {
         val meal = add()
         val leftoverSlot = SlotRef(f.today.plusDays(2), MealType.LUNCH)
         leftovers(meal.mealId, leftoverSlot)
@@ -168,7 +168,7 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `clearing a skip empties the slot and touches nothing else`() = runBlocking {
+    fun `clearing a skip empties the slot and touches nothing else`() = runTest(dispatcher) {
         repository.skip(dinner)
         val meal = add(SlotRef(tomorrow, MealType.LUNCH))
 
@@ -182,7 +182,7 @@ class PlanRepositoryTest {
     // ---- Portions ----
 
     @Test
-    fun `portions of a planned meal can be changed`() = runBlocking {
+    fun `portions of a planned meal can be changed`() = runTest(dispatcher) {
         val meal = add()
 
         assertEquals(PlanChangeResult.Changed(), repository.setPortions(meal.mealId, 5))
@@ -191,7 +191,7 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `portions of a missing or cooked meal aren't changed`() = runBlocking {
+    fun `portions of a missing or cooked meal aren't changed`() = runTest(dispatcher) {
         val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today)
 
         assertEquals(PlanChangeResult.NotFound, repository.setPortions(9_999, 3))
@@ -203,7 +203,7 @@ class PlanRepositoryTest {
     // ---- Remove ----
 
     @Test
-    fun `removing a planned meal deletes it with its dishes and slots and reports emptied leftover slots`() = runBlocking {
+    fun `removing a planned meal deletes it with its dishes and slots and reports emptied leftover slots`() = runTest(dispatcher) {
         val meal = add(sides = listOf(f.garlicBread), portions = 6)
         val other = add(SlotRef(tomorrow, MealType.LUNCH), main = f.chickenStew)
         val later = SlotRef(f.today.plusDays(3), MealType.LUNCH)
@@ -229,13 +229,13 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `removing a meal with no leftover slots reports none`() = runBlocking {
+    fun `removing a meal with no leftover slots reports none`() = runTest(dispatcher) {
         assertEquals(RemoveMealResult.Removed(emptyList()), repository.removeMeal(add().mealId))
         assertEquals(mapOf("meal" to 0, "meal_dish" to 0, "plan_slot" to 0), rows())
     }
 
     @Test
-    fun `a missing or cooked meal isn't removed`() = runBlocking {
+    fun `a missing or cooked meal isn't removed`() = runTest(dispatcher) {
         val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today)
         val before = rows()
 
@@ -247,7 +247,7 @@ class PlanRepositoryTest {
     // ---- Skip a meal ----
 
     @Test
-    fun `skipping a planned meal removes it and marks its cook slot skip`() = runBlocking {
+    fun `skipping a planned meal removes it and marks its cook slot skip`() = runTest(dispatcher) {
         val meal = add(sides = listOf(f.garlicBread), portions = 6)
         val laterLunch = SlotRef(f.today.plusDays(3), MealType.LUNCH)
         val dayAfter = SlotRef(f.today.plusDays(2), MealType.DINNER)
@@ -266,7 +266,7 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `a missing or cooked meal isn't skipped`() = runBlocking {
+    fun `a missing or cooked meal isn't skipped`() = runTest(dispatcher) {
         val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today)
         val before = rows()
 
@@ -278,7 +278,7 @@ class PlanRepositoryTest {
     // ---- Swap a dish ----
 
     @Test
-    fun `swapping a dish keeps its role and portions and copies the new recipe's name`() = runBlocking {
+    fun `swapping a dish keeps its role and portions and copies the new recipe's name`() = runTest(dispatcher) {
         val side = f.recipe("Rice", RecipeType.SIDE)
         val meal = add(sides = listOf(f.garlicBread), portions = 5)
         val dishes = f.db.cookDao().getDishes(meal.mealId)
@@ -299,7 +299,7 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `a swap of a missing meal, dish or recipe, or of a cooked meal, changes nothing`() = runBlocking {
+    fun `a swap of a missing meal, dish or recipe, or of a cooked meal, changes nothing`() = runTest(dispatcher) {
         val meal = add()
         val main = f.db.cookDao().getDishes(meal.mealId).single()
         val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today)
@@ -314,7 +314,7 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `a swap to a recipe of the wrong type or already in the meal is rejected`() = runBlocking {
+    fun `a swap to a recipe of the wrong type or already in the meal is rejected`() = runTest(dispatcher) {
         val meal = add(sides = listOf(f.garlicBread))
         val dishes = f.db.cookDao().getDishes(meal.mealId)
         val main = dishes.first { it.role == DishRole.MAIN }
@@ -328,7 +328,7 @@ class PlanRepositoryTest {
     // ---- Observe ----
 
     @Test
-    fun `slots in range come with their meals, lunch before dinner`() = runBlocking {
+    fun `slots in range come with their meals, lunch before dinner`() = runTest(dispatcher) {
         val dinnerMeal = add(sides = listOf(f.garlicBread))
         val lunchMeal = add(SlotRef(tomorrow, MealType.LUNCH), main = f.chickenStew)
         val leftoverSlot = SlotRef(f.today.plusDays(2), MealType.LUNCH)
@@ -361,22 +361,22 @@ class PlanRepositoryTest {
     }
 
     @Test
-    fun `observed slots follow plan changes`() = runBlocking<Unit> {
+    fun `observed slots follow plan changes`() = runTest(dispatcher) {
         val flow = repository.observeSlots(f.today, f.today.plusDays(6))
         assertTrue(flow.first().isEmpty())
 
         val meal = add()
-        withTimeout(5.seconds) { flow.first { it.size == 1 && it.single().meal?.portions == 2 } }
+        flow.first { it.size == 1 && it.single().meal?.portions == 2 }
         repository.setPortions(meal.mealId, 4)
-        withTimeout(5.seconds) { flow.first { it.singleOrNull()?.meal?.portions == 4 } }
+        flow.first { it.singleOrNull()?.meal?.portions == 4 }
         repository.removeMeal(meal.mealId)
-        withTimeout(5.seconds) { flow.first { it.isEmpty() } }
+        flow.first { it.isEmpty() }
     }
 
     // ---- Kitchen state (AC7) ----
 
     @Test
-    fun `adding a meal reserves its stock and removing it releases it`() = runBlocking {
+    fun `adding a meal reserves its stock and removing it releases it`() = runTest(dispatcher) {
         f.awaitState { it.bucketOf(f.garlicChicken) == Bucket.READY }
 
         // The stew for 4 needs all 600 g of chicken.

@@ -17,7 +17,8 @@ import com.asmahood.sous.testing.SousTestRunner
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -31,7 +32,8 @@ import org.junit.runner.RunWith
 @RunWith(SousTestRunner::class)
 class DeleteCookTest {
 
-    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"))
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(Instant.parse("2026-12-02T12:00:00Z"), dispatcher)
     private val inv get() = f.inventory
     private val repository by lazy { OfflineCookRepository(f.db, f.clock, f.settings, inv.repository) }
     private val cookDao get() = f.db.cookDao()
@@ -41,7 +43,7 @@ class DeleteCookTest {
     private var saltItem = 0L
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() = runTest(dispatcher) {
         f.seed()
         val items = f.db.inventoryItemDao()
         chickenBatch = items.getForIngredient(inv.chicken).single().id
@@ -85,7 +87,7 @@ class DeleteCookTest {
     // ---- Without restoring -----------------------------------------------------------------------
 
     @Test
-    fun `deleting without restore removes the meal, its dishes, ratings and slot and leaves the inventory`() = runBlocking {
+    fun `deleting without restore removes the meal, its dishes, ratings and slot and leaves the inventory`() = runTest(dispatcher) {
         val cooked = cookChicken(Leftovers(1), salt = Level.LOW)
         val dish = cookDao.getDishes(cooked.mealId).single()
         f.db.openHelper.writableDatabase.execSQL(
@@ -108,7 +110,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `an older cook can be deleted without restore`() = runBlocking {
+    fun `an older cook can be deleted without restore`() = runTest(dispatcher) {
         val cooked = cookChicken()
         f.clock.now = f.clock.now.plus(Duration.ofDays(3))
 
@@ -119,7 +121,7 @@ class DeleteCookTest {
     // ---- Restoring what nothing touched since ----------------------------------------------------
 
     @Test
-    fun `a cook nothing touched since is restored exactly`() = runBlocking {
+    fun `a cook nothing touched since is restored exactly`() = runTest(dispatcher) {
         // Chicken stew opens the canned tomatoes; garlic bread uses garlic; salt is set Out.
         f.batch(inv.cannedTomatoes, 3.0, useBy = f.today.plusDays(700), location = Location.PANTRY)
         f.batch(inv.salsa, 100.0, useBy = f.today.plusDays(300), location = Location.PANTRY)
@@ -145,7 +147,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a batch the cook used up comes back under its id`() = runBlocking {
+    fun `a batch the cook used up comes back under its id`() = runTest(dispatcher) {
         inv.repository.setAmount(chickenBatch, 500.0, "g").assertUpdated()
         val before = checkNotNull(inv.item(chickenBatch))
         val cooked = cookChicken()
@@ -157,7 +159,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a used-up batch whose ingredient was deleted since is left as it is`() = runBlocking {
+    fun `a used-up batch whose ingredient was deleted since is left as it is`() = runTest(dispatcher) {
         inv.repository.setAmount(chickenBatch, 500.0, "g").assertUpdated()
         val cooked = cookChicken()
         // The recipes using chicken go first: an ingredient in a recipe can't be deleted.
@@ -175,7 +177,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a rub made ahead and untouched is removed`() = runBlocking {
+    fun `a rub made ahead and untouched is removed`() = runTest(dispatcher) {
         val rowsBefore = rows()
         val cooked = cook(MarkCooked(plan(CookDish(f.cajunRub, 2)), portions = 2))
 
@@ -187,7 +189,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a cook that changed no inventory is deleted with nothing to restore`() = runBlocking {
+    fun `a cook that changed no inventory is deleted with nothing to restore`() = runTest(dispatcher) {
         val rowsBefore = rows()
         val cooked = cook(MarkCooked(plan(CookDish(f.bigFeast, 2)), portions = 2))
         assertTrue(inv.actionEvents(cooked.actionId).isEmpty())
@@ -201,7 +203,7 @@ class DeleteCookTest {
     // ---- Restoring around later changes ----------------------------------------------------------
 
     @Test
-    fun `a batch used again since gets the deducted amount added back, with an adjust event`() = runBlocking {
+    fun `a batch used again since gets the deducted amount added back, with an adjust event`() = runTest(dispatcher) {
         val cooked = cookChicken()
         assertEquals(100.0, inv.item(chickenBatch)?.amount)
         inv.repository.useSome(chickenBatch, 50.0, "g").assertUpdated()
@@ -222,7 +224,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a batch opened by the cook and used since keeps its opened mark when its amount comes back`() = runBlocking {
+    fun `a batch opened by the cook and used since keeps its opened mark when its amount comes back`() = runTest(dispatcher) {
         val tomatoes = f.batch(inv.cannedTomatoes, 3.0, useBy = f.today.plusDays(700), location = Location.PANTRY)
         f.batch(inv.salsa, 100.0, useBy = f.today.plusDays(300), location = Location.PANTRY)
         val cooked = cook(MarkCooked(plan(CookDish(f.chickenStew, 2)), portions = 2))
@@ -240,7 +242,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a batch used up since stays gone`() = runBlocking {
+    fun `a batch used up since stays gone`() = runTest(dispatcher) {
         val cooked = cookChicken()
         inv.repository.useAll(chickenBatch).assertUpdated()
 
@@ -251,7 +253,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a staple set again since keeps its later level, while an untouched one goes back`() = runBlocking {
+    fun `a staple set again since keeps its later level, while an untouched one goes back`() = runTest(dispatcher) {
         val cooked = cookChicken(salt = Level.LOW)
         inv.repository.setLevel(saltItem, Level.OUT).assertUpdated()
 
@@ -264,7 +266,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a leftover partly eaten stays, with its history`() = runBlocking {
+    fun `a leftover partly eaten stays, with its history`() = runTest(dispatcher) {
         val cooked = cookChicken(Leftovers(2))
         val leftover = cooked.leftoverItemIds.single()
         inv.repository.eatPortions(leftover, 1.0).assertUpdated()
@@ -279,7 +281,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a leftover thrown out since keeps its waste record`() = runBlocking {
+    fun `a leftover thrown out since keeps its waste record`() = runTest(dispatcher) {
         val cooked = cookChicken(Leftovers(2))
         val leftover = cooked.leftoverItemIds.single()
         inv.repository.throwOut(leftover, DiscardReason.SPOILED).assertUpdated()
@@ -293,7 +295,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a rub made ahead and changed since stays`() = runBlocking {
+    fun `a rub made ahead and changed since stays`() = runTest(dispatcher) {
         val cooked = cook(MarkCooked(plan(CookDish(f.cajunRub, 2)), portions = 2))
         val rub = cooked.preparedItemIds.single()
         assertTrue(inv.repository.setUseBy(rub, f.today.plusDays(5)) is SetUseByResult.Updated)
@@ -305,7 +307,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a mix of untouched and changed items is restored as far as it can be, in one go`() = runBlocking {
+    fun `a mix of untouched and changed items is restored as far as it can be, in one go`() = runTest(dispatcher) {
         val cooked = cookChicken(Leftovers(2), salt = Level.LOW)
         val items = inv.actionEvents(cooked.actionId).map { checkNotNull(it.inventoryItemId) }.distinct()
         inv.repository.useSome(chickenBatch, 50.0, "g").assertUpdated()
@@ -324,7 +326,7 @@ class DeleteCookTest {
     // ---- The restore window, planned meals and missing cooks -------------------------------------
 
     @Test
-    fun `restoring is allowed until just before 24 hours after the cook`() = runBlocking {
+    fun `restoring is allowed until just before 24 hours after the cook`() = runTest(dispatcher) {
         val cooked = cookChicken()
         f.clock.now = f.clock.now.plus(Duration.ofHours(24)).minusMillis(1)
 
@@ -335,7 +337,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `restoring 24 hours after the cook is refused and changes nothing`() = runBlocking {
+    fun `restoring 24 hours after the cook is refused and changes nothing`() = runTest(dispatcher) {
         val cooked = cookChicken(Leftovers(1))
         val rowsAfterCook = rows()
         val inventoryAfterCook = inventory()
@@ -349,7 +351,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a cooked planned meal is deleted, not put back on the plan`() = runBlocking {
+    fun `a cooked planned meal is deleted, not put back on the plan`() = runTest(dispatcher) {
         val mealId = f.meals.plannedMeal(f.garlicChicken, "Garlic chicken", f.today.plusDays(1))
         cook(MarkCooked(plan(CookDish(f.garlicChicken, 2), mealId = mealId), portions = 2))
 
@@ -362,7 +364,7 @@ class DeleteCookTest {
     }
 
     @Test
-    fun `a missing or uncooked meal is not found`() = runBlocking {
+    fun `a missing or uncooked meal is not found`() = runTest(dispatcher) {
         val planned = f.meals.plannedMeal(f.garlicChicken, "Garlic chicken", f.today.plusDays(1))
 
         assertEquals(DeleteCookResult.NotFound, repository.deleteCook(999, restoreInventory = true))
