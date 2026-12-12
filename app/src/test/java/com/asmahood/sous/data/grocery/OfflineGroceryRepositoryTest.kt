@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.grocery
 
+import com.asmahood.sous.data.catalog.assertThrowsIllegalArgument
 import com.asmahood.sous.data.db.category
 import com.asmahood.sous.data.db.entity.GroceryCartEntryEntity
 import com.asmahood.sous.data.db.entity.GroceryDismissalEntity
@@ -20,7 +21,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -132,7 +132,7 @@ class OfflineGroceryRepositoryTest {
             { repository.tickIngredient(i.oil, amountBought = Double.POSITIVE_INFINITY) },
         )
         for (call in rejected) {
-            assertThrows(IllegalArgumentException::class.java) { runTest(dispatcher) { call() } }
+            assertThrowsIllegalArgument { call() }
         }
         // Updating an item that's gone does nothing.
         repository.updateManualItem(9_999, amount = 1.0, unit = null, note = null)

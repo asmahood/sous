@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.grocery
 
+import com.asmahood.sous.data.catalog.assertThrowsIllegalArgument
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.engine.grocery.GroceryList
@@ -253,7 +254,7 @@ class OfflinePutAwayRepositoryTest {
         assertEquals(withChicken, withOil.remove(withOil.row(i.oil).key))
 
         assertNull(repository.addOffList(draft, 9_999))
-        assertThrows(IllegalArgumentException::class.java) { runTest(dispatcher) { repository.addOffList(draft, i.chicken, amount = -1.0) } }
+        assertThrowsIllegalArgument { repository.addOffList(draft, i.chicken, amount = -1.0) }
 
         // Frozen, it keeps until the meal, so the list's chicken is covered.
         val done = repository.confirm(withChicken.setLocation(chicken.key, Location.FREEZER)) as PutAwayResult.Done
