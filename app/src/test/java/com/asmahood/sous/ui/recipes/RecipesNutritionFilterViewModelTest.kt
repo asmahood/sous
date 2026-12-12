@@ -25,10 +25,8 @@ import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.kitchenState
 import com.asmahood.sous.ui.today.recipe
 import com.asmahood.sous.ui.today.suggestion
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -40,17 +38,24 @@ import org.junit.runner.RunWith
 
 /** The Recipes tab's Nutrition filter, on its own and with the other filters (#68 AC1, AC2). */
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class RecipesNutritionFilterViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val recipes = FakeRecipeRepository()
     private val kitchen = FakeKitchenStateRepository()
     private val tags = FakeTagRepository()
     private var savedStateHandle = SavedStateHandle()
-    private val viewModel by lazy { RecipesViewModel(recipes, kitchen, tags, FakeCatalogRepository(), savedStateHandle) }
+    private val subject by lazy { RecipesViewModel(recipes, kitchen, tags, FakeCatalogRepository(), savedStateHandle) }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val state get() = viewModel.uiState.value
     private val ids get() = state.recipes.map { it.id }
@@ -117,15 +122,19 @@ class RecipesNutritionFilterViewModelTest {
     }
 
     /** Loads everything, then runs [block] with the state flow subscribed. */
-    private fun runLoaded(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        recipes.summaries.emit(allSummaries)
-        kitchen.state.value = kitchenFixture()
-        tags.cuisines.emit(emptyList())
-        tags.tags.emit(emptyList())
-        tags.recipeTagIds.emit(emptyMap())
-        block()
-        collector.cancel()
+    private fun runLoaded(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        testScheduler.runCurrent()
+        try {
+            recipes.summaries.emit(allSummaries)
+            kitchen.state.value = kitchenFixture()
+            tags.cuisines.emit(emptyList())
+            tags.tags.emit(emptyList())
+            tags.recipeTagIds.emit(emptyMap())
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
     private fun filter(filters: RecipeFilters) = viewModel.onFiltersChange(filters)
@@ -217,18 +226,21 @@ class RecipesNutritionFilterViewModelTest {
     }
 
     @Test
-    fun `with nutrition set the list waits for the kitchen state`() = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        filter(nutrition(exclude = setOf(CAUTION_SODIUM)))
-        recipes.summaries.emit(allSummaries)
-        tags.cuisines.emit(emptyList())
+    fun `with nutrition set the list waits for the kitchen state`() = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            filter(nutrition(exclude = setOf(CAUTION_SODIUM)))
+            recipes.summaries.emit(allSummaries)
+            tags.cuisines.emit(emptyList())
 
-        assertFalse(state.isLoaded)
+            assertFalse(state.isLoaded)
 
-        kitchen.state.value = kitchenFixture()
-        assertTrue(state.isLoaded)
-        assertEquals(listOf(brulee.id, rub.id, tofu.id), ids)
-        collector.cancel()
+            kitchen.state.value = kitchenFixture()
+            assertTrue(state.isLoaded)
+            assertEquals(listOf(brulee.id, rub.id, tofu.id), ids)
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test

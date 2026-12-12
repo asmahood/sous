@@ -25,10 +25,8 @@ import com.asmahood.sous.ui.today.kitchenState
 import com.asmahood.sous.ui.today.recipe
 import com.asmahood.sous.ui.today.suggestion
 import java.time.Instant
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -41,17 +39,24 @@ import org.junit.runner.RunWith
 
 /** The Recipes tab's filters (#11 AC2) and sorts (#11 AC4). */
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class RecipesFilterSortViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val recipes = FakeRecipeRepository()
     private val kitchen = FakeKitchenStateRepository()
     private val tags = FakeTagRepository()
     private var savedStateHandle = SavedStateHandle()
-    private val viewModel by lazy { RecipesViewModel(recipes, kitchen, tags, FakeCatalogRepository(), savedStateHandle) }
+    private val subject by lazy { RecipesViewModel(recipes, kitchen, tags, FakeCatalogRepository(), savedStateHandle) }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val state get() = viewModel.uiState.value
     private val ids get() = state.recipes.map { it.id }
@@ -117,15 +122,19 @@ class RecipesFilterSortViewModelTest {
     }
 
     /** Loads everything, then runs [block] with the state flow subscribed. */
-    private fun runLoaded(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        recipes.summaries.emit(allSummaries)
-        kitchen.state.value = kitchenFixture()
-        tags.cuisines.emit(cuisines)
-        tags.tags.emit(listOf(grill, weeknight, unusedTag))
-        tags.recipeTagIds.emit(mapOf(chicken.id to setOf(weeknight.id), rub.id to setOf(grill.id, weeknight.id)))
-        block()
-        collector.cancel()
+    private fun runLoaded(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        testScheduler.runCurrent()
+        try {
+            recipes.summaries.emit(allSummaries)
+            kitchen.state.value = kitchenFixture()
+            tags.cuisines.emit(cuisines)
+            tags.tags.emit(listOf(grill, weeknight, unusedTag))
+            tags.recipeTagIds.emit(mapOf(chicken.id to setOf(weeknight.id), rub.id to setOf(grill.id, weeknight.id)))
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
     private fun filter(filters: RecipeFilters) = viewModel.onFiltersChange(filters)
@@ -234,15 +243,18 @@ class RecipesFilterSortViewModelTest {
     }
 
     @Test
-    fun `the list loads before tags do`() = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        recipes.summaries.emit(allSummaries)
-        kitchen.state.value = kitchenFixture()
+    fun `the list loads before tags do`() = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            recipes.summaries.emit(allSummaries)
+            kitchen.state.value = kitchenFixture()
 
-        assertTrue(state.isLoaded)
-        assertEquals(4, state.recipes.size)
-        assertEquals(emptyList<NamedOption>(), state.filterOptions.tags)
-        collector.cancel()
+            assertTrue(state.isLoaded)
+            assertEquals(4, state.recipes.size)
+            assertEquals(emptyList<NamedOption>(), state.filterOptions.tags)
+        } finally {
+            collector.cancel()
+        }
     }
 
     // ---- sorts ---------------------------------------------------------------
