@@ -213,7 +213,9 @@ class CookModeViewModel @Inject constructor(
         )
         val linesByTab = dishes.filter { it in matches }.groupBy { target.tabOf(it) }
             .mapValues { (_, onTab) -> onTab.flatMap { lines(matches.getValue(it)!!, snapshot) } }
-        val names = dishes.associate { it.recipeId to it.name }
+        val seasonings = dishes.associate { dish ->
+            dish.recipeId to CookSeasoning(dish.name, marinade = snapshot.recipe(dish.recipeId)?.type == RecipeType.MARINADE)
+        }
         val tabs = session.tabs.map { tab ->
             val notes = dishes.first { it.recipeId == tab.recipeId }.let { extras.getValue(it)!!.notes }
             val pageCount = tab.steps.size + 1
@@ -223,7 +225,7 @@ class CookModeViewModel @Inject constructor(
                 role = tab.role,
                 lines = linesByTab[tab.recipeId].orEmpty(),
                 steps = tab.steps,
-                seasonings = tab.steps.map { it.recipeId }.filter { it != tab.recipeId }.distinct().associateWith { names.getValue(it) },
+                seasonings = tab.steps.map { it.recipeId }.filter { it != tab.recipeId }.distinct().associateWith { seasonings.getValue(it) },
                 latestNote = notes.firstOrNull()?.toView(snapshot),
                 page = (selection.pages[tab.recipeId] ?: 0).coerceIn(0, pageCount - 1),
             )

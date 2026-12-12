@@ -39,8 +39,8 @@ data class CookModeTab(
     val lines: List<DetailLine>,
     /** The steps in order, the rub or marinade's first; never empty. */
     val steps: List<CookStep>,
-    /** The rub or marinade whose steps come first on this tab, by recipe id, with its name. */
-    val seasonings: Map<Long, String>,
+    /** The rub or marinade whose steps come first on this tab, by recipe id. */
+    val seasonings: Map<Long, CookSeasoning>,
     /** The dish's newest cook note (#47 AC6); null without one. */
     val latestNote: NoteView?,
     /** The page in view: 0 is the checklist, n is step n. */
@@ -49,3 +49,6 @@ data class CookModeTab(
     /** The checklist and every step. */
     val pageCount: Int get() = steps.size + 1
 }
+
+/** A rub or marinade whose steps come first on a tab, labelled "Rub: [name]" or "Marinade: [name]". */
+data class CookSeasoning(val name: String, val marinade: Boolean)

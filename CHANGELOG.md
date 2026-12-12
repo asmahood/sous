@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+#### Cooking
+- Cook mode lets you switch between a meal's dishes, labels the rub or marinade steps that come first ("Rub: Cajun rub", or "Use your made-ahead Lemon marinade"), warns on the marinade's first step when it won't fit before dinner, and shows each dish's latest cook note.
+
 ## [1.2.0] - 2026-12-11
 
 Nutrition: per-serving nutrition for recipes and ingredients from Health Canada's Canadian Nutrient File, High in and caution badges, nutrition filters, and optional preferences that nudge suggestions. Sous doesn't track what you eat.
