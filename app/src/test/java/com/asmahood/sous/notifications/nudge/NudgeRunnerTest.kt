@@ -12,17 +12,21 @@ import com.asmahood.sous.ui.plan.FakePlanRepository
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** One weekly nudge run (#53 AC1, AC3): a reminder unless the next 7 days are fully planned. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class NudgeRunnerTest {
 
     private val today = LocalDate.of(2026, 12, 13)
@@ -133,7 +137,10 @@ class NudgeRunnerTest {
         }
         val stuckRunner = NudgeRunner(settings, stuck, store, notifications, scheduler, clock)
 
-        assertEquals(null, withTimeoutOrNull(1_000) { stuckRunner.run() })
+        val run = launch { stuckRunner.run() }
+        runCurrent()
+        assertTrue("the run is still waiting", run.isActive)
+        run.cancelAndJoin()
 
         assertEquals(1, scheduler.reschedules)
         assertEquals(null, store.lastRunDate.value)

@@ -7,13 +7,17 @@ import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneOffset
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** One digest run (#52 AC1): one notification when there's something to report, none otherwise. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DigestRunnerTest {
 
     private val settings = FakeSettingsRepository(Settings(setupCompleted = true))
@@ -131,7 +135,10 @@ class DigestRunnerTest {
     @Test
     fun `a run that times out still schedules the next digest`() = runTest {
         // The kitchen never finishes computing, so the run is cut off like a receiver timeout.
-        assertEquals(null, withTimeoutOrNull(1_000) { runner.run() })
+        val run = launch { runner.run() }
+        runCurrent()
+        assertTrue("the run is still waiting", run.isActive)
+        run.cancelAndJoin()
 
         assertEquals(1, scheduler.reschedules)
         // Not counted as today's run, so a later alarm that day can still post it.

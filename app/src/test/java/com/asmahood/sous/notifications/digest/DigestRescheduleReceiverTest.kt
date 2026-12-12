@@ -3,27 +3,47 @@ package com.asmahood.sous.notifications.digest
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Intent
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.data.settings.SettingsRepository
+import com.asmahood.sous.di.ApplicationScope
+import com.asmahood.sous.di.CoroutinesModule
+import com.asmahood.sous.di.DataStoreModule
+import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.notifications.nudge.AlarmNudgeScheduler
 import com.asmahood.sous.testing.SousTestRunner
+import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
-import java.time.LocalDate
+import dagger.hilt.android.testing.UninstallModules
+import java.io.File
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.TimeZone
 import javax.inject.Inject
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -31,15 +51,37 @@ import org.robolectric.shadows.ShadowAlarmManager
 
 /**
  * A reboot, an app update, a clock change or a time zone change reschedules the digest, through the
- * manifest's receiver and the app's real scheduler.
+ * manifest's receiver and the app's real scheduler. The app scope and the settings store run on the
+ * test scheduler, so each broadcast's work finishes in virtual time.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltAndroidTest
 @RunWith(SousTestRunner::class)
 @Config(application = HiltTestApplication::class)
+@UninstallModules(CoroutinesModule::class, DataStoreModule::class)
 class DigestRescheduleReceiverTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val tmp = TemporaryFolder()
+
+    private val scheduler = TestCoroutineScheduler()
+
+    @BindValue
+    @field:DefaultDispatcher
+    val dispatcher: CoroutineDispatcher = StandardTestDispatcher(scheduler)
+
+    @BindValue
+    @field:ApplicationScope
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    @BindValue
+    val settingsStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(
+        scope = appScope,
+        produceFile = { File(tmp.root, "settings.preferences_pb") },
+    )
 
     @Inject
     lateinit var settingsRepository: SettingsRepository
@@ -56,31 +98,28 @@ class DigestRescheduleReceiverTest {
 
     @After
     fun tearDown() {
+        appScope.cancel()
         TimeZone.setDefault(defaultZone)
         ShadowAlarmManager.reset()
     }
 
-    /** Delivers [action] to the manifest receiver and waits for its async reschedule. */
-    private fun receive(action: String) {
-        receive(action, expectedAlarms = 1)
-    }
+    private fun test(body: suspend TestScope.() -> Unit) = runTest(dispatcher) { body() }
 
-    /** Like [receive], also clearing the nudge's alarm, and waits for [expectedAlarms] alarms. */
-    private fun receive(action: String, expectedAlarms: Int) {
+    /** Clears both alarms, delivers [action] to the manifest receiver and runs its async reschedule. */
+    private fun TestScope.receive(action: String) {
         val alarmManager = app.getSystemService(AlarmManager::class.java)
         alarmManager.cancel(AlarmDigestScheduler.alarmIntent(app))
         alarmManager.cancel(AlarmNudgeScheduler.alarmIntent(app))
         DigestRescheduleReceiver().onReceive(app, Intent(action))
-        val deadline = System.currentTimeMillis() + 10_000
-        while (alarms.scheduledAlarms.size < expectedAlarms && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        advanceUntilIdle()
     }
 
     /** The scheduled digest alarm's time, as a local date-time in [zone]. */
     private fun alarmAt(zone: ZoneId): ZonedDateTime =
-        java.time.Instant.ofEpochMilli(alarms.scheduledAlarms.single().triggerAtTime).atZone(zone)
+        java.time.Instant.ofEpochMilli(alarms.scheduledAlarms.single().triggerAtMs).atZone(zone)
 
     @Test
-    fun `boot, update, clock and time zone changes each schedule the digest`() {
+    fun `boot, update, clock and time zone changes each schedule the digest`() = test {
         for (action in listOf(
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
@@ -95,7 +134,7 @@ class DigestRescheduleReceiverTest {
     }
 
     @Test
-    fun `after a time zone change the digest is at the digest time in the new zone`() {
+    fun `after a time zone change the digest is at the digest time in the new zone`() = test {
         receive(Intent.ACTION_BOOT_COMPLETED)
         val toronto = alarmAt(ZoneId.of("America/Toronto"))
 
@@ -109,23 +148,23 @@ class DigestRescheduleReceiverTest {
     }
 
     @Test
-    fun `with the weekly nudge on, the same broadcasts schedule it too`() {
-        runBlocking { settingsRepository.setWeeklyNudgeEnabled(true) }
+    fun `with the weekly nudge on, the same broadcasts schedule it too`() = test {
+        settingsRepository.setWeeklyNudgeEnabled(true)
+        advanceUntilIdle()
 
         for (action in DigestRescheduleReceiver.ACTIONS) {
-            receive(action, expectedAlarms = 2)
+            receive(action)
             assertEquals(action, 2, alarms.scheduledAlarms.size)
             val nudge = alarms.scheduledAlarms
-                .map { java.time.Instant.ofEpochMilli(it.triggerAtTime).atZone(ZoneId.of("America/Toronto")) }
+                .map { java.time.Instant.ofEpochMilli(it.triggerAtMs).atZone(ZoneId.of("America/Toronto")) }
                 .single { it.dayOfWeek == DayOfWeek.SUNDAY && it.toLocalTime() == LocalTime.of(10, 0) }
             assertTrue(action, !nudge.toLocalDate().isBefore(LocalDate.now(ZoneId.of("America/Toronto"))))
         }
     }
 
     @Test
-    fun `other broadcasts are ignored`() {
-        DigestRescheduleReceiver().onReceive(app, Intent(Intent.ACTION_SCREEN_ON))
-        Thread.sleep(200)
+    fun `other broadcasts are ignored`() = test {
+        receive(Intent.ACTION_SCREEN_ON)
 
         assertTrue(alarms.scheduledAlarms.isEmpty())
     }
