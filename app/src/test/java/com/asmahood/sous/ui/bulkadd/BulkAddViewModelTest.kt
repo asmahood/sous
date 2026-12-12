@@ -28,11 +28,10 @@ import com.asmahood.sous.ui.kitchen.FakeInventoryRepository
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlin.properties.ReadOnlyProperty
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,36 +43,48 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class BulkAddViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val catalog = FakeCatalogRepository()
-    private val inventory = FakeInventoryRepository()
-    private val setup = FakeSetupRepository()
+    private val fakeCatalog = FakeCatalogRepository()
+    private val fakeInventory = FakeInventoryRepository()
+    private val fakeSetup = FakeSetupRepository()
+
+    /** The fakes, as they are once the work queued so far has run, as it would on the main thread. */
+    private val catalog get() = settle().let { fakeCatalog }
+    private val inventory get() = settle().let { fakeInventory }
+    private val setup get() = settle().let { fakeSetup }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+    /**
+     * For a local `val x by settled(…)`: reads [value] once the work queued so far has run. A view
+     * model's actions read its own state, so each call and each read sees what the last one did.
+     */
+    private fun <T> settled(value: T) = ReadOnlyProperty<Any?, T> { _, _ -> value.also { settle() } }
     private val savedStateHandle = SavedStateHandle()
     private val today = LocalDate.of(2026, 12, 7)
     private val clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC)
 
     @Before
     fun setUp() {
-        catalog.catalog.value = BulkAddFixtures.catalog
-        catalog.aliases.value = mapOf(garlic.id to listOf("garlic bulb"))
+        fakeCatalog.catalog.value = BulkAddFixtures.catalog
+        fakeCatalog.aliases.value = mapOf(garlic.id to listOf("garlic bulb"))
     }
 
     /** A view model whose ui state is collected for the rest of the test. */
     private fun TestScope.viewModel(handle: SavedStateHandle = savedStateHandle): BulkAddViewModel {
-        val viewModel = BulkAddViewModel(handle, catalog, inventory, setup, clock)
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.reviewState.collect {} }
+        val viewModel = BulkAddViewModel(handle, fakeCatalog, fakeInventory, fakeSetup, clock)
+        backgroundScope.launch { viewModel.uiState.collect {} }
+        backgroundScope.launch { viewModel.reviewState.collect {} }
         return viewModel
     }
 
     private fun TestScope.reviewMessages(viewModel: BulkAddViewModel): List<BulkAddReviewMessage> {
         val received = mutableListOf<BulkAddReviewMessage>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.reviewMessages.toList(received) }
+        backgroundScope.launch { viewModel.reviewMessages.toList(received) }
         return received
     }
 
@@ -81,7 +92,7 @@ class BulkAddViewModelTest {
 
     private fun TestScope.messages(viewModel: BulkAddViewModel): List<BulkAddMessage> {
         val received = mutableListOf<BulkAddMessage>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.messages.toList(received) }
+        backgroundScope.launch { viewModel.messages.toList(received) }
         return received
     }
 
@@ -95,8 +106,8 @@ class BulkAddViewModelTest {
     // ---- Browse and search ---------------------------------------------------------------------
 
     @Test
-    fun `browses the catalog by category with nothing ticked`() = runTest {
-        val vm = viewModel()
+    fun `browses the catalog by category with nothing ticked`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
 
         val state = vm.uiState.value
         assertTrue(state.isLoaded)
@@ -110,8 +121,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `a category filter shows only that category`() = runTest {
-        val vm = viewModel()
+    fun `a category filter shows only that category`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
 
         vm.onCategorySelected(pantry.id)
         assertEquals(listOf("Grains & Baking"), vm.sections.map { it.categoryName })
@@ -121,8 +132,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `search lists matches and keeps ticks`() = runTest {
-        val vm = viewModel()
+    fun `search lists matches and keeps ticks`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(salt.id)
 
         vm.onQueryChange("  sa ")
@@ -141,8 +152,8 @@ class BulkAddViewModelTest {
     // ---- Ticks and steppers --------------------------------------------------------------------
 
     @Test
-    fun `a ticked level ingredient is Full`() = runTest {
-        val vm = viewModel()
+    fun `a ticked level ingredient is Full`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
 
         vm.onToggle(flour.id)
 
@@ -154,8 +165,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `a ticked exact ingredient starts at one step of its base unit`() = runTest {
-        val vm = viewModel()
+    fun `a ticked exact ingredient starts at one step of its base unit`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
 
         vm.onToggle(garlic.id)
         vm.onToggle(lime.id)
@@ -169,8 +180,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `the stepper moves a step at a time and not below one step`() = runTest {
-        val vm = viewModel()
+    fun `the stepper moves a step at a time and not below one step`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(rice.id)
         vm.onToggle(garlic.id)
 
@@ -187,8 +198,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `the stepper ignores unticked ingredients`() = runTest {
-        val vm = viewModel()
+    fun `the stepper ignores unticked ingredients`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
 
         vm.onIncrease(rice.id)
 
@@ -196,8 +207,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `unticking forgets the amount`() = runTest {
-        val vm = viewModel()
+    fun `unticking forgets the amount`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(rice.id)
         vm.onIncrease(rice.id)
 
@@ -210,13 +221,13 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `ticks survive process death`() = runTest {
-        val vm = viewModel()
+    fun `ticks survive process death`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(salt.id)
         vm.onToggle(rice.id)
         vm.onIncrease(rice.id)
 
-        val restored = viewModel(SavedStateHandle(savedStateHandle.keys().associateWith { savedStateHandle.get<Any>(it) }))
+        val restored by settled(viewModel(SavedStateHandle(savedStateHandle.keys().associateWith { savedStateHandle.get<Any>(it) })))
 
         assertEquals(BulkAddTick.Full, restored.row(salt.id).tick)
         assertEquals(BulkAddTick.Amount("200 g", canDecrease = true), restored.row(rice.id).tick)
@@ -224,8 +235,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `a ticked ingredient that leaves the catalog no longer counts`() = runTest {
-        val vm = viewModel()
+    fun `a ticked ingredient that leaves the catalog no longer counts`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(salt.id)
         vm.onToggle(rice.id)
 
@@ -238,9 +249,9 @@ class BulkAddViewModelTest {
     // ---- Starter staples -----------------------------------------------------------------------
 
     @Test
-    fun `starter staples ticks the staples in the catalog and skips missing ones`() = runTest {
-        val vm = viewModel()
-        val messages = messages(vm)
+    fun `starter staples ticks the staples in the catalog and skips missing ones`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
+        val messages by settled(messages(vm))
 
         vm.onStarterStaples()
 
@@ -251,9 +262,9 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `starter staples keeps existing ticks and amounts`() = runTest {
-        val vm = viewModel()
-        val messages = messages(vm)
+    fun `starter staples keeps existing ticks and amounts`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
+        val messages by settled(messages(vm))
         vm.onToggle(garlic.id)
         vm.onToggle(rice.id)
         vm.onIncrease(rice.id)
@@ -271,16 +282,16 @@ class BulkAddViewModelTest {
     private fun firstLaunchHandle() = SavedStateHandle(mapOf(BulkAddViewModel.KEY_FIRST_LAUNCH to true))
 
     @Test
-    fun `opened from first launch, the starter staples start ticked`() = runTest {
-        val vm = viewModel(firstLaunchHandle())
+    fun `opened from first launch, the starter staples start ticked`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel(firstLaunchHandle()))
 
         assertEquals(listOf(flour.id, salt.id, rice.id), vm.picks().map { it.ingredientId })
     }
 
     @Test
-    fun `opened from first launch, staples are ticked once the seeded catalog arrives`() = runTest {
+    fun `opened from first launch, staples are ticked once the seeded catalog arrives`() = runTest(mainDispatcherRule.dispatcher) {
         catalog.catalog.value = emptyList()
-        val vm = viewModel(firstLaunchHandle())
+        val vm by settled(viewModel(firstLaunchHandle()))
         assertEquals(0, vm.uiState.value.tickedCount)
 
         catalog.catalog.value = BulkAddFixtures.catalog
@@ -289,26 +300,26 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `unticked staples stay unticked after process death`() = runTest {
+    fun `unticked staples stay unticked after process death`() = runTest(mainDispatcherRule.dispatcher) {
         val handle = firstLaunchHandle()
-        val vm = viewModel(handle)
+        val vm by settled(viewModel(handle))
         vm.onToggle(salt.id)
 
-        val restored = viewModel(SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) }))
+        val restored by settled(viewModel(SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) })))
 
         assertEquals(listOf(flour.id, rice.id), restored.picks().map { it.ingredientId })
     }
 
     @Test
-    fun `opened from the kitchen, nothing starts ticked`() = runTest {
-        val vm = viewModel()
+    fun `opened from the kitchen, nothing starts ticked`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
 
         assertEquals(0, vm.uiState.value.tickedCount)
     }
 
     @Test
-    fun `saving a first-launch bulk add completes setup`() = runTest {
-        val vm = viewModel(firstLaunchHandle())
+    fun `saving a first-launch bulk add completes setup`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel(firstLaunchHandle()))
 
         vm.saveAll()
 
@@ -317,8 +328,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `saving from the kitchen leaves setup alone`() = runTest {
-        val vm = viewModel()
+    fun `saving from the kitchen leaves setup alone`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(salt.id)
 
         vm.saveAll()
@@ -328,8 +339,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `a first-launch save that fails doesn't complete setup`() = runTest {
-        val vm = viewModel(firstLaunchHandle())
+    fun `a first-launch save that fails doesn't complete setup`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel(firstLaunchHandle()))
         inventory.onAddItems = { AddItemsResult.Invalid(mapOf(0 to AddProblem.NeedsUseBy(Location.PANTRY))) }
 
         vm.saveAll()
@@ -341,8 +352,8 @@ class BulkAddViewModelTest {
     // ---- Picks and adding ----------------------------------------------------------------------
 
     @Test
-    fun `picks are in catalog order with Full levels and base-unit amounts`() = runTest {
-        val vm = viewModel()
+    fun `picks are in catalog order with Full levels and base-unit amounts`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(rice.id)
         vm.onToggle(salt.id)
         vm.onToggle(milk.id)
@@ -365,8 +376,8 @@ class BulkAddViewModelTest {
     // ---- Review --------------------------------------------------------------------------------
 
     @Test
-    fun `review lists the ticks in catalog order at their usual locations with their browse amounts`() = runTest {
-        val vm = viewModel()
+    fun `review lists the ticks in catalog order at their usual locations with their browse amounts`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(salt.id)
         vm.onToggle(milk.id)
         vm.onToggle(garlic.id)
@@ -390,11 +401,11 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `review offers the ingredient's own units`() = runTest {
+    fun `review offers the ingredient's own units`() = runTest(mainDispatcherRule.dispatcher) {
         catalog.details.value = mapOf(
             rice.id to IngredientDetail(rice, pantry, emptyList(), listOf(IngredientUnit(ingredientId = rice.id, unit = "cup of rice", factor = 185.0))),
         )
-        val vm = viewModel()
+        val vm by settled(viewModel())
         vm.onToggle(rice.id)
 
         val units = vm.reviewRow(rice.id).units
@@ -404,8 +415,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `only one row's editor shows at a time`() = runTest {
-        val vm = viewModel()
+    fun `only one row's editor shows at a time`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(salt.id)
         vm.onToggle(rice.id)
 
@@ -419,8 +430,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `a location the ingredient isn't usually kept at needs a use-by date`() = runTest {
-        val vm = viewModel()
+    fun `a location the ingredient isn't usually kept at needs a use-by date`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(rice.id)
 
         vm.onLocationChange(rice.id, Location.FREEZER)
@@ -440,8 +451,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `moving back to a usual location forgets the use-by date`() = runTest {
-        val vm = viewModel()
+    fun `moving back to a usual location forgets the use-by date`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(rice.id)
         vm.onLocationChange(rice.id, Location.FREEZER)
         vm.onUseByChange(rice.id, today.plusDays(30))
@@ -455,8 +466,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `an edited amount and unit are saved and shown in browse until the stepper replaces them`() = runTest {
-        val vm = viewModel()
+    fun `an edited amount and unit are saved and shown in browse until the stepper replaces them`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(rice.id)
 
         vm.onAmountChange(rice.id, "1,5x")
@@ -472,8 +483,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `an amount that isn't a positive number stops Save all`() = runTest {
-        val vm = viewModel()
+    fun `an amount that isn't a positive number stops Save all`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(rice.id)
 
         vm.onAmountChange(rice.id, "")
@@ -488,8 +499,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `a level can be changed`() = runTest {
-        val vm = viewModel()
+    fun `a level can be changed`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(salt.id)
 
         vm.onLevelChange(salt.id, Level.LOW)
@@ -499,8 +510,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `remove unticks the item, and unticking forgets its edits`() = runTest {
-        val vm = viewModel()
+    fun `remove unticks the item, and unticking forgets its edits`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(salt.id)
         vm.onToggle(rice.id)
         vm.onLevelChange(salt.id, Level.LOW)
@@ -519,8 +530,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `removing every item leaves nothing to save`() = runTest {
-        val vm = viewModel()
+    fun `removing every item leaves nothing to save`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(salt.id)
 
         vm.onRemove(salt.id)
@@ -530,8 +541,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `review edits survive process death`() = runTest {
-        val vm = viewModel()
+    fun `review edits survive process death`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(rice.id)
         vm.onToggle(salt.id)
         vm.onAmountChange(rice.id, "2")
@@ -540,7 +551,7 @@ class BulkAddViewModelTest {
         vm.onUseByChange(rice.id, today.plusDays(60))
         vm.onLevelChange(salt.id, Level.OUT)
 
-        val restored = viewModel(SavedStateHandle(savedStateHandle.keys().associateWith { savedStateHandle.get<Any>(it) }))
+        val restored by settled(viewModel(SavedStateHandle(savedStateHandle.keys().associateWith { savedStateHandle.get<Any>(it) })))
 
         assertEquals(vm.reviewState.value.rows, restored.reviewState.value.rows)
         assertEquals(today.plusDays(60), restored.reviewRow(rice.id).useBy)
@@ -549,8 +560,8 @@ class BulkAddViewModelTest {
     // ---- Save all ------------------------------------------------------------------------------
 
     @Test
-    fun `save all adds every row in one call`() = runTest {
-        val vm = viewModel()
+    fun `save all adds every row in one call`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(salt.id)
         vm.onToggle(milk.id)
         vm.onLevelChange(salt.id, Level.LOW)
@@ -574,8 +585,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `save all does nothing with nothing ticked`() = runTest {
-        val vm = viewModel()
+    fun `save all does nothing with nothing ticked`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
 
         vm.saveAll()
 
@@ -583,8 +594,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `a use-by the save asks for lands on its row`() = runTest {
-        val vm = viewModel()
+    fun `a use-by the save asks for lands on its row`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(milk.id)
         vm.onToggle(salt.id)
         inventory.onAddItems = { AddItemsResult.Invalid(mapOf(1 to AddProblem.NeedsUseBy(Location.PANTRY))) }
@@ -607,8 +618,8 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `a unit the save can't convert offers the ingredient's units now`() = runTest {
-        val vm = viewModel()
+    fun `a unit the save can't convert offers the ingredient's units now`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
         vm.onToggle(rice.id)
         vm.onUnitChange(rice.id, "cup")
         catalog.details.value = mapOf(rice.id to IngredientDetail(rice, pantry, emptyList(), emptyList()))
@@ -627,9 +638,9 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `an ingredient gone from the catalog is taken off the review`() = runTest {
-        val vm = viewModel()
-        val messages = reviewMessages(vm)
+    fun `an ingredient gone from the catalog is taken off the review`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
+        val messages by settled(reviewMessages(vm))
         vm.onToggle(rice.id)
         vm.onToggle(salt.id)
         inventory.onAddItems = { AddItemsResult.Invalid(mapOf(0 to AddProblem.IngredientNotFound)) }
@@ -642,9 +653,9 @@ class BulkAddViewModelTest {
     }
 
     @Test
-    fun `a failed save says so and keeps everything`() = runTest {
-        val vm = viewModel()
-        val messages = reviewMessages(vm)
+    fun `a failed save says so and keeps everything`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
+        val messages by settled(reviewMessages(vm))
         vm.onToggle(salt.id)
         vm.onLevelChange(salt.id, Level.LOW)
         inventory.onAddItems = { throw SQLiteException("disk full") }
