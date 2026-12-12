@@ -46,6 +46,8 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.compose.ComposeMealScreen
+import com.asmahood.sous.ui.compose.ComposeMealUiState
+import com.asmahood.sous.ui.compose.ComposeMealViewModel
 import com.asmahood.sous.ui.cook.CookModeScreen
 import com.asmahood.sous.ui.cook.CookUndoEffect
 import com.asmahood.sous.ui.cook.MarkCookedScreen
@@ -508,12 +510,30 @@ fun SousNavHost(
                 )
             }
             // Compose a meal (#34); debug builds open it by deep link until it has an entry point.
-            composable<ComposeMeal>(deepLinks = debugDeepLinks<ComposeMeal>(COMPOSE_MEAL_DEEP_LINK)) {
+            composable<ComposeMeal>(deepLinks = debugDeepLinks<ComposeMeal>(COMPOSE_MEAL_DEEP_LINK)) { entry ->
+                // A meal planned from here goes on to the screen below, and Compose closes.
+                entry.MealAddedResultEffect { navController.returnMealAdded(it) }
+                val composeViewModel: ComposeMealViewModel = hiltViewModel()
                 ComposeMealScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },
-                    // Cook now and Add to plan are wired by #34's cook-now and add-to-plan tasks.
+                    // Cook now is wired by #34's cook-now task.
                     onCookNow = {},
-                    onAddToPlan = {},
+                    // Opened from a slot, it plans in the meal's slot (that one, or today's if it
+                    // passed); else Add to plan picks one.
+                    onAddToPlan = { meal ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            val slot = (composeViewModel.uiState.value as? ComposeMealUiState.Ready)?.slot
+                                ?.takeIf { entry.toRoute<ComposeMeal>().slot != null }
+                            if (slot != null) {
+                                navController.navigate(
+                                    AddMeal(slot, meal.mainId, meal.sideIds, meal.portions, meal.seasoningId, seasoningChosen = true),
+                                )
+                            } else {
+                                navController.openAddToPlan(meal)
+                            }
+                        }
+                    },
+                    viewModel = composeViewModel,
                 )
             }
             addToPlanDestination(navController)

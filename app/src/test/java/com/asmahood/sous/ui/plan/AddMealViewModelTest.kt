@@ -555,5 +555,132 @@ class AddMealViewModelTest {
         viewModel.onChooseSeasoning(321)
         assertEquals(AddMealEvent.Finished(MealAdded(listOf("Pork chops"), tonight, emptyList())), events.last())
     }
-}
 
+    // ---- A chosen rub or marinade (a composed meal's, #34 AC6) ----
+
+    /** Pork chops with rice, Lemon marinade chosen while composing; Add meal pre-selects Teriyaki. */
+    private fun composed(seasoningId: Long?) =
+        AddMeal(tonight, recipeId = 300, sideRecipeIds = listOf(200), portions = 2, seasoningId = seasoningId, seasoningChosen = true)
+
+    private fun porkChopsKitchen() {
+        kitchen.state.value = fixture.kitchen(
+            recipes = recipes + listOf(
+                recipe(300, "Pork chops").copy(seasoning = Seasoning.MARINATED),
+                recipe(320, "Teriyaki marinade", RecipeType.MARINADE).copy(marinateMinHours = 12.0),
+                recipe(321, "Lemon marinade", RecipeType.MARINADE).copy(marinateMinHours = 2.0),
+            ),
+        )
+    }
+
+    private val plannedPorkChops = AddMealEvent.Finished(MealAdded(listOf("Pork chops", "Rice"), tonight, emptyList()))
+
+    @Test
+    fun `a chosen marinade replaces the pre-selected one, then planning goes on`() = runWithState(composed(321)) {
+        porkChopsKitchen()
+        plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320)
+
+        viewModel.onSave()
+
+        assertEquals(
+            listOf(listOf("addMeal", tonight, 300L, listOf(200L), 2), listOf<Any>("setSeasoning", 7L, 321L)),
+            plan.calls,
+        )
+        assertEquals(listOf(plannedPorkChops), events)
+    }
+
+    @Test
+    fun `None this time removes the pre-selected marinade, so the meal has no seasoning dish`() = runWithState(composed(null)) {
+        porkChopsKitchen()
+        plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320, tooLate = timing(320, tonight, 12.0))
+
+        viewModel.onSave()
+
+        assertEquals(listOf<Any>("setSeasoning", 7L, "none"), plan.calls.last())
+        // The pre-selected marinade's too-late warning went with it.
+        assertNull(form.tooLate)
+        assertEquals(listOf(plannedPorkChops), events)
+    }
+
+    @Test
+    fun `a chosen marinade that is the pre-selected one is left as it is`() = runWithState(composed(320)) {
+        porkChopsKitchen()
+        plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320)
+
+        viewModel.onSave()
+
+        assertEquals("addMeal", plan.calls.single().first())
+        assertEquals(listOf(plannedPorkChops), events)
+    }
+
+    @Test
+    fun `without a chosen seasoning the pre-selected one stays`() =
+        runWithState(AddMeal(tonight, recipeId = 300, sideRecipeIds = listOf(200), portions = 2)) {
+            porkChopsKitchen()
+            plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320)
+
+            viewModel.onSave()
+
+            assertEquals("addMeal", plan.calls.single().first())
+            assertEquals(listOf(plannedPorkChops), events)
+        }
+
+    @Test
+    fun `a chosen marinade too late to marinate is warned about, selected in the picker`() = runWithState(composed(321)) {
+        porkChopsKitchen()
+        plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320)
+        plan.setSeasoningResult = SetSeasoningResult.Set(tooLate = timing(321, tonight, 10.0))
+
+        viewModel.onSave()
+
+        assertEquals(TooLateUi("Lemon marinade", 10.0, tonight), form.tooLate)
+        assertTrue(events.isEmpty())
+        viewModel.onTooLateOtherMarinade()
+        assertEquals(321L, form.seasoningPicker!!.selected)
+    }
+
+    @Test
+    fun `a chosen marinade on time takes away the pre-selected one's warning`() = runWithState(composed(321)) {
+        porkChopsKitchen()
+        plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320, tooLate = timing(320, tonight, 12.0))
+
+        viewModel.onSave()
+
+        assertNull(form.tooLate)
+        assertEquals(listOf(plannedPorkChops), events)
+    }
+
+    @Test
+    fun `a chosen marinade deleted meanwhile is reported and the pre-selected one is checked instead`() =
+        runWithState(composed(321)) {
+            porkChopsKitchen()
+            plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320, tooLate = timing(320, tonight, 12.0))
+            plan.setSeasoningResult = SetSeasoningResult.RecipeNotFound
+
+            viewModel.onSave()
+
+            assertEquals(listOf<AddMealEvent>(AddMealEvent.Message(AddMealMessage.RecipeGone)), events)
+            assertEquals(TooLateUi("Teriyaki marinade", 12.0, tonight), form.tooLate)
+        }
+
+    @Test
+    fun `a chosen marinade that can't be saved says so and goes on with the pre-selected one`() = runWithState(composed(321)) {
+        porkChopsKitchen()
+        plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320)
+        plan.failing = setOf("setSeasoning")
+
+        viewModel.onSave()
+
+        assertEquals(listOf(AddMealEvent.Message(AddMealMessage.SaveFailed), plannedPorkChops), events)
+    }
+
+    @Test
+    fun `a meal removed before its marinade is set is gone`() = runWithState(composed(321)) {
+        porkChopsKitchen()
+        plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320)
+        plan.setSeasoningResult = SetSeasoningResult.MealNotFound
+
+        viewModel.onSave()
+
+        assertEquals(listOf(AddMealEvent.Message(AddMealMessage.MealGone), AddMealEvent.Finished(null)), events)
+    }
+}

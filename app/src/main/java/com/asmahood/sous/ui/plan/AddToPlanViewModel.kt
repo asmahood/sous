@@ -75,8 +75,9 @@ class AddToPlanViewModel internal constructor(
         }.stateIn(viewModelScope + dispatcher, startedNowWhileSubscribed(STOP_TIMEOUT_MILLIS), AddToPlanUiState.Loading)
 
     /**
-     * Add meal for [slot] with the recipe pre-filled: a main as the main, a side as a side. Null
-     * unless [slot] is shown open.
+     * Add meal for [slot] with the recipe pre-filled: a main as the main, with the route's sides,
+     * portions and rub or marinade (a composed meal's), a side as a side. Null unless [slot] is
+     * shown open.
      */
     fun addMealFor(slot: SlotRef): AddMeal? {
         val state = uiState.value as? AddToPlanUiState.Loaded ?: return null
@@ -84,7 +85,14 @@ class AddToPlanViewModel internal constructor(
         if (!open) return null
         return when (state.type) {
             RecipeType.SIDE -> AddMeal(slot, sideRecipeIds = listOf(route.recipeId))
-            else -> AddMeal(slot, recipeId = route.recipeId)
+            else -> AddMeal(
+                slot,
+                recipeId = route.recipeId,
+                sideRecipeIds = route.sideRecipeIds,
+                portions = route.portions,
+                seasoningId = route.seasoningId,
+                seasoningChosen = route.seasoningChosen,
+            )
         }
     }
 
