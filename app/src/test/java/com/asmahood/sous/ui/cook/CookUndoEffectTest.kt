@@ -6,14 +6,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.cook.CookUndoStore
 import com.asmahood.sous.data.cook.PendingCookUndo
+import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.theme.SousTheme
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,8 +26,11 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "en-rGB")
 class CookUndoEffectTest {
 
-    @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule(StandardTestDispatcher())
+
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<ComponentActivity>(effectContext = main.dispatcher)
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val store = CookUndoStore()

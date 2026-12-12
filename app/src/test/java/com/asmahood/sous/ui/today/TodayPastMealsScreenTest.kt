@@ -12,7 +12,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -37,10 +37,12 @@ import com.asmahood.sous.ui.plan.TODAY
 import com.asmahood.sous.ui.plan.ref
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.ZoneOffset
-import kotlinx.coroutines.Dispatchers
+import com.asmahood.sous.testing.MainDispatcherRule
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,8 +53,11 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w411dp-h2000dp")
 class TodayPastMealsScreenTest {
 
-    @get:Rule
-    val composeRule = createComposeRule()
+    @get:Rule(order = 0)
+    val main = MainDispatcherRule(StandardTestDispatcher())
+
+    @get:Rule(order = 1)
+    val composeRule = createComposeRule(effectContext = main.dispatcher)
 
     private val cookedMeals = mutableListOf<Long>()
     private val moved = mutableListOf<Long>()
@@ -172,7 +177,7 @@ class TodayPastMealsScreenTest {
         val viewModel = viewModel(plan = plan)
         composeRule.setContent {
             SousTheme {
-                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest())
+                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest(main.dispatcher))
             }
         }
 
@@ -197,7 +202,7 @@ class TodayPastMealsScreenTest {
         )
         composeRule.setContent {
             SousTheme {
-                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest())
+                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest(main.dispatcher))
             }
         }
 
@@ -214,26 +219,25 @@ class TodayPastMealsScreenTest {
         leftovers: List<InventoryEntry> = emptyList(),
     ): TodayViewModel {
         val ratings = FakeRatingRepository()
-        runBlocking {
-            for (day in -1L..1L) inventory.useSoon(TODAY.plusDays(day)).emit(UseSoonList(emptyList(), emptyList()))
-            inventory.inventory(null).emit(leftovers)
-            ratings.unratedMeals.emit(emptyList())
-        }
+        // Replayed flows: tryEmit always succeeds, no suspending needed.
+        for (day in -1L..1L) assertTrue(inventory.useSoon(TODAY.plusDays(day)).tryEmit(UseSoonList(emptyList(), emptyList())))
+        assertTrue(inventory.inventory(null).tryEmit(leftovers))
+        assertTrue(ratings.unratedMeals.tryEmit(emptyList()))
         return TodayViewModel(
             FakeKitchenStateRepository().apply { state.value = PlanFixture().kitchen() }, SavedStateHandle(), inventory,
             DayTicker { MutableStateFlow(TODAY) }, FakeSettingsRepository(), ratings,
-            Dispatchers.Main, plan, MutableClock(TODAY.atTime(20, 0).toInstant(ZoneOffset.UTC)), FakeDayRollover(), FakeGroceryAdds(), com.asmahood.sous.data.note.FakeCookNoteRepository(),
+            main.dispatcher, plan, MutableClock(TODAY.atTime(20, 0).toInstant(ZoneOffset.UTC)), FakeDayRollover(), FakeGroceryAdds(), com.asmahood.sous.data.note.FakeCookNoteRepository(),
         )
     }
 }
 
-/** A digest view model that shows nothing: the digest is off. */
-internal fun hiddenDigest() = DigestCardViewModel(
+/** A digest view model that shows nothing: the digest is off. Runs on [dispatcher], the test's Main. */
+internal fun hiddenDigest(dispatcher: CoroutineDispatcher) = DigestCardViewModel(
     FakeSettingsRepository(Settings(digestEnabled = false)),
     FakeDigestStateStore(),
     FakeDigestNotifications(),
     FakeKitchenStateRepository(),
     DayTicker { flowOf(TODAY) },
     Clock.systemUTC(),
-    Dispatchers.Unconfined,
+    dispatcher,
 )
