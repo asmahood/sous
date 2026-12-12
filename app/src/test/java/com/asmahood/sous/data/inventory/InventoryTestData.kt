@@ -25,11 +25,11 @@ import kotlinx.coroutines.test.TestDispatcher
 
 /**
  * An in-memory database with a few ingredients covering each tracking and shelf-life case.
- * Given a [testDispatcher], the database runs its queries on it (docs/TESTING.md rule 5).
+ * The database runs its queries on [testDispatcher], the test's clock (docs/TESTING.md rule 5).
  */
 class InventoryFixture(
     val now: Instant = Instant.parse("2026-12-02T18:00:00Z"),
-    testDispatcher: TestDispatcher? = null,
+    testDispatcher: TestDispatcher,
 ) {
     val today: LocalDate = LocalDate.ofInstant(now, ZoneOffset.UTC)
     val db: SousDatabase = inMemoryDatabase(testDispatcher)
