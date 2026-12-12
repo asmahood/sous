@@ -6,6 +6,7 @@ import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.engine.model.IngredientNutrition
 import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.nutrition.NutritionBadge
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.recipes.NutritionFilter
 import com.asmahood.sous.ui.recipes.GroceryAddMessage
 import com.asmahood.sous.engine.snapshot.RecipeLine
@@ -72,7 +73,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModelTest {
 

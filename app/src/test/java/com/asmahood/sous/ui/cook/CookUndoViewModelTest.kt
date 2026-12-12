@@ -4,6 +4,7 @@ import com.asmahood.sous.data.cook.CookUndoStore
 import com.asmahood.sous.data.cook.PendingCookUndo
 import com.asmahood.sous.data.inventory.UndoResult
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -13,7 +14,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class CookUndoViewModelTest {
 

@@ -17,6 +17,7 @@ import com.asmahood.sous.engine.plan.ClashKind
 import com.asmahood.sous.engine.plan.VarietyClash
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.plan.FakePlanRepository
 import com.asmahood.sous.ui.plan.TODAY
 import com.asmahood.sous.ui.plan.TooLateUi
@@ -34,7 +35,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlanWeekDraftViewModelTest {
 

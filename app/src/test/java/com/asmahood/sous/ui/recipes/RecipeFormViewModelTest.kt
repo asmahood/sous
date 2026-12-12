@@ -23,6 +23,7 @@ import com.asmahood.sous.engine.model.Tag
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.units.ConversionResult
 import com.asmahood.sous.engine.units.UnitConverter
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.tags.FakeTagRepository
@@ -42,7 +43,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecipeFormViewModelTest {
 

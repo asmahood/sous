@@ -31,6 +31,7 @@ import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.plan.SessionRef
 import java.time.Instant
 import java.time.LocalDate
@@ -38,8 +39,10 @@ import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** The Tonight card read from the plan and a kitchen run through the real plan simulator. */
+@RunWith(SousJUnitRunner::class)
 class TonightCardTest {
 
     private val today = LocalDate.of(2026, 12, 8)

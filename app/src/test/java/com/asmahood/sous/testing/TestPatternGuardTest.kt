@@ -3,8 +3,10 @@ package com.asmahood.sous.testing
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** Old test patterns that docs/TESTING.md rules out stay out of the test sources. */
+@RunWith(SousJUnitRunner::class)
 class TestPatternGuardTest {
 
     // Gradle runs unit tests from the module directory.

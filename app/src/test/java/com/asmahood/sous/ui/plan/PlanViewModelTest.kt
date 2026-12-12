@@ -26,6 +26,7 @@ import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.SlotPortions
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.grocery.FakeGroceryRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.ingredient
@@ -45,7 +46,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlanViewModelTest {
 

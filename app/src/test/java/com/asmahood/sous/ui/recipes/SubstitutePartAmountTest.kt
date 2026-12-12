@@ -5,10 +5,13 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** How a substitute's part amount reads on the recipe view (#30 AC2). */
+@RunWith(SousJUnitRunner::class)
 class SubstitutePartAmountTest {
 
     private fun ingredient(name: String, baseUnit: BaseUnit = BaseUnit.EACH, each: String? = null) = Ingredient(

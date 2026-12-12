@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.grocery.GroceryList
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -21,7 +22,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class GroceryAddItemViewModelTest {
 

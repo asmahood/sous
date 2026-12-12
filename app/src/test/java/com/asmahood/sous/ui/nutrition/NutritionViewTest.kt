@@ -5,11 +5,14 @@ import com.asmahood.sous.engine.nutrition.NutrientValue
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.nutrition.NutritionFacts
 import com.asmahood.sous.engine.nutrition.RecipeNutrition
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class NutritionViewTest {
 
     private fun nutrition(values: Map<Nutrient, NutrientValue>) = RecipeNutrition(

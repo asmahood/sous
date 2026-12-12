@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.today
 
+import com.asmahood.sous.testing.SousJUnitRunner
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.flow
@@ -12,8 +13,10 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** Runs on virtual time. */
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class StartedNowWhileSubscribedTest {
 

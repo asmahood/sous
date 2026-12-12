@@ -2,11 +2,14 @@ package com.asmahood.sous.data.inventory
 
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.testing.SousJUnitRunner
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** The refreeze rule (#216): thawed raw meat, poultry and seafood stay out of the freezer. */
+@RunWith(SousJUnitRunner::class)
 class RefreezeTest {
 
     private val thawed = Instant.parse("2026-12-01T10:00:00Z")

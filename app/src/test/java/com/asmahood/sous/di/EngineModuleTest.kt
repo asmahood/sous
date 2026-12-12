@@ -1,12 +1,15 @@
 package com.asmahood.sous.di
 
+import com.asmahood.sous.testing.SousJUnitRunner
 import java.time.ZoneId
 import java.util.TimeZone
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class EngineModuleTest {
 
     private val originalZone: TimeZone = TimeZone.getDefault()

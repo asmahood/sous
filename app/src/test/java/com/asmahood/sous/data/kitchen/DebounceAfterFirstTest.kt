@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.kitchen
 
+import com.asmahood.sous.testing.SousJUnitRunner
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -11,8 +12,10 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** Runs on virtual time: emission times are exact. */
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class DebounceAfterFirstTest {
 

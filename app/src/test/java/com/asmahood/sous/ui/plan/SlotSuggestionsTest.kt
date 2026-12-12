@@ -16,6 +16,7 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.score.Reasons
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
@@ -24,7 +25,9 @@ import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class SlotSuggestionsTest {
 
     private val plan = PlanFixture()

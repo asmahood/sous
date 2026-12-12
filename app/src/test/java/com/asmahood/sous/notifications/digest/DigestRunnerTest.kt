@@ -2,6 +2,7 @@ package com.asmahood.sous.notifications.digest
 
 import com.asmahood.sous.data.kitchen.MutableClock
 import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import java.time.Instant
@@ -15,8 +16,10 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** One digest run (#52 AC1): one notification when there's something to report, none otherwise. */
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class DigestRunnerTest {
 

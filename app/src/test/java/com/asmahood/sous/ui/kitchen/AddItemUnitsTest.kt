@@ -6,10 +6,13 @@ import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class AddItemUnitsTest {
 
     private fun ingredient(baseUnit: BaseUnit, eachUnitName: String? = null) = Ingredient(

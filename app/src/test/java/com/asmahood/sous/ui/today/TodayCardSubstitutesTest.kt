@@ -15,10 +15,13 @@ import com.asmahood.sous.engine.scaling.ScaledLine
 import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.RecipeLine
 import com.asmahood.sous.engine.snapshot.SubstituteOption
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** A suggestion card's "Use onion instead of shallot" lines (#30 AC2). */
+@RunWith(SousJUnitRunner::class)
 class TodayCardSubstitutesTest {
 
     private val shallot = ingredient(1, "Shallot")

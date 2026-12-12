@@ -5,6 +5,7 @@ import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.score.Reason
 import com.asmahood.sous.engine.shelflife.UseByLabel
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.plan.PlanFixture
 import com.asmahood.sous.ui.plan.TODAY
 import com.asmahood.sous.ui.today.ingredient
@@ -14,8 +15,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** Engine reasons made ready for chips (#32). */
+@RunWith(SousJUnitRunner::class)
 class ReasonUiTest {
 
     private val kitchen = PlanFixture().kitchen(recipes = listOf(recipe(100, "Chicken curry")))

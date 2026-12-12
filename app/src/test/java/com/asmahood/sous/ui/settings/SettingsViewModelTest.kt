@@ -7,6 +7,7 @@ import com.asmahood.sous.notifications.digest.FakeDigestNotifications
 import com.asmahood.sous.notifications.digest.FakeDigestStateStore
 import com.asmahood.sous.notifications.nudge.FakeNudgeNotifications
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -22,7 +23,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
 

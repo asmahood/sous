@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.plan.FrozenDraw
 import com.asmahood.sous.engine.plan.FrozenMadeAhead
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
 import org.junit.Assert.assertEquals
@@ -18,7 +19,9 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class PlanWeekMappingTest {
 
     private val plan = PlanFixture()

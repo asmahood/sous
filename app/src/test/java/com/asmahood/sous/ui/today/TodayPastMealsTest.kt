@@ -17,6 +17,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.kitchen.FakeInventoryRepository
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import com.asmahood.sous.ui.plan.FakePlanRepository
@@ -40,12 +41,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /**
  * What the plan expected but didn't happen, on Today: missed meals (#40 AC4), leftovers slots
  * marked eaten and their "didn't eat" correction (#43 AC1, AC4), and eating that leaves a planned
  * leftovers slot short (#43 AC3).
  */
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayPastMealsTest {
 

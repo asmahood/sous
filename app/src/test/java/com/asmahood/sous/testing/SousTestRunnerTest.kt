@@ -12,6 +12,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.TestTimedOutException
 
 /** [SousTestRunner] fails a hung test at its limit, naming it, and leaves the other tests alone. */
+@RunWith(SousJUnitRunner::class)
 class SousTestRunnerTest {
 
     @Test

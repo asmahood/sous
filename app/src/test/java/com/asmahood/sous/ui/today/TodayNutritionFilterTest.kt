@@ -9,13 +9,16 @@ import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.score.ScoredRecipe
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.recipes.NutritionFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** What can I make's Nutrition filter (#68 AC3). */
+@RunWith(SousJUnitRunner::class)
 class TodayNutritionFilterTest {
 
     // Each serves 2.
