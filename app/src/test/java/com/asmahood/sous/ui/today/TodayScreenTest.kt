@@ -66,6 +66,7 @@ class TodayScreenTest {
     private val dismissedRatings = mutableListOf<Long>()
 
     private val cookedMeals = mutableListOf<Long>()
+    private val startedMeals = mutableListOf<Long>()
 
     private val openedMealRecipes = mutableListOf<Pair<Long, Long>>()
 
@@ -105,6 +106,7 @@ class TodayScreenTest {
                     onAddMissingToList = { addedMissing += it },
                     tonight = tonight,
                     onCookedMeal = { cookedMeals += it },
+                    onStartCookingMeal = { startedMeals += it },
                     onOpenMealRecipe = { id, mealId -> openedMealRecipes += id to mealId },
                     onOpenSuggestion = { id, slot -> openedSuggestions += id to slot },
                 )
@@ -649,6 +651,16 @@ class TodayScreenTest {
     }
 
     @Test
+    fun `start cooking opens cook mode for tonight's meal`() {
+        show(loaded(*emptySections.toTypedArray()), tonight = tonightCook())
+
+        text(R.string.today_tonight_start_cooking).performClick()
+
+        assertEquals(listOf(7L), startedMeals)
+        assertEquals(emptyList<Long>(), cookedMeals)
+    }
+
+    @Test
     fun `lunch is labelled lunch`() {
         show(loaded(*emptySections.toTypedArray()), tonight = tonightCook(mealType = com.asmahood.sous.engine.model.MealType.LUNCH))
 
@@ -681,6 +693,7 @@ class TodayScreenTest {
         composeRule.onNodeWithText("Chili").assertIsDisplayed()
         composeRule.onNodeWithText("From last night · 2 portions").assertIsDisplayed()
         text(R.string.today_tonight_cooked_it).assertDoesNotExist()
+        text(R.string.today_tonight_start_cooking).assertDoesNotExist()
         text(R.string.today_tonight_open_recipe).performClick()
         assertEquals(listOf(12L), opened)
         assertEquals(emptyList<Pair<Long, Long>>(), openedMealRecipes)

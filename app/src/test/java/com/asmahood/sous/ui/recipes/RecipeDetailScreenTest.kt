@@ -474,9 +474,30 @@ class RecipeDetailScreenTest {
     }
 
     @Test
-    fun `no Cooked it while Duplicate or Delete is working`() {
+    fun `no Cooked it or Start cooking while Duplicate or Delete is working`() {
         show(RecipeDetailUiState.Loaded(recipe, busy = true))
         composeRule.onNodeWithText(string(R.string.recipe_action_cooked_it)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_action_start_cooking)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Start cooking opens cook mode with the chosen portions, substitutes and rub`() {
+        var started: List<Any?>? = null
+        composeRule.setContent {
+            SousTheme {
+                RecipeDetailScreen(
+                    state = RecipeDetailUiState.Loaded(recipe, portions = 6, substitutes = mapOf(3L to 9L, 4L to null), seasoningId = 12),
+                    actions = RecipeDetailActions(
+                        onStartCooking = { id, portions, substitutes, seasoning -> started = listOf(id, portions, substitutes, seasoning) },
+                        onCookedIt = { _, _, _, _ -> started = listOf("cookedIt") },
+                    ),
+                )
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.recipe_action_start_cooking)).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf<Any?>(7L, 6, mapOf(3L to 9L, 4L to null), 12L), started)
     }
 
     @Test

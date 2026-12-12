@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +61,8 @@ import java.time.LocalDate
 internal data class SlotDetailActions(
     val onDismiss: () -> Unit = {},
     val onCookNow: (mealId: Long) -> Unit = {},
+    /** Start cooking: cook mode for the planned meal. */
+    val onStartCooking: (mealId: Long) -> Unit = {},
     /** [mealId] is the planned meal the recipe is cooked for; null for a cooked meal. */
     val onOpenRecipe: (recipeId: Long, mealId: Long?) -> Unit = { _, _ -> },
     val onOpenSlot: (SlotRef) -> Unit = {},
@@ -318,11 +321,16 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
         return
     }
     if (detail.canCookNow) {
-        Button(
-            onClick = { actions.onCookNow(detail.mealId) },
+        Row(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(stringResource(R.string.plan_detail_cook_now))
+            FilledTonalButton(onClick = { actions.onStartCooking(detail.mealId) }, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.plan_detail_start_cooking))
+            }
+            Button(onClick = { actions.onCookNow(detail.mealId) }, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.plan_detail_cook_now))
+            }
         }
     }
     HorizontalDivider(Modifier.padding(vertical = 4.dp))

@@ -40,6 +40,7 @@ class SlotDetailSheetTest {
 
     private val actions = SlotDetailActions(
         onCookNow = { calls += "cookNow" to it },
+        onStartCooking = { calls += "startCooking" to it },
         onOpenRecipe = { recipe, meal -> calls += "recipe" to (recipe to meal) },
         onOpenSlot = { calls += "slot" to it },
         onPickSwap = { calls += "pickSwap" to it },
@@ -229,9 +230,19 @@ class SlotDetailSheetTest {
     }
 
     @Test
-    fun `cook now is only offered today`() {
+    fun `start cooking opens cook mode for the meal`() {
+        show(cook())
+
+        composeRule.onNodeWithText("Start cooking").performClick()
+
+        assertEquals(listOf<Any>("startCooking" to 1L), calls)
+    }
+
+    @Test
+    fun `cook now and start cooking are only offered today`() {
         show(cook(ref = ref(1, DINNER), canCookNow = false))
         composeRule.onNodeWithText("Cook now").assertDoesNotExist()
+        composeRule.onNodeWithText("Start cooking").assertDoesNotExist()
         composeRule.onNodeWithText("Move").assertIsDisplayed()
     }
 
@@ -240,6 +251,7 @@ class SlotDetailSheetTest {
         show(cook(cooked = true, canCookNow = false, bucket = null))
 
         composeRule.onNodeWithText("Cooked").assertIsDisplayed()
+        composeRule.onNodeWithText("Start cooking").assertDoesNotExist()
         composeRule.onNodeWithText("Chili").performClick()
         assertEquals(listOf<Any>("recipe" to (100L to null)), calls)
         composeRule.onNodeWithText("Move").assertDoesNotExist()

@@ -11,6 +11,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,14 +41,16 @@ import java.time.format.DateTimeFormatter
 
 /**
  * The Tonight card (#189): today's planned lunch or dinner. A cooking slot shows its portions,
- * bucket and what's missing, with Cooked it ([onCookedIt], the meal's id) and Open recipe
- * ([onOpenRecipe], the recipe's id and, for a cooking slot, the planned meal's id); a leftovers
- * slot shows where they're from and Open recipe with no meal.
+ * bucket and what's missing, with Start cooking ([onStartCooking], cook mode for the meal's id),
+ * Cooked it ([onCookedIt], the meal's id) and Open recipe ([onOpenRecipe], the recipe's id and,
+ * for a cooking slot, the planned meal's id); a leftovers slot shows where they're from and Open
+ * recipe with no meal.
  */
 @Composable
 internal fun TonightCardItem(
     card: TonightCard,
     onCookedIt: (Long) -> Unit,
+    onStartCooking: (Long) -> Unit,
     onOpenRecipe: (recipeId: Long, mealId: Long?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -103,6 +106,13 @@ internal fun TonightCardItem(
                 SubstituteLine(card.substitutes, color = MaterialTheme.colorScheme.onSecondaryContainer)
                 if (card.thaw.isNotEmpty()) CaveatLine(CardCaveat.Thaw(card.thaw))
             }
+            // Start cooking leads, full width; three buttons don't fit one row on a phone.
+            if (card is TonightCard.Cook) {
+                Button(onClick = { onStartCooking(card.mealId) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 4.dp)) {
+                    Icon(painterResource(R.drawable.ic_skillet), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.today_tonight_start_cooking), modifier = Modifier.padding(start = 8.dp))
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -112,7 +122,8 @@ internal fun TonightCardItem(
                     TextButton(onClick = { onOpenRecipe(recipeId, (card as? TonightCard.Cook)?.mealId) }) { Text(stringResource(R.string.today_tonight_open_recipe)) }
                 }
                 if (card is TonightCard.Cook) {
-                    Button(onClick = { onCookedIt(card.mealId) }) {
+                    // Outlined: a tonal button would vanish into the card's own secondary container.
+                    OutlinedButton(onClick = { onCookedIt(card.mealId) }) {
                         Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(stringResource(R.string.today_tonight_cooked_it), modifier = Modifier.padding(start = 8.dp))
                     }
@@ -207,6 +218,7 @@ private fun TonightCardPreview() {
                     thaw = listOf("Chicken thighs"),
                 ),
                 onCookedIt = {},
+                onStartCooking = {},
                 onOpenRecipe = { _, _ -> },
             )
             TonightCardItem(
@@ -219,6 +231,7 @@ private fun TonightCardPreview() {
                     portions = 1,
                 ),
                 onCookedIt = {},
+                onStartCooking = {},
                 onOpenRecipe = { _, _ -> },
             )
         }
