@@ -32,12 +32,10 @@ import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
 import java.time.ZoneOffset
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,22 +47,37 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class PlanViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val plan = FakePlanRepository()
+    private val fakePlan = FakePlanRepository()
     private val kitchen = FakeKitchenStateRepository()
     private val days = MutableStateFlow(TODAY)
-    private val grocery = FakeGroceryRepository()
-    private val viewModel by lazy { PlanViewModel(plan, kitchen, grocery, DayTicker { days }, mainDispatcherRule.dispatcher) }
+    private val fakeGrocery = FakeGroceryRepository()
+    private val subject by lazy { PlanViewModel(fakePlan, kitchen, fakeGrocery, DayTicker { days }, mainDispatcherRule.dispatcher) }
 
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        block()
-        collector.cancel()
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
+
+    /** The fakes, likewise: what they recorded after the work queued so far. */
+    private val plan get() = settle().let { fakePlan }
+    private val grocery get() = settle().let { fakeGrocery }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
     private val week get() = viewModel.uiState.value as PlanUiState.Week
@@ -315,7 +328,10 @@ class PlanViewModelTest {
 
     // ---- Empty slot: leftovers and suggestions (#35 AC6, #36 AC4) ----
 
-    private val asked = mutableListOf<SlotRef>()
+    private val askedFor = mutableListOf<SlotRef>()
+
+    /** The slots leftover options were asked for, once the work queued so far has run. */
+    private val asked get() = settle().let { askedFor }
 
     private fun option(mealId: Long, name: String, portions: Int) =
         LeftoverOption(mealId, name, MealStatus.COOKED, portions, lastDate = TODAY.plusDays(3), frozen = false)
@@ -324,7 +340,7 @@ class PlanViewModelTest {
     private fun planWithLeftovers(vararg options: LeftoverOption) {
         planChili()
         plan.leftoverOptions = { slot ->
-            asked += slot
+            askedFor += slot
             options.toList()
         }
     }
@@ -351,6 +367,8 @@ class PlanViewModelTest {
         viewModel.onSlotClick(ref(3, DINNER))
         fixture.skip(5, LUNCH)
         plan.entries.value = fixture.entries()
+        // The plan change runs on its own, as it would on the main thread, before the kitchen's.
+        settle()
         kitchen.state.value = fixture.kitchen()
 
         assertEquals(listOf(ref(3, DINNER), ref(3, DINNER)), asked)

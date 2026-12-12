@@ -23,12 +23,10 @@ import com.asmahood.sous.ui.plan.TODAY
 import com.asmahood.sous.ui.plan.TooLateUi
 import com.asmahood.sous.ui.plan.WeekAccepted
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,31 +36,50 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class PlanWeekDraftViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val repo = FakePlanMyWeekRepository()
-    private val plan = FakePlanRepository()
+    private val fakeRepo = FakePlanMyWeekRepository()
+    private val fakePlan = FakePlanRepository()
     private val days = MutableStateFlow(TODAY)
 
-    private val viewModel by lazy { PlanWeekDraftViewModel(repo, plan, DayTicker { days }) }
+    private val subject by lazy { PlanWeekDraftViewModel(fakeRepo, fakePlan, DayTicker { days }) }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = settle().let { subject }
+
+    /** The fakes, likewise: what they recorded after the work queued so far. */
+    private val repo get() = settle().let { fakeRepo }
+    private val plan get() = settle().let { fakePlan }
 
     private val state get() = viewModel.uiState.value
     private val ready get() = state as PlanWeekDraftUiState.Ready
 
-    private val events = mutableListOf<PlanWeekDraftEvent>()
+    private val received = mutableListOf<PlanWeekDraftEvent>()
 
-    private fun runWithDraft(block: suspend CoroutineScope.() -> Unit) = runTest {
-        repo.drafts.value = sampleDraft()
-        plan.entries.value = planWithToast().entries()
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        val eventCollector = launch(mainDispatcherRule.dispatcher) { viewModel.events.toList(events) }
-        block()
-        collector.cancel()
-        eventCollector.cancel()
+    /** The events so far, once the work queued so far has run. */
+    private val events get() = settle().let { received }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+    private fun runWithDraft(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        fakeRepo.drafts.value = sampleDraft()
+        fakePlan.entries.value = planWithToast().entries()
+        val collectors = listOf(
+            launch { subject.uiState.collect {} },
+            launch { subject.events.toList(received) },
+        )
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collectors.forEach { it.cancel() }
+        }
     }
 
     // ---- The draft by day ----
@@ -142,11 +159,15 @@ class PlanWeekDraftViewModelTest {
     }
 
     @Test
-    fun `no draft is gone`() = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+    fun `no draft is gone`() = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            testScheduler.runCurrent()
 
-        assertEquals(PlanWeekDraftUiState.Gone, state)
-        collector.cancel()
+            assertEquals(PlanWeekDraftUiState.Gone, state)
+        } finally {
+            collector.cancel()
+        }
     }
 
     // ---- Edits ----
@@ -206,7 +227,7 @@ class PlanWeekDraftViewModelTest {
     @Test
     fun `an edit finding no draft shows it gone`() = runWithDraft {
         repo.editResult = {
-            repo.drafts.value = null
+            fakeRepo.drafts.value = null
             DraftEditResult.NoDraft
         }
 
@@ -280,7 +301,7 @@ class PlanWeekDraftViewModelTest {
     @Test
     fun `accepting with no draft shows it gone`() = runWithDraft {
         repo.acceptResult = {
-            repo.drafts.value = null
+            fakeRepo.drafts.value = null
             AcceptResult.NoDraft
         }
 
@@ -355,7 +376,7 @@ class PlanWeekDraftViewModelTest {
     @Test
     fun `adding sides stops at the first one refused`() = runWithDraft {
         repo.suggestions = { listOf(suggestion(20, "Rice"), suggestion(21, "Slaw"), suggestion(22, "Naan")) }
-        repo.addSideResult = { id -> if (id == 21L) DraftEditResult.NotASide(21) else DraftEditResult.Updated(repo.drafts.value!!) }
+        repo.addSideResult = { id -> if (id == 21L) DraftEditResult.NotASide(21) else DraftEditResult.Updated(fakeRepo.drafts.value!!) }
         viewModel.openSides(day(0))
         listOf(20L, 21L, 22L).forEach(viewModel::toggleSide)
 
@@ -448,7 +469,7 @@ class PlanWeekDraftViewModelTest {
     @Test
     fun `a refused save puts the slots back and says why`() = runWithDraft {
         val refusal = DraftLeftoversResult.PastUseBy(day2Lunch, day(1))
-        repo.leftoversResult = { slots -> if (slots.single().slot == day2Lunch) refusal else DraftLeftoversResult.Assigned(repo.drafts.value!!) }
+        repo.leftoversResult = { slots -> if (slots.single().slot == day2Lunch) refusal else DraftLeftoversResult.Assigned(fakeRepo.drafts.value!!) }
         viewModel.openLeftovers(day(0))
         viewModel.toggleLeftover(tomorrowDinner)
         viewModel.toggleLeftover(day2Lunch)

@@ -12,15 +12,11 @@ import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.DayOfWeek
 import java.time.LocalTime
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -29,78 +25,90 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class SetupViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val setup = FakeSetupRepository()
+    private val fakeSetup = FakeSetupRepository()
     private val base = FakeSettingsRepository()
 
     /** Records which settings were written, so untouched ones can be shown untouched. */
-    private val written = mutableListOf<String>()
+    private val writes = mutableListOf<String>()
 
     private val settings = object : SettingsRepository by base {
         override suspend fun setDinnerPortions(portions: Int) {
-            written += "portions"
+            writes += "portions"
             base.setDinnerPortions(portions)
         }
 
         override suspend fun setDigestEnabled(enabled: Boolean) {
-            written += "digestEnabled"
+            writes += "digestEnabled"
             base.settings.update { it.copy(digestEnabled = enabled) }
         }
 
         override suspend fun setDigestTime(time: LocalTime) {
-            written += "digestTime"
+            writes += "digestTime"
             base.settings.update { it.copy(digestTime = time) }
         }
 
         override suspend fun setWeeklyNudgeEnabled(enabled: Boolean) {
-            written += "nudgeEnabled"
+            writes += "nudgeEnabled"
             base.setWeeklyNudgeEnabled(enabled)
         }
 
         override suspend fun setWeeklyNudgeDay(day: DayOfWeek) {
-            written += "nudgeDay"
+            writes += "nudgeDay"
             base.setWeeklyNudgeDay(day)
         }
 
         override suspend fun setWeeklyNudgeTime(time: LocalTime) {
-            written += "nudgeTime"
+            writes += "nudgeTime"
             base.setWeeklyNudgeTime(time)
         }
     }
-    private val digestState = FakeDigestStateStore()
+    private val fakeDigestState = FakeDigestStateStore()
     private val notifications = FakeDigestNotifications(allowed = false)
 
     private val nudgeNotifications = FakeNudgeNotifications(allowed = false)
 
-    private fun viewModel() = SetupViewModel(setup, settings, digestState, notifications, nudgeNotifications)
+    private lateinit var subject: SetupViewModel
 
-    private fun saved(): Settings = base.settings.value
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val vm get() = settle().let { subject }
 
-    /** How many times the view model asked for the notification permission. */
-    private var asksSeen = 0
+    /** The fakes and records, likewise: what was saved after the work queued so far. */
+    private val setup get() = settle().let { fakeSetup }
+    private val digestState get() = settle().let { fakeDigestState }
+    private val written get() = settle().let { writes }
 
-    private val collectors = CoroutineScope(mainDispatcherRule.dispatcher)
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
-    private fun SetupViewModel.collectAsks() {
-        collectors.launch { askNotifications.collect { asksSeen++ } }
+    private fun viewModel(): SetupViewModel {
+        subject = SetupViewModel(fakeSetup, settings, fakeDigestState, notifications, nudgeNotifications)
+        return vm
     }
 
-    @After
-    fun tearDown() = collectors.cancel()
+    private fun saved(): Settings = settle().let { base.settings.value }
 
-    private fun onDigestStep(): SetupViewModel = viewModel().also {
-        it.collectAsks()
-        it.next()
-        assertEquals(SetupStep.DIGEST, it.state.value.step)
+    /** How many times the view model asked for the notification permission. */
+    private var asks = 0
+    private val asksSeen get() = settle().let { asks }
+
+    /** A new ViewModel on the digest step, its permission asks counted until the test ends. */
+    private fun TestScope.onDigestStep(): SetupViewModel {
+        viewModel()
+        backgroundScope.launch { subject.askNotifications.collect { asks++ } }
+        vm.next()
+        assertEquals(SetupStep.DIGEST, vm.state.value.step)
+        return vm
     }
 
     @Test
-    fun `starts on portions with the current settings`() {
+    fun `starts on portions with the current settings`() = runTest(mainDispatcherRule.dispatcher) {
         base.settings.value = Settings(dinnerPortions = 4, digestTime = LocalTime.of(16, 30))
 
         val state = viewModel().state.value
@@ -113,8 +121,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `portions step within 1 to 20`() {
-        val vm = viewModel()
+    fun `portions step within 1 to 20`() = runTest(mainDispatcherRule.dispatcher) {
+        viewModel()
 
         vm.stepPortions(-1)
         vm.stepPortions(-1)
@@ -125,8 +133,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `next saves the portions and goes to the digest`() {
-        val vm = viewModel()
+    fun `next saves the portions and goes to the digest`() = runTest(mainDispatcherRule.dispatcher) {
+        viewModel()
         vm.stepPortions(1)
 
         vm.next()
@@ -137,8 +145,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `next with untouched portions writes nothing`() {
-        val vm = viewModel()
+    fun `next with untouched portions writes nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        viewModel()
 
         vm.next()
 
@@ -147,8 +155,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `digest next asks for notifications when they can't be posted`() {
-        val vm = onDigestStep()
+    fun `digest next asks for notifications when they can't be posted`() = runTest(mainDispatcherRule.dispatcher) {
+        onDigestStep()
 
         vm.next()
 
@@ -160,8 +168,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `allowing notifications marks the prompt answered and goes to the kitchen`() = runTest {
-        val vm = onDigestStep()
+    fun `allowing notifications marks the prompt answered and goes to the kitchen`() = runTest(mainDispatcherRule.dispatcher) {
+        onDigestStep()
         vm.next()
         notifications.allowed = true
 
@@ -173,8 +181,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `declining keeps the digest on, explains the card, and the next tap moves on without asking`() = runTest {
-        val vm = onDigestStep()
+    fun `declining keeps the digest on, explains the card, and the next tap moves on without asking`() = runTest(mainDispatcherRule.dispatcher) {
+        onDigestStep()
         vm.next()
 
         vm.onNotificationsAnswered(granted = false)
@@ -191,8 +199,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `declining then turning the digest off saves it off`() {
-        val vm = onDigestStep()
+    fun `declining then turning the digest off saves it off`() = runTest(mainDispatcherRule.dispatcher) {
+        onDigestStep()
         vm.next()
         vm.onNotificationsAnswered(granted = false)
 
@@ -204,8 +212,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `with the digest off, next doesn't ask and doesn't mark the prompt answered`() = runTest {
-        val vm = onDigestStep()
+    fun `with the digest off, next doesn't ask and doesn't mark the prompt answered`() = runTest(mainDispatcherRule.dispatcher) {
+        onDigestStep()
         vm.setDigestEnabled(false)
 
         vm.next()
@@ -217,9 +225,9 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `when notifications can already be posted, next doesn't ask`() = runTest {
+    fun `when notifications can already be posted, next doesn't ask`() = runTest(mainDispatcherRule.dispatcher) {
         notifications.allowed = true
-        val vm = onDigestStep()
+        onDigestStep()
 
         vm.next()
 
@@ -229,9 +237,9 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `when notifications were already asked for, next explains the card instead of asking again`() {
+    fun `when notifications were already asked for, next explains the card instead of asking again`() = runTest(mainDispatcherRule.dispatcher) {
         digestState.state.value = DigestState(promptAnswered = true)
-        val vm = onDigestStep()
+        onDigestStep()
 
         vm.next()
 
@@ -242,9 +250,9 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `the digest time is saved`() {
+    fun `the digest time is saved`() = runTest(mainDispatcherRule.dispatcher) {
         notifications.allowed = true
-        val vm = onDigestStep()
+        onDigestStep()
 
         vm.setDigestTime(LocalTime.of(16, 0))
         vm.next()
@@ -254,9 +262,9 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `back goes to the previous step, and not past the first`() {
+    fun `back goes to the previous step, and not past the first`() = runTest(mainDispatcherRule.dispatcher) {
         notifications.allowed = true
-        val vm = onDigestStep()
+        onDigestStep()
         vm.next()
         assertEquals(SetupStep.KITCHEN, vm.state.value.step)
 
@@ -269,8 +277,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `skip on the first step keeps the defaults and completes setup`() {
-        val vm = viewModel()
+    fun `skip on the first step keeps the defaults and completes setup`() = runTest(mainDispatcherRule.dispatcher) {
+        viewModel()
 
         vm.skip()
 
@@ -282,8 +290,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `skip keeps the edits already made on the step`() {
-        val vm = viewModel()
+    fun `skip keeps the edits already made on the step`() = runTest(mainDispatcherRule.dispatcher) {
+        viewModel()
         vm.stepPortions(2)
 
         vm.skip()
@@ -293,8 +301,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `skip on the digest step keeps its edits and doesn't ask for notifications`() = runTest {
-        val vm = onDigestStep()
+    fun `skip on the digest step keeps its edits and doesn't ask for notifications`() = runTest(mainDispatcherRule.dispatcher) {
+        onDigestStep()
         vm.setDigestTime(LocalTime.of(18, 30))
 
         vm.skip()
@@ -307,9 +315,9 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `skip on the kitchen step completes setup`() {
+    fun `skip on the kitchen step completes setup`() = runTest(mainDispatcherRule.dispatcher) {
         notifications.allowed = true
-        val vm = onDigestStep()
+        onDigestStep()
         vm.next()
 
         vm.skip()
@@ -321,7 +329,7 @@ class SetupViewModelTest {
     // ---- Weekly nudge (#53 AC4) ----
 
     @Test
-    fun `the nudge is offered off, on Sunday at 10`() {
+    fun `the nudge is offered off, on Sunday at 10`() = runTest(mainDispatcherRule.dispatcher) {
         val state = onDigestStep().state.value
 
         assertFalse(state.nudgeEnabled)
@@ -330,7 +338,7 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `starts from a nudge already saved`() {
+    fun `starts from a nudge already saved`() = runTest(mainDispatcherRule.dispatcher) {
         base.settings.value = Settings(weeklyNudgeEnabled = true, weeklyNudgeDay = DayOfWeek.FRIDAY, weeklyNudgeTime = LocalTime.of(8, 0))
 
         val state = viewModel().state.value
@@ -341,10 +349,10 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `turning the nudge on saves it with its day and time on next`() {
+    fun `turning the nudge on saves it with its day and time on next`() = runTest(mainDispatcherRule.dispatcher) {
         notifications.allowed = true
         nudgeNotifications.allowed = true
-        val vm = onDigestStep()
+        onDigestStep()
 
         vm.setNudgeEnabled(true)
         vm.setNudgeDay(DayOfWeek.SATURDAY)
@@ -359,9 +367,9 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `leaving the nudge off writes nothing for it`() {
+    fun `leaving the nudge off writes nothing for it`() = runTest(mainDispatcherRule.dispatcher) {
         notifications.allowed = true
-        val vm = onDigestStep()
+        onDigestStep()
 
         vm.next()
 
@@ -371,8 +379,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `with only the nudge on, next asks for notifications`() {
-        val vm = onDigestStep()
+    fun `with only the nudge on, next asks for notifications`() = runTest(mainDispatcherRule.dispatcher) {
+        onDigestStep()
         vm.setDigestEnabled(false)
         vm.setNudgeEnabled(true)
 
@@ -383,9 +391,9 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `with the digest able to notify but not the nudge, next still asks`() {
+    fun `with the digest able to notify but not the nudge, next still asks`() = runTest(mainDispatcherRule.dispatcher) {
         notifications.allowed = true
-        val vm = onDigestStep()
+        onDigestStep()
         vm.setNudgeEnabled(true)
 
         vm.next()
@@ -394,8 +402,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `with both on, one prompt covers both and a grant moves on`() = runTest {
-        val vm = onDigestStep()
+    fun `with both on, one prompt covers both and a grant moves on`() = runTest(mainDispatcherRule.dispatcher) {
+        onDigestStep()
         vm.setNudgeEnabled(true)
         vm.next()
         vm.next()
@@ -412,8 +420,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `declining with only the nudge on explains it and the next tap moves on with it on`() {
-        val vm = onDigestStep()
+    fun `declining with only the nudge on explains it and the next tap moves on with it on`() = runTest(mainDispatcherRule.dispatcher) {
+        onDigestStep()
         vm.setDigestEnabled(false)
         vm.setNudgeEnabled(true)
         vm.next()
@@ -429,8 +437,8 @@ class SetupViewModelTest {
     }
 
     @Test
-    fun `skip on the digest step keeps the nudge edits`() {
-        val vm = onDigestStep()
+    fun `skip on the digest step keeps the nudge edits`() = runTest(mainDispatcherRule.dispatcher) {
+        onDigestStep()
         vm.setNudgeEnabled(true)
         vm.setNudgeDay(DayOfWeek.MONDAY)
 

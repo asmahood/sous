@@ -59,14 +59,11 @@ import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -76,47 +73,67 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val repository = FakeKitchenStateRepository()
-    private val savedStateHandle = SavedStateHandle()
+    private val saved = SavedStateHandle()
     private val today = LocalDate.of(2026, 12, 8)
     private val days = MutableStateFlow(today)
-    private val inventory = FakeInventoryRepository()
+    private val fakeInventory = FakeInventoryRepository()
     private val settings = FakeSettingsRepository()
-    private val ratings = FakeRatingRepository()
-    private val plan = FakePlanRepository()
-    private val rollover = FakeDayRollover()
-    private val groceryAdds = FakeGroceryAdds()
-    private val notes = FakeCookNoteRepository()
+    private val fakeRatings = FakeRatingRepository()
+    private val fakePlan = FakePlanRepository()
+    private val fakeRollover = FakeDayRollover()
+    private val fakeGroceryAdds = FakeGroceryAdds()
+    private val fakeNotes = FakeCookNoteRepository()
+
+    /** The fakes, once the work queued so far has run: what they recorded after the last call. */
+    private val savedStateHandle get() = settle().let { saved }
+    private val inventory get() = settle().let { fakeInventory }
+    private val ratings get() = settle().let { fakeRatings }
+    private val plan get() = settle().let { fakePlan }
+    private val rollover get() = settle().let { fakeRollover }
+    private val groceryAdds get() = settle().let { fakeGroceryAdds }
+    private val notes get() = settle().let { fakeNotes }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     // After dinner time, so the Tonight card has no switch to wait for (its own tests cover that).
     private val clock = MutableClock(today.atTime(20, 0).toInstant(ZoneOffset.UTC))
-    private val viewModel by lazy { TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds, notes) }
+    private val subject by lazy { TodayViewModel(repository, saved, fakeInventory, DayTicker { days }, settings, fakeRatings, mainDispatcherRule.dispatcher, fakePlan, clock, fakeRollover, fakeGroceryAdds, fakeNotes) }
+
+    /**
+     * The ViewModel, once the work queued so far has run (its own start-up included, the first
+     * time). Its actions read its own state, so each call and each read sees what the last one
+     * did, as it would on the main thread.
+     */
+    private val viewModel get() = subject.also { settle() }
 
     /**
      * Runs [block] with the state flows subscribed. Unless [cardsLoaded] is false, the rating, Use
      * soon and Leftovers cards have loaded empty first (the list waits for them); tests can emit more.
      */
-    private fun runWithState(cardsLoaded: Boolean = true, block: suspend TestScope.() -> Unit) = runTest {
+    private fun runWithState(cardsLoaded: Boolean = true, block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
         if (cardsLoaded) {
             emitUseSoon(emptyList())
             emitInventory()
-            ratings.unratedMeals.emit(emptyList())
+            fakeRatings.unratedMeals.emit(emptyList())
         }
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        val useSoonCollector = launch(mainDispatcherRule.dispatcher) { viewModel.useSoon.collect {} }
-        val leftoversCollector = launch(mainDispatcherRule.dispatcher) { viewModel.leftovers.collect {} }
-        val ratingCollector = launch(mainDispatcherRule.dispatcher) { viewModel.rating.collect {} }
-        block()
-        ratingCollector.cancel()
-        collector.cancel()
-        useSoonCollector.cancel()
-        leftoversCollector.cancel()
+        val collectors = listOf(
+            launch { subject.uiState.collect {} },
+            launch { subject.useSoon.collect {} },
+            launch { subject.leftovers.collect {} },
+            launch { subject.rating.collect {} },
+        )
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collectors.forEach { it.cancel() }
+        }
     }
 
     private val loaded get() = viewModel.uiState.value as TodayUiState.Loaded
@@ -156,7 +173,7 @@ class TodayViewModelTest {
     }
 
     @Test
-    fun `the list loads before anything subscribes, so Today's first frame can show it`() = runTest {
+    fun `the list loads before anything subscribes, so Today's first frame can show it`() = runTest(mainDispatcherRule.dispatcher) {
         repository.state.value = kitchenState(listOf(suggestion(chicken)))
         emitUseSoon(emptyList())
         emitInventory()
@@ -205,7 +222,7 @@ class TodayViewModelTest {
     }
 
     @Test
-    fun `the switch survives a new view model`() = runTest {
+    fun `the switch survives a new view model`() {
         TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds, notes).onFilter(RecipeTypeFilter.SIDES)
 
         assertEquals(RecipeTypeFilter.SIDES, savedStateHandle.get<RecipeTypeFilter>(TodayViewModel.KEY_FILTER))
@@ -353,7 +370,7 @@ class TodayViewModelTest {
     }
 
     @Test
-    fun `the nutrition filter survives a new view model`() = runTest {
+    fun `the nutrition filter survives a new view model`() {
         val filter = NutritionFilter(highIn = setOf(NutritionBadge.HIGH_PROTEIN), exclude = setOf(NutritionBadge.CAUTION_SUGARS))
         TodayViewModel(repository, savedStateHandle, inventory, DayTicker { days }, settings, ratings, mainDispatcherRule.dispatcher, plan, clock, rollover, groceryAdds, notes)
             .onNutritionFilter(filter)
@@ -830,7 +847,7 @@ class TodayViewModelTest {
 
         assertEquals(listOf(7L), ratings.dismissed)
         assertEquals(listOf(7L to mapOf<Long, Rating?>(70L to Rating.MEH)), ratings.rated)
-        runCurrent()
+        testScheduler.runCurrent()
         viewModel.messages.test { expectNoEvents() }
     }
 

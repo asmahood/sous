@@ -28,12 +28,10 @@ import com.asmahood.sous.ui.plan.TODAY
 import com.asmahood.sous.ui.plan.ref
 import java.time.Instant
 import java.time.ZoneOffset
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,44 +47,60 @@ import org.junit.runner.RunWith
  * leftovers slot short (#43 AC3).
  */
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class TodayPastMealsTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
     private val kitchenState = FakeKitchenStateRepository()
     private val days = MutableStateFlow(TODAY)
-    private val inventory = FakeInventoryRepository()
+    private val fakeInventory = FakeInventoryRepository()
     private val settings = FakeSettingsRepository()
     private val ratings = FakeRatingRepository()
-    private val plan = FakePlanRepository()
-    private val rollover = FakeDayRollover()
+    private val fakePlan = FakePlanRepository()
+    private val fakeRollover = FakeDayRollover()
     private val clock = MutableClock(TODAY.atTime(20, 0).toInstant(ZoneOffset.UTC))
     private val fixture = PlanFixture()
     private val eatenAt: Instant = TODAY.atStartOfDay().toInstant(ZoneOffset.UTC)
 
-    private val viewModel by lazy {
+    private val subject by lazy {
         TodayViewModel(
-            kitchenState, SavedStateHandle(), inventory, DayTicker { days }, settings, ratings,
-            mainDispatcherRule.dispatcher, plan, clock, rollover, FakeGroceryAdds(), com.asmahood.sous.data.note.FakeCookNoteRepository(),
+            kitchenState, SavedStateHandle(), fakeInventory, DayTicker { days }, settings, ratings,
+            mainDispatcherRule.dispatcher, fakePlan, clock, fakeRollover, FakeGroceryAdds(), com.asmahood.sous.data.note.FakeCookNoteRepository(),
         )
     }
 
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = settle().let { subject }
+
+    /** The fakes, likewise: what they recorded after the work queued so far. */
+    private val inventory get() = settle().let { fakeInventory }
+    private val plan get() = settle().let { fakePlan }
+    private val rollover get() = settle().let { fakeRollover }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
     /** Runs [block] with Today subscribed and the other cards loaded empty. */
-    private fun runWithState(block: suspend CoroutineScope.() -> Unit) = runTest {
-        for (day in -1L..1L) inventory.useSoon(TODAY.plusDays(day)).emit(UseSoonList(emptyList(), emptyList()))
-        inventory.inventory(null).emit(emptyList())
+    private fun runWithState(block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
+        for (day in -1L..1L) fakeInventory.useSoon(TODAY.plusDays(day)).emit(UseSoonList(emptyList(), emptyList()))
+        fakeInventory.inventory(null).emit(emptyList())
         ratings.unratedMeals.emit(emptyList())
         kitchenState.state.value = fixture.kitchen()
         val collectors = listOf(
-            launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} },
-            launch(mainDispatcherRule.dispatcher) { viewModel.missed.collect {} },
-            launch(mainDispatcherRule.dispatcher) { viewModel.rolled.collect {} },
-            launch(mainDispatcherRule.dispatcher) { viewModel.today.collect {} },
+            launch { subject.uiState.collect {} },
+            launch { subject.missed.collect {} },
+            launch { subject.rolled.collect {} },
+            launch { subject.today.collect {} },
         )
-        block()
-        collectors.forEach { it.cancel() }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collectors.forEach { it.cancel() }
+        }
     }
 
     /** Meal 1, garlic chicken with rice, cooked yesterday; meal 2, chili, cooked 3 days ago. */

@@ -10,11 +10,9 @@ import com.asmahood.sous.ui.navigation.AddMeal
 import com.asmahood.sous.ui.navigation.AddToPlan
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.recipe
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -23,13 +21,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class AddToPlanViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val plan = FakePlanRepository()
+    private val fakePlan = FakePlanRepository()
     private val kitchen = FakeKitchenStateRepository()
     private val fixture = PlanFixture()
     private val days = MutableStateFlow(TODAY)
@@ -41,27 +38,43 @@ class AddToPlanViewModelTest {
     )
 
     private var recipeId = 100L
-    private val viewModel by lazy {
-        AddToPlanViewModel(AddToPlan(recipeId), plan, kitchen, DayTicker { days }, mainDispatcherRule.dispatcher)
+    private val subject by lazy {
+        AddToPlanViewModel(AddToPlan(recipeId), fakePlan, kitchen, DayTicker { days }, mainDispatcherRule.dispatcher)
     }
+
+    /** The ViewModel, once the work queued so far has run, so a read sees the last change. */
+    private val viewModel get() = settle().let { subject }
+
+    /** The plan fake, likewise: the ranges it was asked for after the work queued so far. */
+    private val plan get() = settle().let { fakePlan }
 
     private val loaded get() = viewModel.uiState.value as AddToPlanUiState.Loaded
 
-    private fun runWithState(recipeId: Long = 100, block: suspend CoroutineScope.() -> Unit) = runTest {
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+    private fun runWithState(recipeId: Long = 100, block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
         this@AddToPlanViewModelTest.recipeId = recipeId
         kitchen.state.value = fixture.kitchen(recipes = recipes)
-        plan.entries.value = fixture.entries()
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        block()
-        collector.cancel()
+        fakePlan.entries.value = fixture.entries()
+        val collector = launch { subject.uiState.collect {} }
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
-    fun `loading until the kitchen state is computed`() = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+    fun `loading until the kitchen state is computed`() = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            testScheduler.runCurrent()
 
-        assertEquals(AddToPlanUiState.Loading, viewModel.uiState.value)
-        collector.cancel()
+            assertEquals(AddToPlanUiState.Loading, viewModel.uiState.value)
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
@@ -83,7 +96,7 @@ class AddToPlanViewModelTest {
             assertEquals(SlotChoice.Open(ref(0, DINNER)), loaded.days[0].dinner)
 
             fixture.skip(0, DINNER)
-            plan.entries.value = fixture.entries()
+            fakePlan.entries.value = fixture.entries()
 
             assertEquals(SlotChoice.Taken(ref(0, DINNER), Occupant.Skip), loaded.days[0].dinner)
         }
@@ -139,10 +152,14 @@ class AddToPlanViewModelTest {
     }
 
     @Test
-    fun `nothing opens while loading`() = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+    fun `nothing opens while loading`() = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            testScheduler.runCurrent()
 
-        assertNull(viewModel.addMealFor(ref(0, DINNER)))
-        collector.cancel()
+            assertNull(viewModel.addMealFor(ref(0, DINNER)))
+        } finally {
+            collector.cancel()
+        }
     }
 }

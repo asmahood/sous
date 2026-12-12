@@ -25,10 +25,8 @@ import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.recipe
 import java.time.LocalDate
 import java.time.ZoneOffset
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,21 +37,34 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
-@OptIn(ExperimentalCoroutinesApi::class)
 class AddMealViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule(UnconfinedTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule()
 
-    private val plan = FakePlanRepository()
+    private val fakePlan = FakePlanRepository()
     private val kitchen = FakeKitchenStateRepository()
     private val fixture = PlanFixture()
-    private val events = mutableListOf<AddMealEvent>()
+    private val received = mutableListOf<AddMealEvent>()
 
     /** Tonight's dinner: 2 portions eaten here (PLAN_SETTINGS), max leftover days 2. */
     private val tonight = ref(0, DINNER)
     private var route = AddMeal(tonight)
-    private val viewModel by lazy { AddMealViewModel(route, plan, kitchen, mainDispatcherRule.dispatcher) }
+    private val subject by lazy { AddMealViewModel(route, fakePlan, kitchen, mainDispatcherRule.dispatcher) }
+
+    /**
+     * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
+     * call and each read sees what the last one did, as it would on the main thread.
+     */
+    private val viewModel get() = settle().let { subject }
+
+    /** The plan fake, likewise: what it recorded after the work queued so far. */
+    private val plan get() = settle().let { fakePlan }
+
+    /** The events so far, once the work queued so far has run. */
+    private val events get() = settle().let { received }
+
+    private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
     private val recipes = listOf(
         recipe(100, "Chili"),
@@ -62,14 +73,19 @@ class AddMealViewModelTest {
         recipe(201, "Cornbread", RecipeType.SIDE),
     )
 
-    private fun runWithState(route: AddMeal = AddMeal(tonight), block: suspend CoroutineScope.() -> Unit) = runTest {
+    private fun runWithState(route: AddMeal = AddMeal(tonight), block: suspend TestScope.() -> Unit) = runTest(mainDispatcherRule.dispatcher) {
         this@AddMealViewModelTest.route = route
         kitchen.state.value = fixture.kitchen(recipes = recipes)
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
-        val eventCollector = launch(mainDispatcherRule.dispatcher) { viewModel.events.collect { events += it } }
-        block()
-        collector.cancel()
-        eventCollector.cancel()
+        val collectors = listOf(
+            launch { subject.uiState.collect {} },
+            launch { subject.events.collect { received += it } },
+        )
+        testScheduler.runCurrent()
+        try {
+            block()
+        } finally {
+            collectors.forEach { it.cancel() }
+        }
     }
 
     private val form get() = viewModel.uiState.value as AddMealUiState.Form
@@ -84,11 +100,15 @@ class AddMealViewModelTest {
     // ---- The meal (AC1, AC2) ----
 
     @Test
-    fun `loading until the kitchen state is computed`() = runTest {
-        val collector = launch(mainDispatcherRule.dispatcher) { viewModel.uiState.collect {} }
+    fun `loading until the kitchen state is computed`() = runTest(mainDispatcherRule.dispatcher) {
+        val collector = launch { subject.uiState.collect {} }
+        try {
+            testScheduler.runCurrent()
 
-        assertEquals(AddMealUiState.Loading, viewModel.uiState.value)
-        collector.cancel()
+            assertEquals(AddMealUiState.Loading, viewModel.uiState.value)
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
