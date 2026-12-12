@@ -7,11 +7,18 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
+import kotlin.coroutines.CoroutineContext
 import org.robolectric.RuntimeEnvironment
 
-fun inMemoryDatabase(): SousDatabase =
+/**
+ * An in-memory database. Given a [queryContext] (a test dispatcher), Room runs its queries and
+ * Flow invalidations on it instead of its own threads; run the test with `runTest` on that same
+ * dispatcher (docs/TESTING.md rule 5).
+ */
+fun inMemoryDatabase(queryContext: CoroutineContext? = null): SousDatabase =
     Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), SousDatabase::class.java)
         .allowMainThreadQueries()
+        .apply { if (queryContext != null) setQueryCoroutineContext(queryContext) }
         .build()
 
 fun category(name: String = "Produce", sortOrder: Int = 1) = CategoryEntity(
