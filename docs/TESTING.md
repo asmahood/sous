@@ -67,11 +67,12 @@ New and changed tests must follow this guide. #281 and #282 bring existing tests
 - Whole-app navigation tests (`SousNavHostTest`, `DigestNavigationTest`) cover a handful of critical journeys only. Add a new one only for a path that can't be covered lower down. Prefer hosting just the relevant nav graph with a `TestNavHostController`.
 
 ### 7. Everything has a timeout
-- Per test, 60 s, through the test's runner. `TestRunnerGuardTest` fails on a test class without one of these:
+- Per test, 60 s. In the app, through the test's runner; `TestRunnerGuardTest` fails on a test class without one of these:
   - Robolectric tests: `@RunWith(SousTestRunner::class)`, which applies Robolectric's `org.robolectric.junit.rules.TimeoutRule`. **Not JUnit's `Timeout` rule, which spawns a thread that Robolectric doesn't support.**
   - Every other test: `@RunWith(SousJUnitRunner::class)`, which applies JUnit's `Timeout` (fine off Robolectric). It also fails a busy loop, which Robolectric's rule can't interrupt.
+  - Engine tests (JUnit 5): no annotation. `engine/src/test/resources/junit-platform.properties` sets Jupiter's default timeout to 60 s in `SEPARATE_THREAD` mode, so a busy loop fails too, not just a blocked wait (#321). kotest is only used for assertions and property checks there, with no kotest specs, so the Jupiter timeout covers `checkAll` as well. Override one test with `@Timeout` if it ever needs to.
 - `runTest` has its own timeout (60 s by default; set `kotlinx.coroutines.test.default_timeout` lower for the whole suite).
-- The Gradle `Test` task has a `timeout` backstop, and every CI job has `timeout-minutes`, so a hang fails in minutes and names the test (#281).
+- The app's Gradle `Test` task has a `timeout` backstop, and every CI job (the engine job included) has `timeout-minutes`, so a hang fails in minutes and names the test (#281).
 - **Test durations are wall-clock; the timeouts aren't.** Reports and the slowest-tests list count time the machine was asleep, but `runTest`'s timeout and the Gradle timeout don't count it, so a laptop suspended mid-run shows a test that "took" hours yet failed at its normal limit (#292). Before treating a huge duration as a hang, check for a suspend: `journalctl --since <start> | grep -i suspend`.
 
 ## Conventions
