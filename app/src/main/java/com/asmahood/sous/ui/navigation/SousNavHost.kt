@@ -44,6 +44,7 @@ import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.ui.catalog.CatalogScreen
+import com.asmahood.sous.ui.cook.CookModeScreen
 import com.asmahood.sous.ui.cook.CookUndoEffect
 import com.asmahood.sous.ui.cook.MarkCookedScreen
 import com.asmahood.sous.ui.digest.DigestScreen
@@ -465,6 +466,18 @@ fun SousNavHost(
                     onDone = { navController.popBackStack() },
                 )
             }
+            // Debug builds open it by deep link until the Start cooking entry points exist.
+            composable<CookMode>(deepLinks = debugDeepLinks<CookMode>(COOK_MODE_DEEP_LINK)) { entry ->
+                CookModeScreen(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
+                    // The review replaces cook mode, so Back from it returns to where cooking started.
+                    onDone = { route ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(route) { popUpTo<CookMode> { inclusive = true } }
+                        }
+                    },
+                )
+            }
             addToPlanDestination(navController)
             putAwayDestination(navController)
             composable<PlanMyWeek> { entry ->
@@ -574,6 +587,12 @@ internal const val CUISINES_AND_TAGS_DEEP_LINK = "sous://cuisines-tags"
  * -d "sous://mark-cooked?recipeId=<id>&portions=<n>"` (or `?mealId=<id>` for a planned meal).
  */
 internal const val MARK_COOKED_DEEP_LINK = "sous://mark-cooked"
+
+/**
+ * Opens cook mode in debug builds: `adb shell am start -a android.intent.action.VIEW -d
+ * "sous://cook?recipeId=<id>&portions=<n>"` (or `?mealId=<id>` for a planned meal).
+ */
+internal const val COOK_MODE_DEEP_LINK = "sous://cook"
 
 /**
  * Opens a recipe in debug builds: `adb shell am start -a android.intent.action.VIEW -d
