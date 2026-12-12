@@ -93,7 +93,8 @@ class OfflineCatalogRepository @Inject constructor(
         val match = IngredientMatcher.match(ingredientText, entries)
         val byId = ingredients.associateBy { it.id }
         val candidates = match.rankedIds.mapNotNull { byId[it]?.toModel() }
-        return MatchSuggestion(best = candidates.firstOrNull { it.id == match.bestId }, candidates = candidates)
+        val best = candidates.firstOrNull { it.id == match.bestId }
+        return MatchSuggestion(best = best, candidates = candidates, confident = best != null && match.confident)
     }
 
     override suspend fun findDuplicate(name: String): DuplicateIngredient? =

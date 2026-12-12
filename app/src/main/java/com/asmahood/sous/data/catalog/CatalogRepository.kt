@@ -65,8 +65,10 @@ sealed interface AddIngredientResult {
  *
  * @property best the ingredient to pre-select, or null if nothing is close enough
  * @property candidates a short list for the picker, best first; starts with [best] when there is one
+ * @property confident whether [best] is a name or alias equal to the text, with or without descriptors
+ *   ("scallions", "large eggs"); false when there is no [best], so the line needs the user to confirm it
  */
-data class MatchSuggestion(val best: Ingredient?, val candidates: List<Ingredient>)
+data class MatchSuggestion(val best: Ingredient?, val candidates: List<Ingredient>, val confident: Boolean = false)
 
 /** What [CatalogRepository.learnAlias] did with a recipe line's ingredient text. */
 sealed interface LearnAliasResult {
@@ -190,6 +192,7 @@ interface CatalogRepository {
      * for the picker, matching names and aliases by the rules of
      * [com.asmahood.sous.engine.search.IngredientMatcher]: "scallions" → Green onion,
      * "large eggs" → Egg, "extra virgin olive oil" → Olive oil. Blank text matches nothing.
+     * Only the first two are [MatchSuggestion.confident].
      */
     suspend fun suggestMatch(ingredientText: String): MatchSuggestion
 

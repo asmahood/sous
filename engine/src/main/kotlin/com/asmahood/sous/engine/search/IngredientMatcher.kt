@@ -8,8 +8,10 @@ data class CatalogEntry(val ingredientId: Long, val text: String, val isAlias: B
  *
  * @property bestId the ingredient to pre-select, or null if nothing is close enough
  * @property rankedIds distinct ingredients for the picker, best first; starts with [bestId] when there is one
+ * @property confident whether [bestId] is a name or alias equal to the text, with or without
+ *   descriptors (tiers 0 and 1 of [IngredientMatcher]); false when there is no [bestId]
  */
-data class IngredientMatch(val bestId: Long?, val rankedIds: List<Long>)
+data class IngredientMatch(val bestId: Long?, val rankedIds: List<Long>, val confident: Boolean = false)
 
 /**
  * Suggests the catalog ingredient for the ingredient text of a recipe line
@@ -28,8 +30,8 @@ data class IngredientMatch(val bestId: Long?, val rankedIds: List<Long>)
  *    → Salt, since "garlic" may name a different ingredient that isn't in the catalog;
  * 4. a name holding every word of the text, descriptors aside ("onion" → Red onion).
  *
- * Tiers 0–2 make the best match; 3 and 4 are only offered in the list. Within a
- * tier, more matched words come first, then names before aliases, then shorter
+ * Tiers 0–2 make the best match, and 0–1 a confident one; 3 and 4 are only
+ * offered in the list. Within a tier, more matched words come first, then names before aliases, then shorter
  * names, then alphabetical. An ingredient ranks by its best name or alias.
  */
 object IngredientMatcher {
@@ -38,6 +40,9 @@ object IngredientMatcher {
 
     /** Highest tier that may be pre-selected as the best match. */
     private const val BEST_TIER = 2
+
+    /** Highest tier whose best match is [IngredientMatch.confident]. */
+    private const val CONFIDENT_TIER = 1
 
     /**
      * Words that describe an ingredient rather than name it: size, freshness and
@@ -73,8 +78,9 @@ object IngredientMatcher {
             .sortedWith(compareBy(SCORE_ORDER) { it.value })
             .take(limit)
 
-        val best = ranked.firstOrNull()?.takeIf { it.value.tier <= BEST_TIER }?.key
-        return IngredientMatch(best, ranked.map { it.key })
+        val top = ranked.firstOrNull()?.takeIf { it.value.tier <= BEST_TIER }
+        val confident = top != null && top.value.tier <= CONFIDENT_TIER
+        return IngredientMatch(top?.key, ranked.map { it.key }, confident)
     }
 
     private class Score(val tier: Int, val matchedWords: Int, val isAlias: Boolean, val nameWords: Int, val name: String)
