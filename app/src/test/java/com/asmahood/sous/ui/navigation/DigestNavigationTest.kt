@@ -6,12 +6,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import com.asmahood.sous.di.HiltTestDispatcherRule
 import com.asmahood.sous.testing.HiltTestActivity
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.testing.registerHiltTestActivity
@@ -34,14 +35,19 @@ import org.robolectric.annotation.Config
 @Config(application = HiltTestApplication::class)
 class DigestNavigationTest {
 
+    // The app's dispatchers, scope, database and settings run on this one test clock, which the
+    // Compose rule drives (#279).
     @get:Rule(order = 0)
-    val hiltRule = HiltAndroidRule(this)
+    val dispatcherRule = HiltTestDispatcherRule()
 
     @get:Rule(order = 1)
-    val registerActivity = registerHiltTestActivity()
+    val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<HiltTestActivity>()
+    val registerActivity = registerHiltTestActivity()
+
+    @get:Rule(order = 3)
+    val composeRule = createAndroidComposeRule<HiltTestActivity>(effectContext = dispatcherRule.dispatcher)
 
     private lateinit var navController: NavHostController
     private var openDigest by mutableStateOf(false)

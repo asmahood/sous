@@ -3,24 +3,15 @@ package com.asmahood.sous.notifications.digest
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Intent
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.Preferences
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.di.ApplicationScope
-import com.asmahood.sous.di.CoroutinesModule
-import com.asmahood.sous.di.DataStoreModule
-import com.asmahood.sous.di.DefaultDispatcher
-import com.asmahood.sous.di.IoDispatcher
+import com.asmahood.sous.di.HiltTestDispatcherRule
 import com.asmahood.sous.notifications.nudge.AlarmNudgeScheduler
 import com.asmahood.sous.testing.SousTestRunner
-import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
-import dagger.hilt.android.testing.UninstallModules
-import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -28,13 +19,9 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.TimeZone
 import javax.inject.Inject
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -44,7 +31,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -59,34 +45,20 @@ import org.robolectric.shadows.ShadowAlarmManager
 @HiltAndroidTest
 @RunWith(SousTestRunner::class)
 @Config(application = HiltTestApplication::class)
-@UninstallModules(CoroutinesModule::class, DataStoreModule::class)
 class DigestRescheduleReceiverTest {
 
+    // The app scope and the settings store run on this dispatcher (the shared Hilt test module).
     @get:Rule(order = 0)
-    val hiltRule = HiltAndroidRule(this)
+    val dispatcherRule = HiltTestDispatcherRule()
 
     @get:Rule(order = 1)
-    val tmp = TemporaryFolder()
+    val hiltRule = HiltAndroidRule(this)
 
-    private val scheduler = TestCoroutineScheduler()
+    private val dispatcher get() = dispatcherRule.dispatcher
 
-    @BindValue
-    @field:DefaultDispatcher
-    val dispatcher: CoroutineDispatcher = StandardTestDispatcher(scheduler)
-
-    @BindValue
-    @field:IoDispatcher
-    val ioDispatcher: CoroutineDispatcher = dispatcher
-
-    @BindValue
+    @Inject
     @field:ApplicationScope
-    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher)
-
-    @BindValue
-    val settingsStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(
-        scope = appScope,
-        produceFile = { File(tmp.root, "settings.preferences_pb") },
-    )
+    lateinit var appScope: CoroutineScope
 
     @Inject
     lateinit var settingsRepository: SettingsRepository

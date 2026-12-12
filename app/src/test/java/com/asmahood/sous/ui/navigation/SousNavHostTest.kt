@@ -20,7 +20,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertIsOn
 import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -67,9 +67,10 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import kotlin.reflect.KClass
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import com.asmahood.sous.di.HiltTestDispatcherRule
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import com.asmahood.sous.ui.theme.SousTheme
 import androidx.navigation.toRoute
 import kotlinx.coroutines.flow.first
@@ -87,16 +88,21 @@ import org.robolectric.annotation.Config
 @Config(application = HiltTestApplication::class)
 class SousNavHostTest {
 
+    // The app's dispatchers, scope, database and settings run on this one test clock, which the
+    // Compose rule drives: nothing in the app runs on a real thread (#279).
     @get:Rule(order = 0)
+    val dispatcherRule = HiltTestDispatcherRule()
+
+    @get:Rule(order = 1)
     val hiltRule = HiltAndroidRule(this)
 
     // An empty Hilt entry point, so the screens' Hilt ViewModels resolve and the test's nav host
     // is the only content.
-    @get:Rule(order = 1)
+    @get:Rule(order = 2)
     val registerActivity = registerHiltTestActivity()
 
-    @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<HiltTestActivity>()
+    @get:Rule(order = 3)
+    val composeRule = createAndroidComposeRule<HiltTestActivity>(effectContext = dispatcherRule.dispatcher)
 
     @Inject
     lateinit var categoryDao: CategoryDao
@@ -128,6 +134,17 @@ class SousNavHostTest {
     private fun title(@StringRes id: Int): SemanticsMatcher = hasText(string(id)) and isHeading()
 
     private lateinit var navController: NavHostController
+
+    /**
+     * Runs [block] on the test clock (where the app's database and repositories run) and returns its
+     * result. The Compose rule drives the clock while it waits, so the main thread never blocks.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> onClock(timeoutMillis: Long = 5_000, block: suspend CoroutineScope.() -> T): T {
+        val result = CoroutineScope(dispatcherRule.dispatcher).async(block = block)
+        composeRule.waitUntil(timeoutMillis = timeoutMillis) { result.isCompleted }
+        return result.getCompleted()
+    }
 
     @Before
     fun setUp() {
@@ -234,7 +251,7 @@ class SousNavHostTest {
 
     @Test
     fun `tapping an ingredient opens its detail`() {
-        runBlocking {
+        onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             catalog.addIngredient(ingredient(produce, name = "Cilantro").toModel(), listOf("coriander"))
         }
@@ -256,7 +273,7 @@ class SousNavHostTest {
         composeRule.onNodeWithText(string(R.string.placeholder_coming_soon)).assertDoesNotExist()
         composeRule.onNode(hasText(string(R.string.ingredient_tracking).uppercase()) and isHeading()).assertExists()
         assertEquals(
-            runBlocking { catalog.observeCatalog().first().single().ingredients.single().id },
+            onClock { catalog.observeCatalog().first().single().ingredients.single().id },
             navController.currentBackStackEntry?.toRoute<IngredientDetail>()?.ingredientId,
         )
     }
@@ -293,7 +310,7 @@ class SousNavHostTest {
 
     @Test
     fun `tapping a suggestion on Today opens its detail and back returns to Today`() {
-        val id = runBlocking {
+        val id = onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
             val draft = RecipeDraft(
@@ -322,7 +339,7 @@ class SousNavHostTest {
 
     /** Saves "Garlic chicken", opens it from the Recipes list and waits for its detail to load; returns its id. */
     private fun openSavedRecipe(): Long {
-        val id = runBlocking {
+        val id = onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
             val draft = RecipeDraft(
@@ -407,7 +424,7 @@ class SousNavHostTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodes(hasText("Garlic chicken")).fetchSemanticsNodes().isEmpty()
         }
-        assertNull(runBlocking { recipes.getRecipeDraft(id) })
+        assertNull(onClock { recipes.getRecipeDraft(id) })
     }
 
     @Test
@@ -458,7 +475,7 @@ class SousNavHostTest {
 
     @Test
     fun `a kitchen row opens its item without the bottom bar and back returns to the kitchen`() {
-        val itemId = runBlocking {
+        val itemId = onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
             val added = inventory.addItem(InventoryAdd(garlic, Location.PANTRY, AddQuantity.Exact(2.0, null)))
@@ -481,7 +498,7 @@ class SousNavHostTest {
 
     @Test
     fun `used all returns to the kitchen, whose snackbar undoes it`() {
-        runBlocking {
+        onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
             inventory.addItem(InventoryAdd(garlic, Location.PANTRY, AddQuantity.Exact(2.0, null)))
@@ -508,7 +525,7 @@ class SousNavHostTest {
 
     @Test
     fun `throwing out all returns to the kitchen, whose snackbar undoes it`() {
-        runBlocking {
+        onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
             inventory.addItem(InventoryAdd(garlic, Location.PANTRY, AddQuantity.Exact(2.0, null)))
@@ -536,7 +553,7 @@ class SousNavHostTest {
 
     @Test
     fun `saving an item returns to the kitchen, which lists it`() {
-        runBlocking {
+        onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             // Through the repository, so search finds it.
             catalog.addIngredient(ingredient(produce, name = "Garlic").toModel())
@@ -579,7 +596,7 @@ class SousNavHostTest {
 
     @Test
     fun `bulk add reviews the ticks, back keeps ticks and edits, and save all returns to the kitchen`() {
-        runBlocking {
+        onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             ingredientDao.insert(ingredient(produce, name = "Garlic"))
             ingredientDao.insert(ingredient(produce, name = "Onion"))
@@ -630,7 +647,7 @@ class SousNavHostTest {
 
     @Test
     fun `add as new opens New ingredient, and the ingredient it returns is picked`() {
-        val id = runBlocking {
+        val id = onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             ingredientDao.insert(ingredient(produce, name = "Dragon fruit"))
         }
@@ -677,7 +694,7 @@ class SousNavHostTest {
 
     @Test
     fun `accepting the draft returns to the plan tab, closing the setup, and reports what was added`() {
-        runBlocking {
+        onClock(timeoutMillis = 10_000) {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
             val draft = RecipeDraft(
@@ -688,7 +705,7 @@ class SousNavHostTest {
             )
             val saved = (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
             // The draft is built from the kitchen state: plan once it has the recipe.
-            withTimeout(10_000) { kitchen.state.first { state -> state?.snapshot?.recipe(saved) != null } }
+            kitchen.state.first { state -> state?.snapshot?.recipe(saved) != null }
         }
         composeRule.onNode(tab(TopLevelTab.PLAN)).performClick()
         composeRule.onNode(hasText(string(R.string.plan_week_action)) and hasClickAction()).performClick()
@@ -741,7 +758,7 @@ class SousNavHostTest {
 
     @Test
     fun `debug builds open mark as cooked by deep link, and its undo shows where it returns`() {
-        val id = runBlocking {
+        val id = onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
             val draft = RecipeDraft(
@@ -752,9 +769,7 @@ class SousNavHostTest {
             )
             val saved = (recipes.createRecipe(draft) as SaveRecipeResult.Saved).id
             // The review reads the kitchen state, which follows the database a moment later.
-            kotlinx.coroutines.withTimeout(5_000) {
-                kitchen.state.first { state -> state?.snapshot?.recipe(saved) != null }
-            }
+            kitchen.state.first { state -> state?.snapshot?.recipe(saved) != null }
             saved
         }
         composeRule.runOnUiThread {
@@ -810,7 +825,7 @@ class SousNavHostTest {
 
     @Test
     fun `cooked it on a Today suggestion opens the review at dinner portions, and confirming returns to Today with the undo`() {
-        val id = runBlocking {
+        val id = onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
             val draft = RecipeDraft(
@@ -910,7 +925,7 @@ class SousNavHostTest {
 
     @Test
     fun `add to plan on a Today suggestion opens Add meal pre-filled, and saving returns to Today with the snackbar`() {
-        val id = runBlocking {
+        val id = onClock {
             val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
             val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
             val draft = RecipeDraft(
@@ -944,7 +959,7 @@ class SousNavHostTest {
     private data class AddedItem(val ingredientId: Long, val itemId: Long)
 
     /** Adds Garlic to the pantry, to use by tomorrow. */
-    private fun addGarlicDueTomorrow(): AddedItem = runBlocking {
+    private fun addGarlicDueTomorrow(): AddedItem = onClock {
         val produce = categoryDao.insertAll(listOf(category("Produce"))).single()
         val garlic = ingredientDao.insert(ingredient(produce, name = "Garlic"))
         val tomorrow = java.time.LocalDate.now().plusDays(1)
@@ -1095,7 +1110,7 @@ class SousNavHostTest {
     fun `see all in history opens history filtered to the recipe, and back returns to the detail`() {
         val id = openSavedRecipe()
         val meals = MealFixtures(db)
-        runBlocking(Dispatchers.IO) {
+        onClock {
             db.runInTransaction {
                 val mealId = meals.meal(MealStatus.COOKED)
                 meals.dish(mealId, id, "Garlic chicken", DishRole.MAIN, Rating.UP)
@@ -1122,7 +1137,7 @@ class SousNavHostTest {
     // ---- Eat a portion (#43 AC2) ------------------------------------------------------------------
 
     /** Adds a leftover Chili of [portions] to the fridge, to use by tomorrow. */
-    private fun addChili(portions: Double): Long = runBlocking {
+    private fun addChili(portions: Double): Long = onClock {
         val now = java.time.Instant.now()
         db.inventoryItemDao().insert(
             InventoryItemEntity(
