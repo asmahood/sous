@@ -4,6 +4,7 @@ import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
+import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Ingredient
@@ -103,6 +104,12 @@ data class IngredientLineRow(
     val unitPrompt: UnitPrompt? = null,
     /** The saved line this row edits, when editing a recipe; null for a row added in this form. */
     val savedLineId: Long? = null,
+    /**
+     * Whether the user must check this row's link before saving: an imported line whose catalog
+     * match isn't [confident][com.asmahood.sous.data.catalog.MatchSuggestion.confident], or has no
+     * best match. Cleared by "Looks right", by picking an ingredient, or by typing another ingredient.
+     */
+    val needsConfirm: Boolean = false,
 ) {
     /** The typed line split into amount, unit, ingredient and prep note; null while blank. */
     val parsed: ParsedIngredientLine? = if (text.isBlank()) null else IngredientLineParser.parse(text)
@@ -305,6 +312,19 @@ data class RecipeFormUiState(
      * once that row is edited or linked.
      */
     val unlinkedLines: List<Int> = emptyList(),
+    /**
+     * Indexes into [RecipeFormFields.lines] of rows the last Save found still needing a check
+     * ([IngredientLineRow.needsConfirm]); each clears once that row is confirmed, picked or edited.
+     */
+    val unconfirmedLines: List<Int> = emptyList(),
+    /** The row to scroll into view, set when Save finds rows to fix. */
+    val scrollToLineId: Long? = null,
+    /** The site an imported recipe came from ("bbcgoodfood.com"); null when it wasn't imported from a page. */
+    val importedFrom: String? = null,
+    /** True when the import this form was opened for is gone (the app was stopped); the page must be shared again. */
+    val importExpired: Boolean = false,
+    /** A saved recipe with the same source URL as this import, while Save asks whether to save another. */
+    val duplicateOf: RecipeSummary? = null,
     /** Fields the last Save found holding a value that isn't allowed; each clears once edited. */
     val outOfRange: Set<RecipeField> = emptySet(),
     /** The ingredient picker, while it's open. */
@@ -341,7 +361,7 @@ data class RecipeFormUiState(
 
     /** Whether Save can be used: loaded, and nothing else running or finished. */
     val canAct: Boolean
-        get() = !isLoading && !isSaving && savedId == null && !recipeGone
+        get() = !isLoading && !isSaving && savedId == null && !recipeGone && !importExpired
 
     /** The main protein shown and saved: the user's pick, or else the suggestion. */
     val mainProtein: Protein get() = form.mainProtein ?: suggestedProtein

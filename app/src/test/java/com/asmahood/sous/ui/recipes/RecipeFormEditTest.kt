@@ -1,6 +1,7 @@
 package com.asmahood.sous.ui.recipes
 
 import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.importer.ImportedRecipeStore
 import com.asmahood.sous.data.catalog.CategoryWithIngredients
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.recipe.IngredientLineDraft
@@ -84,6 +85,7 @@ class RecipeFormEditTest {
         catalog,
         tags,
         FakeRecipePhotos(),
+        ImportedRecipeStore(),
     )
 
     private fun detail(ingredient: Ingredient) =

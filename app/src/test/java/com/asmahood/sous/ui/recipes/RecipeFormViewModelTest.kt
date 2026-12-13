@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.recipes
 
 import androidx.lifecycle.SavedStateHandle
 import android.database.sqlite.SQLiteException
+import com.asmahood.sous.data.importer.ImportedRecipeStore
 import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
@@ -56,7 +57,7 @@ class RecipeFormViewModelTest {
 
     /** Opens a new form, which [vm] is from then on. */
     private fun newForm() {
-        current = RecipeFormViewModel(SavedStateHandle(), fakeRepository, fakeCatalog, fakeTags, FakeRecipePhotos())
+        current = RecipeFormViewModel(SavedStateHandle(), fakeRepository, fakeCatalog, fakeTags, FakeRecipePhotos(), ImportedRecipeStore())
     }
 
     /**
