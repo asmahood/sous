@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-13
+
+Convenience: cook mode with step timers, compose a meal from a cuisine or a main, and import a recipe by sharing a web page. This is the first release that goes online, and only when you share a page to it.
+
 ### Added
 
 #### Cooking
@@ -18,14 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add a composed meal to the plan: pick a day and slot (or use the one you composed it for), and its main, sides, portions and rub or marinade are planned together. You're warned if it's too late to start the marinade.
 
 #### Recipes
-- Share a web page to Sous to import its recipe, whether Sous is closed or already open: the recipe form opens filled in from the page. You’re warned if you already imported that page and told if you’re offline, and on a page without recipe data you can paste the ingredients and steps instead.
+- Share a web page to Sous to import its recipe, whether Sous is closed or already open: the recipe form opens filled in from the page. You're warned if you already imported that page and told if you're offline, and on a page without recipe data you can paste the ingredients and steps instead.
 - An imported recipe's ingredient lines are linked to your catalog straight away, and any Sous isn't sure about are highlighted for you to check (Looks right, or pick another) before it saves. The recipe keeps the page it came from, and saving warns you if another recipe was imported from the same page.
 - An imported recipe shows the site it came from ("From example.com"); tap it to open the original page in your browser.
 
 ### Changed
 
 #### Privacy
-- Sous now uses the network only to fetch pages you share to it, over HTTPS. It sends nothing else and has no analytics.
+- Sous now has internet access, used only to fetch a page you share to it and that recipe's photo, over HTTPS. Nothing runs in the background, and there are no analytics or cookies.
 
 ### Fixed
 
@@ -188,7 +192,8 @@ The first release. Sous knows what's in your kitchen and what's about to go off,
 - Marinade start reminders in the daily digest.
 - Cook notes.
 
-[Unreleased]: https://github.com/asmahood/sous/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/asmahood/sous/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/asmahood/sous/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/asmahood/sous/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/asmahood/sous/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/asmahood/sous/releases/tag/v1.0.0
