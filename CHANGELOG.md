@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compose a meal: start from a cuisine ("Italian night") or a main, see the mains ranked with why and how ready each is, then pick sides suggested for it (sides with no cuisine "go with anything") and its rub or marinade. Every dish is scaled to one portion count, and the meal shows its combined Ready, Almost or Needs shopping with what's missing. Open it from the Recipes tab, a main's menu or an empty plan slot, and cook it now: cook mode switches between its dishes and ends on Mark cooked (or go straight to the review).
 - Add a composed meal to the plan: pick a day and slot (or use the one you composed it for), and its main, sides, portions and rub or marinade are planned together. You're warned if it's too late to start the marinade.
 
+#### Recipes
+- Share a web page to Sous to import its recipe: the recipe form opens filled in from the page. You’re warned if you already imported that page and told if you’re offline, and on a page without recipe data you can paste the ingredients and steps instead.
+
 ### Changed
 
 #### Privacy

@@ -47,7 +47,6 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.compose.ComposedMeal
 import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.ui.catalog.CatalogScreen
-import com.asmahood.sous.ui.components.PlaceholderScreen
 import com.asmahood.sous.ui.compose.ComposeMealScreen
 import com.asmahood.sous.ui.compose.ComposeMealUiState
 import com.asmahood.sous.ui.compose.ComposeMealViewModel
@@ -61,8 +60,8 @@ import com.asmahood.sous.ui.grocery.GroceryCategoryOrderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.grocery.PutAwayUndoEffect
 import com.asmahood.sous.ui.history.HistoryScreen
+import com.asmahood.sous.ui.importer.ImportRecipeScreen
 import com.asmahood.sous.ui.importer.ImportRecipeViewModel
-import com.asmahood.sous.ui.importer.ImportState
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.ingredient.SubstitutionFormScreen
 import com.asmahood.sous.ui.ingredient.SubstitutionFormViewModel
@@ -360,19 +359,22 @@ fun SousNavHost(
                 )
             }
             newIngredientDestination(navController)
-            composable<ImportRecipe> {
-                // A stand-in until the import screen is built: the form opens once the import is ready.
+            composable<ImportRecipe> { entry ->
                 val viewModel: ImportRecipeViewModel = hiltViewModel()
-                val state by viewModel.state.collectAsStateWithLifecycle()
-                LaunchedEffect(state) {
-                    (state as? ImportState.Ready)?.let { ready ->
-                        navController.navigate(RecipeForm(importToken = ready.token)) {
+                ImportRecipeScreen(
+                    viewModel = viewModel,
+                    onReady = { token ->
+                        navController.navigate(RecipeForm(importToken = token)) {
                             popUpTo<ImportRecipe> { inclusive = true }
                         }
-                    }
-                }
-                PlaceholderScreen(
-                    title = stringResource(R.string.import_recipe_title),
+                    },
+                    onOpenExisting = { id ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(RecipeDetail(id)) {
+                                popUpTo<ImportRecipe> { inclusive = true }
+                            }
+                        }
+                    },
                     onBack = dropUnlessResumed { navController.popBackStack() },
                 )
             }
