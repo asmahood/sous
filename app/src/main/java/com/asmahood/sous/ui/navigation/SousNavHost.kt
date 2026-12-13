@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavDeepLink
 import androidx.navigation.NavDestination
@@ -46,6 +47,7 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.compose.ComposedMeal
 import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.ui.catalog.CatalogScreen
+import com.asmahood.sous.ui.components.PlaceholderScreen
 import com.asmahood.sous.ui.compose.ComposeMealScreen
 import com.asmahood.sous.ui.compose.ComposeMealUiState
 import com.asmahood.sous.ui.compose.ComposeMealViewModel
@@ -59,6 +61,8 @@ import com.asmahood.sous.ui.grocery.GroceryCategoryOrderScreen
 import com.asmahood.sous.ui.grocery.GroceryScreen
 import com.asmahood.sous.ui.grocery.PutAwayUndoEffect
 import com.asmahood.sous.ui.history.HistoryScreen
+import com.asmahood.sous.ui.importer.ImportRecipeViewModel
+import com.asmahood.sous.ui.importer.ImportState
 import com.asmahood.sous.ui.ingredient.IngredientDetailScreen
 import com.asmahood.sous.ui.ingredient.SubstitutionFormScreen
 import com.asmahood.sous.ui.ingredient.SubstitutionFormViewModel
@@ -101,7 +105,9 @@ import com.asmahood.sous.ui.usesoon.UseSoonViewModel
  * current screen, then calls [onDigestOpened]. Likewise [openPlanWeek] (the weekly nudge was
  * tapped) opens [PlanMyWeek] unless it is already open, then calls [onPlanWeekOpened]. And
  * [openCookMode] (a cook timer's notification was tapped) opens that cook mode, unless it is
- * already on top, then calls [onCookModeOpened].
+ * already on top, then calls [onCookModeOpened]. [openImport] (text shared to Sous) opens
+ * [ImportRecipe] for it, then calls [onImportOpened]; while first-launch setup is in progress it
+ * waits, and opens once setup is finished or skipped.
  *
  * [onTodayReady] is called once Today's first content shows (its load gate opens), so the
  * launch splash can stay up until then.
@@ -117,6 +123,8 @@ fun SousNavHost(
     onPlanWeekOpened: () -> Unit = {},
     openCookMode: CookTimerTarget? = null,
     onCookModeOpened: () -> Unit = {},
+    openImport: String? = null,
+    onImportOpened: () -> Unit = {},
     onTodayReady: () -> Unit = {},
 ) {
     LaunchedEffect(openCookMode) {
@@ -142,6 +150,13 @@ fun SousNavHost(
     }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    // Keyed on the back stack too, so a share held during setup opens once setup leaves it.
+    LaunchedEffect(openImport, backStackEntry) {
+        if (openImport != null && backStackEntry != null && !navController.inSetup()) {
+            navController.navigate(ImportRecipe(openImport))
+            onImportOpened()
+        }
+    }
     val shellSnackbarHostState = remember { SnackbarHostState() }
     CookUndoEffect(shellSnackbarHostState)
 
@@ -345,6 +360,22 @@ fun SousNavHost(
                 )
             }
             newIngredientDestination(navController)
+            composable<ImportRecipe> {
+                // A stand-in until the import screen is built: the form opens once the import is ready.
+                val viewModel: ImportRecipeViewModel = hiltViewModel()
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                LaunchedEffect(state) {
+                    (state as? ImportState.Ready)?.let { ready ->
+                        navController.navigate(RecipeForm(importToken = ready.token)) {
+                            popUpTo<ImportRecipe> { inclusive = true }
+                        }
+                    }
+                }
+                PlaceholderScreen(
+                    title = stringResource(R.string.import_recipe_title),
+                    onBack = dropUnlessResumed { navController.popBackStack() },
+                )
+            }
             composable<RecipeForm> { entry ->
                 val viewModel: RecipeFormViewModel = hiltViewModel()
                 entry.NewIngredientResultEffect(viewModel::onNewIngredient)
@@ -827,6 +858,9 @@ internal fun NavHostController.openCookMode(
 internal fun NavHostController.openRecipesUsing(ingredientId: Long) {
     navigate(RecipesUsing(ingredientId))
 }
+
+/** Whether first-launch setup is on the back stack: its welcome, or Bulk add opened from it. */
+private fun NavHostController.inSetup(): Boolean = runCatching { getBackStackEntry<Setup>() }.isSuccess
 
 /** Replaces the first-launch welcome with Today, the normal start. */
 private fun NavHostController.leaveSetup() {

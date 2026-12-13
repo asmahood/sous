@@ -38,6 +38,13 @@ class MainActivity : ComponentActivity() {
     /** Like [openDigest], for a tap on a cook timer's notification: its cook mode opens. */
     private var openCookMode by mutableStateOf<CookTimerTarget?>(null)
 
+    /**
+     * Text shared to Sous, waiting to open the import (#16 AC1); held while first-launch setup
+     * is in progress. Kept across recreation until it opens, so a rotation during setup doesn't
+     * drop it.
+     */
+    private var openImport by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -47,10 +54,11 @@ class MainActivity : ComponentActivity() {
         if (tapped && intent.opensDigest()) openDigest = true
         if (tapped && intent.opensPlanWeek()) openPlanWeek = true
         if (tapped) openCookMode = intent.cookModeTarget()
+        openImport = if (tapped) intent.sharedText() else savedInstanceState?.getString(KEY_OPEN_IMPORT)
         holdSplashUntilFirstScreenIsReady(
             splash,
-            // A restored back stack, or the digest, Plan my week or cook mode opening on top: Today may never show first.
-            waitForToday = savedInstanceState == null && !openDigest && !openPlanWeek && openCookMode == null,
+            // A restored back stack, or the digest, Plan my week, cook mode or an import opening on top: Today may never show first.
+            waitForToday = savedInstanceState == null && !openDigest && !openPlanWeek && openCookMode == null && openImport == null,
         )
         setContent {
             val startDestination by startViewModel.startDestination.collectAsStateWithLifecycle()
@@ -64,6 +72,8 @@ class MainActivity : ComponentActivity() {
                         onPlanWeekOpened = { openPlanWeek = false },
                         openCookMode = openCookMode,
                         onCookModeOpened = { openCookMode = null },
+                        openImport = openImport,
+                        onImportOpened = { openImport = null },
                         onTodayReady = startViewModel::onTodayReady,
                     )
                 }
@@ -72,8 +82,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The digest, weekly nudge or a cook timer's notification tapped while the app is open: the
-     * digest screen, Plan my week or the timer's cook mode opens over the current one.
+     * The digest, weekly nudge or a cook timer's notification tapped, or a page shared, while the
+     * app is open: the digest screen, Plan my week, the timer's cook mode or the import opens over
+     * the current one.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -81,6 +92,12 @@ class MainActivity : ComponentActivity() {
         if (intent.opensDigest()) openDigest = true
         if (intent.opensPlanWeek()) openPlanWeek = true
         intent.cookModeTarget()?.let { openCookMode = it }
+        intent.sharedText()?.let { openImport = it }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        openImport?.let { outState.putString(KEY_OPEN_IMPORT, it) }
     }
 
     /**
@@ -99,4 +116,17 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
+
+    private companion object {
+        const val KEY_OPEN_IMPORT = "openImport"
+    }
+}
+
+/**
+ * The text of a page shared to Sous: the trimmed [Intent.EXTRA_TEXT] of an [Intent.ACTION_SEND]
+ * of `text/plain`, as Chrome sends (`Title\nhttps://…`). Null for any other intent, or blank text.
+ */
+internal fun Intent.sharedText(): String? {
+    if (action != Intent.ACTION_SEND || type?.startsWith("text/plain") != true) return null
+    return getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() }
 }
