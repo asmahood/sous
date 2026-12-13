@@ -554,6 +554,50 @@ class RecipePageParserTest {
         found(recipe(""""prepTime": "PT10M", "cookTime": "PT5M", "totalTime": "PT1H"""")).totalMinutes shouldBe 60
     }
 
+    // --- Name ---
+
+    @ParameterizedTest(name = "{0} on {1}")
+    @CsvSource(
+        delimiterString = " => ",
+        value = [
+            "Chilli con carne recipe => https://www.bbcgoodfood.com/recipes/chilli => Chilli con carne",
+            "Chilli con carne Recipe => https://a.example/x => Chilli con carne",
+            "Chilli con carne RECIPE => https://a.example/x => Chilli con carne",
+            "Chilli con carne recipe | BBC Good Food => https://www.bbcgoodfood.com/recipes/chilli => Chilli con carne",
+            "Pad thai - Serious Eats => https://seriouseats.com/pad-thai => Pad thai",
+            "Pad thai – Serious Eats => https://seriouseats.com/pad-thai => Pad thai",
+            "Pad thai — Serious Eats => https://seriouseats.com/pad-thai => Pad thai",
+            "Pad thai Recipe | example.com => https://example.com/pad-thai => Pad thai",
+            "Pad thai | The Kitchen => https://cooking.thekitchen.co.uk/p => Pad thai",
+            "Pasta - Quick and Easy => https://example.com/pasta => Pasta - Quick and Easy",
+            "Pasta | BBC Good Food => https://example.com/pasta => Pasta | BBC Good Food",
+            "Pasta | BBC Good Food => not a url => Pasta | BBC Good Food",
+            "Pasta | BBC Good Food => '' => Pasta | BBC Good Food",
+            "Pasta | !!! => https://example.com/pasta => Pasta | !!!",
+            "Recipe for disaster pie => https://a.example/x => Recipe for disaster pie",
+            "Family recipe book => https://a.example/x => Family recipe book",
+            "Weeknight recipes => https://a.example/x => Weeknight recipes",
+            "Recipe => https://a.example/x => Recipe",
+            "Recipe | BBC Good Food => https://www.bbcgoodfood.com/r => Recipe",
+            "Lasagnarecipe => https://a.example/x => Lasagnarecipe",
+        ],
+    )
+    fun `a trailing site name and recipe are trimmed from the name`(name: String, url: String, expected: String) {
+        RecipePageParser.recipeName(name, url) shouldBe expected
+    }
+
+    @Test
+    fun `JSON-LD, microdata and page-title names are trimmed`() {
+        val url = "https://www.bbcgoodfood.com/recipes/chilli"
+        found(recipe(""""name": "Chilli con carne recipe""""), url).name shouldBe "Chilli con carne"
+        found(page("""{"@type": "Recipe"}""", title = "Chilli con carne recipe | BBC Good Food"), url).name shouldBe
+            "Chilli con carne"
+        found(
+            microPage("""<div itemscope itemtype="https://schema.org/Recipe"><span itemprop="name">Chilli Recipe</span></div>"""),
+            url,
+        ).name shouldBe "Chilli"
+    }
+
     private companion object {
         const val PAGE = "https://site.example.com/recipes/pie"
     }
