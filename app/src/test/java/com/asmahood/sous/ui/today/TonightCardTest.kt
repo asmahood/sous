@@ -55,7 +55,8 @@ class TonightCardTest {
     private val oil = staple(5, "Oil")
     private val pepper = exact(6, "Pepper")
     private val parsley = exact(7, "Parsley")
-    private val ingredients = listOf(chicken, rice, lemon, salt, oil, pepper, parsley)
+    private val tomatoes = exact(8, "Tomatoes").copy(baseUnit = BaseUnit.EACH, eachUnitName = "can")
+    private val ingredients = listOf(chicken, rice, lemon, salt, oil, pepper, parsley, tomatoes)
 
     private val recipes = mutableListOf<Recipe>()
     private val lines = mutableListOf<RecipeIngredient>()
@@ -186,6 +187,20 @@ class TonightCardTest {
         assertEquals(listOf("Lemon", "Salt", "Pepper", "Rice"), card.missing)
         assertEquals(Bucket.NEEDS_SHOPPING, card.bucket)
         assertEquals(listOf("Garlic chicken", "Rice"), card.dishes)
+    }
+
+    @Test
+    fun `a counted line is checked against its need rounded up to a kitchen fraction, as in its recipe`() {
+        // 0.6 can for 2 servings at 1 portion: 0.3 can, which reads (and is checked) as ⅓ can.
+        recipe(10, "Tomato soup", 2)
+        lines += RecipeIngredient(id = 1000, recipeId = 10, position = 0, originalText = "Tomatoes", ingredientId = tomatoes.id, amount = 0.6, unit = "can")
+        // 0.26 of ⅓: 78%, short (though 87% of the unrounded 0.3).
+        stock(tomatoes, 0.26)
+        cookMeal(1, MealType.DINNER, main = 10, portions = 1)
+
+        val card = card(beforeDinner = false) as TonightCard.Cook
+        assertEquals(listOf("Tomatoes"), card.missing)
+        assertEquals(Bucket.ALMOST, card.bucket)
     }
 
     @Test

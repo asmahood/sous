@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.FIXTURE_TODAY
 import com.asmahood.sous.engine.snapshot.KitchenBuilder.Part
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
@@ -273,6 +274,51 @@ class MealComposerMatchTest {
             val m = missing(2, Matcher.ALMOST_MAX_MISSING - 1)
             m.dishes.map { it.bucket } shouldBe List(2) { Bucket.ALMOST }
             m.bucket shouldBe Bucket.NEEDS_SHOPPING
+        }
+    }
+
+    @Nested
+    inner class PlannedMeal {
+
+        /** Stew (main) and Corn (side) planned today at 2 portions, sharing [cream] ml of cream. */
+        private fun planned(cream: Double) = kitchen {
+            val c = ingredient("Cream", baseUnit = BaseUnit.MILLILITRE)
+            if (cream > 0) stock(c, cream)
+            val stew = recipe("Stew", servings = 2) { line(c, 300.0, "ml") }
+            val corn = recipe("Corn", type = RecipeType.SIDE, servings = 2) { line(c, 200.0, "ml") }
+            planned(stew, on = today, portions = 2, sides = listOf(corn))
+        }
+
+        private fun matchPlanned(k: KitchenSnapshot, chosen: Map<Long, Long?> = emptyMap()) =
+            MealComposer.matchDishes(
+                k, PlanSimulator.simulate(k), k.id("Stew"), listOf(k.id("Corn")), null, 2,
+                forMealId = k.meals.single().id, chosen = chosen,
+            )!!
+
+        @Test
+        fun `the meal's own reservations count as available`() {
+            // The plan reserves all 500 ml for the meal: none is left unreserved.
+            val m = matchPlanned(planned(500.0))
+            m.missing.shouldBeEmpty()
+            m.bucket shouldBe Bucket.READY
+        }
+
+        @Test
+        fun `a slightly short dish isn't missing, a short one is`() {
+            // The side gets 150 of its 200 ml: 75%.
+            matchPlanned(planned(450.0)).missing.map { it.name } shouldBe listOf("Cream")
+            // 170 of 200 ml: 85%.
+            matchPlanned(planned(470.0)).missing.shouldBeEmpty()
+        }
+
+        @Test
+        fun `lines are the main's then the sides', and an unknown dish is left out`() {
+            val k = planned(500.0)
+            val sim = PlanSimulator.simulate(k)
+            val m = MealComposer.matchDishes(k, sim, k.id("Stew"), listOf(99, k.id("Corn")), 98, 2)!!
+            m.lines.map { it.line.source.line.recipeId } shouldBe listOf(k.id("Stew"), k.id("Corn"))
+            MealComposer.matchDishes(k, sim, 99, emptyList(), null, 2).shouldBeNull()
+            MealComposer.matchDishes(k, sim, null, listOf(k.id("Corn")), null, 2)!!.recipe.recipe.name shouldBe "Corn"
         }
     }
 

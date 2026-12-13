@@ -35,10 +35,13 @@ import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.SlotPortions
+import com.asmahood.sous.engine.model.Substitution
+import com.asmahood.sous.engine.model.SubstitutionPart
 import com.asmahood.sous.engine.plan.FrozenDraw
 import com.asmahood.sous.engine.plan.FrozenMadeAhead
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.engine.plan.PlanSimulation
+import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.plan.Shortfall
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.substitution.SubstituteChoice
@@ -107,6 +110,9 @@ class PlanFixture {
         buyOriginal: Set<BuyOriginal> = emptySet(),
         slotPortions: List<SlotPortions> = emptyList(),
         recipeCuisines: List<RecipeCuisine> = emptyList(),
+        substitutions: List<Substitution> = emptyList(),
+        substitutionParts: List<SubstitutionPart> = emptyList(),
+        simulate: Boolean = false,
     ): KitchenState {
         val snapshot = KitchenSnapshot(
             now = NOW,
@@ -122,8 +128,15 @@ class PlanFixture {
             mealDishes = dishes.toList(),
             planSlots = slots.toList(),
             slotPortionOverrides = slotPortions,
+            substitutions = substitutions,
+            substitutionParts = substitutionParts,
         )
-        val simulation = PlanSimulation(emptyList(), shortfalls, frozenDraws, emptyMap(), covers = covers, frozenMadeAhead = frozenMadeAhead)
+        // The real plan simulation of the snapshot, or the given one.
+        val simulation = if (simulate) {
+            PlanSimulator.simulate(snapshot, buyOriginal)
+        } else {
+            PlanSimulation(emptyList(), shortfalls, frozenDraws, emptyMap(), covers = covers, frozenMadeAhead = frozenMadeAhead)
+        }
         return KitchenState(
             snapshot = snapshot,
             simulation = simulation,

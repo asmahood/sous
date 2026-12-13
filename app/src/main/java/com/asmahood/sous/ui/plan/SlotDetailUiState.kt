@@ -4,22 +4,25 @@ import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.plan.LeftoverOption
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.engine.compose.MealComposer
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.match.Matcher
+import com.asmahood.sous.engine.match.RecipeMatch
 import com.asmahood.sous.engine.model.DishRole
-import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
-import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.plan.LeftoverAllocator
 import com.asmahood.sous.engine.score.Reasons
 import com.asmahood.sous.engine.score.Scorer
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.units.ShortfallFormatter
 import com.asmahood.sous.ui.recipes.inSentence
 import com.asmahood.sous.ui.suggest.ReasonUi
@@ -228,7 +231,7 @@ internal fun buildSlotDetail(
             val dishes = entry?.dishes.orEmpty()
                 .filter { it.role != DishRole.SEASONING }
                 .map { DishUi(it.id, it.recipeId, it.recipeName, it.role) }
-            val missing = if (slot.cooked) emptyList() else missingOf(slot.mealId, entry, kitchen)
+            val missing = if (slot.cooked) emptyList() else missingOf(slot.mealId, entry, slot.portions, kitchen)
             SlotDetailUi.Cook(
                 ref = ref,
                 mealId = slot.mealId,
@@ -288,36 +291,52 @@ internal fun pairingOf(entry: PlanEntry?, snapshot: KitchenSnapshot): PairingUi?
 }
 
 /**
- * The planned meal's missing ingredients, as the bucket counts them: exact lines the plan's stock
- * can't cover once earlier meals have reserved theirs, then required staples that are out and no
- * substitute stands in for (one the user buys the original for is still missing).
+ * The planned meal's missing ingredients, as its recipe counts them ([plannedMatch]), in dish then
+ * line order: an exact ingredient its required lines are short of or have none of, with how much
+ * ("300 g short"); otherwise (a staple that's OUT, a "to taste" or unconverted line with no stock)
+ * just that it's out.
  */
-private fun missingOf(mealId: Long, entry: PlanEntry?, kitchen: KitchenState): List<MissingUi> {
+private fun missingOf(mealId: Long, entry: PlanEntry?, portions: Int, kitchen: KitchenState): List<MissingUi> {
+    val match = plannedMatch(kitchen, mealId, entry?.dishes.orEmpty(), portions) ?: return emptyList()
+    val missingLines = match.lines.filter { it.countsAsMissing }
+    return match.missing.map { ingredient ->
+        val short = missingLines.filter { it.ingredient.id == ingredient.id }.sumOf { line ->
+            when (val status = line.status) {
+                is LineStatus.Short -> status.needed - status.have
+                LineStatus.Missing -> (line.line.base as? LineAmount.Base)?.amount ?: 0.0
+                else -> 0.0
+            }
+        }
+        if (short > 0.0) {
+            MissingUi.Short(ingredient.name, ShortfallFormatter.format(short, ingredient.baseUnit, ingredient.eachUnitName))
+        } else {
+            MissingUi.Out(ingredient.name)
+        }
+    }
+}
+
+/**
+ * Planned meal [mealId] of [dishes] at [portions] matched as its recipe is ([Matcher], #323):
+ * every dish together ([MealComposer.matchDishes]), with the stock the plan reserves for it. A
+ * line whose ingredient the user buys the original for (#25 AC4) uses the original, so it stays
+ * missing. Null when none of its dishes still has a recipe.
+ */
+internal fun plannedMatch(kitchen: KitchenState, mealId: Long, dishes: List<MealDish>, portions: Int): RecipeMatch? {
     val snapshot = kitchen.snapshot
-    val short = kitchen.simulation.shortfallsOf(mealId)
-        .groupBy { it.ingredientId }
-        .mapNotNull { (id, shortfalls) ->
-            val ingredient = snapshot.ingredient(id) ?: return@mapNotNull null
-            val missing = shortfalls.sumOf { it.missing }
-            MissingUi.Short(ingredient.name, ShortfallFormatter.format(missing, ingredient.baseUnit, ingredient.eachUnitName))
-        }
-    val shortIds = kitchen.simulation.shortfallsOf(mealId).map { it.ingredientId }.toSet()
-    val covered = kitchen.substitutesOf(mealId).map { it.ingredientId }.toSet()
-    val out = entry?.dishes.orEmpty()
-        .mapNotNull { it.recipeId }
-        .flatMap { snapshot.linesOf(it) }
-        .filter { !it.optional && it.ingredient.trackingMode == TrackingMode.LEVEL }
-        .filter { it.ingredient.id !in shortIds && it.ingredient.id !in covered }
-        .map { it.ingredient }
-        .distinctBy { it.id }
-        .filter { ingredient ->
-            snapshot.batchesOf(ingredient.id)
-                .filter { batch -> batch.level != null && batch.useBy?.isBefore(snapshot.today) != true }
-                .minOfOrNull { it.level!! }
-                .let { it == null || it == Level.OUT }
-        }
-        .map { MissingUi.Out(it.name) }
-    return short + out
+    val recipeIds = dishes.mapNotNull { it.recipeId }
+    val bought = recipeIds.flatMap { snapshot.linesOf(it) }
+        .filter { kitchen.buysOriginal(mealId, it.ingredient.id) }
+        .associate { it.line.id to null as Long? }
+    return MealComposer.matchDishes(
+        kitchen = snapshot,
+        simulation = kitchen.simulation,
+        mainId = dishes.firstOrNull { it.role == DishRole.MAIN }?.recipeId,
+        sideIds = dishes.filter { it.role == DishRole.SIDE }.mapNotNull { it.recipeId },
+        seasoningId = dishes.firstOrNull { it.role == DishRole.SEASONING }?.recipeId,
+        portions = portions,
+        forMealId = mealId,
+        chosen = bought,
+    )
 }
 
 /** The substitutes the plan uses for planned meal [mealId], in line order, with the user's buy-original choices. */

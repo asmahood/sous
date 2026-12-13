@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.plan.PlanSimulator
+import com.asmahood.sous.engine.scaling.RecipeScaler
 import com.asmahood.sous.engine.score.ScoredRecipe
 import com.asmahood.sous.engine.score.Scorer
 import com.asmahood.sous.engine.score.ScoringWeights
@@ -122,13 +123,42 @@ object MealComposer {
         val portions = composed.portions
         val mainMatch = Matcher.match(withMeal, simulation, main.id, portions, forMealId = meal.mealId, seasoningId = seasoning?.id)!!
         val sideMatches = sides.map { Matcher.match(withMeal, simulation, it.id, portions, forMealId = meal.mealId)!! }
-        // One recipe of every dish's lines, so they share stock as one meal.
-        val allLines = mainMatch.recipe.copy(lines = mainMatch.recipe.lines + sideMatches.flatMap { it.recipe.lines })
-        val combined = Matcher.match(withMeal, simulation, allLines, forMealId = meal.mealId, seasoning = mainMatch.seasoning)
+        val combined = matchDishes(withMeal, simulation, main.id, sides.map { it.id }, seasoning?.id, portions, forMealId = meal.mealId)!!
         return ComposedMealMatch(
             dishes = listOf(mainMatch) + sideMatches,
             missingIngredientIds = combined.missing.mapTo(LinkedHashSet()) { it.id },
             bucket = combined.bucket,
         )
+    }
+
+    /**
+     * A meal's dishes matched together as one recipe by [Matcher]'s rules: main [mainId] with its
+     * rub or marinade [seasoningId], then sides [sideIds] in order, every dish at [portions],
+     * sharing one pool per ingredient, for planned meal [forMealId] if set (its own reservations
+     * count as available) with the substitutes [chosen] per recipe line id, as in [Matcher.match].
+     * The combined match's [RecipeMatch.missing] and [RecipeMatch.bucket] are the meal's; its
+     * lines are the main's, the sides', then the rub's or marinade's.
+     *
+     * A main or side that isn't a recipe in the snapshot is left out (the rub or marinade goes with
+     * a missing main), as is an unknown rub or marinade. Null when no dish is left.
+     */
+    fun matchDishes(
+        kitchen: KitchenSnapshot,
+        simulation: PlanSimulation,
+        mainId: Long?,
+        sideIds: List<Long>,
+        seasoningId: Long?,
+        portions: Int,
+        forMealId: Long? = null,
+        chosen: Map<Long, Long?> = emptyMap(),
+    ): RecipeMatch? {
+        require(portions > 0) { "portions must be positive, was $portions" }
+        val main = mainId?.let { RecipeScaler.scale(kitchen, it, portions) }
+        val seasoning = main?.let { base -> seasoningId?.let { RecipeScaler.scaleSeasoning(kitchen, it, base) } }
+        val dishes = listOfNotNull(main) + sideIds.mapNotNull { RecipeScaler.scale(kitchen, it, portions) }
+        val first = dishes.firstOrNull() ?: return null
+        // One recipe of every dish's lines, so they share stock as one meal.
+        val allLines = first.copy(lines = dishes.flatMap { it.lines })
+        return Matcher.match(kitchen, simulation, allLines, forMealId = forMealId, chosen = chosen, seasoning = seasoning)
     }
 }
