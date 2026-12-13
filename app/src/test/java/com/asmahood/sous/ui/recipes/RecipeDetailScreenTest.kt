@@ -2,6 +2,9 @@ package com.asmahood.sous.ui.recipes
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -98,35 +101,46 @@ class RecipeDetailScreenTest {
     private fun line(text: String, status: LineStatusView, optional: Boolean = false) =
         DetailLine(1, text, "Catalog name", status, optional, needsThaw = false, reserved = emptyList())
 
-    private fun show(state: RecipeDetailUiState) {
+    /** The pages the screen asked to open. */
+    private val opened = mutableListOf<String>()
+
+    private val uriHandler = object : UriHandler {
+        override fun openUri(uri: String) {
+            opened += uri
+        }
+    }
+
+    private fun show(state: RecipeDetailUiState, uriHandler: UriHandler = this.uriHandler) {
         composeRule.setContent {
             SousTheme {
-                RecipeDetailScreen(
-                    state = state,
-                    actions = RecipeDetailActions(
-                        onBack = { calls += "back" },
-                        onEdit = { calls += "edit($it)" },
-                        onDuplicate = { calls += "duplicate" },
-                        onDelete = { calls += "delete" },
-                        onConfirmDelete = { calls += "confirmDelete" },
-                        onDismissDialog = { calls += "dismiss" },
-                        onPortionsChange = { calls += "portions($it)" },
-                        onOpenHistory = { calls += "history($it)" },
-                        onCookedIt = { id, portions, _, _ -> calls += "cookedIt($id, $portions)" },
-                        onAddToPlan = { calls += "addToPlan($it)" },
-                        onComposeMeal = { calls += "compose($it)" },
-                        onAddMissingToList = { calls += "addMissing" },
-                        onAddLineToList = { calls += "addLine($it)" },
-                        onSwitchSubstitute = { line, substitution -> calls += "switch($line, $substitution)" },
-                        onUseSubstitute = { calls += "useSubstitute($it)" },
-                        onOpenSeasoningPicker = { calls += "openPicker" },
-                        onSuitsOnlyChange = { calls += "suitsOnly($it)" },
-                        onChooseSeasoning = { calls += "chooseSeasoning($it)" },
-                        onAddNote = { text, mealId -> calls += "addNote($text, $mealId)" },
-                        onEditNote = { id, text -> calls += "editNote($id, $text)" },
-                        onDeleteNote = { calls += "deleteNote($it)" },
-                    ),
-                )
+                CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                    RecipeDetailScreen(
+                        state = state,
+                        actions = RecipeDetailActions(
+                            onBack = { calls += "back" },
+                            onEdit = { calls += "edit($it)" },
+                            onDuplicate = { calls += "duplicate" },
+                            onDelete = { calls += "delete" },
+                            onConfirmDelete = { calls += "confirmDelete" },
+                            onDismissDialog = { calls += "dismiss" },
+                            onPortionsChange = { calls += "portions($it)" },
+                            onOpenHistory = { calls += "history($it)" },
+                            onCookedIt = { id, portions, _, _ -> calls += "cookedIt($id, $portions)" },
+                            onAddToPlan = { calls += "addToPlan($it)" },
+                            onComposeMeal = { calls += "compose($it)" },
+                            onAddMissingToList = { calls += "addMissing" },
+                            onAddLineToList = { calls += "addLine($it)" },
+                            onSwitchSubstitute = { line, substitution -> calls += "switch($line, $substitution)" },
+                            onUseSubstitute = { calls += "useSubstitute($it)" },
+                            onOpenSeasoningPicker = { calls += "openPicker" },
+                            onSuitsOnlyChange = { calls += "suitsOnly($it)" },
+                            onChooseSeasoning = { calls += "chooseSeasoning($it)" },
+                            onAddNote = { text, mealId -> calls += "addNote($text, $mealId)" },
+                            onEditNote = { id, text -> calls += "editNote($id, $text)" },
+                            onDeleteNote = { calls += "deleteNote($it)" },
+                        ),
+                    )
+                }
             }
         }
     }
@@ -145,6 +159,35 @@ class RecipeDetailScreenTest {
         composeRule.onNodeWithText(string(R.string.recipe_detail_main_protein, "Chicken")).assertIsDisplayed()
         composeRule.onNodeWithText("Italian").assertIsDisplayed()
         composeRule.onNodeWithText("weeknight").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an imported recipe shows where it came from, and a tap opens the page`() {
+        show(recipe.copy(sourceUrl = "https://www.example.com/garlic-chicken"))
+
+        composeRule.onNodeWithText(string(R.string.recipe_detail_source, "example.com")).assertIsDisplayed().performClick()
+
+        composeRule.waitForIdle()
+        assertEquals(listOf("https://www.example.com/garlic-chicken"), opened)
+    }
+
+    @Test
+    fun `a recipe with no source has no From row`() {
+        show(recipe)
+
+        composeRule.onAllNodesWithText("From ", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `a page no app can open says so`() {
+        val noBrowser = object : UriHandler {
+            override fun openUri(uri: String) = throw IllegalArgumentException("Can't open $uri.")
+        }
+        show(RecipeDetailUiState.Loaded(recipe.copy(sourceUrl = "https://example.com/garlic-chicken")), noBrowser)
+
+        composeRule.onNodeWithText(string(R.string.recipe_detail_source, "example.com")).performClick()
+
+        composeRule.onNodeWithText(string(R.string.recipe_detail_source_failed)).assertIsDisplayed()
     }
 
     @Test

@@ -431,6 +431,9 @@
     <string name="recipe_detail_serves">Serves %1$d</string>
     <string name="recipe_detail_prep">Prep %1$d min</string>
     <string name="recipe_detail_cook">Cook %1$d min</string>
+    <string name="recipe_detail_source">From %1$s</string>
+    <string name="recipe_detail_source_open">Open the original page</string>
+    <string name="recipe_detail_source_failed">Couldn’t open the page</string>
     <string name="recipe_detail_main_protein">Main protein: %1$s</string>
     <string name="recipe_detail_suits">Suits: %1$s</string>
     <string name="recipe_detail_ready">Ready to cook</string>

@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Recipes
 - Share a web page to Sous to import its recipe: the recipe form opens filled in from the page. You’re warned if you already imported that page and told if you’re offline, and on a page without recipe data you can paste the ingredients and steps instead.
 - An imported recipe's ingredient lines are linked to your catalog straight away, and any Sous isn't sure about are highlighted for you to check (Looks right, or pick another) before it saves. The recipe keeps the page it came from, and saving warns you if another recipe was imported from the same page.
+- An imported recipe shows the site it came from ("From example.com"); tap it to open the original page in your browser.
 
 ### Changed
 

@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.recipes
 
+import android.content.ActivityNotFoundException
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -292,6 +294,8 @@ internal fun RecipeDetailScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val loaded = state as? RecipeDetailUiState.Loaded
+    val scope = rememberCoroutineScope()
+    val sourceFailed = stringResource(R.string.recipe_detail_source_failed)
     loaded?.confirmDelete?.let {
         DeleteRecipeDialog(it, onConfirm = actions.onConfirmDelete, onDismiss = actions.onDismissDialog)
     }
@@ -369,7 +373,14 @@ internal fun RecipeDetailScreen(
                 onDismiss = actions.onDismissSeasoningPicker,
             )
         }
-        RecipeDetailContent(loaded.recipe, loaded.portions, actions, Modifier.padding(innerPadding), whyThis = loaded.whyThis)
+        RecipeDetailContent(
+            loaded.recipe,
+            loaded.portions,
+            actions,
+            Modifier.padding(innerPadding),
+            whyThis = loaded.whyThis,
+            onSourceFailed = { scope.launch { snackbarHostState.showSnackbar(sourceFailed) } },
+        )
     }
 }
 
@@ -461,6 +472,7 @@ private fun RecipeDetailContent(
     actions: RecipeDetailActions,
     modifier: Modifier = Modifier,
     whyThis: List<ReasonUi>? = null,
+    onSourceFailed: () -> Unit = {},
 ) {
     var showAllCooks by rememberSaveable(recipe.id) { mutableStateOf(false) }
     // The note dialog: adding (to the cook of [addingFor] when set), or editing note [editingNote].
@@ -503,7 +515,7 @@ private fun RecipeDetailContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         recipe.photoPath?.let { path -> item(key = "photo") { Photo(path, recipe.name) } }
-        item(key = "header") { Header(recipe) }
+        item(key = "header") { Header(recipe, onSourceFailed) }
         item(key = "portions") {
             PortionsControl(
                 portions = portions,
@@ -868,7 +880,7 @@ private fun Photo(path: String, name: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Header(recipe: RecipeDetailView) {
+private fun Header(recipe: RecipeDetailView, onSourceFailed: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(recipe.name, style = MaterialTheme.typography.headlineSmall)
         val facts = listOfNotNull(
@@ -895,6 +907,46 @@ private fun Header(recipe: RecipeDetailView) {
                 chips.forEach { name -> LabelChip(name) }
             }
         }
+        recipe.sourceUrl?.let { url ->
+            RecipeFormViewModel.hostOf(url)?.let { host -> SourceRow(url, host, onSourceFailed) }
+        }
+    }
+}
+
+/**
+ * "From <host>" for an imported recipe (#16 AC5): a tap opens [url], the original page, in the
+ * browser; Sous fetches nothing itself. [onFailed] when no app can open it.
+ */
+@Composable
+private fun SourceRow(url: String, host: String, onFailed: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.recipe_detail_source_open)) {
+                try {
+                    uriHandler.openUri(url)
+                } catch (e: IllegalArgumentException) {
+                    onFailed()
+                } catch (e: ActivityNotFoundException) {
+                    onFailed()
+                }
+            },
+    ) {
+        Text(
+            stringResource(R.string.recipe_detail_source, host),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Icon(
+            painterResource(R.drawable.ic_open_in_new),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

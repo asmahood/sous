@@ -50,6 +50,8 @@ import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.suggest.suggestionReasons
 import com.asmahood.sous.ui.suggest.toReasonUi
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.net.URI
+import java.net.URISyntaxException
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
@@ -649,6 +651,7 @@ class RecipeDetailViewModel @Inject constructor(
             nutrition = match.seasoning?.recipe.let { seasoning ->
                 shown.snapshot.nutritionOf(recipe.id, seasoning?.id)?.toView(seasoning?.name)
             },
+            sourceUrl = recipe.sourceUrl?.takeIf(::isWebPage),
         )
     }
 
@@ -852,3 +855,12 @@ private fun Ingredient.have(base: Double): String =
 /** What a line needs of this ingredient, rounded up ("1¼ cartons"). */
 private fun Ingredient.need(base: Double): String =
     ShortfallFormatter.format(base, baseUnit, eachUnitName, ShortfallFormatter.Rounding.UP)
+
+/** Whether [url] is a web page the From row can open: http or https, with a host. */
+internal fun isWebPage(url: String): Boolean = try {
+    val uri = URI(url.trim())
+    uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrEmpty()
+} catch (e: URISyntaxException) {
+    false
+}
+
