@@ -24,10 +24,13 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Sous">
+        <!-- singleTop: a share or notification tap while the app is open reaches the running
+             activity (onNewIntent). The default mode drops a share whose task a share started. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.Sous.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
