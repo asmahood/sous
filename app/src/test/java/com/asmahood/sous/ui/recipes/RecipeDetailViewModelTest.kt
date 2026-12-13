@@ -35,6 +35,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.ui.history.UsedSubstituteView
@@ -432,6 +433,36 @@ class RecipeDetailViewModelTest {
             assertTrue(recipe.steps.isEmpty())
             assertNull(recipe.mainProtein)
         }
+    }
+
+    @Test
+    fun `an imported recipe carries the page it came from, a typed one none`() = runTest(main.dispatcher) {
+        val imported = f.recipe("Dal", RecipeType.MAIN)
+        val entity = f.db.recipeDao().getById(imported)!!
+        f.db.recipeDao().update(entity.copy(source = RecipeSource.URL, sourceUrl = "https://www.example.com/dal"))
+        val typed = viewModel()
+        val fromPage = viewModel(id = imported)
+        withState(typed) {
+            assertNull(typed.awaitLoaded().recipe.sourceUrl)
+        }
+        withState(fromPage) {
+            assertEquals("https://www.example.com/dal", fromPage.awaitLoaded().recipe.sourceUrl)
+        }
+    }
+
+    @Test
+    fun `a source that isn't a web page isn't offered`() = runTest(main.dispatcher) {
+        val entity = f.db.recipeDao().getById(recipeId)!!
+        f.db.recipeDao().update(entity.copy(source = RecipeSource.URL, sourceUrl = "javascript:alert(1)"))
+        val vm = viewModel()
+        withState(vm) {
+            assertNull(vm.awaitLoaded().recipe.sourceUrl)
+        }
+        assertTrue(isWebPage("HTTP://example.com/a"))
+        assertFalse(isWebPage("ftp://example.com/a"))
+        assertFalse(isWebPage("content://com.example/recipe"))
+        assertFalse(isWebPage("https://"))
+        assertFalse(isWebPage("not a url"))
     }
 
     @Test

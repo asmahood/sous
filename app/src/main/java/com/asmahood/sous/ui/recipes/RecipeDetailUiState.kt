@@ -103,6 +103,8 @@ data class RecipeDetailView(
      * chosen rub or marinade; null if the kitchen state doesn't know the recipe yet.
      */
     val nutrition: NutritionView? = null,
+    /** The web page it was imported from, http(s) only; null hides the From row (#16 AC5). */
+    val sourceUrl: String? = null,
 )
 
 /**
