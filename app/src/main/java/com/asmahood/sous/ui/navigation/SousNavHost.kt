@@ -105,8 +105,8 @@ import com.asmahood.sous.ui.usesoon.UseSoonViewModel
  * tapped) opens [PlanMyWeek] unless it is already open, then calls [onPlanWeekOpened]. And
  * [openCookMode] (a cook timer's notification was tapped) opens that cook mode, unless it is
  * already on top, then calls [onCookModeOpened]. [openImport] (text shared to Sous) opens
- * [ImportRecipe] for it, then calls [onImportOpened]; while first-launch setup is in progress it
- * waits, and opens once setup is finished or skipped.
+ * [ImportRecipe] for it, replacing an import already open, then calls [onImportOpened]; while
+ * first-launch setup is in progress it waits, and opens once setup is finished or skipped.
  *
  * [onTodayReady] is called once Today's first content shows (its load gate opens), so the
  * launch splash can stay up until then.
@@ -152,7 +152,10 @@ fun SousNavHost(
     // Keyed on the back stack too, so a share held during setup opens once setup leaves it.
     LaunchedEffect(openImport, backStackEntry) {
         if (openImport != null && backStackEntry != null && !navController.inSetup()) {
-            navController.navigate(ImportRecipe(openImport))
+            // A second share while an import is open replaces it rather than stacking another.
+            navController.navigate(ImportRecipe(openImport)) {
+                popUpTo<ImportRecipe> { inclusive = true }
+            }
             onImportOpened()
         }
     }
