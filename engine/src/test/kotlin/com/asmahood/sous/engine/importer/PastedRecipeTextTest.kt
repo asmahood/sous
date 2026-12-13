@@ -232,6 +232,15 @@ class PastedRecipeTextTest {
     }
 
     @Test
+    fun `the name loses a trailing recipe and the page's site name`() {
+        PastedRecipeText.toRecipe("Flatbreads recipe\nIngredients\n500g flour").name shouldBe "Flatbreads"
+        PastedRecipeText.toRecipe(
+            "Flatbreads Recipe - Example Kitchen\nIngredients\n500g flour",
+            sourceUrl = "https://examplekitchen.com/flatbreads",
+        ).name shouldBe "Flatbreads"
+    }
+
+    @Test
     fun `an unreadable time isn't a detail`() {
         val recipe = PastedRecipeText.toRecipe("Prep: a while\nIngredients\n2 eggs")
         recipe.prepMinutes.shouldBeNull()

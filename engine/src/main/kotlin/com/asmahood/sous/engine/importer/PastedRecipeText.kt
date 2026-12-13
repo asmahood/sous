@@ -80,7 +80,7 @@ object PastedRecipeText {
      * and from those lines and the ingredients the servings ("Serves 4", "Makes: 12",
      * "Yield 6") and times ("Prep: 15 mins", "Cook time: 1 hr", "Total time: PT1H"). Total
      * time is prep + cook when it's missing and both are known. There's no image; [sourceUrl]
-     * is passed through.
+     * is passed through. The name is trimmed like a page's ([RecipePageParser.recipeName]).
      */
     fun toRecipe(text: String, sourceUrl: String = ""): ImportedRecipe {
         val parts = parts(text)
@@ -95,7 +95,7 @@ object PastedRecipeText {
         val total = time("total") ?: if (prep != null && cook != null) prep + cook else null
         val name = parts.header.map(::stripMarker).firstOrNull { it.isNotEmpty() && !isDetail(it) && !isSubHeading(it) }
         return ImportedRecipe(
-            name = name.orEmpty(),
+            name = RecipePageParser.recipeName(name.orEmpty(), sourceUrl),
             servings = servings,
             prepMinutes = prep,
             cookMinutes = cook,

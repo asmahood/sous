@@ -21,7 +21,10 @@ import kotlin.math.roundToLong
  * Every text is plain: HTML tags stripped and entities decoded.
  */
 data class ImportedRecipe(
-    /** The recipe's name; the page title when the data has none, or "" when neither exists. */
+    /**
+     * The recipe's name; the page title when the data has none, or "" when neither exists.
+     * A trailing site name and word "recipe" are trimmed (see [RecipePageParser.recipeName]).
+     */
     val name: String,
     /** First positive whole number in `recipeYield` ("4 servings" → 4); null when there's none. */
     val servings: Int?,
@@ -198,7 +201,7 @@ object RecipePageParser {
         val cook = minutes(cookTime)
         val total = minutes(totalTime) ?: if (prep != null && cook != null) prep + cook else null
         return ImportedRecipe(
-            name = names.map(::clean).firstOrNull { it.isNotEmpty() } ?: clean(pageTitle),
+            name = recipeName(names.map(::clean).firstOrNull { it.isNotEmpty() } ?: clean(pageTitle), pageUrl),
             servings = servingsIn(yields),
             prepMinutes = prep,
             cookMinutes = cook,
@@ -319,6 +322,41 @@ object RecipePageParser {
                 .firstNotNullOfOrNull { microImage(it, base, depth + 1) }
         }
         return listOf("src", "content", "href").map(e::attr).firstNotNullOfOrNull { resolve(base, it) }
+    }
+
+    // --- Name ---
+
+    private val siteSuffix = Regex("""^(.*\S)\s+[|\-–—]\s+(.+)$""")
+    private val trailingRecipe = Regex("""\s+recipe$""", RegexOption.IGNORE_CASE)
+    private val nonAlphanumeric = Regex("[^a-z0-9]")
+
+    /**
+     * [name] without the SEO suffixes sites add: first a trailing ` | Site`, ` - Site`,
+     * ` – Site` or ` — Site` whose letters and digits match a label of [pageUrl]'s host (or
+     * the whole host), then a trailing word "recipe" in any case. "Recipe" mid-name, "Recipes"
+     * and a suffix naming another site are kept, and a name that would end up empty is
+     * returned unchanged.
+     */
+    internal fun recipeName(name: String, pageUrl: String): String {
+        val host = hostOf(pageUrl)
+        val withoutSite = siteSuffix.find(name)
+            ?.takeIf { host != null && matchesHost(it.groupValues[2], host) }
+            ?.groupValues?.get(1)
+            ?: name
+        return withoutSite.replace(trailingRecipe, "").trim().ifEmpty { name }
+    }
+
+    private fun hostOf(url: String): String? = try {
+        URI(url.trim()).host?.lowercase()?.takeIf { it.isNotEmpty() }
+    } catch (e: URISyntaxException) {
+        null
+    }
+
+    private fun matchesHost(site: String, host: String): Boolean {
+        val key = site.lowercase().replace(nonAlphanumeric, "")
+        if (key.isEmpty()) return false
+        val labels = host.split('.').dropLast(1).filter { it != "www" } + host
+        return labels.any { it.replace(nonAlphanumeric, "") == key }
     }
 
     // --- Text ---
