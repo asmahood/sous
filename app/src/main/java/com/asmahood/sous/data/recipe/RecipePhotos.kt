@@ -9,6 +9,7 @@ import com.asmahood.sous.di.IoDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
@@ -35,6 +36,12 @@ interface RecipePhotos {
      * is cancelled.
      */
     suspend fun import(uri: Uri): String?
+
+    /**
+     * Imports [bytes] (an image downloaded from a shared page) like [import]: its path, or null if
+     * they aren't an image. Nothing is left behind if it fails or the caller is cancelled.
+     */
+    suspend fun importBytes(bytes: ByteArray): String?
 
     /**
      * The uri the camera app writes a capture to (TakePicture). It's always the same file, so a
@@ -100,6 +107,9 @@ class FileRecipePhotos @Inject constructor(
         }
         return importFrom(source)
     }
+
+    override suspend fun importBytes(bytes: ByteArray): String? =
+        importFrom(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
 
     override fun captureUri(): Uri {
         val file = captureFile

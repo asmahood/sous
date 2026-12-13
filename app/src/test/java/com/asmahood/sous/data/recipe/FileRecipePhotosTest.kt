@@ -86,6 +86,21 @@ class FileRecipePhotosTest {
     }
 
     @Test
+    fun `importing bytes saves a JPEG in the photos directory`() = runTest(dispatcher) {
+        val path = photos.importBytes(image(300, 200).readBytes())
+
+        assertNotNull(path)
+        assertEquals(photosDir, File(path!!).parentFile)
+        assertEquals(300 to 200, bounds(path))
+    }
+
+    @Test
+    fun `importing bytes that aren't an image returns null and leaves nothing`() = runTest(dispatcher) {
+        assertNull(photos.importBytes("not a photo".toByteArray()))
+        assertTrue(photoFiles().isEmpty())
+    }
+
+    @Test
     fun `each import is a new file`() = runTest(dispatcher) {
         val source = Uri.fromFile(image(10, 10))
 

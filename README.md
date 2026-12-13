@@ -37,6 +37,10 @@ adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags -p com.
 
 How tests are written (and why they never block the main thread) is in [docs/TESTING.md](docs/TESTING.md).
 
+## Network use
+
+Sous goes online only when you share a web page to it: it fetches that page, and the recipe's photo, over HTTPS. There's no background traffic, no analytics and no cookies, and the request carries a generic User-Agent with no device or app identifiers.
+
 ## Changelog
 
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md). Each change adds a line under Unreleased. How to publish a release is in [RELEASING.md](RELEASING.md).
