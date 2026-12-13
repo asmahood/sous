@@ -488,17 +488,17 @@ class RecipeDetailViewModelTest {
     }
 
     @Test
-    fun `changing portions scales the amounts, rounds counts up with an approximate mark and leaves to taste alone`() = runTest(main.dispatcher) {
+    fun `changing portions scales the amounts, counts to kitchen fractions, and leaves to taste alone`() = runTest(main.dispatcher) {
         val vm = viewModel()
         withState(vm) {
             vm.awaitLoaded()
 
             vm.onPortionsChange(5)
-            // The tomatoes line is a plain count (no unit saved), so 2.5 rounds up to "≈ 3".
+            // The tomatoes line is a plain count (no unit saved), so 2.5 reads as "2½", not rounded up.
             val recipe = vm.awaitLoaded { it.portions == 5 }.recipe
 
             assertEquals(
-                listOf("2 kg chicken thighs, skin on", "5 cloves garlic, minced", "salt to taste", "250 ml salsa verde", "≈ 3 tomatoes (optional)"),
+                listOf("2 kg chicken thighs, skin on", "5 cloves garlic, minced", "salt to taste", "250 ml salsa verde", "2½ tomatoes (optional)"),
                 recipe.lines.map { it.text },
             )
             assertEquals(2, recipe.servings)

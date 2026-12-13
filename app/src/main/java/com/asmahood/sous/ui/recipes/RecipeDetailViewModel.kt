@@ -38,10 +38,12 @@ import com.asmahood.sous.engine.snapshot.RecipeHistory
 import com.asmahood.sous.engine.snapshot.SeasoningPairing
 import com.asmahood.sous.engine.substitution.SubstituteChoice
 import com.asmahood.sous.engine.units.ConversionResult
+import com.asmahood.sous.engine.units.GlobalUnit
 import com.asmahood.sous.engine.units.Plurals
 import com.asmahood.sous.engine.units.ShortfallFormatter
 import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.engine.units.UnitNames
 import com.asmahood.sous.ui.history.usedSubstitutes
 import com.asmahood.sous.ui.kitchen.formatAmount
 import com.asmahood.sous.ui.navigation.RecipeDetail
@@ -832,18 +834,58 @@ private fun LineStatus.toView(ingredient: Ingredient): LineStatusView = when (th
 /**
  * How a recipe line reads at [factor] times the recipe's servings (#6 AC6: the user's own wording).
  * At the recipe's own servings it is the line exactly as typed. Scaled (#153), only the amount and
- * unit change: the scaled amount ("≈ 3 cloves", "1.5 kg") followed by the typed ingredient words and
- * note ("garlic, minced"). "To taste" lines never scale, so they stay as typed too.
+ * unit change: the scaled amount ("≈ 3 cloves", "1.5 kg", "½ can") followed by the typed ingredient
+ * words and note ("garlic, minced"). A count's word, when it names the ingredient, follows the new
+ * amount ("2 onions" → "1 onion"),
+ * and a unit already in the words ("1 celery stalk") isn't said again (#322). "To taste" lines never
+ * scale, so they stay as typed too.
  */
 internal fun detailLineText(line: ScaledLine, factor: Double): String {
     val typed = line.source.line.originalText
     val display = line.display
-    if (factor == 1.0 || display == null) return typed
+    val shown = line.amount
+    if (factor == 1.0 || display == null || shown == null) return typed
     val parsed = IngredientLineParser.parse(typed)
-    val amount = if (line.approximate) "≈ $display" else display
-    val words = listOfNotNull(parsed.ingredient.takeIf { it.isNotBlank() }, parsed.prepNote).joinToString(", ")
+    var shownAmount: String = display
+    var ingredient = parsed.ingredient
+    val typedAmount = parsed.amountMax ?: parsed.amount
+    if (parsed.unit == null && typedAmount != null && ingredient.isNotBlank()) {
+        val words = ingredient.split(' ').toMutableList()
+        val unit = UnitNames.normalise(line.unit) ?: UnitConverter.PLAIN_COUNT_UNIT
+        val counted = when {
+            unit == UnitConverter.PLAIN_COUNT_UNIT -> if (counts(words.last(), line.source.ingredient)) words.lastIndex else -1
+            GlobalUnit.of(unit) == null -> words.indexOfLast { UnitNames.normalise(it) == unit }
+                .also { if (it >= 0) shownAmount = UnitFormatter.format(shown, null) }
+            else -> -1
+        }
+        if (counted >= 0) {
+            words[counted] = recounted(words[counted], typedAmount, shown)
+            ingredient = words.joinToString(" ")
+        }
+    }
+    val amount = if (line.approximate) "≈ $shownAmount" else shownAmount
+    val words = listOfNotNull(ingredient.takeIf { it.isNotBlank() }, parsed.prepNote).joinToString(", ")
     val optional = if (parsed.optional) " ${IngredientLineText.OPTIONAL_MARKER}" else ""
     return "$amount $words$optional".trim()
+}
+
+/**
+ * Whether the typed [word] is what a plain count of [ingredient] counts, either number: the last word
+ * of its name ("onions" of "Onion") or its each unit ("stalks" of celery counted in stalks).
+ */
+private fun counts(word: String, ingredient: Ingredient): Boolean {
+    val singular = Plurals.singular(word)
+    return listOfNotNull(ingredient.name.substringAfterLast(' '), ingredient.eachUnitName?.takeIf { it.isNotBlank() })
+        .any { singular.equals(Plurals.singular(it), ignoreCase = true) }
+}
+
+/**
+ * The counted [word], typed with [typed], as it reads with [amount]: "onions" with 1 is "onion".
+ * A word the typed amount didn't follow the rules for ("2 garlic") stays as typed.
+ */
+private fun recounted(word: String, typed: Double, amount: Double): String {
+    val singular = Plurals.singular(word)
+    return if (Plurals.forCount(singular, typed) == word) Plurals.forCount(singular, amount) else word
 }
 
 private fun Ingredient.amount(base: Double): String = formatAmount(base, baseUnit, eachUnitName)

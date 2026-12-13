@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Privacy
 - Sous now uses the network only to fetch pages you share to it, over HTTPS. It sends nothing else and has no analytics.
 
+### Fixed
+
+- Scaled ingredient lines read in kitchen fractions ("½ can crushed tomatoes", "⅓ onion") instead of rounding up to a whole one, a unit already in the ingredient's name is no longer said twice ("½ celery stalk", not "1 stalk celery stalk"), and a counted ingredient follows its new amount ("1 onion", not "1 onions"). This applies to the recipe view and cook mode.
+
 ## [1.2.0] - 2026-12-11
 
 Nutrition: per-serving nutrition for recipes and ingredients from Health Canada's Canadian Nutrient File, High in and caution badges, nutrition filters, and optional preferences that nudge suggestions. Sous doesn't track what you eat.
