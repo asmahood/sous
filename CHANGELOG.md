@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Scaled ingredient lines read in kitchen fractions ("½ can crushed tomatoes", "⅓ onion") instead of rounding up to a whole one, a unit already in the ingredient's name is no longer said twice ("½ celery stalk", not "1 stalk celery stalk"), and a counted ingredient follows its new amount ("1 onion", not "1 onions"). This applies to the recipe view and cook mode.
+- A planned meal's Missing list and its Ready, Almost or Needs shopping (in the plan slot's details and on Today's Tonight card) now match its recipe: an ingredient you have nearly enough of (at least 80%) no longer counts as missing, a required "to taste" ingredient you have none of now does ("Parmesan: out"), and a counted ingredient is checked against the kitchen fraction the recipe shows.
 
 ## [1.2.0] - 2026-12-11
 

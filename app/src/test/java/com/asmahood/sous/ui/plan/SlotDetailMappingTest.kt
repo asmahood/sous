@@ -5,6 +5,7 @@ import com.asmahood.sous.data.plan.LeftoverOption
 import com.asmahood.sous.engine.grocery.BuyOriginal
 import com.asmahood.sous.engine.grocery.SubstituteCover
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.InventoryItem
@@ -19,8 +20,10 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotPortions
+import com.asmahood.sous.engine.model.Substitution
+import com.asmahood.sous.engine.model.SubstitutionPart
+import com.asmahood.sous.engine.model.SubstitutionSource
 import com.asmahood.sous.engine.model.TrackingMode
-import com.asmahood.sous.engine.plan.Shortfall
 import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
@@ -124,31 +127,48 @@ class SlotDetailMappingTest {
         assertFalse((detail(ref(1, DINNER)) as SlotDetailUi.Cook).canCookNow)
     }
 
+    // ---- Missing, as the recipe counts it (#323) ----
+
+    private fun line(id: Long, ingredientId: Long, amount: Double? = null, unit: String? = null, optional: Boolean = false, recipeId: Long = 100) =
+        RecipeIngredient(
+            id = id, recipeId = recipeId, position = id.toInt(), originalText = "x", ingredientId = ingredientId,
+            amount = amount, unit = unit, optional = optional,
+        )
+
+    private fun stock(id: Long, ingredientId: Long, amount: Double) = InventoryItem(
+        id = id,
+        kind = InventoryKind.INGREDIENT,
+        ingredientId = ingredientId,
+        location = Location.FRIDGE,
+        amount = amount,
+        useBy = TODAY.plusDays(5),
+        addedAt = TODAY.atStartOfDay().toInstant(ZoneOffset.UTC),
+    )
+
+    private fun level(id: Long, ingredientId: Long, level: Level) = InventoryItem(
+        id = id,
+        kind = InventoryKind.INGREDIENT,
+        ingredientId = ingredientId,
+        location = Location.PANTRY,
+        level = level,
+        useBy = null,
+        addedAt = TODAY.atStartOfDay().toInstant(ZoneOffset.UTC),
+    )
+
     @Test
-    fun `missing ingredients are the plan's shortfalls and required staples that are out`() {
+    fun `missing ingredients are short or unstocked lines and required staples that are out`() {
         val chicken = ingredient(1, "Chicken")
         val oil = ingredient(2, "Olive oil").copy(trackingMode = TrackingMode.LEVEL)
         val salt = ingredient(3, "Salt").copy(trackingMode = TrackingMode.LEVEL)
         val pepper = ingredient(4, "Pepper").copy(trackingMode = TrackingMode.LEVEL)
-        plan.meal(1, "Roast chicken", mainRecipeId = 100)
+        plan.meal(1, "Roast chicken", portions = 2, mainRecipeId = 100)
         plan.cook(1, 1, DINNER)
-        fun line(id: Long, ingredientId: Long, optional: Boolean = false) =
-            RecipeIngredient(id = id, recipeId = 100, position = id.toInt(), originalText = "x", ingredientId = ingredientId, optional = optional)
-        fun level(id: Long, ingredientId: Long, level: Level) = InventoryItem(
-            id = id,
-            kind = InventoryKind.INGREDIENT,
-            ingredientId = ingredientId,
-            location = Location.PANTRY,
-            level = level,
-            useBy = null,
-            addedAt = TODAY.atStartOfDay().toInstant(ZoneOffset.UTC),
-        )
         val kitchen = plan.kitchen(
             recipes = listOf(recipe(100, "Roast chicken")),
             ingredients = listOf(chicken, oil, salt, pepper),
-            shortfalls = listOf(Shortfall(mealId = 1, ingredientId = 1, needed = 500.0, missing = 300.0)),
-            inventory = listOf(level(1, 2, Level.OUT), level(2, 3, Level.LOW)),
-            recipeIngredients = listOf(line(1, 1), line(2, 2), line(3, 3), line(4, 4, optional = true)),
+            inventory = listOf(stock(1, 1, 200.0), level(2, 2, Level.OUT), level(3, 3, Level.LOW)),
+            recipeIngredients = listOf(line(1, 1, 500.0, "g"), line(2, 2), line(3, 3), line(4, 4, optional = true)),
+            simulate = true,
         )
 
         val cook = detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook
@@ -158,18 +178,55 @@ class SlotDetailMappingTest {
     }
 
     @Test
+    fun `a slightly short line isn't missing, as in the meal's recipe`() {
+        plan.meal(1, "Roast chicken", portions = 2, mainRecipeId = 100)
+        plan.cook(1, 1, DINNER)
+        val kitchen = plan.kitchen(
+            recipes = listOf(recipe(100, "Roast chicken")),
+            ingredients = listOf(ingredient(1, "Chicken")),
+            // 450 of 500 g: 90%, though the plan is 50 g short.
+            inventory = listOf(stock(1, 1, 450.0)),
+            recipeIngredients = listOf(line(1, 1, 500.0, "g")),
+            simulate = true,
+        )
+
+        val cook = detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook
+
+        assertTrue(cook.missing.isEmpty())
+        assertEquals(Bucket.READY, cook.bucket)
+        val recipe = Matcher.match(kitchen.snapshot, kitchen.simulation, 100, 2, forMealId = 1)!!
+        assertEquals(recipe.bucket, cook.bucket)
+    }
+
+    @Test
+    fun `a required to-taste line with nothing in stock is out, an optional one isn't missing`() {
+        plan.meal(1, "Pasta", portions = 2, mainRecipeId = 100)
+        plan.cook(1, 1, DINNER)
+        val kitchen = plan.kitchen(
+            recipes = listOf(recipe(100, "Pasta")),
+            ingredients = listOf(ingredient(1, "Parmesan"), ingredient(2, "Basil")),
+            recipeIngredients = listOf(line(1, 1), line(2, 2, optional = true)),
+            simulate = true,
+        )
+
+        val cook = detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook
+
+        assertEquals(listOf(MissingUi.Out("Parmesan")), cook.missing)
+        assertEquals(Bucket.ALMOST, cook.bucket)
+    }
+
+    @Test
     fun `a counted shortfall reads as whole cartons from one and a fraction below`() {
         val broth = ingredient(1, "Vegetable broth").copy(baseUnit = BaseUnit.EACH, eachUnitName = "carton")
         val tomatoes = ingredient(2, "Tomatoes").copy(baseUnit = BaseUnit.EACH, eachUnitName = "can")
-        plan.meal(1, "Soup", mainRecipeId = 100)
+        plan.meal(1, "Soup", portions = 2, mainRecipeId = 100)
         plan.cook(1, 1, DINNER)
         val kitchen = plan.kitchen(
             recipes = listOf(recipe(100, "Soup")),
             ingredients = listOf(broth, tomatoes),
-            shortfalls = listOf(
-                Shortfall(mealId = 1, ingredientId = 1, needed = 2.0, missing = 1.11),
-                Shortfall(mealId = 1, ingredientId = 2, needed = 1.0, missing = 0.3),
-            ),
+            inventory = listOf(stock(1, 1, 0.89), stock(2, 2, 0.7)),
+            recipeIngredients = listOf(line(1, 1, 2.0, "carton"), line(2, 2, 1.0, "can")),
+            simulate = true,
         )
 
         val cook = detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook
@@ -181,6 +238,49 @@ class SlotDetailMappingTest {
     }
 
     @Test
+    fun `a counted line is checked against its need rounded up to a kitchen fraction`() {
+        val tomatoes = ingredient(1, "Tomatoes").copy(baseUnit = BaseUnit.EACH, eachUnitName = "can")
+        // 0.6 can for 2 servings at 1 portion: 0.3 can, which reads (and is checked) as ⅓ can.
+        plan.meal(1, "Soup", portions = 1, mainRecipeId = 100)
+        plan.cook(1, 1, DINNER)
+        fun kitchen(have: Double) = plan.kitchen(
+            recipes = listOf(recipe(100, "Soup")),
+            ingredients = listOf(tomatoes),
+            inventory = listOf(stock(1, 1, have)),
+            recipeIngredients = listOf(line(1, 1, 0.6, "can")),
+            simulate = true,
+        )
+
+        // 0.26 of ⅓: 78%, short (though 87% of the unrounded 0.3).
+        assertEquals(listOf("Tomatoes"), (detail(ref(1, DINNER), kitchen(0.26)) as SlotDetailUi.Cook).missing.map { it.name })
+        // 0.3 of ⅓: 90%, slightly short.
+        assertTrue((detail(ref(1, DINNER), kitchen(0.3)) as SlotDetailUi.Cook).missing.isEmpty())
+    }
+
+    @Test
+    fun `a rub's lines count, unless a made-ahead batch stands in for them`() {
+        val salt = ingredient(1, "Salt").copy(trackingMode = TrackingMode.LEVEL)
+        plan.meal(1, "Cajun chicken", portions = 2, mainRecipeId = 100)
+        plan.seasoning(1, 200, "Cajun rub")
+        plan.cook(1, 1, DINNER)
+        val rub = recipe(200, "Cajun rub", type = RecipeType.SPICE_RUB)
+        val batch = InventoryItem(
+            id = 9, kind = InventoryKind.PREPARED, recipeId = 200, name = "Cajun rub", location = Location.PANTRY,
+            level = Level.FULL, useBy = TODAY.plusDays(60), addedAt = TODAY.atStartOfDay().toInstant(ZoneOffset.UTC),
+        )
+        fun kitchen(madeAhead: Boolean) = plan.kitchen(
+            recipes = listOf(recipe(100, "Cajun chicken"), rub),
+            ingredients = listOf(salt),
+            inventory = listOfNotNull(level(1, 1, Level.OUT), batch.takeIf { madeAhead }),
+            recipeIngredients = listOf(line(1, 1, recipeId = 200)),
+            simulate = true,
+        )
+
+        assertEquals(listOf(MissingUi.Out("Salt")), (detail(ref(1, DINNER), kitchen(madeAhead = false)) as SlotDetailUi.Cook).missing)
+        assertTrue((detail(ref(1, DINNER), kitchen(madeAhead = true)) as SlotDetailUi.Cook).missing.isEmpty())
+    }
+
+    @Test
     fun `a planned meal lists its substitutes, and a covered staple is only missing when the original is bought`() {
         val shallot = ingredient(1, "Shallot")
         val onion = ingredient(2, "Onion")
@@ -189,20 +289,22 @@ class SlotDetailMappingTest {
         val oil = ingredient(5, "Olive oil").copy(trackingMode = TrackingMode.LEVEL)
         val soy = ingredient(6, "Soy sauce")
         val honey = ingredient(7, "Honey")
-        plan.meal(1, "Stew", mainRecipeId = 100)
+        plan.meal(1, "Stew", portions = 2, mainRecipeId = 100)
         plan.cook(1, 1, DINNER)
-        fun line(id: Long, ingredientId: Long) =
-            RecipeIngredient(id = id, recipeId = 100, position = id.toInt(), originalText = "x", ingredientId = ingredientId)
+        fun sub(id: Long, of: Long, vararg parts: Long) = Substitution(
+            id = id, ingredientId = of, originalAmount = 10.0, originalUnit = "g", source = SubstitutionSource.USER,
+        ) to parts.mapIndexed { i, part -> SubstitutionPart(id * 10 + i, id, part, 10.0, "g") }
+        val subs = listOf(sub(1, 1, 2), sub(2, 3, 4), sub(3, 5, 6, 7))
         fun kitchen(buyOriginal: Set<BuyOriginal>) = plan.kitchen(
             recipes = listOf(recipe(100, "Stew")),
             ingredients = listOf(shallot, onion, salt, pepper, oil, soy, honey),
-            recipeIngredients = listOf(line(1, 1), line(2, 3), line(3, 5)),
-            covers = listOf(
-                SubstituteCover(mealId = 1, ingredientId = 1, substituteIds = listOf(2)),
-                SubstituteCover(mealId = 1, ingredientId = 3, substituteIds = listOf(4)),
-                SubstituteCover(mealId = 1, ingredientId = 5, substituteIds = listOf(6, 7)),
-            ),
+            // No shallot; salt and olive oil are out.
+            inventory = listOf(stock(1, 2, 100.0), stock(2, 4, 100.0), stock(3, 6, 100.0), stock(4, 7, 100.0)),
+            recipeIngredients = listOf(line(1, 1, 20.0, "g"), line(2, 3), line(3, 5)),
+            substitutions = subs.map { it.first },
+            substitutionParts = subs.flatMap { it.second },
             buyOriginal = buyOriginal,
+            simulate = true,
         )
 
         val covered = detail(ref(1, DINNER), kitchen(emptySet())) as SlotDetailUi.Cook
@@ -214,7 +316,7 @@ class SlotDetailMappingTest {
             ),
             covered.substitutes,
         )
-        // Salt and olive oil are out (no stock), but substitutes stand in for them.
+        // Shallot, salt and olive oil have none, but substitutes stand in for them.
         assertTrue(covered.missing.isEmpty())
         assertEquals(Bucket.READY, covered.bucket)
 
