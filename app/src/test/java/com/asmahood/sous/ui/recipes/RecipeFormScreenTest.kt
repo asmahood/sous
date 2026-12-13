@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.recipe.RecipeField
+import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Protein
@@ -81,6 +82,10 @@ class RecipeFormScreenTest {
     private var galleryOpens = 0
     private var cameraOpens = 0
     private var photoRemovals = 0
+    private val confirmedLines = mutableListOf<Long>()
+    private var linesScrolled = 0
+    private var saveAnyways = 0
+    private var duplicateDismissals = 0
 
     private fun show(state: RecipeFormUiState, canTakePhoto: Boolean = true) {
         composeRule.setContent {
@@ -117,6 +122,10 @@ class RecipeFormScreenTest {
                         onToggleSuits = { toggledSuits += it },
                         onAddTag = { addedTags += it },
                         onRemoveTag = { removedTags += it },
+                        onConfirmLine = { confirmedLines += it },
+                        onLineScrolled = { linesScrolled++ },
+                        onSaveAnyway = { saveAnyways++ },
+                        onDismissDuplicate = { duplicateDismissals++ },
                         onChooseFromGallery = { galleryOpens++ },
                         onTakePhoto = { cameraOpens++ },
                         onRemovePhoto = { photoRemovals++ },
@@ -840,5 +849,69 @@ class RecipeFormScreenTest {
 
         composeRule.onNodeWithContentDescription(string(R.string.recipe_form_photo_loading)).assertIsDisplayed()
         composeRule.onAllNodesWithText(string(R.string.recipe_form_add_photo)).assertCountEquals(0)
+    }
+
+    // ---- Imports -----------------------------------------------------------------------------
+
+    /** Two imported lines: "2 tbsp olive oil" linked to Olive oil and flagged, "salt" unflagged. */
+    private fun imported(unconfirmed: List<Int> = emptyList()): RecipeFormUiState {
+        val state = withLines("2 tbsp olive oil", "salt")
+        return state.copy(
+            form = state.form.copy(
+                lines = listOf(
+                    state.form.lines[0].copy(link = LineLink(2, "Olive oil"), needsConfirm = true),
+                    state.form.lines[1].copy(link = LineLink(3, "Salt")),
+                ),
+            ),
+            importedFrom = "bbcgoodfood.com",
+            unconfirmedLines = unconfirmed,
+        )
+    }
+
+    @Test
+    fun `an import shows the site it came from`() {
+        show(imported())
+
+        composeRule.onNodeWithText("Imported from bbcgoodfood.com").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a line to check offers Looks right`() {
+        show(imported())
+
+        composeRule.onAllNodesWithText(string(R.string.recipe_line_check)).assertCountEquals(1)
+        composeRule.onNodeWithText(string(R.string.recipe_line_looks_right)).performScrollTo().performClick()
+
+        composeRule.runOnIdle { assertEquals(listOf(0L), confirmedLines) }
+    }
+
+    @Test
+    fun `a line Save found unchecked is an error and is scrolled to`() {
+        show(imported(unconfirmed = listOf(0)).copy(scrollToLineId = 0))
+
+        composeRule.onNodeWithText(string(R.string.recipe_line_unconfirmed)).assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(1, linesScrolled) }
+    }
+
+    @Test
+    fun `a duplicate import asks before saving`() {
+        show(imported().copy(duplicateOf = RecipeSummary(9, "Garlic pasta", RecipeType.MAIN)))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_duplicate_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_duplicate_save)).performClick()
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(1, saveAnyways)
+            assertEquals(1, duplicateDismissals)
+        }
+    }
+
+    @Test
+    fun `an expired import says to share again and can't be saved`() {
+        show(RecipeFormUiState(importExpired = true))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_import_expired)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.action_save)).assertIsNotEnabled()
     }
 }

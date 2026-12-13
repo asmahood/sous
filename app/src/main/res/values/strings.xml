@@ -359,6 +359,9 @@
     <string name="recipe_line_remove_blank">Remove empty ingredient line</string>
     <string name="recipe_line_to_taste">To taste</string>
     <string name="recipe_line_unlinked">Not linked to an ingredient</string>
+    <string name="recipe_line_check">Check this ingredient</string>
+    <string name="recipe_line_looks_right">Looks right</string>
+    <string name="recipe_line_unconfirmed">Confirm or change this ingredient before saving</string>
     <string name="recipe_line_choose">Choose ingredient</string>
     <string name="recipe_line_choose_description">%1$s isn’t linked to an ingredient. Choose one</string>
     <string name="recipe_line_optional">Optional</string>
@@ -410,6 +413,11 @@
     <string name="recipe_form_required">Required</string>
     <string name="recipe_form_ingredients_missing">Add at least one ingredient</string>
     <string name="recipe_form_discard_text">What you’ve entered will be lost.</string>
+    <string name="recipe_form_imported_from">Imported from %1$s</string>
+    <string name="recipe_form_import_expired">This import has expired. Share the page to Sous again.</string>
+    <string name="recipe_form_duplicate_title">Already in your recipes</string>
+    <string name="recipe_form_duplicate_text">“%1$s” was imported from this page. Save another copy?</string>
+    <string name="recipe_form_duplicate_save">Save anyway</string>
     <string name="recipe_msg_photo_failed">Couldn’t add that photo.</string>
     <string name="recipe_msg_camera_unavailable">Couldn’t open the camera.</string>
     <string name="recipe_msg_save_failed">Couldn’t save the recipe. Try again.</string>

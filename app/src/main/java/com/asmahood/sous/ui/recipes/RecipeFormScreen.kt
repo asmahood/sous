@@ -44,6 +44,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -97,6 +99,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -232,6 +235,10 @@ fun RecipeFormScreen(
                 }
             },
             onRemovePhoto = viewModel::onRemovePhoto,
+            onConfirmLine = viewModel::onConfirmLine,
+            onLineScrolled = viewModel::onLineScrolled,
+            onSaveAnyway = viewModel::onSaveAnyway,
+            onDismissDuplicate = viewModel::onDismissDuplicate,
             onAddNewIngredient = { name ->
                 viewModel.onAddNewIngredient()
                 onAddNewIngredient(name)
@@ -298,6 +305,12 @@ internal data class RecipeFormActions(
     /** Opens the camera app. */
     val onTakePhoto: () -> Unit = {},
     val onRemovePhoto: () -> Unit = {},
+    /** "Looks right" on an imported row flagged for a check. */
+    val onConfirmLine: (id: Long) -> Unit = {},
+    val onLineScrolled: () -> Unit = {},
+    /** Saves an import whose page another recipe already has. */
+    val onSaveAnyway: () -> Unit = {},
+    val onDismissDuplicate: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -324,6 +337,20 @@ internal fun RecipeFormScreen(
                 actions.onClose()
             },
             onKeepEditing = { confirmingDiscard = false },
+        )
+    }
+
+    state.duplicateOf?.let { existing ->
+        AlertDialog(
+            onDismissRequest = actions.onDismissDuplicate,
+            title = { Text(stringResource(R.string.recipe_form_duplicate_title)) },
+            text = { Text(stringResource(R.string.recipe_form_duplicate_text, existing.name)) },
+            confirmButton = {
+                TextButton(onClick = actions.onSaveAnyway) { Text(stringResource(R.string.recipe_form_duplicate_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = actions.onDismissDuplicate) { Text(stringResource(R.string.action_cancel)) }
+            },
         )
     }
 
@@ -365,6 +392,16 @@ internal fun RecipeFormScreen(
             }
             return@Scaffold
         }
+        if (state.importExpired) {
+            Box(Modifier.fillMaxSize().padding(innerPadding).padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    text = stringResource(R.string.recipe_form_import_expired),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -375,6 +412,13 @@ internal fun RecipeFormScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            state.importedFrom?.let { host ->
+                Text(
+                    text = stringResource(R.string.recipe_form_imported_from, host),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             // One section per part of the recipe.
             PhotoSection(state, actions, canTakePhoto)
             BasicsSection(state, actions)
@@ -620,6 +664,8 @@ private fun IngredientsSection(state: RecipeFormUiState, actions: RecipeFormActi
                     row = row,
                     isLast = index == lines.lastIndex,
                     unlinked = index in state.unlinkedLines,
+                    unconfirmed = index in state.unconfirmedLines,
+                    scrollTo = row.id == state.scrollToLineId,
                     requestFocus = row.id == state.focusLineId,
                     unitAnswer = row.unitPrompt?.let { state.unitAnswers[it.key] }.orEmpty(),
                     actions = actions,
@@ -640,6 +686,8 @@ private fun IngredientLine(
     row: IngredientLineRow,
     isLast: Boolean,
     unlinked: Boolean,
+    unconfirmed: Boolean,
+    scrollTo: Boolean,
     requestFocus: Boolean,
     unitAnswer: String,
     actions: RecipeFormActions,
@@ -661,6 +709,13 @@ private fun IngredientLine(
     LaunchedEffect(focused, row.parsed != null, unlinked, row.unitPrompt != null, imeVisible) {
         if (focused) bringIntoViewRequester.bringIntoView()
     }
+    // Save found this row needing attention.
+    LaunchedEffect(scrollTo) {
+        if (!scrollTo) return@LaunchedEffect
+        withFrameNanos {}
+        bringIntoViewRequester.bringIntoView()
+        actions.onLineScrolled()
+    }
     // The field's options and decoration stay the same whatever the text: changing them while
     // typing restarts the keyboard's connection, which drops the keys typed meanwhile.
     Column(Modifier.bringIntoViewRequester(bringIntoViewRequester)) {
@@ -674,7 +729,7 @@ private fun IngredientLine(
                     .onFocusChanged { focused = it.isFocused },
                 placeholder = { Text(stringResource(R.string.recipe_line_placeholder)) },
                 singleLine = true,
-                isError = unlinked,
+                isError = unlinked || unconfirmed,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(
                     onNext = {
@@ -694,12 +749,16 @@ private fun IngredientLine(
         }
         // Under the field rather than its supportingText, for the reason above. Inset like
         // supportingText, and short of the remove button.
-        if (row.parsed != null || unlinked) {
+        if (row.parsed != null || unlinked || unconfirmed) {
             Column(Modifier.padding(start = 16.dp, top = 4.dp, end = 64.dp)) {
                 row.parsed?.let { ParsedParts(it) }
                 row.parsed?.let { parsed ->
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LinkChip(row = row, unlinked = unlinked, onClick = { actions.onOpenPicker(row.id) })
+                        LinkChip(
+                            row = row,
+                            unlinked = unlinked || unconfirmed,
+                            onClick = { actions.onOpenPicker(row.id) },
+                        )
                         OptionalChip(
                             optional = parsed.optional,
                             lineText = row.text.trim(),
@@ -707,7 +766,14 @@ private fun IngredientLine(
                         )
                     }
                 }
-                if (unlinked) ErrorText(stringResource(R.string.recipe_line_unlinked))
+                if (row.needsConfirm && row.link != null) {
+                    CheckMatchRow(onConfirm = { actions.onConfirmLine(row.id) })
+                }
+                if (unconfirmed) {
+                    ErrorText(stringResource(R.string.recipe_line_unconfirmed))
+                } else if (unlinked) {
+                    ErrorText(stringResource(R.string.recipe_line_unlinked))
+                }
                 row.unitPrompt?.let { prompt ->
                     UnitPromptRow(
                         prompt = prompt,
@@ -1026,6 +1092,32 @@ private fun OptionalChip(optional: Boolean, lineText: String, onOptionalChange: 
             null
         },
     )
+}
+
+/** Under an imported row whose match Sous isn't sure of: asks the user to check it, with "Looks right". */
+@Composable
+private fun CheckMatchRow(onConfirm: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .background(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.shapes.small)
+            .padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.recipe_line_check),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onConfirm,
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onTertiaryContainer),
+        ) {
+            Text(stringResource(R.string.recipe_line_looks_right))
+        }
+    }
 }
 
 /**

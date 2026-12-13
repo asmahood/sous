@@ -11,6 +11,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.catalog.IngredientDetail
+import com.asmahood.sous.data.importer.ImportedRecipeEntry
+import com.asmahood.sous.data.importer.ImportedRecipeStore
 import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
@@ -21,6 +23,7 @@ import com.asmahood.sous.data.recipe.SaveRecipeResult
 import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeIngredient
+import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.TrackingMode
@@ -32,6 +35,8 @@ import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.recipes.RecipeFormFields.Companion.digitsOnly
 import com.asmahood.sous.ui.recipes.RecipeFormFields.Companion.tagName
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.net.URI
+import java.net.URISyntaxException
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -81,6 +86,15 @@ import kotlinx.coroutines.launch
  * replaces a saved link until the row's ingredient words change, and the saved ingredient counts as
  * the suggestion, so only picking a different one teaches an alias. A saved main protein is the
  * user's pick. Save updates the recipe. Duplicate and Delete are on the recipe's detail screen.
+ *
+ * Opened with an import token ([RecipeForm.importToken]), the form is filled from the recipe in
+ * [ImportedRecipeStore]. Each line is looked up straight away, and one whose match isn't confident
+ * is flagged ([IngredientLineRow.needsConfirm]) until the user confirms or changes it; Save refuses
+ * while any are left. The downloaded photo is the form's like a picked one. Before the recipe is
+ * first saved, its source URL is looked up again and a saved recipe with the same URL is shown for
+ * the user to save another copy or not. It's saved as [RecipeSource.URL] with that URL; a recipe
+ * pasted without a link is saved as [RecipeSource.MANUAL]. An unknown token (the app was stopped
+ * since the import) shows the import has expired.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
@@ -90,10 +104,19 @@ class RecipeFormViewModel @Inject constructor(
     private val catalog: CatalogRepository,
     private val tagRepository: TagRepository,
     private val photos: RecipePhotos,
+    private val importStore: ImportedRecipeStore,
 ) : ViewModel() {
 
+    private val route = savedStateHandle.toRoute<RecipeForm>()
+
     /** The saved recipe this form edits; null on New recipe. */
-    private val editedId: Long? = savedStateHandle.toRoute<RecipeForm>().recipeId
+    private val editedId: Long? = route.recipeId
+
+    /** The page an imported recipe came from; null when the form wasn't filled from a page. */
+    private var sourceUrl: String? = null
+
+    /** The user chose to save an import whose page another recipe already has. */
+    private var duplicateAccepted = false
 
     /** The form as it opened, for [RecipeFormUiState.isDirty]: empty, or the recipe as loaded. */
     private var initialForm = RecipeFormFields()
@@ -162,6 +185,10 @@ class RecipeFormViewModel @Inject constructor(
 
     init {
         editedId?.let(::load)
+        route.importToken?.let { token ->
+            val entry = importStore.take(token)
+            if (entry == null) uiState = uiState.copy(importExpired = true) else prefill(entry)
+        }
         viewModelScope.launch {
             try {
                 repository.deleteOrphanPhotos()
@@ -229,6 +256,32 @@ class RecipeFormViewModel @Inject constructor(
             marinateMinHours = RecipeFormFields.formatHours(draft.marinateMinHours),
             marinateMaxHours = RecipeFormFields.formatHours(draft.marinateMaxHours),
         )
+    }
+
+    /**
+     * Fills the form from an import. Its photo isn't [savedPhoto], so the form deletes it if it closes
+     * unsaved. The form as it opened stays empty, so closing asks to discard the import.
+     */
+    private fun prefill(entry: ImportedRecipeEntry) {
+        val recipe = entry.recipe
+        sourceUrl = recipe.sourceUrl.takeIf { it.isNotBlank() }
+        val lines = recipe.ingredientLines.filter { it.isNotBlank() }.map {
+            // Flagged until the lookup says the match is confident, so a quick Save can't skip it.
+            IngredientLineRow(id = nextLineId++, text = it.trim(), needsConfirm = true)
+        }
+        val form = RecipeFormFields(
+            name = recipe.name,
+            servings = recipe.servings.digits(),
+            prepMinutes = recipe.prepMinutes.digits(),
+            cookMinutes = importedCookMinutes(recipe.prepMinutes, recipe.cookMinutes, recipe.totalMinutes).digits(),
+            lines = lines,
+            steps = recipe.steps.map(StepRow::stepText).filter { it.isNotBlank() }
+                .map { StepRow(id = nextStepId++, text = it) },
+            photoPath = entry.photoPath,
+        )
+        uiState = uiState.copy(importedFrom = sourceUrl?.let(::hostOf))
+        updateForm(form)
+        lines.forEach { suggest(it, immediate = true) }
     }
 
     private fun Int?.digits(): String = this?.let { digitsOnly(it.toString()) }.orEmpty()
@@ -303,12 +356,28 @@ class RecipeFormViewModel @Inject constructor(
         var row = old.copy(text = text)
         val matched = old.matchedText
         if (matched == null || !row.sameIngredientText(matched)) {
-            // Still the same saved line, now for another ingredient.
+            // Still the same saved line, now for another ingredient. A typed ingredient needs no check.
             row = IngredientLineRow(id = id, text = text, savedLineId = old.savedLineId)
             suggest(row)
         }
         updateForm(uiState.form.copy(lines = lines.map { if (it.id == id) row else it }), RecipeField.INGREDIENTS)
-        uiState = uiState.copy(unlinkedLines = uiState.unlinkedLines - index)
+        uiState = uiState.copy(
+            unlinkedLines = uiState.unlinkedLines - index,
+            unconfirmedLines = uiState.unconfirmedLines - index,
+        )
+    }
+
+    /** "Looks right" on a flagged row: the user accepts its link as it is. */
+    fun onConfirmLine(id: Long) {
+        val index = uiState.form.lines.indexOfFirst { it.id == id }
+        if (index < 0) return
+        updateLine(id) { it.copy(needsConfirm = false) }
+        uiState = uiState.copy(unconfirmedLines = uiState.unconfirmedLines - index)
+    }
+
+    /** The screen has scrolled to [RecipeFormUiState.scrollToLineId]. */
+    fun onLineScrolled() {
+        uiState = uiState.copy(scrollToLineId = null)
     }
 
     /**
@@ -323,15 +392,16 @@ class RecipeFormViewModel @Inject constructor(
     }
 
     /**
-     * Looks up [row]'s match after a short pause, so typing doesn't run one lookup per key. The
-     * answer is dropped if the row's ingredient text has changed by then.
+     * Looks up [row]'s match, after a short pause unless [immediate], so typing doesn't run one
+     * lookup per key. The answer is dropped if the row's ingredient text has changed by then. A
+     * flagged row stays flagged unless the match is confident.
      */
-    private fun suggest(row: IngredientLineRow) {
+    private fun suggest(row: IngredientLineRow, immediate: Boolean = false) {
         suggestionJobs.remove(row.id)?.cancel()
         val text = row.ingredientText
         if (text.isEmpty()) return
         suggestionJobs[row.id] = viewModelScope.launch {
-            delay(SUGGEST_DELAY_MS)
+            if (!immediate) delay(SUGGEST_DELAY_MS)
             val suggestion = catalog.suggestMatch(text)
             val best = suggestion.best
             updateLine(row.id) { current ->
@@ -341,6 +411,7 @@ class RecipeFormViewModel @Inject constructor(
                     matchedText = text,
                     suggestedId = best?.id,
                     candidates = suggestion.candidates,
+                    needsConfirm = current.needsConfirm && !(suggestion.confident && best != null),
                 )
             }
             suggestionJobs.remove(row.id)
@@ -358,17 +429,20 @@ class RecipeFormViewModel @Inject constructor(
         if (row.link != null) uiState = uiState.copy(unlinkedLines = uiState.unlinkedLines - index)
     }
 
-    /** Links the row with [lineId] to the ingredient the user chose. */
+    /** Links the row with [lineId] to the ingredient the user chose, which also confirms it. */
     private fun link(lineId: Long, ingredientId: Long, name: String) {
         suggestionJobs.remove(lineId)?.cancel()
+        val index = uiState.form.lines.indexOfFirst { it.id == lineId }
         updateLine(lineId) { row ->
             row.copy(
                 link = LineLink(ingredientId, name),
                 // A pick made before the lookup answered is for the text as it is now.
                 matchedText = row.matchedText ?: row.ingredientText,
                 userPicked = true,
+                needsConfirm = false,
             )
         }
+        if (index >= 0) uiState = uiState.copy(unconfirmedLines = uiState.unconfirmedLines - index)
     }
 
     // ---- Picker ------------------------------------------------------------------------------
@@ -448,8 +522,10 @@ class RecipeFormViewModel @Inject constructor(
         if (index < 0) return
         suggestionJobs.remove(id)?.cancel()
         updateForm(uiState.form.copy(lines = lines.filterNot { it.id == id }))
+        fun List<Int>.without() = filter { it != index }.map { if (it > index) it - 1 else it }
         uiState = uiState.copy(
-            unlinkedLines = uiState.unlinkedLines.filter { it != index }.map { if (it > index) it - 1 else it },
+            unlinkedLines = uiState.unlinkedLines.without(),
+            unconfirmedLines = uiState.unconfirmedLines.without(),
         )
     }
 
@@ -668,14 +744,27 @@ class RecipeFormViewModel @Inject constructor(
         uiState = uiState.copy(unitAnswers = uiState.unitAnswers + (key to UnitPrompt.answerText(text)))
     }
 
+    /**
+     * Saves the form. Rows still flagged for a check stop it first: they're highlighted and the
+     * first is scrolled to. An import not yet saved is then looked up by its source URL; a match
+     * asks the user ([RecipeFormUiState.duplicateOf]) instead of saving.
+     */
     fun save() {
         val state = uiState
         if (!state.canAct) return
+        val unconfirmed = state.form.lines.indices.filter { state.form.lines[it].let { row -> row.needsConfirm && row.text.isNotBlank() } }
+        if (unconfirmed.isNotEmpty()) {
+            uiState = state.copy(unconfirmedLines = unconfirmed, scrollToLineId = state.form.lines[unconfirmed.first()].id)
+            return
+        }
         uiState = state.copy(isSaving = true)
         savingPhoto = state.form.photoPath
         viewModelScope.launch {
             try {
-                when (val result = saveRecipe(state.form.toDraft(state.suggestedProtein))) {
+                if (isDuplicate()) return@launch
+                var draft = state.form.toDraft(state.suggestedProtein)
+                sourceUrl?.let { draft = draft.copy(source = RecipeSource.URL, sourceUrl = it) }
+                when (val result = saveRecipe(draft)) {
                     // The edited recipe was deleted meanwhile.
                     null -> uiState = uiState.copy(recipeGone = true)
                     is SaveRecipeResult.Saved -> {
@@ -692,6 +781,7 @@ class RecipeFormViewModel @Inject constructor(
                             missing = result.missing,
                             outOfRange = result.outOfRange,
                             unlinkedLines = result.unlinkedLines,
+                            scrollToLineId = result.unlinkedLines.firstOrNull()?.let { state.form.lines.getOrNull(it)?.id },
                         )
                 }
             } catch (e: SQLiteException) {
@@ -707,6 +797,35 @@ class RecipeFormViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** From the duplicate question: save another recipe from the same page. */
+    fun onSaveAnyway() {
+        if (uiState.duplicateOf == null) return
+        duplicateAccepted = true
+        uiState = uiState.copy(duplicateOf = null)
+        save()
+    }
+
+    /** From the duplicate question: don't save. */
+    fun onDismissDuplicate() {
+        uiState = uiState.copy(duplicateOf = null)
+    }
+
+    /**
+     * Whether an import about to be created first has a saved recipe from the same page, which is
+     * then put to the user. A failed lookup doesn't stop the save.
+     */
+    private suspend fun isDuplicate(): Boolean {
+        val url = sourceUrl ?: return false
+        if (duplicateAccepted || createdId != null) return false
+        val existing = try {
+            repository.findBySourceUrl(url)
+        } catch (e: SQLiteException) {
+            null
+        } ?: return false
+        uiState = uiState.copy(duplicateOf = existing)
+        return true
     }
 
     /**
@@ -820,6 +939,20 @@ class RecipeFormViewModel @Inject constructor(
     internal companion object {
         /** How long typing pauses before a row's match is looked up. */
         private const val SUGGEST_DELAY_MS = 300L
+
+        /**
+         * The cook time to fill from an import: the page's cook time, or when it gives only a total,
+         * the total less the prep time, if anything is left.
+         */
+        fun importedCookMinutes(prep: Int?, cook: Int?, total: Int?): Int? =
+            cook ?: total?.let { it - (prep ?: 0) }?.takeIf { it > 0 }
+
+        /** The site [url] is on, without "www."; null when it has no host. */
+        fun hostOf(url: String): String? = try {
+            URI(url.trim()).host?.removePrefix("www.")?.takeIf { it.isNotEmpty() }
+        } catch (e: URISyntaxException) {
+            null
+        }
 
         /** Most tag suggestions shown under the Add a tag field. */
         const val TAG_SUGGESTIONS = 5

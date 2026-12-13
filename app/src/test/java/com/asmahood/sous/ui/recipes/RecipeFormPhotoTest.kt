@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import com.asmahood.sous.data.importer.ImportedRecipeStore
 import com.asmahood.sous.data.recipe.SaveRecipeResult
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
@@ -45,7 +46,7 @@ class RecipeFormPhotoTest {
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                RecipeFormViewModel(SavedStateHandle(), fakeRepository, catalog, fakeTags, fakePhotos) as T
+                RecipeFormViewModel(SavedStateHandle(), fakeRepository, catalog, fakeTags, fakePhotos, ImportedRecipeStore()) as T
         }
         current = ViewModelProvider(viewModelStore, factory)[RecipeFormViewModel::class.java]
     }
