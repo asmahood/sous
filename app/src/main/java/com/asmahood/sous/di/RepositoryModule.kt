@@ -37,6 +37,8 @@ import com.asmahood.sous.data.setup.SetupRepository
 import com.asmahood.sous.data.substitution.OfflineSubstitutionRepository
 import com.asmahood.sous.data.substitution.SubstitutionRepository
 import com.asmahood.sous.data.week.OfflinePlanMyWeekRepository
+import com.asmahood.sous.data.web.HttpsPageFetcher
+import com.asmahood.sous.data.web.PageFetcher
 import com.asmahood.sous.data.week.PlanMyWeekRepository
 import dagger.Binds
 import dagger.Module
@@ -59,6 +61,9 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindRecipePhotos(impl: FileRecipePhotos): RecipePhotos
+
+    @Binds
+    abstract fun bindPageFetcher(impl: HttpsPageFetcher): PageFetcher
 
     @Binds
     abstract fun bindTagRepository(impl: OfflineTagRepository): TagRepository

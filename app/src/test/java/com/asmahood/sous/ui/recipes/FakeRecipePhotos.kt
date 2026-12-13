@@ -25,11 +25,20 @@ class FakeRecipePhotos : RecipePhotos {
     /** Every path deleted, in order. */
     val deleted = mutableListOf<String>()
 
+    /** The byte arrays passed to [importBytes], in order. */
+    val importedBytes = mutableListOf<ByteArray>()
+
     var captureImports = 0
     var captureDiscards = 0
 
     override suspend fun import(uri: Uri): String? {
         imported += uri
+        importGate?.await()
+        return nextImport()
+    }
+
+    override suspend fun importBytes(bytes: ByteArray): String? {
+        importedBytes += bytes
         importGate?.await()
         return nextImport()
     }
