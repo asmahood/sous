@@ -72,8 +72,17 @@ data class RecipeDetail(
  */
 @Serializable data class RecipesUsing(val ingredientId: Long)
 
-/** Edits [recipeId], or creates a new recipe when it is null. */
-@Serializable data class RecipeForm(val recipeId: Long? = null)
+/**
+ * Edits [recipeId], or creates a new recipe when it is null: pre-filled from an import when
+ * [importToken] names one in [com.asmahood.sous.data.importer.ImportedRecipeStore].
+ */
+@Serializable data class RecipeForm(val recipeId: Long? = null, val importToken: String? = null)
+
+/**
+ * Imports a recipe from [sharedText], the text another app shared to Sous (#16): usually a page's
+ * title and link.
+ */
+@Serializable data class ImportRecipe(val sharedText: String)
 
 /**
  * The Mark as cooked review (#41): a cook of recipe [recipeId] off-plan, or of planned meal

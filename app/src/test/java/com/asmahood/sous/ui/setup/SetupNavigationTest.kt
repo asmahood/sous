@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.setup
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.annotation.StringRes
 import androidx.compose.ui.test.SemanticsMatcher
@@ -209,6 +210,28 @@ class SetupNavigationTest {
         // The welcome is the only screen: nothing (Today included) is behind it.
         assertEquals(false, backIsHandled())
         assertEquals(false, setupCompleted())
+    }
+
+    @Test
+    fun `a page shared before setup waits for it, then opens the import`() {
+        seedCatalog()
+        // No link, so the import settles without fetching anything.
+        val share = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "Dinner at 7?")
+        scenario = ActivityScenario.launch(share)
+
+        assertOnWelcome()
+        composeRule.onNode(title(R.string.import_recipe_title)).assertDoesNotExist()
+
+        clickText(R.string.setup_action_skip_setup)
+
+        waitForNode(title(R.string.import_recipe_title))
+        assertEquals(true, setupCompleted())
+        // Back from the import returns to Today, which replaced the welcome.
+        pressBack()
+        assertOnToday()
     }
 
     @Test
