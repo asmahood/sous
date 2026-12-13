@@ -697,8 +697,6 @@
     <string name="action_undo">Undo</string>
 
     <string name="placeholder_coming_soon">Coming soon</string>
-    <!-- Importing a shared page (#16) -->
-    <string name="import_recipe_title">Import recipe</string>
 
     <!-- Kitchen tab -->
     <string name="kitchen_tab_all">All</string>

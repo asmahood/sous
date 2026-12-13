@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Importing a page shared to Sous (#16): fetching, a duplicate warning, offline and failed fetches, and pasting a recipe. -->
+<resources>
+    <string name="import_recipe_title">Import recipe</string>
+    <string name="import_fetching">Fetching the page…</string>
+
+    <string name="import_duplicate_title">You already have this recipe</string>
+    <!-- %1$s is the saved recipe’s name. -->
+    <string name="import_duplicate_body">“%1$s” was imported from this page.</string>
+    <string name="import_action_open_existing">Open existing</string>
+    <string name="import_action_import_anyway">Import anyway</string>
+
+    <string name="import_offline_title">Can’t fetch the page, you’re offline</string>
+    <string name="import_offline_body">Check your connection and try again.</string>
+    <string name="import_failed_title">Couldn’t fetch the page</string>
+    <string name="import_failed_body">The site didn’t send a page Sous can read.</string>
+    <string name="import_no_link_title">There’s no link in what was shared</string>
+    <string name="import_action_try_again">Try again</string>
+    <string name="import_action_paste_instead">Paste instead</string>
+
+    <string name="import_no_recipe_title">No recipe data found on this page</string>
+    <string name="import_paste_body">Paste the ingredients and steps. Each line becomes one.</string>
+    <string name="import_paste_ingredients_label">Ingredients</string>
+    <string name="import_paste_steps_label">Steps</string>
+    <string name="import_paste_hint">One per line</string>
+    <string name="import_action_continue">Continue</string>
+</resources>
