@@ -98,20 +98,46 @@ class RecipeScalerTest {
     // ---- Count-style lines ----
 
     @Test
-    fun `a count that scales to a fraction rounds up and is approximate`() {
+    fun `a count that scales to a kitchen fraction reads as it, not rounded up`() {
         val eggs = scaledLine(servings = 4, portions = 5) { line(it.egg(), 2.0) }
-        eggs.amount shouldBe 3.0
+        eggs.amount shouldBe 2.5
         eggs.unit.shouldBeNull()
-        eggs.display shouldBe "3"
-        eggs.approximate shouldBe true
-        eggs.base shouldBe LineAmount.Base(3.0, BaseUnit.EACH)
+        eggs.display shouldBe "2½"
+        eggs.approximate shouldBe false
+        eggs.base shouldBe LineAmount.Base(2.5, BaseUnit.EACH)
         eggs.exactBase shouldBe LineAmount.Base(2.5, BaseUnit.EACH)
     }
 
     @Test
-    fun `a count below one rounds up to one`() {
-        val eggs = scaledLine(servings = 4, portions = 1) { line(it.egg(), 1.0, "egg") }
-        eggs.display shouldBe "1 egg"
+    fun `half a can reads as half a can`() {
+        val tomatoes = scaledLine(servings = 4, portions = 2) { line(it.ingredient("Crushed tomatoes"), 1.0, "can") }
+        tomatoes.amount shouldBe 0.5
+        tomatoes.display shouldBe "½ can"
+        tomatoes.approximate shouldBe false
+    }
+
+    @Test
+    fun `a third of an onion reads as a third`() {
+        val onion = scaledLine(servings = 3, portions = 1) { line(it.ingredient("Onion"), 1.0) }
+        onion.display shouldBe "⅓"
+        onion.approximate shouldBe false
+    }
+
+    @Test
+    fun `a count between kitchen fractions rounds up to the next one and is approximate`() {
+        // 6 × 2 / 5 = 2.4: up to 2½, never down to 2⅓.
+        val eggs = scaledLine(servings = 5, portions = 2) { line(it.egg(), 6.0) }
+        eggs.amount shouldBe 2.5
+        eggs.display shouldBe "2½"
+        eggs.approximate shouldBe true
+        eggs.base shouldBe LineAmount.Base(2.5, BaseUnit.EACH)
+        eggs.exactBase.baseAmount() shouldBe (2.4 plusOrMinus 1e-9)
+    }
+
+    @Test
+    fun `a count below a quarter rounds up to a quarter`() {
+        val eggs = scaledLine(servings = 5, portions = 1) { line(it.egg(), 1.0, "egg") }
+        eggs.display shouldBe "¼ egg"
         eggs.approximate shouldBe true
     }
 
@@ -134,16 +160,17 @@ class RecipeScalerTest {
 
     @Test
     fun `a named unit is a count and its base amount follows the rounding`() {
-        val garlic = scaledLine(servings = 2, portions = 3) {
+        // 3 × 4 / 5 = 2.4 cloves, shown as 2½.
+        val garlic = scaledLine(servings = 5, portions = 4) {
             val g = it.ingredient("Garlic")
             it.unit(g, "clove", 5.0)
             line(g, 3.0, "clove")
         }
-        garlic.amount shouldBe 5.0
-        garlic.display shouldBe "5 cloves"
+        garlic.amount shouldBe 2.5
+        garlic.display shouldBe "2½ cloves"
         garlic.approximate shouldBe true
-        garlic.base.baseAmount() shouldBe (25.0 plusOrMinus 1e-9)
-        garlic.exactBase.baseAmount() shouldBe (22.5 plusOrMinus 1e-9)
+        garlic.base.baseAmount() shouldBe (12.5 plusOrMinus 1e-9)
+        garlic.exactBase.baseAmount() shouldBe (12.0 plusOrMinus 1e-9)
     }
 
     @Test
@@ -153,9 +180,9 @@ class RecipeScalerTest {
             it.unit(o, "each", 150.0)
             line(o, 1.0)
         }
-        onion.display shouldBe "2"
-        onion.approximate shouldBe true
-        onion.base shouldBe LineAmount.Base(300.0, BaseUnit.GRAM)
+        onion.display shouldBe "1½"
+        onion.approximate shouldBe false
+        onion.base shouldBe LineAmount.Base(225.0, BaseUnit.GRAM)
         onion.exactBase shouldBe LineAmount.Base(225.0, BaseUnit.GRAM)
     }
 
@@ -239,7 +266,7 @@ class RecipeScalerTest {
         result.factor shouldBe 2.5
         result.lines.map { it.source } shouldBe before
         k.linesOf(recipe.id) shouldBe before
-        result.lines.map { it.display } shouldBe listOf("1.25 kg", "3", null)
+        result.lines.map { it.display } shouldBe listOf("1.25 kg", "2½", null)
         result.lines[1].source.optional shouldBe true
     }
 

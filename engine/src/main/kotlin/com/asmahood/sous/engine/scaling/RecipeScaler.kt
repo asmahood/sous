@@ -6,11 +6,11 @@ import com.asmahood.sous.engine.snapshot.LineAmount
 import com.asmahood.sous.engine.snapshot.RecipeLine
 import com.asmahood.sous.engine.units.GlobalUnit
 import com.asmahood.sous.engine.units.Plurals
+import com.asmahood.sous.engine.units.ShortfallFormatter
 import com.asmahood.sous.engine.units.UnitConverter
 import com.asmahood.sous.engine.units.UnitFormatter
 import com.asmahood.sous.engine.units.UnitNames
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToLong
 
@@ -24,7 +24,7 @@ data class ScaledLine(
     val unit: String?,
     /** [amount] [unit] as readable text ("1.5 kg", "⅓ cup", "3 cloves", "3"); null for "to taste". */
     val display: String?,
-    /** True when a count was rounded up to a whole unit: shown with "≈". */
+    /** True when a count was rounded up to a whole or kitchen fraction it isn't exactly: shown with "≈". */
     val approximate: Boolean,
     /** How much of the ingredient the line needs as shown, rounded counts included: for stock statuses. */
     val base: LineAmount,
@@ -46,14 +46,15 @@ data class ScaledRecipe(
  * Scales a recipe's amounts to a number of portions. Every amount scales in
  * proportion to the recipe's servings and reads in a friendly unit through
  * [UnitFormatter]. A count-style line (no unit, or a unit that isn't a
- * [GlobalUnit]: eggs, cloves, cans) that scales to a fraction rounds up to
- * the next whole unit and is marked approximate. "To taste" lines and times
- * aren't scaled.
+ * [GlobalUnit]: eggs, cloves, cans) rounds up to the next whole or kitchen
+ * fraction (¼ ⅓ ½ ⅔ ¾, as [ShortfallFormatter] rounds what a line needs) and
+ * is marked approximate when that isn't its exact amount. "To taste" lines
+ * and times aren't scaled.
  */
 object RecipeScaler {
 
-    /** Scaled counts this close to a whole number are taken as whole, so float noise doesn't round up. */
-    private const val WHOLE_TOLERANCE = 1e-9
+    /** Scaled counts this close to a whole or fraction are taken as it, so float noise doesn't round up. */
+    private const val SAME_TOLERANCE = 1e-9
 
     /** How much to multiply a recipe's amounts by to make [portions] instead of [servings]. */
     fun factor(servings: Int, portions: Int): Double {
@@ -89,7 +90,7 @@ object RecipeScaler {
         val exact = written * factor
         val countUnit = countUnitOf(unit)
         val rounds = countUnit != null && factor != 1.0
-        val shown = if (rounds) wholeAtLeast(exact) else exact
+        val shown = if (rounds) kitchenAmount(exact) else exact
         val display = if (countUnit != null) {
             UnitFormatter.format(shown, countUnit.takeIf { it != UnitConverter.PLAIN_COUNT_UNIT }?.let { Plurals.forCount(it, shown) })
         } else {
@@ -100,7 +101,7 @@ object RecipeScaler {
             amount = shown,
             unit = unit,
             display = display,
-            approximate = rounds && !isWhole(exact),
+            approximate = rounds && !same(shown, exact),
             base = scaledBase(line.amount, if (written == 0.0) factor else shown / written),
             exactBase = scaledBase(line.amount, factor),
         )
@@ -115,12 +116,17 @@ object RecipeScaler {
         return if (GlobalUnit.of(normalised) == null) normalised else null
     }
 
-    private fun isWhole(value: Double): Boolean =
-        abs(value - value.roundToLong()) <= WHOLE_TOLERANCE * max(1.0, value)
+    private fun same(a: Double, b: Double): Boolean = abs(a - b) <= SAME_TOLERANCE * max(1.0, b)
 
-    /** [value] as a whole number, rounded up unless it is already whole. */
-    private fun wholeAtLeast(value: Double): Double =
-        if (isWhole(value)) value.roundToLong().toDouble() else ceil(value)
+    /**
+     * [value] as a count reads in a recipe: up to the next whole or kitchen fraction ("½", "2⅓"),
+     * so it never reads as less than the recipe needs. A whole number stays as it is.
+     */
+    private fun kitchenAmount(value: Double): Double {
+        val whole = value.roundToLong().toDouble()
+        if (same(whole, value)) return whole
+        return ShortfallFormatter.round(value, ShortfallFormatter.Rounding.UP) ?: value
+    }
 
     private fun scaledBase(amount: LineAmount, by: Double): LineAmount = when (amount) {
         is LineAmount.Base -> amount.copy(amount = amount.amount * by)

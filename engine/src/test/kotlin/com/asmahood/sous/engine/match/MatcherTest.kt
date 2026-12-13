@@ -141,13 +141,13 @@ class MatcherTest {
     }
 
     @Test
-    fun `scaled counts are rounded up before checking stock`() {
+    fun `scaled counts are rounded up to a kitchen fraction before checking stock`() {
         val k = kitchen {
             val egg = ingredient("Egg", baseUnit = BaseUnit.EACH, eachUnitName = "egg")
-            stock(egg, 2.5)
-            recipe("Frittata", servings = 4) { line(egg, 5.0) } // 2.5 eggs for 2, shown as 3
+            stock(egg, 2.0)
+            recipe("Frittata", servings = 5) { line(egg, 6.0) } // 2.4 eggs for 2, shown as 2½
         }
-        statuses(match(k, portions = 2)) shouldBe listOf(LineStatus.SlightlyShort(2.5, 3.0, BaseUnit.EACH))
+        statuses(match(k, portions = 2)) shouldBe listOf(LineStatus.SlightlyShort(2.0, 2.5, BaseUnit.EACH))
     }
 
     @Test

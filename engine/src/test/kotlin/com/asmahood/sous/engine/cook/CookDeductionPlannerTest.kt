@@ -72,13 +72,13 @@ class CookDeductionPlannerTest {
         val k = kitchen {
             val egg = ingredient("Egg", baseUnit = BaseUnit.EACH, eachUnitName = "egg")
             stock(egg, 12.0)
-            recipe("Frittata", servings = 4) { line(egg, 3.0) }
+            recipe("Frittata", servings = 5) { line(egg, 6.0) }
         }
         val line = planOf(k, portions = 2).lines.single()
-        line.scaled.amount shouldBe 2.0 // 1.5 rounded up for display
+        line.scaled.amount shouldBe 2.5 // 2.4 rounded up to a kitchen fraction for display
         line.scaled.approximate shouldBe true
-        line.needed shouldBe 1.5
-        planOf(k, portions = 2).batches.single().amountAfter shouldBe 10.5
+        line.needed shouldBe (2.4 plusOrMinus 1e-9)
+        planOf(k, portions = 2).batches.single().amountAfter shouldBe (9.6 plusOrMinus 1e-9)
     }
 
     // ---- Batch order ----
