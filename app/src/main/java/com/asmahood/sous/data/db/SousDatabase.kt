@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.room.TypeConverters
+import com.asmahood.sous.data.backup.BackupDao
 import com.asmahood.sous.data.setup.UserDataDao
 import com.asmahood.sous.data.db.dao.CategoryDao
 import com.asmahood.sous.data.db.dao.CookDao
@@ -70,7 +71,7 @@ import com.asmahood.sous.data.substitution.SubstitutionDao
  * destructive fallback here: opening a database whose version has no migration path (up or down)
  * throws `IllegalStateException` and leaves the file untouched. For every change to an entity:
  *
- * 1. Bump `version` below by exactly one, to N+1.
+ * 1. Bump [VERSION] below by exactly one, to N+1.
  * 2. Write `MIGRATION_N_N+1` in `migration/Migrations.kt` and append it to `ALL_MIGRATIONS`.
  * 3. Commit the exported `app/schemas/com.asmahood.sous.data.db.SousDatabase/N+1.json` (Room writes
  *    it on build; the migration tests read it from the debug assets).
@@ -118,7 +119,7 @@ import com.asmahood.sous.data.substitution.SubstitutionDao
         PlanSlotPortionsEntity::class,
         MealSubstitutionEntity::class,
     ],
-    version = 4,
+    version = SousDatabase.VERSION,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -146,9 +147,13 @@ abstract class SousDatabase : RoomDatabase() {
     abstract fun substitutionDao(): SubstitutionDao
     abstract fun mealSubstitutionDao(): MealSubstitutionDao
     abstract fun statsDao(): StatsDao
+    abstract fun backupDao(): BackupDao
 
     companion object {
         const val NAME = "sous.db"
+
+        /** The schema version; see "Changing the schema" above. */
+        const val VERSION = 4
 
         /**
          * The app's database, as the app opens it: [migrations] and no destructive fallback, so a

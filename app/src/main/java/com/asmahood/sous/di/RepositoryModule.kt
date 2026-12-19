@@ -1,5 +1,7 @@
 package com.asmahood.sous.di
 
+import com.asmahood.sous.data.backup.Exporter
+import com.asmahood.sous.data.backup.RoomExporter
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.catalog.OfflineCatalogRepository
 import com.asmahood.sous.data.cook.CookRepository
@@ -114,4 +116,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindStatsRepository(impl: OfflineStatsRepository): StatsRepository
+
+    @Binds
+    abstract fun bindExporter(impl: RoomExporter): Exporter
 }
