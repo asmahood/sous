@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Stats screen (#48): waste for a week or month, and cooking variety this month vs last. -->
+<resources>
+    <string name="stats_title">Stats</string>
+    <string name="stats_period_week">Week</string>
+    <string name="stats_period_month">Month</string>
+    <string name="stats_period_label">Show waste for</string>
+
+    <!-- Waste card -->
+    <string name="stats_waste_heading_week">Thrown out this week</string>
+    <string name="stats_waste_heading_month">Thrown out this month</string>
+    <plurals name="stats_items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <!-- %s is a portion count that may have a decimal: 1, 1.5. -->
+    <plurals name="stats_leftover_portions">
+        <item quantity="one">%s leftover portion</item>
+        <item quantity="other">%s leftover portions</item>
+    </plurals>
+    <!-- Items, then leftover portions: "4 items · 1.5 leftover portions". -->
+    <string name="stats_items_and_portions">%1$s · %2$s</string>
+    <!-- %1$s how much less, %2$s the previous figure. -->
+    <string name="stats_trend_down_week">Down %1$s from %2$s on the same days last week</string>
+    <string name="stats_trend_down_month">Down %1$s from %2$s on the same days last month</string>
+    <string name="stats_trend_up_week">Up %1$s from %2$s on the same days last week</string>
+    <string name="stats_trend_up_month">Up %1$s from %2$s on the same days last month</string>
+    <string name="stats_trend_same_week">No change from the same days last week</string>
+    <string name="stats_trend_same_month">No change from the same days last month</string>
+    <plurals name="stats_saved">
+        <item quantity="one">Saved %d use-soon item</item>
+        <item quantity="other">Saved %d use-soon items</item>
+    </plurals>
+    <string name="stats_saved_detail">Used before their use-by</string>
+    <string name="stats_saved_previous_week">%d on the same days last week</string>
+    <string name="stats_saved_previous_month">%d on the same days last month</string>
+    <string name="stats_most_wasted">Most wasted</string>
+    <plurals name="stats_thrown_out_times">
+        <item quantity="one">Thrown out %d time</item>
+        <item quantity="other">Thrown out %d times</item>
+    </plurals>
+    <!-- A reason and how many times: "Expired 2". -->
+    <string name="stats_reason_count">%1$s %2$d</string>
+    <string name="stats_list_separator">" · "</string>
+    <string name="stats_waste_empty_week">Nothing thrown out or saved yet this week or last. When you throw something out or use a use-soon item, it\'ll show here with the trend against last week.</string>
+    <string name="stats_waste_empty_month">Nothing thrown out or saved yet this month or last. When you throw something out or use a use-soon item, it\'ll show here with the trend against last month.</string>
+
+    <!-- Variety card -->
+    <string name="stats_variety_heading">Variety</string>
+    <string name="stats_variety_subtitle">This month vs the same days last month</string>
+    <string name="stats_variety_recipes">Recipes</string>
+    <string name="stats_variety_cuisines">Cuisines</string>
+    <string name="stats_variety_proteins">Proteins</string>
+    <string name="stats_variety_last_month">Last month %d</string>
+    <plurals name="stats_variety_more">
+        <item quantity="one">%d more</item>
+        <item quantity="other">%d more</item>
+    </plurals>
+    <plurals name="stats_variety_fewer">
+        <item quantity="one">%d fewer</item>
+        <item quantity="other">%d fewer</item>
+    </plurals>
+    <string name="stats_variety_same">Same as last month</string>
+    <string name="stats_variety_empty">No cooks yet this month or last. Mark a meal cooked and the recipes, cuisines and proteins you cook will show here.</string>
+</resources>

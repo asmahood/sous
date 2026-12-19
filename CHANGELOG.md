@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A Stats screen, opened from Today's top bar, shows how much you threw out this week or month against the same days before (in items and leftover portions), what you waste most and why, how many use-soon items you saved, and how varied your cooking was this month against last: recipes, cuisines and proteins.
+
 ## [1.3.0] - 2026-12-13
 
 Convenience: cook mode with step timers, compose a meal from a cuisine or a main, and import a recipe by sharing a web page. This is the first release that goes online, and only when you share a page to it.
