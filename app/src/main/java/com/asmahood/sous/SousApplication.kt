@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import com.asmahood.sous.data.backup.Importer
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.plan.DayRolloverRunner
 import com.asmahood.sous.data.seed.SeedMerger
@@ -44,6 +45,9 @@ class SousApplication : Application() {
     lateinit var nudgeDismisser: NudgeDismisser
 
     @Inject
+    lateinit var importer: Importer
+
+    @Inject
     @field:ApplicationScope
     lateinit var appScope: CoroutineScope
 
@@ -55,6 +59,16 @@ class SousApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         warmUpKitchenState()
+        // Finishes a photo swap an import didn't get to finish, and clears its leftover staging.
+        appScope.launch(ioDispatcher) {
+            try {
+                importer.recover()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Import recovery failed", e)
+            }
+        }
         // Eats the planned leftovers of days that ended while the app wasn't running, then at each midnight.
         dayRollover.start()
         // Schedules the daily digest, and again whenever its settings change.
