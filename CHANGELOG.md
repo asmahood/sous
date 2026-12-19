@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - A Stats screen, opened from Today's top bar, shows how much you threw out this week or month against the same days before (in items and leftover portions), what you waste most and why, how many use-soon items you saved, and how varied your cooking was this month against last: recipes, cuisines and proteins.
+- Export all your data from Settings › Your data: recipes with their photos, your own and edited ingredients, substitutions, the kitchen, the plan, history, ratings, notes and settings go into one file saved wherever you choose (phone storage, Google Drive), with each recipe readable as plain text. Import an export to replace everything, for example on a new phone: Sous checks the file first, shows what's in it and asks before replacing anything, and a file that isn't an export, is damaged or comes from a newer Sous is turned away with nothing changed.
 
 ## [1.3.0] - 2026-12-13
 

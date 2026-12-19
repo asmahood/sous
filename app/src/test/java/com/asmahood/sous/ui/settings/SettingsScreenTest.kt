@@ -1,6 +1,9 @@
 package com.asmahood.sous.ui.settings
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,11 +23,16 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.data.backup.ExportResult
+import com.asmahood.sous.data.backup.ImportSummary
+import com.asmahood.sous.data.backup.ImportValidation
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.testing.SousTestRunner
+import com.asmahood.sous.ui.backup.BackupUiState
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -47,6 +55,7 @@ class SettingsScreenTest {
         settings: Settings = Settings(dinnerPortions = 4),
         access: NotificationAccess = NotificationAccess(),
         askingFor: NotificationPrompt? = null,
+        backup: BackupUiState = BackupUiState.Idle,
     ) {
         composeRule.setContent {
             SousTheme {
@@ -74,7 +83,14 @@ class SettingsScreenTest {
                         onToggleFavourNutrient = { calls += "favour($it)" },
                         onToggleGoEasyNutrient = { calls += "goEasy($it)" },
                         onProteinThresholdChange = { calls += "protein($it)" },
+                        onExport = { calls += "export" },
+                        onImport = { calls += "import" },
+                        onConfirmImport = { calls += "confirmImport" },
+                        onCancelImport = { calls += "cancelImport" },
+                        onDismissBackup = { calls += "dismissBackup" },
+                        onRestart = { calls += "restart" },
                     ),
+                    backup = backup,
                 )
             }
         }
@@ -404,5 +420,140 @@ class SettingsScreenTest {
         text(R.string.digest_prompt_not_now).performClick()
 
         assertEquals(listOf("allow", "notNow"), calls)
+    }
+
+    // ---- Your data ----
+
+    @Test
+    fun `your data offers export and import`() {
+        show()
+
+        text(R.string.settings_section_your_data).performScrollTo().assertIsDisplayed()
+        text(R.string.backup_export_hint).performScrollTo().assertIsDisplayed()
+        text(R.string.backup_export).performScrollTo().performClick()
+        text(R.string.backup_import_hint).performScrollTo().assertIsDisplayed()
+        text(R.string.backup_import).performScrollTo().performClick()
+
+        assertEquals(listOf("export", "import"), calls)
+    }
+
+    @Test
+    fun `each step in progress shows what it's doing`() {
+        var backup by mutableStateOf<BackupUiState>(BackupUiState.Exporting)
+        composeRule.setContent {
+            SousTheme { SettingsContent(SettingsUiState.Loaded(Settings()), SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}), backup = backup) }
+        }
+        text(R.string.backup_exporting).assertIsDisplayed()
+        backup = BackupUiState.Checking
+        text(R.string.backup_checking).assertIsDisplayed()
+        backup = BackupUiState.Importing
+        text(R.string.backup_importing).assertIsDisplayed()
+        text(R.string.action_ok).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a saved export says what it holds`() {
+        show(backup = BackupUiState.Exported(recipes = 42, photos = 1, skippedPhotos = 0))
+
+        text(R.string.backup_exported_title).assertIsDisplayed()
+        composeRule.onNodeWithText("42 recipes and 1 photo saved.").assertIsDisplayed()
+        composeRule.onNodeWithText("left out", substring = true).assertDoesNotExist()
+        text(R.string.action_ok).performClick()
+
+        assertEquals(listOf("dismissBackup"), calls)
+    }
+
+    @Test
+    fun `a saved export says which photos were left out`() {
+        show(backup = BackupUiState.Exported(recipes = 1, photos = 30, skippedPhotos = 3))
+
+        composeRule.onNodeWithText("1 recipe and 30 photos saved.").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "3 photos couldn’t be read and were left out; those recipes were saved without a photo.",
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed export says why`() {
+        show(backup = BackupUiState.ExportFailed(ExportResult.Reason.CantOpenTarget))
+        text(R.string.backup_export_failed_title).assertIsDisplayed()
+        text(R.string.backup_export_failed_cant_open).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a failed export write suggests checking space`() {
+        show(backup = BackupUiState.ExportFailed(ExportResult.Reason.WriteFailed))
+        text(R.string.backup_export_failed_write).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the confirmation says what the file holds and that everything is replaced`() {
+        show(backup = BackupUiState.Confirming(ImportSummary(42, 18, 1, Instant.parse("2026-12-12T12:00:00Z"))))
+
+        text(R.string.backup_confirm_title).assertIsDisplayed()
+        composeRule.onNodeWithText("This export from Dec 12, 2026 has 42 recipes, 18 kitchen items and 1 meal.").assertIsDisplayed()
+        text(R.string.backup_confirm_warning).assertIsDisplayed()
+        text(R.string.action_cancel).performClick()
+        text(R.string.backup_confirm_replace).performClick()
+
+        assertEquals(listOf("cancelImport", "confirmImport"), calls)
+    }
+
+    @Test
+    fun `an invalid file says why in plain words and that nothing changed`() {
+        val messages = mapOf(
+            ImportValidation.Reason.CantOpen to R.string.backup_invalid_cant_open,
+            ImportValidation.Reason.NotAnExport to R.string.backup_invalid_not_an_export,
+            ImportValidation.Reason.NewerVersion to R.string.backup_invalid_newer_version,
+            ImportValidation.Reason.Corrupt to R.string.backup_invalid_corrupt,
+        )
+        assertEquals(ImportValidation.Reason.entries.toSet(), messages.keys)
+        var backup by mutableStateOf<BackupUiState>(BackupUiState.Idle)
+        composeRule.setContent {
+            SousTheme { SettingsContent(SettingsUiState.Loaded(Settings()), SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}), backup = backup) }
+        }
+        for ((reason, message) in messages) {
+            backup = BackupUiState.Invalid(reason)
+            text(R.string.backup_invalid_title).assertIsDisplayed()
+            text(message).assertIsDisplayed()
+            text(R.string.backup_nothing_changed).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `the newer version message says to update Sous`() {
+        show(backup = BackupUiState.Invalid(ImportValidation.Reason.NewerVersion))
+        composeRule.onNodeWithText("Update Sous", substring = true).assertIsDisplayed()
+        text(R.string.action_ok).performClick()
+        assertEquals(listOf("dismissBackup"), calls)
+    }
+
+    @Test
+    fun `a failed import says nothing changed`() {
+        show(backup = BackupUiState.ImportFailed)
+        text(R.string.backup_import_failed_title).assertIsDisplayed()
+        text(R.string.backup_import_failed_body).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a finished import says what came across and restarts on OK`() {
+        show(backup = BackupUiState.Imported(recipes = 42, photos = 30, photosRestored = true, settingsRestored = true))
+
+        text(R.string.backup_imported_title).assertIsDisplayed()
+        composeRule.onNodeWithText("42 recipes and 30 photos imported.").assertIsDisplayed()
+        text(R.string.backup_imported_restart).assertIsDisplayed()
+        text(R.string.backup_imported_photos_later).assertDoesNotExist()
+        text(R.string.backup_imported_settings_kept).assertDoesNotExist()
+        text(R.string.action_ok).performClick()
+
+        assertEquals(listOf("restart"), calls)
+    }
+
+    @Test
+    fun `a partial import says what didn't come across`() {
+        show(backup = BackupUiState.Imported(recipes = 42, photos = 30, photosRestored = false, settingsRestored = false))
+
+        text(R.string.backup_imported_photos_later).assertIsDisplayed()
+        text(R.string.backup_imported_settings_kept).assertIsDisplayed()
     }
 }
