@@ -7,9 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-19
+
+Insights and data: a Stats screen for waste, saves and cooking variety, and export and import of all your data to a file you keep.
+
 ### Added
 
+#### Insights
 - A Stats screen, opened from Today's top bar, shows how much you threw out this week or month against the same days before (in items and leftover portions), what you waste most and why, how many use-soon items you saved, and how varied your cooking was this month against last: recipes, cuisines and proteins.
+
+#### Your data
 - Export all your data from Settings › Your data: recipes with their photos, your own and edited ingredients, substitutions, the kitchen, the plan, history, ratings, notes and settings go into one file saved wherever you choose (phone storage, Google Drive), with each recipe readable as plain text. Import an export to replace everything, for example on a new phone: Sous checks the file first, shows what's in it and asks before replacing anything, and a file that isn't an export, is damaged or comes from a newer Sous is turned away with nothing changed.
 
 ## [1.3.0] - 2026-12-13
@@ -197,7 +204,8 @@ The first release. Sous knows what's in your kitchen and what's about to go off,
 - Marinade start reminders in the daily digest.
 - Cook notes.
 
-[Unreleased]: https://github.com/asmahood/sous/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/asmahood/sous/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/asmahood/sous/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/asmahood/sous/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/asmahood/sous/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/asmahood/sous/compare/v1.0.0...v1.1.0
