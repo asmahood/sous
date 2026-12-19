@@ -30,6 +30,8 @@ import com.asmahood.sous.data.recipe.RecipePhotos
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.data.settings.SettingsRepository
+import com.asmahood.sous.data.stats.OfflineStatsRepository
+import com.asmahood.sous.data.stats.StatsRepository
 import com.asmahood.sous.data.tag.OfflineTagRepository
 import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.data.setup.OfflineSetupRepository
@@ -109,4 +111,7 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindNutritionRepository(impl: OfflineNutritionRepository): NutritionRepository
+
+    @Binds
+    abstract fun bindStatsRepository(impl: OfflineStatsRepository): StatsRepository
 }
