@@ -1,6 +1,7 @@
 package com.asmahood.sous.data.backup
 
 import androidx.room.Dao
+import androidx.room.Insert
 import androidx.room.Query
 import com.asmahood.sous.data.db.entity.CategoryEntity
 import com.asmahood.sous.data.db.entity.CookNoteEntity
@@ -33,7 +34,7 @@ import com.asmahood.sous.data.db.entity.TagEntity
 /**
  * Whole tables for an export, each in primary key order so the same data always writes the same
  * file. Every table but `ingredient_fts` (rebuilt on import). Read them inside one transaction for
- * a consistent snapshot.
+ * a consistent snapshot. The inserts and deletes are for an import, which replaces every table.
  */
 @Dao
 interface BackupDao {
@@ -117,4 +118,168 @@ interface BackupDao {
 
     @Query("SELECT * FROM meal_substitution ORDER BY meal_id, recipe_ingredient_id")
     suspend fun mealSubstitution(): List<MealSubstitutionEntity>
+
+    // Import: replace every table (see RoomImporter). Run these inside one transaction.
+
+    @Insert
+    suspend fun insertCategory(rows: List<CategoryEntity>)
+
+    @Insert
+    suspend fun insertIngredient(rows: List<IngredientEntity>)
+
+    @Insert
+    suspend fun insertIngredientAlias(rows: List<IngredientAliasEntity>)
+
+    @Insert
+    suspend fun insertIngredientUnit(rows: List<IngredientUnitEntity>)
+
+    @Insert
+    suspend fun insertIngredientNutrition(rows: List<IngredientNutritionEntity>)
+
+    @Insert
+    suspend fun insertSubstitution(rows: List<SubstitutionEntity>)
+
+    @Insert
+    suspend fun insertSubstitutionPart(rows: List<SubstitutionPartEntity>)
+
+    @Insert
+    suspend fun insertRecipe(rows: List<RecipeEntity>)
+
+    @Insert
+    suspend fun insertRecipeIngredient(rows: List<RecipeIngredientEntity>)
+
+    @Insert
+    suspend fun insertRecipeStep(rows: List<RecipeStepEntity>)
+
+    @Insert
+    suspend fun insertCuisine(rows: List<CuisineEntity>)
+
+    @Insert
+    suspend fun insertRecipeCuisine(rows: List<RecipeCuisineEntity>)
+
+    @Insert
+    suspend fun insertTag(rows: List<TagEntity>)
+
+    @Insert
+    suspend fun insertRecipeTag(rows: List<RecipeTagEntity>)
+
+    @Insert
+    suspend fun insertRecipeSuits(rows: List<RecipeSuitsEntity>)
+
+    @Insert
+    suspend fun insertCookNote(rows: List<CookNoteEntity>)
+
+    @Insert
+    suspend fun insertInventoryItem(rows: List<InventoryItemEntity>)
+
+    @Insert
+    suspend fun insertInventoryEvent(rows: List<InventoryEventEntity>)
+
+    @Insert
+    suspend fun insertGroceryManualItem(rows: List<GroceryManualItemEntity>)
+
+    @Insert
+    suspend fun insertGroceryCartEntry(rows: List<GroceryCartEntryEntity>)
+
+    @Insert
+    suspend fun insertGroceryDismissal(rows: List<GroceryDismissalEntity>)
+
+    @Insert
+    suspend fun insertGroceryBuyOriginal(rows: List<GroceryBuyOriginalEntity>)
+
+    @Insert
+    suspend fun insertMeal(rows: List<MealEntity>)
+
+    @Insert
+    suspend fun insertMealDish(rows: List<MealDishEntity>)
+
+    @Insert
+    suspend fun insertPlanSlot(rows: List<PlanSlotEntity>)
+
+    @Insert
+    suspend fun insertPlanSlotPortions(rows: List<PlanSlotPortionsEntity>)
+
+    @Insert
+    suspend fun insertMealSubstitution(rows: List<MealSubstitutionEntity>)
+
+    @Query("DELETE FROM category")
+    suspend fun deleteCategory()
+
+    @Query("DELETE FROM ingredient")
+    suspend fun deleteIngredient()
+
+    @Query("DELETE FROM ingredient_alias")
+    suspend fun deleteIngredientAlias()
+
+    @Query("DELETE FROM ingredient_unit")
+    suspend fun deleteIngredientUnit()
+
+    @Query("DELETE FROM ingredient_nutrition")
+    suspend fun deleteIngredientNutrition()
+
+    @Query("DELETE FROM substitution")
+    suspend fun deleteSubstitution()
+
+    @Query("DELETE FROM substitution_part")
+    suspend fun deleteSubstitutionPart()
+
+    @Query("DELETE FROM recipe")
+    suspend fun deleteRecipe()
+
+    @Query("DELETE FROM recipe_ingredient")
+    suspend fun deleteRecipeIngredient()
+
+    @Query("DELETE FROM recipe_step")
+    suspend fun deleteRecipeStep()
+
+    @Query("DELETE FROM cuisine")
+    suspend fun deleteCuisine()
+
+    @Query("DELETE FROM recipe_cuisine")
+    suspend fun deleteRecipeCuisine()
+
+    @Query("DELETE FROM tag")
+    suspend fun deleteTag()
+
+    @Query("DELETE FROM recipe_tag")
+    suspend fun deleteRecipeTag()
+
+    @Query("DELETE FROM recipe_suits")
+    suspend fun deleteRecipeSuits()
+
+    @Query("DELETE FROM cook_note")
+    suspend fun deleteCookNote()
+
+    @Query("DELETE FROM inventory_item")
+    suspend fun deleteInventoryItem()
+
+    @Query("DELETE FROM inventory_event")
+    suspend fun deleteInventoryEvent()
+
+    @Query("DELETE FROM grocery_manual_item")
+    suspend fun deleteGroceryManualItem()
+
+    @Query("DELETE FROM grocery_cart_entry")
+    suspend fun deleteGroceryCartEntry()
+
+    @Query("DELETE FROM grocery_dismissal")
+    suspend fun deleteGroceryDismissal()
+
+    @Query("DELETE FROM grocery_buy_original")
+    suspend fun deleteGroceryBuyOriginal()
+
+    @Query("DELETE FROM meal")
+    suspend fun deleteMeal()
+
+    @Query("DELETE FROM meal_dish")
+    suspend fun deleteMealDish()
+
+    @Query("DELETE FROM plan_slot")
+    suspend fun deletePlanSlot()
+
+    @Query("DELETE FROM plan_slot_portions")
+    suspend fun deletePlanSlotPortions()
+
+    @Query("DELETE FROM meal_substitution")
+    suspend fun deleteMealSubstitution()
 }
