@@ -1666,4 +1666,60 @@
         <item quantity="one">%d day</item>
         <item quantity="other">%d days</item>
     </plurals>
+
+    <!-- Export and import (#56) -->
+    <string name="settings_section_your_data">Your data</string>
+    <string name="backup_export">Export your data</string>
+    <string name="backup_export_hint">Save everything to a file you can keep or move to another phone</string>
+    <string name="backup_import">Import from a file</string>
+    <string name="backup_import_hint">Replace everything in Sous with an export</string>
+    <string name="backup_no_file_picker">There’s no app on this phone for picking files</string>
+    <string name="backup_exporting">Exporting…</string>
+    <string name="backup_checking">Checking the file…</string>
+    <string name="backup_importing">Importing…</string>
+    <string name="backup_exported_title">Export saved</string>
+    <!-- %1$s: "42 recipes", %2$s: "30 photos" -->
+    <string name="backup_exported_body">%1$s and %2$s saved.</string>
+    <plurals name="backup_exported_skipped_photos">
+        <item quantity="one">%d photo couldn’t be read and was left out; its recipe was saved without a photo.</item>
+        <item quantity="other">%d photos couldn’t be read and were left out; those recipes were saved without a photo.</item>
+    </plurals>
+    <string name="backup_export_failed_title">Couldn’t export</string>
+    <string name="backup_export_failed_cant_open">Sous couldn’t save to that location. Try picking somewhere else.</string>
+    <string name="backup_export_failed_write">The export couldn’t be finished. Check there’s free space and try again.</string>
+    <string name="backup_invalid_title">Can’t import this file</string>
+    <string name="backup_invalid_cant_open">Sous couldn’t open that file. Try picking it again.</string>
+    <string name="backup_invalid_not_an_export">This file isn’t a Sous export.</string>
+    <string name="backup_invalid_newer_version">This export was made by a newer version of Sous. Update Sous, then try again.</string>
+    <string name="backup_invalid_corrupt">This export is damaged and can’t be read.</string>
+    <string name="backup_nothing_changed">Nothing was changed.</string>
+    <string name="backup_confirm_title">Replace all your data?</string>
+    <!-- %1$s: the export's date, %2$s: "42 recipes", %3$s: "18 kitchen items", %4$s: "9 meals" -->
+    <string name="backup_confirm_contents">This export from %1$s has %2$s, %3$s and %4$s.</string>
+    <string name="backup_confirm_warning">Everything in Sous now — recipes, kitchen, plan, history, notes and settings — will be replaced. This can’t be undone.</string>
+    <string name="backup_confirm_replace">Replace</string>
+    <string name="backup_import_failed_title">Couldn’t import</string>
+    <string name="backup_import_failed_body">Something went wrong while importing. Your data hasn’t changed.</string>
+    <string name="backup_imported_title">Import finished</string>
+    <!-- %1$s: "42 recipes", %2$s: "30 photos" -->
+    <string name="backup_imported_body">%1$s and %2$s imported.</string>
+    <string name="backup_imported_photos_later">Recipe photos couldn’t be put in place yet. Sous will try again next time it starts; until then recipes show no photo.</string>
+    <string name="backup_imported_settings_kept">Your settings couldn’t be restored, so your previous settings are kept.</string>
+    <string name="backup_imported_restart">Sous will restart.</string>
+    <plurals name="backup_recipes">
+        <item quantity="one">%d recipe</item>
+        <item quantity="other">%d recipes</item>
+    </plurals>
+    <plurals name="backup_photos">
+        <item quantity="one">%d photo</item>
+        <item quantity="other">%d photos</item>
+    </plurals>
+    <plurals name="backup_kitchen_items">
+        <item quantity="one">%d kitchen item</item>
+        <item quantity="other">%d kitchen items</item>
+    </plurals>
+    <plurals name="backup_meals">
+        <item quantity="one">%d meal</item>
+        <item quantity="other">%d meals</item>
+    </plurals>
 </resources>

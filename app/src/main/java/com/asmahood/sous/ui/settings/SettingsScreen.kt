@@ -2,11 +2,14 @@ package com.asmahood.sous.ui.settings
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -23,11 +27,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -39,6 +45,7 @@ import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,16 +64,25 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.data.backup.ExportResult
+import com.asmahood.sous.data.backup.ImportSummary
+import com.asmahood.sous.data.backup.ImportValidation
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Nutrient
+import com.asmahood.sous.ui.backup.BackupUiState
+import com.asmahood.sous.ui.backup.BackupViewModel
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.format.TextStyle
 
 /** Everything the Settings screen can do. */
@@ -97,6 +113,18 @@ internal data class SettingsActions(
     val onToggleGoEasyNutrient: (Nutrient) -> Unit = {},
     /** A protein threshold already checked against [SettingsViewModel.PROTEIN_THRESHOLD_RANGE]. */
     val onProteinThresholdChange: (Int) -> Unit = {},
+    /** Export your data: the system save picker. */
+    val onExport: () -> Unit = {},
+    /** Import from a file: the system open picker. */
+    val onImport: () -> Unit = {},
+    /** Replace on the import confirmation. */
+    val onConfirmImport: () -> Unit = {},
+    /** Cancel on the import confirmation. */
+    val onCancelImport: () -> Unit = {},
+    /** Closes an export or import result or error. */
+    val onDismissBackup: () -> Unit = {},
+    /** OK on Import finished: restart into Today. */
+    val onRestart: () -> Unit = {},
 )
 
 /** Settings (#54 AC1), opened from Today's top bar. Changes save as they're made. */
@@ -108,9 +136,25 @@ fun SettingsScreen(
     onOpenStoreOrder: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
+    backupViewModel: BackupViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val backup by backupViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val exportTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ZIP_MIME_TYPE)) { uri ->
+        uri?.let(backupViewModel::onExport)
+    }
+    val importFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(backupViewModel::onImport)
+    }
+    LaunchedEffect(backupViewModel) {
+        // A fresh task: every screen and the back stack reload from the imported data, on Today.
+        backupViewModel.restart.collect {
+            val component = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component
+                ?: return@collect
+            context.startActivity(Intent.makeRestartActivityTask(component))
+        }
+    }
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
         onPauseOrDispose {}
@@ -159,6 +203,12 @@ fun SettingsScreen(
             onToggleFavourNutrient = viewModel::onToggleFavourNutrient,
             onToggleGoEasyNutrient = viewModel::onToggleGoEasyNutrient,
             onProteinThresholdChange = viewModel::onProteinThresholdChange,
+            onExport = { launchPicker(context) { exportTo.launch(backupViewModel.exportFileName()) } },
+            onImport = { launchPicker(context) { importFrom.launch(IMPORT_MIME_TYPES) } },
+            onConfirmImport = backupViewModel::onConfirmImport,
+            onCancelImport = backupViewModel::onCancelImport,
+            onDismissBackup = backupViewModel::onDismiss,
+            onRestart = backupViewModel::onRestart,
             onOpenNotificationSettings = {
                 val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -169,13 +219,34 @@ fun SettingsScreen(
                 }
             },
         ),
+        backup = backup,
         modifier = modifier,
     )
 }
 
+/** The MIME type of an export file. */
+private const val ZIP_MIME_TYPE = "application/zip"
+
+/** What the open picker offers: zips, however the storage provider labels them. */
+private val IMPORT_MIME_TYPES = arrayOf(ZIP_MIME_TYPE, "application/x-zip-compressed", "application/octet-stream")
+
+/** Opens a system file picker; a phone without one gets a toast instead of a crash. */
+private fun launchPicker(context: Context, launch: () -> Unit) {
+    try {
+        launch()
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(context, R.string.backup_no_file_picker, Toast.LENGTH_LONG).show()
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsContent(state: SettingsUiState, actions: SettingsActions, modifier: Modifier = Modifier) {
+internal fun SettingsContent(
+    state: SettingsUiState,
+    actions: SettingsActions,
+    modifier: Modifier = Modifier,
+    backup: BackupUiState = BackupUiState.Idle,
+) {
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -203,10 +274,13 @@ internal fun SettingsContent(state: SettingsUiState, actions: SettingsActions, m
                 NutritionSection(state.settings, actions)
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 NotificationsSection(state, actions)
+                HorizontalDivider(Modifier.padding(top = 8.dp))
+                YourDataSection(actions)
                 Spacer(Modifier.height(24.dp))
             }
         }
     }
+    BackupDialogs(backup, actions)
 }
 
 // ---- Sections ----
@@ -477,7 +551,173 @@ private fun NotificationsSection(state: SettingsUiState.Loaded, actions: Setting
     }
 }
 
+/** Export everything to a file, or replace everything with one (#56). */
+@Composable
+private fun YourDataSection(actions: SettingsActions) {
+    SettingsSection(stringResource(R.string.settings_section_your_data)) {
+        ActionRow(
+            label = stringResource(R.string.backup_export),
+            supporting = stringResource(R.string.backup_export_hint),
+            onClick = actions.onExport,
+        )
+        ActionRow(
+            label = stringResource(R.string.backup_import),
+            supporting = stringResource(R.string.backup_import_hint),
+            onClick = actions.onImport,
+        )
+    }
+}
+
+/** A row that does something here, rather than opening another screen. */
+@Composable
+private fun ActionRow(label: String, supporting: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) },
+        supportingContent = { Text(supporting) },
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+    )
+}
+
 // ---- Dialogs ----
+
+/** The dialog for where an export or import stands: progress, the import confirmation, a result or an error. */
+@Composable
+private fun BackupDialogs(state: BackupUiState, actions: SettingsActions) {
+    when (state) {
+        BackupUiState.Idle -> Unit
+        BackupUiState.Exporting -> ProgressDialog(stringResource(R.string.backup_exporting))
+        BackupUiState.Checking -> ProgressDialog(stringResource(R.string.backup_checking))
+        BackupUiState.Importing -> ProgressDialog(stringResource(R.string.backup_importing))
+        is BackupUiState.Exported -> MessageDialog(
+            title = stringResource(R.string.backup_exported_title),
+            lines = listOfNotNull(
+                stringResource(R.string.backup_exported_body, recipeCount(state.recipes), photoCount(state.photos)),
+                state.skippedPhotos.takeIf { it > 0 }?.let {
+                    pluralStringResource(R.plurals.backup_exported_skipped_photos, it, it)
+                },
+            ),
+            onOk = actions.onDismissBackup,
+        )
+        is BackupUiState.ExportFailed -> MessageDialog(
+            title = stringResource(R.string.backup_export_failed_title),
+            lines = listOf(
+                stringResource(
+                    when (state.reason) {
+                        ExportResult.Reason.CantOpenTarget -> R.string.backup_export_failed_cant_open
+                        ExportResult.Reason.WriteFailed -> R.string.backup_export_failed_write
+                    },
+                ),
+            ),
+            onOk = actions.onDismissBackup,
+        )
+        is BackupUiState.Confirming -> ConfirmImportDialog(state.summary, actions)
+        is BackupUiState.Invalid -> MessageDialog(
+            title = stringResource(R.string.backup_invalid_title),
+            lines = listOf(
+                stringResource(
+                    when (state.reason) {
+                        ImportValidation.Reason.CantOpen -> R.string.backup_invalid_cant_open
+                        ImportValidation.Reason.NotAnExport -> R.string.backup_invalid_not_an_export
+                        ImportValidation.Reason.NewerVersion -> R.string.backup_invalid_newer_version
+                        ImportValidation.Reason.Corrupt -> R.string.backup_invalid_corrupt
+                    },
+                ),
+                stringResource(R.string.backup_nothing_changed),
+            ),
+            onOk = actions.onDismissBackup,
+        )
+        BackupUiState.ImportFailed -> MessageDialog(
+            title = stringResource(R.string.backup_import_failed_title),
+            lines = listOf(stringResource(R.string.backup_import_failed_body)),
+            onOk = actions.onDismissBackup,
+        )
+        is BackupUiState.Imported -> MessageDialog(
+            title = stringResource(R.string.backup_imported_title),
+            lines = listOfNotNull(
+                stringResource(R.string.backup_imported_body, recipeCount(state.recipes), photoCount(state.photos)),
+                stringResource(R.string.backup_imported_photos_later).takeUnless { state.photosRestored },
+                stringResource(R.string.backup_imported_settings_kept).takeUnless { state.settingsRestored },
+                stringResource(R.string.backup_imported_restart),
+            ),
+            // The data is replaced whichever way the dialog closes, so every way restarts.
+            onOk = actions.onRestart,
+        )
+    }
+}
+
+/** Replace all your data? with what the file holds and when it was made (#56 AC3). */
+@Composable
+private fun ConfirmImportDialog(summary: ImportSummary, actions: SettingsActions) {
+    val locale = LocalConfiguration.current.locales[0]
+    val date = summary.exportedAt.atZone(ZoneId.systemDefault()).toLocalDate()
+        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    AlertDialog(
+        onDismissRequest = actions.onCancelImport,
+        title = { Text(stringResource(R.string.backup_confirm_title)) },
+        text = {
+            Column {
+                Text(
+                    stringResource(
+                        R.string.backup_confirm_contents,
+                        date,
+                        recipeCount(summary.recipes),
+                        pluralStringResource(R.plurals.backup_kitchen_items, summary.inventoryItems, summary.inventoryItems),
+                        pluralStringResource(R.plurals.backup_meals, summary.meals, summary.meals),
+                    ),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.backup_confirm_warning))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = actions.onConfirmImport,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text(stringResource(R.string.backup_confirm_replace)) }
+        },
+        dismissButton = { TextButton(onClick = actions.onCancelImport) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/** A spinner with what's happening; it can't be dismissed, since the work can't be stopped half way. */
+@Composable
+private fun ProgressDialog(message: String) {
+    AlertDialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        text = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(32.dp))
+                Text(message, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 20.dp))
+            }
+        },
+        confirmButton = {},
+    )
+}
+
+/** A result or an error, one paragraph per line, closed with OK (or back). */
+@Composable
+private fun MessageDialog(title: String, lines: List<String>, onOk: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onOk,
+        title = { Text(title) },
+        text = {
+            Column {
+                lines.forEachIndexed { i, line ->
+                    if (i > 0) Spacer(Modifier.height(12.dp))
+                    Text(line)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onOk) { Text(stringResource(R.string.action_ok)) } },
+    )
+}
+
+@Composable
+private fun recipeCount(count: Int): String = pluralStringResource(R.plurals.backup_recipes, count, count)
+
+@Composable
+private fun photoCount(count: Int): String = pluralStringResource(R.plurals.backup_photos, count, count)
 
 /**
  * Explains the digest (in Today's words, #52 AC7) or the weekly nudge before the system
@@ -645,6 +885,18 @@ private fun formatTime(time: LocalTime): String {
 }
 
 // ---- Previews ----
+
+@PreviewLightDark
+@Composable
+private fun ConfirmImportPreview() {
+    SousTheme {
+        SettingsContent(
+            state = SettingsUiState.Loaded(Settings(dinnerPortions = 4)),
+            actions = SettingsActions({}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}),
+            backup = BackupUiState.Confirming(ImportSummary(42, 18, 9, Instant.parse("2026-12-12T18:00:00Z"))),
+        )
+    }
+}
 
 @PreviewLightDark
 @Composable
