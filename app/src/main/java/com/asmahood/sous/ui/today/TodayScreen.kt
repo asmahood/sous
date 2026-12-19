@@ -99,6 +99,7 @@ fun TodayScreen(
     onOpenItem: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onOpenHistory: () -> Unit = {},
+    onOpenStats: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     /** A suggestion's Cooked it: the Mark as cooked review of recipe [Long] at dinner portions [Int]. */
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
@@ -222,6 +223,7 @@ fun TodayScreen(
         onOpenRecipe = onOpenRecipe,
         onNewRecipe = onNewRecipe,
         onOpenHistory = onOpenHistory,
+        onOpenStats = onOpenStats,
         onOpenSettings = onOpenSettings,
         onCookedIt = onCookedIt,
         onAddToPlan = onAddToPlan,
@@ -296,6 +298,8 @@ internal fun TodayScreen(
     ratingBusy: Boolean = false,
     /** The top bar's History action (#173). */
     onOpenHistory: () -> Unit = {},
+    /** The top bar's Stats action (#48). */
+    onOpenStats: () -> Unit = {},
     /** The top bar's Settings action (#54). */
     onOpenSettings: () -> Unit = {},
     /** A suggestion's Cooked it: recipe id and the portions it was matched at. */
@@ -365,6 +369,9 @@ internal fun TodayScreen(
                 actions = {
                     IconButton(onClick = onOpenHistory) {
                         Icon(painterResource(R.drawable.ic_history), contentDescription = stringResource(R.string.history_title))
+                    }
+                    IconButton(onClick = onOpenStats) {
+                        Icon(painterResource(R.drawable.ic_insights), contentDescription = stringResource(R.string.stats_title))
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings_title))

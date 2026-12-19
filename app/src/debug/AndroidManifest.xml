@@ -21,6 +21,7 @@
                 <data android:host="recipe" />
                 <data android:host="digest" />
                 <data android:host="compose-meal" />
+                <data android:host="stats" />
             </intent-filter>
         </activity>
 

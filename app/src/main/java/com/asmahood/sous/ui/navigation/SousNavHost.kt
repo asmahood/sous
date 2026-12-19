@@ -82,6 +82,7 @@ import com.asmahood.sous.ui.recipes.RecipeFormViewModel
 import com.asmahood.sous.ui.recipes.RecipesScreen
 import com.asmahood.sous.ui.setup.SetupScreen
 import com.asmahood.sous.ui.settings.SettingsScreen
+import com.asmahood.sous.ui.stats.StatsScreen
 import com.asmahood.sous.ui.tags.CuisinesAndTagsScreen
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.TodayScreen
@@ -215,6 +216,7 @@ fun SousNavHost(
                         },
                         onOpenHistory = dropUnlessResumed { navController.navigate(History()) },
                         onOpenDigest = dropUnlessResumed { navController.navigate(Digest) { launchSingleTop = true } },
+                        onOpenStats = dropUnlessResumed { navController.navigate(Stats) },
                         onOpenSettings = dropUnlessResumed { navController.navigate(Settings) },
                         onCookedIt = { id, portions ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -670,6 +672,10 @@ fun SousNavHost(
                     onOpenStoreOrder = dropUnlessResumed { navController.navigate(GroceryCategoryOrder) },
                 )
             }
+            // Reached from Today's top bar; debug builds also open it by deep link for device checks.
+            composable<Stats>(deepLinks = debugDeepLinks<Stats>(STATS_DEEP_LINK)) {
+                StatsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
+            }
             // Reached from Settings; debug builds also open it by deep link for device checks.
             composable<CuisinesAndTags>(deepLinks = debugDeepLinks<CuisinesAndTags>(CUISINES_AND_TAGS_DEEP_LINK)) {
                 CuisinesAndTagsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
@@ -695,6 +701,9 @@ private fun SousBottomBar(currentDestination: NavDestination?, onSelect: (TopLev
 
 /** Opens Settings in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://settings`. */
 internal const val SETTINGS_DEEP_LINK = "sous://settings"
+
+/** Opens Stats in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://stats`. */
+internal const val STATS_DEEP_LINK = "sous://stats"
 
 /** Opens Cuisines & tags in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags`. */
 internal const val CUISINES_AND_TAGS_DEEP_LINK = "sous://cuisines-tags"

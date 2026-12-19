@@ -11,6 +11,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -55,6 +56,7 @@ class TodayScreenTest {
 
     private var historyTaps = 0
     private var settingsTaps = 0
+    private var statsTaps = 0
 
     private val cookedIt = mutableListOf<Pair<Long, Int>>()
 
@@ -100,6 +102,7 @@ class TodayScreenTest {
                     onOpenRecipe = { opened += it },
                     onNewRecipe = { newRecipeTaps++ },
                     onOpenHistory = { historyTaps++ },
+                    onOpenStats = { statsTaps++ },
                     onOpenSettings = { settingsTaps++ },
                     onCookedIt = { id, portions -> cookedIt += id to portions },
                     onAddToPlan = { addedToPlan += it },
@@ -197,6 +200,25 @@ class TodayScreenTest {
 
         composeRule.onNodeWithContentDescription(context.getString(R.string.settings_title)).performClick()
         assertEquals(1, settingsTaps)
+    }
+
+    @Test
+    fun `the top bar's Stats action opens Stats`() {
+        show(TodayUiState.NoRecipes)
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.stats_title)).performClick()
+        assertEquals(1, statsTaps)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h2000dp")
+    fun `the title and all three top bar actions fit a narrow screen`() {
+        show(TodayUiState.NoRecipes)
+
+        composeRule.onAllNodesWithText(context.getString(R.string.tab_today)).onFirst().assertIsDisplayed()
+        listOf(R.string.history_title, R.string.stats_title, R.string.settings_title).forEach {
+            composeRule.onNodeWithContentDescription(context.getString(it)).assertIsDisplayed()
+        }
     }
 
     @Test

@@ -169,6 +169,9 @@ data class RecipeDetail(
 
 @Serializable data object Settings
 
+/** Waste and cooking variety over time (#48); reached from Today's top bar. */
+@Serializable data object Stats
+
 /** Renames and deletes custom cuisines and free-form tags; reached from Settings. */
 @Serializable data object CuisinesAndTags
 
