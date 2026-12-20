@@ -93,8 +93,10 @@ import kotlinx.coroutines.launch
  * while any are left. The downloaded photo is the form's like a picked one. Before the recipe is
  * first saved, its source URL is looked up again and a saved recipe with the same URL is shown for
  * the user to save another copy or not. It's saved as [RecipeSource.URL] with that URL; a recipe
- * pasted without a link is saved as [RecipeSource.MANUAL]. An unknown token (the app was stopped
- * since the import) shows the import has expired.
+ * pasted without a link is saved as [RecipeSource.MANUAL]. An entry drafted by AI (#51 AC4) also
+ * sets the type, the proteins it suits and a cuisine, and saves with its own source,
+ * [RecipeSource.AI]. An unknown token (the app was stopped since the import) shows the import has
+ * expired.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
@@ -114,6 +116,9 @@ class RecipeFormViewModel @Inject constructor(
 
     /** The page an imported recipe came from; null when the form wasn't filled from a page. */
     private var sourceUrl: String? = null
+
+    /** How an import is saved when it says so (AI); null to go by [sourceUrl]. */
+    private var importSource: RecipeSource? = null
 
     /** The user chose to save an import whose page another recipe already has. */
     private var duplicateAccepted = false
@@ -265,6 +270,7 @@ class RecipeFormViewModel @Inject constructor(
     private fun prefill(entry: ImportedRecipeEntry) {
         val recipe = entry.recipe
         sourceUrl = recipe.sourceUrl.takeIf { it.isNotBlank() }
+        importSource = entry.source
         val lines = recipe.ingredientLines.filter { it.isNotBlank() }.map {
             // Flagged until the lookup says the match is confident, so a quick Save can't skip it.
             IngredientLineRow(id = nextLineId++, text = it.trim(), needsConfirm = true)
@@ -278,7 +284,14 @@ class RecipeFormViewModel @Inject constructor(
             steps = recipe.steps.map(StepRow::stepText).filter { it.isNotBlank() }
                 .map { StepRow(id = nextStepId++, text = it) },
             photoPath = entry.photoPath,
-        )
+        ).let { form ->
+            val type = entry.type ?: return@let form
+            form.copy(
+                type = type,
+                suits = entry.suits.takeUnless { RecipeDefaults.hasMainProtein(type) }.orEmpty(),
+                cuisines = listOfNotNull(entry.cuisine),
+            )
+        }
         uiState = uiState.copy(importedFrom = sourceUrl?.let(::hostOf))
         updateForm(form)
         lines.forEach { suggest(it, immediate = true) }
@@ -764,6 +777,7 @@ class RecipeFormViewModel @Inject constructor(
                 if (isDuplicate()) return@launch
                 var draft = state.form.toDraft(state.suggestedProtein)
                 sourceUrl?.let { draft = draft.copy(source = RecipeSource.URL, sourceUrl = it) }
+                importSource?.let { draft = draft.copy(source = it) }
                 when (val result = saveRecipe(draft)) {
                     // The edited recipe was deleted meanwhile.
                     null -> uiState = uiState.copy(recipeGone = true)

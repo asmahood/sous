@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### AI
 - Settings has an AI section: turn AI suggestions on or off, and see the AI model that runs on your phone (Gemini Nano, on phones that support it), whether it's ready, and a Download button with progress when it needs one.
 - Ask for a substitute: when nothing you have in stock covers a missing ingredient, the recipe view (and an Almost card on Today) can ask AI for up to 3 substitutes made only from what you have, one ingredient or a few together, each with amounts and how it changes the dish. Use one just this time, or save it to your substitutions so matching uses it from then on.
+- Suggest a rub or marinade: a rubbed or marinated recipe, and the recipe list filtered to Spice rub or Marinade, can ask AI for up to 3 ideas built from the spices and staples you have, optionally for a cuisine (and a protein, from the list). Each shows its ingredients and amounts, steps and what it suits, with what you have and what's missing checked by the app. Save one to review it in the recipe form; it's saved as a Spice rub or Marinade from AI and shows in the picker as not tried yet.
 
 ## [1.4.0] - 2026-12-19
 

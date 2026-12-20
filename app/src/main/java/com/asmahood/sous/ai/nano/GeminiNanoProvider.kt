@@ -107,7 +107,7 @@ class GeminiNanoProvider @Inject constructor(
 
     override suspend fun suggestRubs(request: RubRequest): AiResult<List<AiRecipeDraft>> =
         when (val result = run(NanoPrompts.rubs(request), AiDraftParser::parseRecipes)) {
-            is AiResult.Success -> AiResult.Success(rubsOnly(result.value, request.avoidNames))
+            is AiResult.Success -> AiResult.Success(rubsOnly(result.value, request))
             else -> result
         }
 
@@ -228,12 +228,12 @@ class GeminiNanoProvider @Inject constructor(
         }
     }
 
-    /** Rubs and marinades only (untyped counts as a rub), without the ones the user already has. */
-    private fun rubsOnly(drafts: List<AiRecipeDraft>, avoidNames: List<String>): List<AiRecipeDraft> {
-        val avoid = avoidNames.map { it.trim().lowercase() }.toSet()
+    /** The kind asked for only (untyped counts as it), without the ones the user already has. */
+    private fun rubsOnly(drafts: List<AiRecipeDraft>, request: RubRequest): List<AiRecipeDraft> {
+        val avoid = request.avoidNames.map { it.trim().lowercase() }.toSet()
         return drafts
-            .map { if (it.type == null) it.copy(type = RecipeType.SPICE_RUB) else it }
-            .filter { it.type == RecipeType.SPICE_RUB || it.type == RecipeType.MARINADE }
+            .map { if (it.type == null) it.copy(type = request.type) else it }
+            .filter { it.type == request.type }
             .filterNot { it.name.trim().lowercase() in avoid }
     }
 

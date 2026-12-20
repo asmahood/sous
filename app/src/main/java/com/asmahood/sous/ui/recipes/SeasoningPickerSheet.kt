@@ -1,6 +1,10 @@
 package com.asmahood.sous.ui.recipes
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +49,7 @@ import kotlinx.coroutines.launch
  * pairing rating and how the base stands with it, then "None this time". The switch at the top
  * limits them to those that suit the base's protein (not shown when the base has none). Choosing
  * one applies it and closes the sheet; [onChoose] gets its recipe id, or null for "None this time".
+ * With none to choose, [onSuggest] (when AI can suggest one) offers Suggest a rub or marinade (#51 AC1).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,6 +58,7 @@ internal fun SeasoningPickerSheet(
     onChoose: (Long?) -> Unit,
     onSuitsOnlyChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    onSuggest: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -106,6 +112,15 @@ internal fun SeasoningPickerSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
+                if (onSuggest != null) {
+                    FilledTonalButton(onClick = onSuggest, modifier = Modifier.padding(bottom = 8.dp)) {
+                        Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(
+                            stringResource(if (rub) R.string.recipe_ai_rub_entry_rub else R.string.recipe_ai_rub_entry_marinade),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
             }
             Column(Modifier.selectableGroup()) {
                 picker.options.forEach { option ->

@@ -1,0 +1,150 @@
+package com.asmahood.sous.ui.recipes
+
+import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.ai.AiRecipeDraft
+import com.asmahood.sous.ai.AiResult
+import com.asmahood.sous.ai.AiRouter
+import com.asmahood.sous.ai.FakeAiProvider
+import com.asmahood.sous.ai.RubRequest
+import com.asmahood.sous.data.kitchen.KitchenFixture
+import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.SousTestRunner
+import com.asmahood.sous.ui.catalog.FakeCatalogRepository
+import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Asking AI for rubs and marinades (#51 AC2, AC3): the request carries the base, the spices and
+ * staples in stock and the rubs and marinades to avoid; each idea's stock status is the Matcher's.
+ */
+@RunWith(SousTestRunner::class)
+class AiRubsTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private val f = KitchenFixture(testDispatcher = dispatcher)
+    private val provider = FakeAiProvider(name = "Gemini Nano")
+    private val subject = AiRubs(AiRouter(FakeSettingsRepository(Settings()), setOf(provider)), FakeCatalogRepository(), f.repository)
+
+    private val ask = RubAsk(RecipeType.SPICE_RUB, Protein.CHICKEN, baseCuisine = "Mexican", chosenCuisine = "Korean", portions = 4)
+
+    @Before
+    fun setUp() = runTest(dispatcher) {
+        f.seed()
+        val chicken = f.db.ingredientDao().getById(f.inventory.chicken)!!
+        f.db.ingredientDao().update(chicken.copy(protein = Protein.CHICKEN))
+        f.recipe("Lemon marinade", RecipeType.MARINADE)
+        f.batch(f.inventory.salsa, 200.0, useBy = f.today.plusDays(5))
+        f.level(f.inventory.oil, Level.LOW)
+        f.awaitState { state -> state.snapshot.recipes.any { it.name == "Lemon marinade" } && state.snapshot.batchesOf(f.inventory.oil).isNotEmpty() }
+    }
+
+    @After
+    fun tearDown() = f.close()
+
+    private fun draft(name: String, vararg lines: String, type: RecipeType? = RecipeType.SPICE_RUB) =
+        AiRecipeDraft(name = name, type = type, ingredientLines = lines.toList(), steps = listOf("Mix."), suits = setOf(Protein.CHICKEN))
+
+    private fun AiResult<List<RubIdea>>.value(): List<RubIdea> = (this as AiResult.Success).value
+
+    @Test
+    fun `the request names the base, the spices and staples in stock, and the rubs and marinades to avoid`() = runTest(dispatcher) {
+        subject.suggest(ask)
+
+        assertEquals(
+            listOf(
+                RubRequest(
+                    protein = Protein.CHICKEN,
+                    baseCuisine = "Mexican",
+                    chosenCuisine = "Korean",
+                    // Staples first; not the chicken (a protein).
+                    inStock = listOf("Olive oil", "Salt", "Garlic", "Salsa"),
+                    avoidNames = listOf("Cajun rub", "Lemon marinade"),
+                    type = RecipeType.SPICE_RUB,
+                    portions = 4,
+                ),
+            ),
+            provider.requests,
+        )
+    }
+
+    @Test
+    fun `a cuisine picked that is the base's own isn't sent twice, and no protein is none`() = runTest(dispatcher) {
+        subject.suggest(ask.copy(type = RecipeType.MARINADE, protein = Protein.NONE, chosenCuisine = "mexican"))
+
+        val request = provider.requests.single() as RubRequest
+        assertEquals(null, request.protein)
+        assertEquals(null, request.chosenCuisine)
+        assertEquals(RecipeType.MARINADE, request.type)
+    }
+
+    @Test
+    fun `each line's stock status comes from the Matcher, and a line not in the catalog counts as missing`() = runTest(dispatcher) {
+        provider.rubs = AiResult.Success(
+            listOf(draft("Garlic salt rub", "1 tsp salt", "2 tbsp olive oil", "3 cloves garlic", "500 ml salsa", "1 tsp sumac")),
+        )
+
+        val idea = subject.suggest(ask).value().single()
+
+        assertEquals(
+            listOf(
+                RubIdeaLine("1 tsp salt", RubLineStatus.InStock),
+                RubIdeaLine("2 tbsp olive oil", RubLineStatus.Low),
+                RubIdeaLine("3 cloves garlic", RubLineStatus.InStock),
+                RubIdeaLine("500 ml salsa", RubLineStatus.Short),
+                RubIdeaLine("1 tsp sumac", RubLineStatus.NotInCatalog),
+            ),
+            idea.lines,
+        )
+        assertEquals(listOf("Salsa", "sumac"), idea.missing)
+        assertEquals(RecipeType.SPICE_RUB, idea.draft.type)
+    }
+
+    @Test
+    fun `an idea with everything in stock has nothing missing`() = runTest(dispatcher) {
+        provider.rubs = AiResult.Success(listOf(draft("Salt rub", "1 tsp salt", "garlic", type = null)))
+
+        val idea = subject.suggest(ask).value().single()
+
+        assertEquals(emptyList<String>(), idea.missing)
+        // Untyped comes back as the kind asked for.
+        assertEquals(RecipeType.SPICE_RUB, idea.draft.type)
+    }
+
+    @Test
+    fun `repeats of existing rubs or earlier ideas, and ideas with nothing in the catalog, are dropped, keeping 3`() = runTest(dispatcher) {
+        provider.rubs = AiResult.Success(
+            listOf(
+                draft("cajun rub", "1 tsp salt"),
+                draft("Salt rub", "1 tsp salt"),
+                draft("Salt Rub ", "1 tsp salt"),
+                draft("Exotic rub", "1 tsp sumac", "1 tsp za'atar"),
+                draft("Garlic rub", "2 cloves garlic"),
+                draft("Oil rub", "1 tbsp olive oil"),
+                draft("Salsa rub", "50 ml salsa"),
+            ),
+        )
+
+        val ideas = subject.suggest(ask).value()
+
+        assertEquals(listOf("Salt rub", "Garlic rub", "Oil rub"), ideas.map { it.draft.name })
+    }
+
+    @Test
+    fun `a failure or AI that can't run comes back as it is`() = runTest(dispatcher) {
+        provider.rubs = AiResult.Failed(AiFailure.BadOutput)
+        assertEquals(AiResult.Failed(AiFailure.BadOutput), subject.suggest(ask))
+
+        provider.availability.value = AiAvailability.NeedsDownload
+        assertEquals(AiResult.Unavailable(AiAvailability.NeedsDownload), subject.suggest(ask))
+    }
+}

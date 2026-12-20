@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import com.asmahood.sous.data.catalog.CategoryWithIngredients
+import com.asmahood.sous.data.importer.ImportedRecipeEntry
 import com.asmahood.sous.data.importer.ImportedRecipeStore
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.importer.ImportedRecipe
@@ -13,6 +14,7 @@ import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Category
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.ShelfLifeSource
@@ -255,6 +257,32 @@ class RecipeFormImportTest {
         assertEquals(RecipeSource.MANUAL, draft.source)
         assertNull(draft.sourceUrl)
         assertNull(vm.uiState.importedFrom)
+        assertTrue(repository.sourceUrlLookups.isEmpty())
+    }
+
+    @Test
+    fun `a rub drafted by AI opens as a spice rub with what it suits and its cuisine, and saves as AI`() {
+        val rub = recipe.copy(name = "Smoky rub", servings = 4, prepMinutes = null, cookMinutes = null, totalMinutes = null, imageUrl = null, sourceUrl = "")
+        open(
+            importStore.put(
+                ImportedRecipeEntry(rub, photoPath = null, type = RecipeType.SPICE_RUB, suits = setOf(Protein.PORK), cuisine = "Korean", source = RecipeSource.AI),
+            ),
+        )
+
+        val form = vm.uiState.form
+        assertEquals(RecipeType.SPICE_RUB, form.type)
+        assertEquals(setOf(Protein.PORK), form.suits)
+        assertEquals(listOf("Korean"), form.cuisines)
+        assertNull(vm.uiState.importedFrom)
+        vm.confirmAll()
+
+        vm.save()
+
+        val draft = repository.createdDrafts.single()
+        assertEquals(RecipeSource.AI, draft.source)
+        assertEquals(RecipeType.SPICE_RUB, draft.type)
+        assertEquals(setOf(Protein.PORK), draft.suits)
+        assertNull(draft.sourceUrl)
         assertTrue(repository.sourceUrlLookups.isEmpty())
     }
 
