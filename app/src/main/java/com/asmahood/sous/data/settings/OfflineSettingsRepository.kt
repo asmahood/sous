@@ -153,6 +153,11 @@ class OfflineSettingsRepository @Inject constructor(
 
     override suspend fun setPreferredCloudAi(cloud: CloudAi) = set(Keys.PREFERRED_CLOUD_AI, cloud.name)
 
+    override suspend fun setChatGptModel(slug: String?) {
+        val value = slug?.trim()?.takeIf { it.isNotEmpty() }
+        dataStore.edit { if (value == null) it.remove(Keys.CHATGPT_MODEL) else it[Keys.CHATGPT_MODEL] = value }
+    }
+
     private suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         dataStore.edit { it[key] = value }
     }
@@ -183,6 +188,7 @@ class OfflineSettingsRepository @Inject constructor(
         val GROCERY_CATEGORY_ORDER = stringPreferencesKey("grocery_category_order")
         val AI_ENABLED = booleanPreferencesKey("ai_enabled")
         val PREFERRED_CLOUD_AI = stringPreferencesKey("preferred_cloud_ai")
+        val CHATGPT_MODEL = stringPreferencesKey("chatgpt_model")
     }
 
     private companion object {
@@ -228,6 +234,7 @@ class OfflineSettingsRepository @Inject constructor(
             groceryCategoryOrder = this[Keys.GROCERY_CATEGORY_ORDER]?.toIdList() ?: DEFAULTS.groceryCategoryOrder,
             aiEnabled = this[Keys.AI_ENABLED] ?: DEFAULTS.aiEnabled,
             preferredCloudAi = this[Keys.PREFERRED_CLOUD_AI]?.let { enumOrNull<CloudAi>(it) } ?: DEFAULTS.preferredCloudAi,
+            chatGptModel = this[Keys.CHATGPT_MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULTS.chatGptModel,
         )
 
         /** Ids in order; parts that aren't ids are dropped, and repeats after the first. */

@@ -51,6 +51,8 @@ data class Settings(
     val aiEnabled: Boolean = true,
     /** The cloud AI tried first after the on-device model; Gemini unless the user chose ChatGPT. */
     val preferredCloudAi: CloudAi = CloudAi.GEMINI,
+    /** The ChatGPT model the user chose, by slug; `null` is Automatic. Nothing about the account is kept with it. */
+    val chatGptModel: String? = null,
 ) {
     companion object {
         /** Fallback until first-run setup asks for the household size. */

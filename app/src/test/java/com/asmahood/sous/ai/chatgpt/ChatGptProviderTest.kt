@@ -9,10 +9,12 @@ import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
 import com.asmahood.sous.ai.SubstituteRequest
+import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousTestRunner
+import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.net.UnknownHostException
 import java.time.Instant
 import kotlin.time.Duration.Companion.minutes
@@ -36,6 +38,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -53,6 +56,7 @@ class ChatGptProviderTest {
     private val network = FakeNetworkMonitor()
     private val clock = MutableClock(Instant.ofEpochSecond(1_000_000))
     private val store by lazy { testStore(folder.newFolder("chatgpt")) }
+    private val settings = FakeSettingsRepository(Settings())
 
     private val substitutes = SubstituteRequest(
         missing = IngredientAmount("Buttermilk", 1.0, "cup"),
@@ -73,7 +77,7 @@ class ChatGptProviderTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val appScope = CoroutineScope(SupervisorJob() + dispatcher)
         val auth = ChatGptAuth(store, http, IdTokenVerifier { "{}" }, FakeSignInHost(), { FakeListener() }, appScope, dispatcher, clock)
-        val provider = ChatGptProvider(auth, http, network, testTimeSource, clock)
+        val provider = ChatGptProvider(auth, http, network, testTimeSource, clock, settings)
         try {
             auth.state.first { it != SignInState.Loading }
             block(provider)
@@ -287,5 +291,115 @@ class ChatGptProviderTest {
 
         assertEquals(AiAvailability.Unavailable(AiAvailability.Reason.NotSignedIn), provider.availability().first())
         assertEquals(1, http.requestsTo(Siwc.REVOKE).size)
+        assertNull(provider.models.value)
+    }
+
+    /** Two general models: gpt-top is preferred and reasons from "low"; gpt-quick reasons from "minimal". */
+    private val rankedModels =
+        """{"models":[{"slug":"gpt-quick","priority":3,"supported_reasoning_levels":[{"effort":"minimal"},{"effort":"low"}],"input_modalities":["text"]},""" +
+            """{"slug":"gpt-top","priority":1,"supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}],"input_modalities":["text","image"]}]}"""
+
+    private val ideasRequest = RecipeIdeasRequest(
+        type = RecipeType.MAIN, cuisine = null, maxMinutes = 30, portions = 2, mustUse = emptyList(),
+        inventory = listOf(InventoryLine("Spinach", useSoon = true)), avoidNames = emptyList(),
+    )
+
+    private fun JsonObject.effort(): String? = (this["reasoning"] as? JsonObject)?.get("effort")?.jsonPrimitive?.content
+
+    @Test
+    fun `automatic asks for the least reasoning on short tasks and the model's default on recipe ideas`() = test { provider ->
+        listModels(rankedModels)
+        answer(substitutesJson, times = 1)
+        answer("""{"recipes":[{"name":"Idea","type":"main","ingredients":["1 egg"]}]}""")
+
+        provider.suggestSubstitutes(substitutes)
+        provider.generateRecipes(ideasRequest)
+
+        assertEquals("gpt-quick", sentBody(0)["model"]!!.jsonPrimitive.content)
+        assertEquals("minimal", sentBody(0).effort())
+        assertEquals("gpt-top", sentBody(1)["model"]!!.jsonPrimitive.content)
+        assertFalse(sentBody(1).containsKey("reasoning"))
+    }
+
+    @Test
+    fun `a chosen model is used, at its own least reasoning for short tasks`() = test { provider ->
+        settings.setChatGptModel("gpt-top")
+        listModels(rankedModels)
+        answer(substitutesJson)
+
+        provider.suggestSubstitutes(substitutes)
+
+        assertEquals("gpt-top", sentBody()["model"]!!.jsonPrimitive.content)
+        assertEquals("low", sentBody().effort())
+        assertEquals("gpt-top", provider.lastModel.value?.requested)
+    }
+
+    @Test
+    fun `a chosen model the plan no longer lists falls back to Automatic`() = test { provider ->
+        settings.setChatGptModel("gpt-gone")
+        listModels(rankedModels)
+        answer("""{"recipes":[{"name":"Idea","type":"main","ingredients":["1 egg"]}]}""")
+
+        provider.generateRecipes(ideasRequest)
+
+        assertEquals("gpt-top", sentBody()["model"]!!.jsonPrimitive.content)
+        assertEquals("gpt-gone", settings.settings.value.chatGptModel)
+    }
+
+    @Test
+    fun `a chosen model that can't read images isn't used for photos`() = test { provider ->
+        settings.setChatGptModel("gpt-quick")
+        listModels(rankedModels)
+        answer("""{"recipes":[{"name":"Scones","type":"side","ingredients":["2 cups flour"]}]}""")
+
+        provider.extractRecipeFromPhotos(PhotoExtractRequest(listOf(byteArrayOf(1, 2, 3))))
+
+        assertEquals("gpt-top", sentBody()["model"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `refused reasoning is sent again without it, and not sent from then on`() = test { provider ->
+        listModels(rankedModels)
+        http.on(
+            "POST", responses, status = 400, times = 1,
+            body = """{"error":{"code":"unsupported_parameter","param":"reasoning.effort","message":"Unsupported parameter: 'reasoning.effort'."}}""",
+        )
+        answer(substitutesJson)
+
+        assertTrue(provider.suggestSubstitutes(substitutes) is AiResult.Success)
+        assertTrue(provider.suggestSubstitutes(substitutes) is AiResult.Success)
+
+        assertEquals("minimal", sentBody(0).effort())
+        assertFalse(sentBody(1).containsKey("reasoning"))
+        assertFalse(sentBody(2).containsKey("reasoning"))
+        assertEquals(3, http.requestsTo(responses).size)
+    }
+
+    @Test
+    fun `a request without reasoning isn't retried on a bad request`() = test { provider ->
+        listModels()
+        http.on("POST", responses, status = 400, body = """{"error":{"code":"invalid_request","message":"reasoning is bad"}}""")
+
+        assertEquals(AiResult.Failed(AiFailure.Error), provider.suggestSubstitutes(substitutes))
+        assertEquals(1, http.requestsTo(responses).size)
+    }
+
+    @Test
+    fun `refreshing the models fetches the list again`() = test { provider ->
+        listModels(rankedModels)
+
+        assertTrue(provider.refreshModels())
+        assertTrue(provider.refreshModels())
+
+        assertEquals(2, http.requestsTo(models).size)
+        assertEquals(listOf("gpt-quick", "gpt-top"), provider.models.value?.map { it.slug })
+    }
+
+    @Test
+    fun `a failed refresh says so`() = test { provider ->
+        http.on("GET", models, status = 500)
+
+        assertFalse(provider.refreshModels())
+        assertNull(provider.models.value)
     }
 }
