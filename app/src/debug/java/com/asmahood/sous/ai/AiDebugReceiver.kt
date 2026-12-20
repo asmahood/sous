@@ -8,11 +8,11 @@ import android.widget.Toast
 import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Protein
-import com.asmahood.sous.notifications.digest.doAsync
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -39,7 +39,9 @@ class AiDebugReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         val stock = intent.getStringExtra("stock").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val rubs = intent.getBooleanExtra("rubs", false)
-        doAsync(scope, TAG) {
+        // Not goAsync: a rubs answer can take longer than its limit. Sous is in the foreground, so
+        // the process stays alive.
+        scope.launch {
             val started = System.currentTimeMillis()
             val lines: List<String> = if (rubs) {
                 val request = RubRequest(
