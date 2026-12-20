@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,6 +96,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Everything the Settings screen can do. */
 internal data class SettingsActions(
@@ -137,6 +141,8 @@ internal data class SettingsActions(
     val onChatGptManageUsage: () -> Unit = {},
     /** Debug builds: one test request to ChatGPT. */
     val onChatGptTest: () -> Unit = {},
+    /** Gemini's rows (#341). */
+    val gemini: GeminiActions = GeminiActions(),
     /** Export your data: the system save picker. */
     val onExport: () -> Unit = {},
     /** Import from a file: the system open picker. */
@@ -177,6 +183,15 @@ fun SettingsScreen(
             val component = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component
                 ?: return@collect
             context.startActivity(Intent.makeRestartActivityTask(component))
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val geminiFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = withContext(Dispatchers.IO) { readSmallText(context, uri) }
+                viewModel.onGeminiFile(text)
+            }
         }
     }
     LaunchedEffect(viewModel) {
@@ -238,6 +253,17 @@ fun SettingsScreen(
             onChatGptSignOut = viewModel::onChatGptSignOut,
             onChatGptManageUsage = { openInCustomTab(context, MANAGE_USAGE_URL) },
             onChatGptTest = viewModel::onChatGptTest,
+            gemini = GeminiActions(
+                onChooseFile = { launchPicker(context) { geminiFile.launch(GEMINI_MIME_TYPES) } },
+                onValues = viewModel::onGeminiValues,
+                onSetupErrorDismiss = viewModel::onGeminiSetupErrorDismiss,
+                onTurnOn = viewModel::onGeminiTurnOn,
+                onNoticeAccept = viewModel::onGeminiNoticeAccept,
+                onNoticeDismiss = viewModel::onGeminiNoticeDismiss,
+                onTurnOff = viewModel::onGeminiTurnOff,
+                onRemove = viewModel::onGeminiRemove,
+                onTest = viewModel::onGeminiTest,
+            ),
             onExport = { launchPicker(context) { exportTo.launch(backupViewModel.exportFileName()) } },
             onImport = { launchPicker(context) { importFrom.launch(IMPORT_MIME_TYPES) } },
             onConfirmImport = backupViewModel::onConfirmImport,
@@ -264,6 +290,22 @@ private const val ZIP_MIME_TYPE = "application/zip"
 
 /** What the open picker offers: zips, however the storage provider labels them. */
 private val IMPORT_MIME_TYPES = arrayOf(ZIP_MIME_TYPE, "application/x-zip-compressed", "application/octet-stream")
+
+/** What the open picker offers for google-services.json, however the storage provider labels it. */
+private val GEMINI_MIME_TYPES = arrayOf("application/json", "text/plain", "text/*", "application/octet-stream")
+
+/** google-services.json is a few KB; anything much bigger isn't one. */
+private const val GEMINI_FILE_MAX_BYTES = 256 * 1024
+
+/** The text of a small picked file, or null when it can't be read or is too big. */
+private fun readSmallText(context: Context, uri: Uri): String? = try {
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        val bytes = input.readNBytes(GEMINI_FILE_MAX_BYTES + 1)
+        if (bytes.size > GEMINI_FILE_MAX_BYTES) null else bytes.toString(Charsets.UTF_8)
+    }
+} catch (e: Exception) {
+    null
+}
 
 /** ChatGPT's usage page for the signed-in plan. */
 private const val MANAGE_USAGE_URL = "https://chatgpt.com/settings/usage"
@@ -607,7 +649,8 @@ private fun NotificationsSection(state: SettingsUiState.Loaded, actions: Setting
 
 /**
  * AI (#336): the switch, on by default, then each provider with where it runs and whether it can run
- * now; ChatGPT's row (#346) adds its sign-in. Then the Preferred cloud AI, once there's a choice.
+ * now; ChatGPT's row (#346) adds its sign-in and Gemini's (#341) its setup. Then the Preferred
+ * cloud AI, once there's a choice.
  * Shown only once a provider is installed. Rows dim while AI is off.
  */
 @Composable
@@ -624,6 +667,10 @@ private fun AiSection(state: SettingsUiState.Loaded, actions: SettingsActions) {
         state.aiProviders.forEach { (provider, availability) ->
             if (provider.cloud == CloudAi.CHATGPT) {
                 ChatGptRows(provider.name, availability, state.chatGpt, enabled, actions)
+                return@forEach
+            }
+            if (provider.cloud == CloudAi.GEMINI) {
+                GeminiRows(provider.name, availability, state.gemini, enabled, actions.gemini)
                 return@forEach
             }
             ListItem(
@@ -812,7 +859,7 @@ private fun aiKind(kind: AiProvider.Kind): String = stringResource(
 )
 
 @Composable
-private fun aiStatus(availability: AiAvailability): String = when (availability) {
+internal fun aiStatus(availability: AiAvailability): String = when (availability) {
     AiAvailability.Available -> stringResource(R.string.ai_status_ready)
     AiAvailability.NeedsDownload -> stringResource(R.string.ai_status_needs_download)
     is AiAvailability.Downloading -> availability.progress
@@ -826,6 +873,7 @@ private fun aiStatus(availability: AiAvailability): String = when (availability)
             AiAvailability.Reason.NotSupported -> R.string.ai_status_not_supported
             AiAvailability.Reason.Quota -> R.string.ai_status_quota
             AiAvailability.Reason.NotSignedIn -> R.string.ai_status_not_signed_in
+            AiAvailability.Reason.NotSetUp -> R.string.ai_status_not_set_up
         },
     )
 }

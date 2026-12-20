@@ -36,23 +36,27 @@ sealed interface AiAvailability {
 
         /** The provider needs an account the user hasn't signed in to. */
         NotSignedIn,
+
+        /** The provider needs setting up in Settings first (Gemini's Firebase values), or its setup was refused. */
+        NotSetUp,
     }
 }
 
 /**
  * How close [this] is to running, highest first: what's ready, then what the user can act on
- * (wait for a download, start one, accept a notice, go online, wait for quota, sign in), and
+ * (wait for a download, start one, accept a notice, go online, wait for quota, set up, sign in), and
  * finally what can't be fixed. The router reports the highest of its providers.
  */
 internal val AiAvailability.rank: Int
     get() = when (this) {
-        AiAvailability.Available -> 8
-        is AiAvailability.Downloading -> 7
-        AiAvailability.NeedsDownload -> 6
-        AiAvailability.NeedsConsent -> 5
+        AiAvailability.Available -> 9
+        is AiAvailability.Downloading -> 8
+        AiAvailability.NeedsDownload -> 7
+        AiAvailability.NeedsConsent -> 6
         is AiAvailability.Unavailable -> when (reason) {
-            AiAvailability.Reason.Offline -> 4
-            AiAvailability.Reason.Quota -> 3
+            AiAvailability.Reason.Offline -> 5
+            AiAvailability.Reason.Quota -> 4
+            AiAvailability.Reason.NotSetUp -> 3
             AiAvailability.Reason.NotSignedIn -> 2
             AiAvailability.Reason.NotSupported -> 1
             AiAvailability.Reason.Off -> 0

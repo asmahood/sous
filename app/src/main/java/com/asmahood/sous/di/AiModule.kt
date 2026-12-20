@@ -17,6 +17,11 @@ import com.asmahood.sous.ai.chatgpt.LoopbackCallbackListener
 import com.asmahood.sous.ai.chatgpt.NetworkMonitor
 import com.asmahood.sous.ai.chatgpt.SignInHost
 import com.asmahood.sous.ai.chatgpt.Siwc
+import com.asmahood.sous.ai.gemini.FirebaseGeminiClient
+import com.asmahood.sous.ai.gemini.GeminiAccount
+import com.asmahood.sous.ai.gemini.GeminiClient
+import com.asmahood.sous.ai.gemini.GeminiProvider
+import com.asmahood.sous.ai.gemini.GeminiStore
 import com.asmahood.sous.ai.nano.GeminiNanoProvider
 import com.asmahood.sous.ai.nano.MlKitNanoClient
 import com.asmahood.sous.ai.nano.NanoClient
@@ -55,6 +60,17 @@ abstract class AiModule {
     @Binds
     abstract fun nanoClient(client: MlKitNanoClient): NanoClient
 
+    /** Gemini through Firebase AI Logic, once set up on the phone and turned on (the default cloud AI). */
+    @Binds
+    @IntoSet
+    abstract fun gemini(provider: GeminiProvider): AiProvider
+
+    @Binds
+    abstract fun geminiAccount(provider: GeminiProvider): GeminiAccount
+
+    @Binds
+    abstract fun geminiClient(client: FirebaseGeminiClient): GeminiClient
+
     /** ChatGPT through the user's plan, once they sign in (optional). */
     @Binds
     @IntoSet
@@ -76,6 +92,15 @@ abstract class AiModule {
         /** Measures provider waits such as a quota's retry delay. */
         @Provides
         fun timeSource(): TimeSource.WithComparableMarks = TimeSource.Monotonic
+
+        /**
+         * Gemini's setup (Firebase values and consent), in the no-backup directory, sealed with its
+         * own Android Keystore key: never backed up, exported or readable off this phone.
+         */
+        @Provides
+        @Singleton
+        fun geminiStore(@ApplicationContext context: Context): GeminiStore =
+            GeminiStore(File(context.noBackupFilesDir, "gemini"), KeystoreCipher(KeystoreCipher.GEMINI_ALIAS))
 
         /**
          * ChatGPT's sign-in and tokens. The tokens live in the no-backup directory, sealed with an

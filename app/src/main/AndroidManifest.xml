@@ -102,6 +102,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/photo_paths" />
         </provider>
+        <!--
+            Gemini (#341): Firebase is started at runtime from the values set up on the phone (no
+            google-services plugin, no default app), so Firebase's own auto-start provider is removed.
+        -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
     </application>
 
 </manifest>

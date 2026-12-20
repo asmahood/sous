@@ -1729,6 +1729,7 @@
     <string name="ai_status_offline">Offline</string>
     <string name="ai_status_quota">Limit reached, try again later</string>
     <string name="ai_status_not_signed_in">Needs you to sign in</string>
+    <string name="ai_status_not_set_up">Not set up</string>
     <string name="ai_status_off">Off</string>
     <string name="ai_download">Download</string>
     <!-- Why an AI action is disabled -->
@@ -1739,6 +1740,45 @@
     <string name="ai_unavailable_not_signed_in">Sign in to use AI</string>
     <string name="ai_unavailable_needs_download">AI needs a download in Settings</string>
     <string name="ai_unavailable_downloading">AI is downloading</string>
+    <string name="ai_unavailable_needs_consent">Turn on Gemini in Settings &gt; AI</string>
+    <string name="ai_unavailable_not_set_up">Set up Gemini in Settings &gt; AI</string>
+
+    <!-- Gemini, the default cloud AI (#341) -->
+    <string name="gemini_set_up">Set up</string>
+    <string name="gemini_turn_on">Turn on</string>
+    <string name="gemini_turn_off">Turn off</string>
+    <string name="gemini_status_free">Online · Free tier, uses your Firebase project</string>
+    <string name="gemini_problem_key_refused">Online · The API key was refused. Check its restrictions, or set up again.</string>
+    <string name="gemini_problem_app_check">Online · Register this phone’s App Check token in the Firebase console</string>
+    <string name="gemini_problem_not_enabled">Online · Turn on Firebase AI Logic for the project</string>
+    <string name="gemini_notice_title">Use Gemini?</string>
+    <string name="gemini_notice_body">Sous sends only what each draft needs: ingredient names and amounts, recipe text and your constraints, or the page photos you import.\n\nGemini’s free tier may use these requests to improve Google’s products, and people may review them. Don’t send anything private.</string>
+    <string name="gemini_notice_turn_on">Turn on</string>
+    <string name="gemini_notice_not_now">Not now</string>
+    <string name="gemini_setup_title">Set up Gemini</string>
+    <string name="gemini_setup_body">Gemini runs through your own Firebase project’s free tier. Load the project’s google-services.json, or enter its values. They stay on this phone.</string>
+    <string name="gemini_setup_choose_file">Choose google-services.json</string>
+    <string name="gemini_setup_enter_values">Enter the values</string>
+    <string name="gemini_values_project_id">Project ID</string>
+    <string name="gemini_values_app_id">App ID</string>
+    <string name="gemini_values_api_key">API key</string>
+    <string name="gemini_values_save">Save</string>
+    <string name="gemini_setup_error_title">Couldn’t set up Gemini</string>
+    <string name="gemini_setup_error_not_file">That file isn’t a google-services.json.</string>
+    <string name="gemini_setup_error_unreadable">Couldn’t read that file.</string>
+    <!-- %1$s: this app's package name -->
+    <string name="gemini_setup_error_no_app">That file has no app for %1$s.</string>
+    <string name="gemini_setup_error_project_id">That project ID doesn’t look right.</string>
+    <string name="gemini_setup_error_app_id">That app ID doesn’t look right. It looks like 1:123456789:android:abc123.</string>
+    <string name="gemini_setup_error_api_key">That API key doesn’t look right.</string>
+    <string name="gemini_app_check_token">App Check token</string>
+    <string name="gemini_app_check_hint">Register it in the Firebase console under App Check so this phone can use Gemini.</string>
+    <string name="gemini_app_check_unavailable">Not available yet</string>
+    <string name="gemini_copy">Copy</string>
+    <string name="gemini_remove">Remove Gemini setup</string>
+    <string name="gemini_remove_title">Remove Gemini setup?</string>
+    <string name="gemini_remove_body">Gemini’s values and your answer to its notice are deleted from this phone. You can set it up again.</string>
+    <string name="gemini_remove_confirm">Remove</string>
 
     <!-- ChatGPT, optional (#346) -->
     <string name="chatgpt_sign_in">Sign in</string>

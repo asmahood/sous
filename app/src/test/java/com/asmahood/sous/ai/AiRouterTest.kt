@@ -212,6 +212,8 @@ class AiRouterTest {
         assertEquals(unavailable(Reason.Offline), reported(unavailable(Reason.Quota), unavailable(Reason.Offline)))
         assertEquals(unavailable(Reason.Quota), reported(unavailable(Reason.Quota), unavailable(Reason.NotSignedIn)))
         assertEquals(unavailable(Reason.NotSignedIn), reported(unavailable(Reason.NotSupported), unavailable(Reason.NotSignedIn)))
+        assertEquals(unavailable(Reason.NotSetUp), reported(unavailable(Reason.NotSignedIn), unavailable(Reason.NotSetUp)))
+        assertEquals(unavailable(Reason.Quota), reported(unavailable(Reason.Quota), unavailable(Reason.NotSetUp)))
     }
 
     @Test
