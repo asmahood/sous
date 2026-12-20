@@ -227,6 +227,13 @@ fun SousNavHost(
                         onOpenSuggestion = { id, slot ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openRecipe(id, slot)
                         },
+                        onAskSubstitute = { id, slot, lineId ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                navController.navigate(
+                                    if (slot == null) RecipeDetail(id, askLineId = lineId) else RecipeDetail(id, slot, askLineId = lineId),
+                                )
+                            }
+                        },
                         onCookedMeal = { mealId ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 navController.navigate(MarkCooked(mealId = mealId))

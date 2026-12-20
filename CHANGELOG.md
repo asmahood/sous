@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 #### AI
-- Settings has an AI section: turn AI suggestions on or off, and see the AI model that runs on your phone (Gemini Nano, on phones that support it), whether it's ready, and a Download button with progress when it needs one. Nothing uses AI yet.
+- Settings has an AI section: turn AI suggestions on or off, and see the AI model that runs on your phone (Gemini Nano, on phones that support it), whether it's ready, and a Download button with progress when it needs one.
+- Ask for a substitute: when nothing you have in stock covers a missing ingredient, the recipe view (and an Almost card on Today) can ask AI for up to 3 substitutes made only from what you have, one ingredient or a few together, each with amounts and how it changes the dish. Use one just this time, or save it to your substitutions so matching uses it from then on.
 
 ## [1.4.0] - 2026-12-19
 

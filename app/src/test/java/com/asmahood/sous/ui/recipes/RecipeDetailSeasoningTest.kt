@@ -100,7 +100,8 @@ class RecipeDetailSeasoningTest {
         f.db.planDao().getDishes(mealId).filter { it.role == DishRole.SEASONING }.map { it.recipeId }
 
     private fun viewModel(handle: SavedStateHandle = SavedStateHandle(mapOf("recipeId" to f.garlicChicken))) =
-        RecipeDetailViewModel(handle, recipes, f.repository, tags, groceryAdds, plans, com.asmahood.sous.data.note.OfflineCookNoteRepository(f.db, f.clock))
+        RecipeDetailViewModel(handle, recipes, f.repository, tags, groceryAdds, plans, com.asmahood.sous.data.note.OfflineCookNoteRepository(f.db, f.clock),
+            com.asmahood.sous.ui.ingredient.FakeSubstitutionRepository(), aiSubstitutes())
 
     /**
      * Runs [block] while the state is collected, as the screen would. The collector lives in

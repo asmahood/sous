@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.match.MatchedDish
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SlotKind
@@ -112,6 +113,11 @@ data class RecipeCard(
      * leaving out any [reasons] already show.
      */
     val badges: List<NutritionBadge> = emptyList(),
+    /**
+     * An Almost recipe's first missing line (no substitute in stock covers it), whose Ask for a
+     * substitute opens the recipe with that line's sheet (#50 AC1); null otherwise.
+     */
+    val askLineId: Long? = null,
 ) {
     /**
      * Whether a chip already shows the total time ("30 min", "1 h 15 min on a weeknight"), so the
@@ -188,6 +194,10 @@ private fun ScoredRecipe.toCard(kitchen: KitchenState): RecipeCard {
         totalMinutes = total,
         bucket = match.bucket,
         missing = match.missing.map { it.name },
+        askLineId = match.lines
+            .firstOrNull { it.countsAsMissing && it.dish == MatchedDish.BASE }
+            ?.line?.source?.line?.id
+            ?.takeIf { match.bucket == Bucket.ALMOST },
         caveats = match.caveats.map { caveat ->
             when (caveat) {
                 is TonightCaveat.Thaw -> CardCaveat.Thaw(caveat.ingredients.map { it.name } + listOfNotNull(caveat.madeAhead?.name))

@@ -1,5 +1,8 @@
 package com.asmahood.sous.ui.recipes
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -110,7 +113,11 @@ class RecipeDetailScreenTest {
         }
     }
 
-    private fun show(state: RecipeDetailUiState, uriHandler: UriHandler = this.uriHandler) {
+    private fun show(
+        state: RecipeDetailUiState,
+        uriHandler: UriHandler = this.uriHandler,
+        aiSheet: AiSubstituteSheet? = null,
+    ) {
         composeRule.setContent {
             SousTheme {
                 CompositionLocalProvider(LocalUriHandler provides uriHandler) {
@@ -132,6 +139,11 @@ class RecipeDetailScreenTest {
                             onAddLineToList = { calls += "addLine($it)" },
                             onSwitchSubstitute = { line, substitution -> calls += "switch($line, $substitution)" },
                             onUseSubstitute = { calls += "useSubstitute($it)" },
+                            onAskSubstitute = { calls += "ask($it)" },
+                            onCancelAsk = { calls += "cancelAsk" },
+                            onRetryAsk = { calls += "retryAsk" },
+                            onUseSuggestion = { calls += "useSuggestion($it)" },
+                            onSaveSuggestion = { calls += "saveSuggestion($it)" },
                             onOpenSeasoningPicker = { calls += "openPicker" },
                             onSuitsOnlyChange = { calls += "suitsOnly($it)" },
                             onChooseSeasoning = { calls += "chooseSeasoning($it)" },
@@ -139,6 +151,7 @@ class RecipeDetailScreenTest {
                             onEditNote = { id, text -> calls += "editNote($id, $text)" },
                             onDeleteNote = { calls += "deleteNote($it)" },
                         ),
+                        aiSheet = aiSheet,
                     )
                 }
             }
@@ -948,5 +961,84 @@ class RecipeDetailScreenTest {
         composeRule.onNodeWithText("Garlic · no nutrition data").assertExists()
         composeRule.onNodeWithText(string(R.string.nutrient_calories)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.nutrition_badge_high_fibre)).assertDoesNotExist()
+    }
+
+    // ---- Ask for a substitute (#50) ----
+
+    private val missingSalsa = DetailLine(
+        8, "100 ml salsa verde", "Salsa", LineStatusView.Missing, false, needsThaw = false, reserved = emptyList(),
+        canAskForSubstitute = true,
+    )
+
+    @Test
+    fun `a missing line offers Ask for a substitute only while AI can suggest`() {
+        var ai by mutableStateOf(false)
+        composeRule.setContent {
+            SousTheme {
+                RecipeDetailScreen(
+                    state = RecipeDetailUiState.Loaded(recipe.copy(lines = listOf(missingSalsa)), aiSubstitutes = ai),
+                    actions = RecipeDetailActions(onAskSubstitute = { calls += "ask($it)" }),
+                )
+            }
+        }
+        scrollTo("100 ml salsa")
+        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_ask)).assertDoesNotExist()
+
+        ai = true
+        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_ask)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("ask(8)"), calls)
+    }
+
+    @Test
+    fun `while asking the sheet shows the model at work, and Cancel stops it`() {
+        show(RecipeDetailUiState.Loaded(recipe), aiSheet = AiSubstituteSheet.Asking(8, "salsa", "Gemini Nano"))
+
+        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_title, "salsa")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_asking, "Gemini Nano")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_asking_hint)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("cancelAsk"), calls)
+    }
+
+    @Test
+    fun `each suggestion shows its amounts, what they replace and its note, to use this time or save`() {
+        val suggestions = listOf(
+            AiSuggestionView("1 cup milk + 1 tbsp lemon juice", "1 cup buttermilk", "a little thinner"),
+            AiSuggestionView("1 cup plain yogurt", "1 cup buttermilk", null),
+        )
+        show(RecipeDetailUiState.Loaded(recipe), aiSheet = AiSubstituteSheet.Suggestions(8, "buttermilk", suggestions))
+
+        composeRule.onNodeWithText("1 cup milk + 1 tbsp lemon juice").assertIsDisplayed()
+        composeRule.onAllNodesWithText(string(R.string.recipe_ai_substitute_for, "1 cup buttermilk")).assertCountEquals(2)
+        composeRule.onNodeWithText("a little thinner").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_disclaimer)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(string(R.string.recipe_ai_substitute_use))[1].performClick()
+        composeRule.onAllNodesWithText(string(R.string.recipe_ai_substitute_save))[0].performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("useSuggestion(1)", "saveSuggestion(0)"), calls)
+    }
+
+    @Test
+    fun `none in stock says so, and a failure offers Try again`() {
+        var sheet: AiSubstituteSheet by mutableStateOf(AiSubstituteSheet.NoneInStock(8, "salsa"))
+        composeRule.setContent {
+            SousTheme {
+                RecipeDetailScreen(
+                    state = RecipeDetailUiState.Loaded(recipe),
+                    actions = RecipeDetailActions(onCancelAsk = { calls += "cancelAsk" }, onRetryAsk = { calls += "retryAsk" }),
+                    aiSheet = sheet,
+                )
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_none, "salsa")).assertIsDisplayed()
+
+        sheet = AiSubstituteSheet.Failed(8, "salsa")
+        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_failed)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_try_again)).performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_close)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("retryAsk", "cancelAsk"), calls)
     }
 }

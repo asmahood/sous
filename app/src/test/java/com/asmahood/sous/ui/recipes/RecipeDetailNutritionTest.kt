@@ -70,7 +70,7 @@ class RecipeDetailNutritionTest {
 
     private fun viewModel(recipeId: Long = f.garlicChicken) = RecipeDetailViewModel(
         SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, f.repository, tags, FakeGroceryAdds(), plans,
-        OfflineCookNoteRepository(f.db, f.clock),
+        OfflineCookNoteRepository(f.db, f.clock), com.asmahood.sous.ui.ingredient.FakeSubstitutionRepository(), aiSubstitutes(),
     )
 
     /**

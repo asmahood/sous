@@ -50,8 +50,44 @@ sealed interface RecipeDetailUiState {
          * "Why this" section (#32 AC3); null hides the section.
          */
         val whyThis: List<ReasonUi>? = null,
+        /** AI can suggest substitutes now, so lines that [DetailLine.canAskForSubstitute] offer it (#50 AC1). */
+        val aiSubstitutes: Boolean = false,
     ) : RecipeDetailUiState
 }
+
+/**
+ * The Ask for a substitute sheet for line [lineId], whose ingredient reads [missing] ("buttermilk")
+ * (#50 AC1-AC4).
+ */
+sealed interface AiSubstituteSheet {
+    val lineId: Long
+    val missing: String
+
+    /** The request is running (5-25 s on the phone); [model] answers ("Gemini Nano"), null if unknown. Cancel stops it. */
+    data class Asking(override val lineId: Long, override val missing: String, val model: String?) : AiSubstituteSheet
+
+    /** Up to 3 suggestions, each to use this time or save. */
+    data class Suggestions(
+        override val lineId: Long,
+        override val missing: String,
+        val suggestions: List<AiSuggestionView>,
+    ) : AiSubstituteSheet
+
+    /** Nothing in stock works (or nothing AI named is a catalog ingredient in stock, AC4). */
+    data class NoneInStock(override val lineId: Long, override val missing: String) : AiSubstituteSheet
+
+    /** The request gave nothing usable; Try again. */
+    data class Failed(override val lineId: Long, override val missing: String) : AiSubstituteSheet
+
+    /** AI can't run now, for [reason] (a string resource), null when there's no better word for it. */
+    data class Unavailable(override val lineId: Long, override val missing: String, val reason: Int?) : AiSubstituteSheet
+}
+
+/**
+ * One AI suggestion as shown: [amounts] ("1 cup milk + 1 tbsp lemon juice") replace [original]
+ * ("1 cup buttermilk"), with its [note] ("a little thinner").
+ */
+data class AiSuggestionView(val amounts: String, val original: String, val note: String?)
 
 /**
  * Delete the recipe named [name]?
@@ -236,6 +272,11 @@ data class DetailLine(
     val substitute: SubstituteChoices? = null,
     /** The base's line, or the seasoning's (listed in their own group). */
     val dish: MatchedDish = MatchedDish.BASE,
+    /**
+     * It counts as missing and no substitute in the table covers it: AI can be asked for one when
+     * it's available (#50 AC1).
+     */
+    val canAskForSubstitute: Boolean = false,
 )
 
 /**
@@ -312,4 +353,7 @@ sealed interface RecipeDetailEvent {
      * now empty, and/or it is already too late to marinate for [tooLateHours] (#15 AC5).
      */
     data class SeasoningSet(val clearedSlots: List<SlotRef>, val tooLateHours: Double?) : RecipeDetailEvent
+
+    /** An AI suggestion was saved to the substitutions for [ingredient] (#50 AC3). */
+    data class SubstituteSaved(val ingredient: String) : RecipeDetailEvent
 }

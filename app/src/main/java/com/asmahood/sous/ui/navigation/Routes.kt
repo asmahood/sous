@@ -44,6 +44,8 @@ import kotlinx.serialization.Serializable
  *
  * @param suggestedDate ISO-8601 local date (`2026-11-30`), set with [suggestedMealType].
  * @param suggestedMealType a [MealType] name.
+ * @param askLineId a missing recipe line whose Ask for a substitute sheet opens at once, as from an
+ *   Almost card (#50 AC1); ignored when the line no longer qualifies or AI isn't available.
  */
 @Serializable
 data class RecipeDetail(
@@ -51,6 +53,7 @@ data class RecipeDetail(
     val mealId: Long? = null,
     val suggestedDate: String? = null,
     val suggestedMealType: String? = null,
+    val askLineId: Long? = null,
 ) {
     val suggestedSlot: SlotRef?
         get() = if (suggestedDate != null && suggestedMealType != null) {
@@ -60,8 +63,13 @@ data class RecipeDetail(
         }
 
     companion object {
-        operator fun invoke(recipeId: Long, suggestedFor: SlotRef) =
-            RecipeDetail(recipeId, suggestedDate = suggestedFor.date.toString(), suggestedMealType = suggestedFor.mealType.name)
+        operator fun invoke(recipeId: Long, suggestedFor: SlotRef, askLineId: Long? = null) =
+            RecipeDetail(
+                recipeId,
+                suggestedDate = suggestedFor.date.toString(),
+                suggestedMealType = suggestedFor.mealType.name,
+                askLineId = askLineId,
+            )
     }
 }
 
