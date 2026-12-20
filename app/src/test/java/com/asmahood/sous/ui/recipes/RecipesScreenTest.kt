@@ -1,10 +1,14 @@
 package com.asmahood.sous.ui.recipes
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -46,7 +50,9 @@ class RecipesScreenTest {
     private val sorts = mutableListOf<RecipeSort>()
     private val filterChanges = mutableListOf<RecipeFilters>()
 
-    private fun show(state: RecipesUiState, composable: Boolean = true) {
+    private val suggested = mutableListOf<RecipeType>()
+
+    private fun show(state: RecipesUiState, composable: Boolean = true, canSuggestRub: Boolean = false) {
         composeRule.setContent {
             SousTheme {
                 RecipesScreen(
@@ -58,6 +64,8 @@ class RecipesScreenTest {
                     onNewRecipe = { newRecipeTaps++ },
                     onOpenRecipe = { opened += it },
                     onComposeMeal = if (composable) ({ composeTaps++ }) else null,
+                    canSuggestRub = canSuggestRub,
+                    onSuggestRub = { suggested += it },
                 )
             }
         }
@@ -437,5 +445,54 @@ class RecipesScreenTest {
         chip(FilterField.TYPE).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(context.getString(R.string.action_sort, text(R.string.recipes_sort_name)))
             .assertDoesNotExist()
+    }
+
+    // ---- Suggest a rub or marinade from the library (#51 AC1) ----
+
+    @Test
+    fun `the list filtered to spice rubs offers Suggest a rub, even with none yet`() {
+        show(filtered(RecipeFilters(types = setOf(RecipeType.SPICE_RUB)), rows = emptyList()), canSuggestRub = true)
+
+        composeRule.onNodeWithText(text(R.string.recipe_ai_rub_entry_rub)).performClick()
+
+        assertEquals(listOf(RecipeType.SPICE_RUB), suggested)
+    }
+
+    @Test
+    fun `the list filtered to marinades offers Suggest a marinade`() {
+        show(filtered(RecipeFilters(types = setOf(RecipeType.MARINADE))), canSuggestRub = true)
+
+        composeRule.onNodeWithText(text(R.string.recipe_ai_rub_entry_marinade)).performClick()
+
+        assertEquals(listOf(RecipeType.MARINADE), suggested)
+    }
+
+    @Test
+    fun `other filters, both seasoning types, or no AI offer no Suggest`() {
+        var filters by mutableStateOf(RecipeFilters(types = setOf(RecipeType.MAIN)))
+        var ai by mutableStateOf(true)
+        composeRule.setContent {
+            SousTheme {
+                RecipesScreen(
+                    state = filtered(filters),
+                    onQueryChange = {},
+                    onSortChange = {},
+                    onFiltersChange = {},
+                    onOpenCatalog = {},
+                    onNewRecipe = {},
+                    onOpenRecipe = {},
+                    canSuggestRub = ai,
+                )
+            }
+        }
+        val entries = hasText(text(R.string.recipe_ai_rub_entry_rub)) or hasText(text(R.string.recipe_ai_rub_entry_marinade))
+        composeRule.onNode(entries).assertDoesNotExist()
+
+        filters = RecipeFilters(types = setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE))
+        composeRule.onNode(entries).assertDoesNotExist()
+
+        filters = RecipeFilters(types = setOf(RecipeType.SPICE_RUB))
+        ai = false
+        composeRule.onNode(entries).assertDoesNotExist()
     }
 }

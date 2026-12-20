@@ -5,6 +5,7 @@ import com.asmahood.sous.ai.RubRequest
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeType
 
 /** A prompt for the on-device model, with how freely and how much it may answer. */
 data class NanoPrompt(val text: String, val temperature: Float, val maxOutputTokens: Int)
@@ -47,32 +48,44 @@ object NanoPrompts {
     }
 
     fun rubs(request: RubRequest): NanoPrompt {
+        val kind = if (request.type == RecipeType.MARINADE) "marinade" else "rub"
+        val kinds = if (request.type == RecipeType.MARINADE) "marinades" else "spice rubs"
         val text = buildString {
-            appendLine("You are a cooking assistant. Suggest spice rubs or marinades.")
+            appendLine("You are a cooking assistant. Suggest $kinds.")
             appendLine()
             request.protein?.takeIf { it != Protein.NONE }?.let { appendLine("For: ${protein(it)}") }
             request.baseCuisine?.let { appendLine("The dish's cuisine: $it") }
             request.chosenCuisine?.let { appendLine("Cuisine for the ideas: $it") }
+            request.portions?.let { appendLine("Amounts for: $it portions") }
             appendLine("Spices and staples in stock: ${request.inStock.joinToString(", ")}")
             if (request.avoidNames.isNotEmpty()) {
                 appendLine("Already have, do not repeat: ${request.avoidNames.joinToString(", ")}")
             }
             appendLine()
             appendLine(
-                "Suggest up to 3 short rubs or marinades made mostly from what is in stock. " +
-                    "\"type\" is rub or marinade. \"ingredients\" are lines with amounts. Keep \"steps\" to 1 to 3 short steps. " +
+                "Suggest up to $MAX_RUB_IDEAS different $kinds made mostly from what is in stock. " +
+                    "\"type\" is $kind. \"ingredients\" are at most $MAX_RUB_LINES lines, each an amount and an ingredient. " +
+                    "\"steps\" are 1 or 2 short steps. " +
                     "\"suits\" lists proteins from: ${Protein.entries.filter { it != Protein.NONE }.joinToString(", ") { protein(it) }}.",
             )
             appendLine()
-            appendLine("Answer with JSON only, in this shape:")
+            appendLine("Answer with JSON only, in this shape, where A and B stand for ingredients and P for a protein from the list:")
             append(
-                """{"recipes": [{"name": "Smoky paprika rub", "type": "rub", "ingredients": ["1 tbsp smoked paprika", """ +
-                    """"1 tsp garlic powder"], "steps": ["Mix and rub over the meat."], "suits": ["chicken", "pork"], """ +
-                    """"cuisine": "American"}]}""",
+                """{"recipes": [{"name": "Name", "type": "$kind", "ingredients": ["1 tbsp A", "1 tsp B"], """ +
+                    """"steps": ["Step."], "suits": ["P"], "cuisine": "Cuisine"}]}""",
             )
         }
-        return NanoPrompt(text, temperature = 0.6f, maxOutputTokens = 768)
+        return NanoPrompt(text, temperature = 0.6f, maxOutputTokens = RUBS_MAX_OUTPUT_TOKENS)
     }
+
+    /** At most this many rub or marinade ideas are asked for. */
+    const val MAX_RUB_IDEAS = 3
+
+    /** At most this many ingredient lines per idea, to keep the answer short. */
+    const val MAX_RUB_LINES = 6
+
+    /** Enough for [MAX_RUB_IDEAS] short ideas; each token is time on the phone (~20 s for 3). */
+    const val RUBS_MAX_OUTPUT_TOKENS = 600
 
     private fun describe(ingredient: IngredientAmount): String {
         val amount = ingredient.amount?.let { value ->

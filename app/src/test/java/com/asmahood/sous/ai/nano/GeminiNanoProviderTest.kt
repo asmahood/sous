@@ -315,23 +315,25 @@ class GeminiNanoProviderTest {
     }
 
     @Test
-    fun `rubs keep rubs and marinades the user doesn't have`() = runTest {
-        client.answers += """
-            {"recipes": [
-              {"name": "Smoky rub", "type": "rub", "ingredients": ["1 tbsp paprika"], "suits": ["chicken"]},
-              {"name": "Garlic oil marinade", "type": "marinade", "ingredients": ["2 tbsp olive oil"]},
-              {"name": "Roast chicken", "type": "main", "ingredients": ["1 chicken"]},
-              {"name": "Plain rub", "ingredients": ["1 tsp garlic powder"]},
-              {"name": "cajun rub", "type": "rub", "ingredients": ["1 tsp cayenne"]}
-            ]}
-        """.trimIndent()
+    fun `rubs keep the kind asked for that the user doesn't have`() = runTest {
+        client.answers += ANSWER
         val result = provider().suggestRubs(rubs) as AiResult.Success<List<AiRecipeDraft>>
         assertEquals(
-            listOf("Smoky rub" to RecipeType.SPICE_RUB, "Garlic oil marinade" to RecipeType.MARINADE, "Plain rub" to RecipeType.SPICE_RUB),
+            listOf("Smoky rub" to RecipeType.SPICE_RUB, "Plain rub" to RecipeType.SPICE_RUB),
             result.value.map { it.name to it.type },
         )
         assertEquals(setOf(Protein.CHICKEN), result.value.first().suits)
-        assertEquals(768, client.prompts.single().maxOutputTokens)
+        assertEquals(NanoPrompts.RUBS_MAX_OUTPUT_TOKENS, client.prompts.single().maxOutputTokens)
+    }
+
+    @Test
+    fun `marinades keep marinades, an untyped idea counting as one`() = runTest {
+        client.answers += ANSWER
+        val result = provider().suggestRubs(rubs.copy(type = RecipeType.MARINADE)) as AiResult.Success<List<AiRecipeDraft>>
+        assertEquals(
+            listOf("Garlic oil marinade" to RecipeType.MARINADE, "Plain rub" to RecipeType.MARINADE),
+            result.value.map { it.name to it.type },
+        )
     }
 
     @Test
@@ -344,5 +346,17 @@ class GeminiNanoProviderTest {
         )
         assertEquals(notSupported, provider.extractRecipeFromPhotos(PhotoExtractRequest(emptyList())))
         assertTrue(client.prompts.isEmpty())
+    }
+
+    private companion object {
+        val ANSWER = """
+            {"recipes": [
+              {"name": "Smoky rub", "type": "rub", "ingredients": ["1 tbsp paprika"], "suits": ["chicken"]},
+              {"name": "Garlic oil marinade", "type": "marinade", "ingredients": ["2 tbsp olive oil"]},
+              {"name": "Roast chicken", "type": "main", "ingredients": ["1 chicken"]},
+              {"name": "Plain rub", "ingredients": ["1 tsp garlic powder"]},
+              {"name": "cajun rub", "type": "rub", "ingredients": ["1 tsp cayenne"]}
+            ]}
+        """.trimIndent()
     }
 }

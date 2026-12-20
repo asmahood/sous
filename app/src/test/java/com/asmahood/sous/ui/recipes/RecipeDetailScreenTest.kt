@@ -920,6 +920,64 @@ class RecipeDetailScreenTest {
         assertEquals(12L, cooked)
     }
 
+    // ---- Suggest a rub or marinade (#51) ----
+
+    private val suggested = mutableListOf<RubBase>()
+
+    private fun showSuggest(state: RecipeDetailUiState.Loaded, canSuggestRub: Boolean = true) {
+        composeRule.setContent {
+            SousTheme {
+                RecipeDetailScreen(
+                    state = state,
+                    actions = RecipeDetailActions(
+                        onSuggestRub = { suggested += it },
+                        onDismissSeasoningPicker = { calls += "dismissPicker" },
+                    ),
+                    canSuggestRub = canSuggestRub,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a rubbed recipe's slot offers Suggest a rub for its protein, cuisine and portions`() {
+        showSuggest(RecipeDetailUiState.Loaded(rubbed, portions = 3))
+
+        scrollTo(string(R.string.recipe_ai_rub_entry_rub))
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_entry_rub)).performClick()
+
+        assertEquals(listOf(RubBase(RecipeType.SPICE_RUB, Protein.CHICKEN, "Italian", portions = 3)), suggested)
+    }
+
+    @Test
+    fun `a marinated recipe's slot offers Suggest a marinade`() {
+        showSuggest(RecipeDetailUiState.Loaded(recipe.copy(seasoning = SeasoningSlotView(Seasoning.MARINATED, null, null))))
+
+        scrollTo(string(R.string.recipe_ai_rub_entry_marinade))
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_entry_marinade)).performClick()
+
+        assertEquals(RecipeType.MARINADE, suggested.single().type)
+    }
+
+    @Test
+    fun `without AI, or without a seasoning, there's no Suggest`() {
+        showSuggest(RecipeDetailUiState.Loaded(rubbed), canSuggestRub = false)
+        scrollTo(string(R.string.recipe_seasoning_slot_rub))
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_entry_rub)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an empty picker offers Suggest a rub, closing the picker`() {
+        val picker = SeasoningPickerView(Seasoning.RUBBED, null, false, emptyList(), selected = null)
+        showSuggest(RecipeDetailUiState.Loaded(rubbed, picker = picker))
+
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_none_rub)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(string(R.string.recipe_ai_rub_entry_rub)).onLast().performClick()
+
+        assertEquals(listOf("dismissPicker"), calls)
+        assertEquals(RecipeType.SPICE_RUB, suggested.single().type)
+    }
+
     // ---- Nutrition ----
 
     private val nutrition = NutritionView(

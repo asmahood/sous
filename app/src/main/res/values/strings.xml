@@ -621,6 +621,35 @@
     <string name="recipe_ai_substitute_try_again">Try again</string>
     <string name="recipe_ai_substitute_close">Close</string>
     <string name="recipe_ai_substitute_saved">Saved to the substitutes for %1$s</string>
+    <!-- Suggest a rub or marinade with AI (#51) -->
+    <string name="recipe_ai_rub_entry_rub">Suggest a rub</string>
+    <string name="recipe_ai_rub_entry_marinade">Suggest a marinade</string>
+    <string name="recipe_ai_rub_title_rub">Suggest a rub</string>
+    <string name="recipe_ai_rub_title_marinade">Suggest a marinade</string>
+    <!-- %s is the base: its protein and cuisine ("chicken · Mexican"). -->
+    <string name="recipe_ai_rub_for">For %1$s</string>
+    <string name="recipe_ai_rub_protein">Protein</string>
+    <string name="recipe_ai_rub_cuisine">Cuisine</string>
+    <string name="recipe_ai_rub_any">Any</string>
+    <string name="recipe_ai_rub_suggest">Suggest</string>
+    <string name="recipe_ai_rub_asking">Asking %1$s for ideas from what you have…</string>
+    <string name="recipe_ai_rub_asking_ai">Asking AI for ideas from what you have…</string>
+    <!-- %1$s is the kind ("Spice rub"), %2$s the proteins it suits ("chicken, pork"). -->
+    <string name="recipe_ai_rub_suits">%1$s · suits %2$s</string>
+    <string name="recipe_ai_rub_ready">You have everything</string>
+    <plurals name="recipe_ai_rub_missing">
+        <item quantity="one">Missing %1$d: %2$s</item>
+        <item quantity="other">Missing %1$d: %2$s</item>
+    </plurals>
+    <string name="recipe_ai_rub_low">Running low</string>
+    <string name="recipe_ai_rub_short">Not enough</string>
+    <string name="recipe_ai_rub_not_in_catalog">Not in your ingredients</string>
+    <string name="recipe_ai_rub_save">Save</string>
+    <string name="recipe_ai_rub_disclaimer">Suggested by AI. Check the amounts before you save.</string>
+    <string name="recipe_ai_rub_none">No new ideas this time.</string>
+    <string name="recipe_ai_rub_failed">Couldn’t get ideas this time.</string>
+    <string name="recipe_ai_rub_unavailable_rub">AI can’t suggest rubs right now.</string>
+    <string name="recipe_ai_rub_unavailable_marinade">AI can’t suggest marinades right now.</string>
     <string name="recipe_seasoning_slot_rub">Rub</string>
     <string name="recipe_seasoning_slot_marinade">Marinade</string>
     <string name="recipe_seasoning_none_this_time">None this time</string>

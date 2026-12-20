@@ -297,6 +297,7 @@ fun SousNavHost(
                             }
                         },
                         onComposeMeal = dropUnlessResumed { navController.navigate(ComposeMeal()) },
+                        onOpenRecipeForm = { token -> navController.navigate(RecipeForm(importToken = token)) },
                     )
                 }
             }
@@ -419,6 +420,7 @@ fun SousNavHost(
                         }
                     },
                     onBack = dropUnlessResumed { navController.popBackStack() },
+                    onOpenRecipeForm = { token -> navController.navigate(RecipeForm(importToken = token)) },
                 )
             }
             composable<RecipeDetail>(deepLinks = debugDeepLinks<RecipeDetail>(RECIPE_DETAIL_DEEP_LINK)) { entry ->
@@ -461,6 +463,8 @@ fun SousNavHost(
                             navController.navigate(ComposeMeal(mainId = id))
                         }
                     },
+                    // A rub or marinade idea saved: the form reviews it, then Back comes here (#51 AC4).
+                    onOpenRecipeForm = { token -> navController.navigate(RecipeForm(importToken = token)) },
                 )
             }
             composable<History> { entry ->

@@ -147,9 +147,14 @@ fun RecipeDetailScreen(
     onAddToPlan: (Long) -> Unit = {},
     /** Compose a meal (#34) starting from main [Long]. */
     onComposeMeal: (Long) -> Unit = {},
+    /** The recipe form, filled from the [com.asmahood.sous.data.importer.ImportedRecipeStore] token: a rub or marinade idea saved (#51 AC4). */
+    onOpenRecipeForm: (String) -> Unit = {},
     viewModel: RecipeDetailViewModel = hiltViewModel(),
+    suggestRubViewModel: SuggestRubViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val canSuggestRub by suggestRubViewModel.available.collectAsStateWithLifecycle()
+    SuggestRubHost(suggestRubViewModel, onOpenRecipeForm)
     val aiSheet by viewModel.aiSheet.collectAsStateWithLifecycle()
     val currentOnDuplicated by rememberUpdatedState(onDuplicated)
     val currentOnGone by rememberUpdatedState(onGone)
@@ -246,10 +251,12 @@ fun RecipeDetailScreen(
             onAddNote = viewModel::onAddNote,
             onEditNote = viewModel::onEditNote,
             onDeleteNote = viewModel::onDeleteNote,
+            onSuggestRub = suggestRubViewModel::open,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
         aiSheet = aiSheet,
+        canSuggestRub = canSuggestRub,
     )
 }
 
@@ -304,6 +311,8 @@ internal data class RecipeDetailActions(
     val onEditNote: (Long, String) -> Unit = { _, _ -> },
     /** A note to delete, by id. */
     val onDeleteNote: (Long) -> Unit = {},
+    /** Suggest a rub (or marinade) for this recipe (#51 AC1). */
+    val onSuggestRub: (RubBase) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -315,6 +324,8 @@ internal fun RecipeDetailScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     /** The Ask for a substitute sheet, while it's open. */
     aiSheet: AiSubstituteSheet? = null,
+    /** AI can suggest rubs and marinades now, so a rubbed or marinated recipe offers it (#51 AC1). */
+    canSuggestRub: Boolean = false,
 ) {
     val loaded = state as? RecipeDetailUiState.Loaded
     aiSheet?.let { AiSubstituteSheetView(it, actions) }
@@ -389,12 +400,21 @@ internal fun RecipeDetailScreen(
             }
             return@Scaffold
         }
+        val suggestRub: (() -> Unit)? = loaded.recipe.rubBase(loaded.portions)?.takeIf { canSuggestRub }?.let { base ->
+            { actions.onSuggestRub(base) }
+        }
         loaded.picker?.let { picker ->
             SeasoningPickerSheet(
                 picker = picker,
                 onChoose = actions.onChooseSeasoning,
                 onSuitsOnlyChange = actions.onSuitsOnlyChange,
                 onDismiss = actions.onDismissSeasoningPicker,
+                onSuggest = suggestRub?.let { suggest ->
+                    {
+                        actions.onDismissSeasoningPicker()
+                        suggest()
+                    }
+                },
             )
         }
         RecipeDetailContent(
@@ -404,6 +424,7 @@ internal fun RecipeDetailScreen(
             Modifier.padding(innerPadding),
             whyThis = loaded.whyThis,
             aiSubstitutes = loaded.aiSubstitutes,
+            onSuggestRub = suggestRub,
             onSourceFailed = { scope.launch { snackbarHostState.showSnackbar(sourceFailed) } },
         )
     }
@@ -498,6 +519,7 @@ private fun RecipeDetailContent(
     modifier: Modifier = Modifier,
     whyThis: List<ReasonUi>? = null,
     aiSubstitutes: Boolean = false,
+    onSuggestRub: (() -> Unit)? = null,
     onSourceFailed: () -> Unit = {},
 ) {
     var showAllCooks by rememberSaveable(recipe.id) { mutableStateOf(false) }
@@ -559,7 +581,7 @@ private fun RecipeDetailContent(
         }
         whyThis?.let { reasons -> item(key = "whyThis") { WhyThis(reasons) } }
         recipe.seasoning?.let { slot ->
-            item(key = "seasoning") { SeasoningSlot(slot, onChange = actions.onOpenSeasoningPicker) }
+            item(key = "seasoning") { SeasoningSlot(slot, onChange = actions.onOpenSeasoningPicker, onSuggest = onSuggestRub) }
         }
         if (recipe.lastCooked != null || recipe.notes.isNotEmpty()) {
             item(key = "history") {
@@ -1135,7 +1157,7 @@ private const val MINUTES_PER_HOUR = 60
  * to marinate it (#15 AC2).
  */
 @Composable
-private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit) {
+private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit, onSuggest: (() -> Unit)? = null) {
     val rub = slot.kind != Seasoning.MARINATED
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1176,8 +1198,28 @@ private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            if (onSuggest != null) {
+                TextButton(onClick = onSuggest, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(
+                        stringResource(if (rub) R.string.recipe_ai_rub_entry_rub else R.string.recipe_ai_rub_entry_marinade),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            }
         }
     }
+}
+
+/** For a rubbed or marinated recipe: what Suggest a rub (or marinade) asks for, at [portions]; null otherwise. */
+internal fun RecipeDetailView.rubBase(portions: Int): RubBase? {
+    val slot = seasoning ?: return null
+    val type = when (slot.kind) {
+        Seasoning.RUBBED -> RecipeType.SPICE_RUB
+        Seasoning.MARINATED -> RecipeType.MARINADE
+        Seasoning.NONE -> return null
+    }
+    return RubBase(type = type, protein = mainProtein, cuisine = cuisines.firstOrNull(), portions = portions)
 }
 
 /** What changing a planned meal's seasoning did: the leftovers it cleared, or that it's too late to marinate. */

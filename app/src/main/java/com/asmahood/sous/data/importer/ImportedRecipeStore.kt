@@ -1,16 +1,30 @@
 package com.asmahood.sous.data.importer
 
 import com.asmahood.sous.engine.importer.ImportedRecipe
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeSource
+import com.asmahood.sous.engine.model.RecipeType
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** An import waiting for the recipe form: the recipe read from a page, and its downloaded photo. */
+/**
+ * An import waiting for the recipe form: the recipe read from a page (or drafted by AI), and its
+ * downloaded photo.
+ */
 data class ImportedRecipeEntry(
     val recipe: ImportedRecipe,
     /** The photo saved through [com.asmahood.sous.data.recipe.RecipePhotos]; null when there's none. */
     val photoPath: String?,
+    /** The type to open the form with; null for the form's default. */
+    val type: RecipeType? = null,
+    /** For a rub or marinade: the proteins it suits. */
+    val suits: Set<Protein> = emptySet(),
+    /** A catalog cuisine's name to tag it with; null for none. */
+    val cuisine: String? = null,
+    /** How it was added, as saved; null to go by [ImportedRecipe.sourceUrl] (a page, or pasted text). */
+    val source: RecipeSource? = null,
 )
 
 /**
@@ -25,9 +39,12 @@ class ImportedRecipeStore @Inject constructor() {
     private val entries = ConcurrentHashMap<String, ImportedRecipeEntry>()
 
     /** Holds [recipe] and its [photoPath]; returns the token that [take]s them. */
-    fun put(recipe: ImportedRecipe, photoPath: String?): String {
+    fun put(recipe: ImportedRecipe, photoPath: String?): String = put(ImportedRecipeEntry(recipe, photoPath))
+
+    /** Holds [entry]; returns the token that [take]s it. */
+    fun put(entry: ImportedRecipeEntry): String {
         val token = UUID.randomUUID().toString()
-        entries[token] = ImportedRecipeEntry(recipe, photoPath)
+        entries[token] = entry
         return token
     }
 

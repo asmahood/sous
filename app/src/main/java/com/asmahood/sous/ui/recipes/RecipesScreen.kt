@@ -20,6 +20,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,9 +76,14 @@ fun RecipesScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     onComposeMeal: (() -> Unit)? = null,
+    /** The recipe form, filled from the [com.asmahood.sous.data.importer.ImportedRecipeStore] token: a rub or marinade idea saved (#51 AC4). */
+    onOpenRecipeForm: (String) -> Unit = {},
     viewModel: RecipesViewModel = hiltViewModel(),
+    suggestRubViewModel: SuggestRubViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val canSuggestRub by suggestRubViewModel.available.collectAsStateWithLifecycle()
+    SuggestRubHost(suggestRubViewModel, onOpenRecipeForm)
     val query by viewModel.query.collectAsStateWithLifecycle()
     val ingredientSearch by viewModel.ingredientSearch.collectAsStateWithLifecycle()
     val ingredientQuery by viewModel.ingredientQuery.collectAsStateWithLifecycle()
@@ -96,6 +102,8 @@ fun RecipesScreen(
         onIngredientQueryChange = viewModel::onIngredientQueryChange,
         onBack = onBack,
         onComposeMeal = onComposeMeal,
+        canSuggestRub = canSuggestRub,
+        onSuggestRub = { type -> suggestRubViewModel.open(RubBase(type, fromLibrary = true)) },
     )
 }
 
@@ -114,6 +122,10 @@ internal fun RecipesScreen(
     onIngredientQueryChange: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
     onComposeMeal: (() -> Unit)? = null,
+    /** AI can suggest rubs and marinades now: the list filtered to one of those types offers it (#51 AC1). */
+    canSuggestRub: Boolean = false,
+    /** Suggest a rub or marinade, of this type, for the library. */
+    onSuggestRub: (RecipeType) -> Unit = {},
 ) {
     var openField by rememberSaveable { mutableStateOf<FilterField?>(null) }
     val listState = rememberLazyListState()
@@ -186,6 +198,21 @@ internal fun RecipesScreen(
                     onClearAll = { onFiltersChange(RecipeFilters()) },
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
+                val libraryType = state.filters.types.singleOrNull()?.takeIf { it == RecipeType.SPICE_RUB || it == RecipeType.MARINADE }
+                if (canSuggestRub && libraryType != null) {
+                    FilledTonalButton(
+                        onClick = { onSuggestRub(libraryType) },
+                        modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(
+                            stringResource(
+                                if (libraryType == RecipeType.MARINADE) R.string.recipe_ai_rub_entry_marinade else R.string.recipe_ai_rub_entry_rub,
+                            ),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
                 if (state.recipes.isEmpty()) {
                     NoMatch(
                         query = state.query.trim(),

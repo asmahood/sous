@@ -38,7 +38,15 @@ data class RubRequest(
     val inStock: List<String>,
     /** Rubs and marinades the user already has, so ideas don't repeat them. */
     val avoidNames: List<String>,
-)
+    /** Which kind to suggest: [RecipeType.SPICE_RUB] or [RecipeType.MARINADE]. */
+    val type: RecipeType = RecipeType.SPICE_RUB,
+    /** The portions the amounts are for; null when not said. */
+    val portions: Int? = null,
+) {
+    init {
+        require(type == RecipeType.SPICE_RUB || type == RecipeType.MARINADE) { "type must be a rub or marinade, was $type" }
+    }
+}
 
 /** A kitchen item by name, flagged when it should be used soon. */
 data class InventoryLine(
