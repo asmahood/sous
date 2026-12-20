@@ -1,11 +1,14 @@
 package com.asmahood.sous.ai.chatgpt
 
 import com.asmahood.sous.ai.AiTask
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(SousJUnitRunner::class)
 class ChatGptModelsTest {
 
     /** A plan's list in the shape `/v1/models` gives it, in its own order (not by priority). */
