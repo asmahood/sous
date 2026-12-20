@@ -15,6 +15,10 @@
         size, so photos are deliberately left out: a restore brings recipes back without
         their photos. Store recipe photos there, not anywhere else under files/.
 
+      - ChatGPT's sign-in (#346) lives in no_backup/chatgpt/, which Auto Backup never copies;
+        it is also sealed with an Android Keystore key that doesn't leave the phone. Export reads
+        only the database, so it isn't exported either.
+
     Only the paths listed are backed up, so photos/ (and cache, no_backup and any other
     file) is excluded by not being included. There is no <exclude> for it: lint rejects
     an exclude that is not inside an included path. If a whole directory is ever

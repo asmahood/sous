@@ -21,7 +21,8 @@ data class AiProviderStatus(val provider: AiProvider, val availability: AiAvaila
  * next when one can't answer.
  *
  * - **Off:** with AI off in Settings every task is [AiAvailability.Reason.Off] and no provider is called.
- * - **Order:** the providers that support the task, on-device first (private and free), then cloud.
+ * - **Order:** the providers that support the task, on-device first (private and free), then the
+ *   preferred cloud AI from Settings, then any other cloud provider.
  * - **Fallback:** a provider that isn't [AiAvailability.Available] is skipped without being called
  *   (so one awaiting a download or its data notice never sees the request). A provider that is
  *   unavailable, too short for the request, busy or erroring hands over to the next. Output that
@@ -36,13 +37,19 @@ class AiRouter @Inject constructor(
     providers: Set<@JvmSuppressWildcards AiProvider>,
 ) {
 
-    private val providers: List<AiProvider> = providers.sortedBy { it.kind.ordinal }
+    private val installed: Set<AiProvider> = providers
 
     private val enabled: Flow<Boolean> = settings.settings.map { it.aiEnabled }.distinctUntilChanged()
 
-    /** Every provider with its availability, on-device first, whatever the switch says. */
-    fun providers(): Flow<List<AiProviderStatus>> =
-        statuses(providers)
+    /** The providers in the order they're tried, following the preferred cloud AI setting. */
+    private val ordered: Flow<List<AiProvider>> = settings.settings
+        .map { it.preferredCloudAi }
+        .distinctUntilChanged()
+        .map { preferred -> order(installed, preferred) }
+
+    /** Every provider with its availability, in the order they're tried, whatever the switch says. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun providers(): Flow<List<AiProviderStatus>> = ordered.flatMapLatest { statuses(it) }
 
     /** Whether [task] can run now, and if not, why. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -50,7 +57,7 @@ class AiRouter @Inject constructor(
         if (!on) {
             flowOf(OFF)
         } else {
-            statuses(providers.filter { task in it.tasks }).map { list -> best(list.map { it.availability }) }
+            statuses(installed.filter { task in it.tasks }).map { list -> best(list.map { it.availability }) }
         }
     }.distinctUntilChanged()
 
@@ -72,7 +79,7 @@ class AiRouter @Inject constructor(
     private suspend fun <T> route(task: AiTask, call: suspend (AiProvider) -> AiResult<T>): AiResult<T> {
         if (!enabled.first()) return AiResult.Unavailable(OFF)
         val outcomes = mutableListOf<AiResult<T>>()
-        for (provider in providers.filter { task in it.tasks }) {
+        for (provider in ordered.first().filter { task in it.tasks }) {
             val availability = provider.availability().first()
             val outcome = if (availability != AiAvailability.Available) {
                 AiResult.Unavailable(availability)
@@ -112,8 +119,14 @@ class AiRouter @Inject constructor(
     private fun best(availabilities: List<AiAvailability>): AiAvailability =
         availabilities.maxByOrNull { it.rank } ?: AiAvailability.Unavailable(AiAvailability.Reason.NotSupported)
 
-    private companion object {
-        val OFF = AiAvailability.Unavailable(AiAvailability.Reason.Off)
-        val NOT_SUPPORTED = AiAvailability.Unavailable(AiAvailability.Reason.NotSupported)
+    internal companion object {
+        /** On-device first, then [preferred], then the other cloud providers. */
+        fun order(providers: Collection<AiProvider>, preferred: CloudAi): List<AiProvider> =
+            providers.sortedWith(
+                compareBy<AiProvider> { it.kind.ordinal }.thenBy { if (it.cloud == preferred) 0 else 1 },
+            )
+
+        private val OFF = AiAvailability.Unavailable(AiAvailability.Reason.Off)
+        private val NOT_SUPPORTED = AiAvailability.Unavailable(AiAvailability.Reason.NotSupported)
     }
 }

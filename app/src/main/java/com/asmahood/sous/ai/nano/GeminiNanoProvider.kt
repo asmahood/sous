@@ -14,6 +14,7 @@ import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
 import com.asmahood.sous.ai.SubstituteRequest
+import com.asmahood.sous.ai.keepAsked
 import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.engine.model.RecipeType
 import com.google.mlkit.genai.common.DownloadStatus
@@ -111,7 +112,7 @@ class GeminiNanoProvider @Inject constructor(
 
     override suspend fun suggestRubs(request: RubRequest): AiResult<List<AiRecipeDraft>> =
         when (val result = run(NanoPrompts.rubs(request), AiDraftParser::parseRecipes)) {
-            is AiResult.Success -> AiResult.Success(rubsOnly(result.value, request))
+            is AiResult.Success -> AiResult.Success(request.keepAsked(result.value))
             else -> result
         }
 
@@ -234,15 +235,6 @@ class GeminiNanoProvider @Inject constructor(
             -> AiResult.Unavailable(NOT_SUPPORTED)
             else -> AiResult.Failed(AiFailure.Error)
         }
-    }
-
-    /** The kind asked for only (untyped counts as it), without the ones the user already has. */
-    private fun rubsOnly(drafts: List<AiRecipeDraft>, request: RubRequest): List<AiRecipeDraft> {
-        val avoid = request.avoidNames.map { it.trim().lowercase() }.toSet()
-        return drafts
-            .map { if (it.type == null) it.copy(type = request.type) else it }
-            .filter { it.type == request.type }
-            .filterNot { it.name.trim().lowercase() in avoid }
     }
 
     internal companion object {

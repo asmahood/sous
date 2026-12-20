@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.kitchen
 
+import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.Nutrient
@@ -58,6 +59,8 @@ class FakeSettingsRepository(initial: Settings = Settings()) : SettingsRepositor
     override suspend fun setGroceryCategoryOrder(categoryIds: List<Long>) =
         settings.update { it.copy(groceryCategoryOrder = categoryIds.distinct()) }
     override suspend fun setAiEnabled(enabled: Boolean) = write { it.copy(aiEnabled = enabled) }
+
+    override suspend fun setPreferredCloudAi(cloud: CloudAi) = write { it.copy(preferredCloudAi = cloud) }
 
     private fun unused(): Nothing = throw NotImplementedError("Not used by the Kitchen tab, setup, Plan my week, the grocery list or Settings")
 }

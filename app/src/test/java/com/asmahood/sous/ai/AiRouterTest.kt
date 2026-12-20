@@ -65,6 +65,37 @@ class AiRouterTest {
     }
 
     @Test
+    fun `the preferred cloud AI is tried first after on-device, and the other one after it`() = runTest {
+        val gemini = FakeAiProvider(name = "Gemini", kind = AiProvider.Kind.CLOUD, cloud = CloudAi.GEMINI)
+        val chatGpt = FakeAiProvider(name = "ChatGPT", kind = AiProvider.Kind.CLOUD, cloud = CloudAi.CHATGPT)
+        val router = router(chatGpt, gemini, nano)
+
+        router.generateRecipes(ideas)
+        assertEquals(1, gemini.requests.size)
+        assertTrue(chatGpt.requests.isEmpty())
+        assertEquals(listOf("Nano", "Gemini", "ChatGPT"), router.providers().first().map { it.provider.name })
+
+        settings.setPreferredCloudAi(CloudAi.CHATGPT)
+        router.generateRecipes(ideas)
+        assertEquals(1, chatGpt.requests.size)
+        assertEquals(listOf("Nano", "ChatGPT", "Gemini"), router.providers().first().map { it.provider.name })
+
+        chatGpt.availability.value = unavailable(Reason.NotSignedIn)
+        router.generateRecipes(ideas)
+        assertEquals(2, gemini.requests.size)
+    }
+
+    @Test
+    fun `ChatGPT as the only cloud AI is used whatever the preference`() = runTest {
+        val chatGpt = FakeAiProvider(name = "ChatGPT", kind = AiProvider.Kind.CLOUD, cloud = CloudAi.CHATGPT)
+
+        val result = router(nano, chatGpt).generateRecipes(ideas)
+
+        assertEquals(AiResult.Success(emptyList<AiRecipeDraft>()), result)
+        assertEquals(listOf<Any>(ideas), chatGpt.requests)
+    }
+
+    @Test
     fun `a task on-device can't do goes to the cloud`() = runTest {
         val result = router(nano, cloud).generateRecipes(ideas)
 

@@ -48,6 +48,15 @@ data class RubRequest(
     }
 }
 
+/** Of [drafts], the kind asked for only (untyped counts as it), without the ones the user already has. */
+internal fun RubRequest.keepAsked(drafts: List<AiRecipeDraft>): List<AiRecipeDraft> {
+    val avoid = avoidNames.map { it.trim().lowercase() }.toSet()
+    return drafts
+        .map { if (it.type == null) it.copy(type = type) else it }
+        .filter { it.type == type }
+        .filterNot { it.name.trim().lowercase() in avoid }
+}
+
 /** A kitchen item by name, flagged when it should be used soon. */
 data class InventoryLine(
     val name: String,
