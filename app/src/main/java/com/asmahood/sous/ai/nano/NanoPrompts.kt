@@ -36,11 +36,11 @@ object NanoPrompts {
             )
             appendLine("If nothing in stock works, answer {\"substitutes\": []}.")
             appendLine()
-            appendLine("Answer with JSON only, in this shape (these names only show the shape):")
+            appendLine("Answer with JSON only, in this shape, where A and B stand for names from the in-stock list:")
             append(
-                """{"substitutes": [{"for": "1 cup", "parts": [{"ingredient": "Milk", "amount": "1 cup"}, """ +
-                    """{"ingredient": "Lemon juice", "amount": "1 tbsp"}], "note": "a little thinner"}, """ +
-                    """{"for": "1 cup", "parts": [{"ingredient": "Plain yogurt", "amount": "1 cup"}], "note": "thicker"}]}""",
+                """{"substitutes": [{"for": "1 cup", "parts": [{"ingredient": "A", "amount": "1 cup"}, """ +
+                    """{"ingredient": "B", "amount": "1 tbsp"}], "note": "a little thinner"}, """ +
+                    """{"for": "1 cup", "parts": [{"ingredient": "A", "amount": "1 cup"}], "note": "thicker"}]}""",
             )
         }
         return NanoPrompt(text, temperature = 0.2f, maxOutputTokens = 400)
