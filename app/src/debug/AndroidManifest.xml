@@ -42,6 +42,16 @@
             android:name=".notifications.nudge.NudgeDebugReceiver"
             android:exported="true"
             tools:ignore="ExportedReceiver" />
+
+        <!--
+            Sends one AI request (substitutes, or rubs with the rubs extra) and shows the drafts;
+            run with Sous in the foreground. Extras are described in AiDebugReceiver:
+            adb shell am broadcast -n <package>/com.asmahood.sous.ai.AiDebugReceiver
+        -->
+        <receiver
+            android:name=".ai.AiDebugReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver" />
     </application>
 
 </manifest>

@@ -1,0 +1,84 @@
+package com.asmahood.sous.ai
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import android.widget.Toast
+import com.asmahood.sous.di.ApplicationScope
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Protein
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Debug builds only: sends one AI request through the router and shows the parsed drafts in
+ * logcat (tag AiDebug) and a toast, for device checks before any feature uses AI. Run it with Sous
+ * in the foreground (the on-device model refuses background use):
+ * ```
+ * adb shell am broadcast -n <package>/com.asmahood.sous.ai.AiDebugReceiver \
+ *   --es missing buttermilk --es recipe Pancakes --es stock "milk,lemon,plain yogurt,white vinegar"
+ * ```
+ * `--ez rubs true` asks for rubs instead (`--es protein chicken`, `--es stock` for the spices).
+ */
+@AndroidEntryPoint
+class AiDebugReceiver : BroadcastReceiver() {
+
+    @Inject
+    lateinit var router: AiRouter
+
+    @Inject
+    @ApplicationScope
+    lateinit var scope: CoroutineScope
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        val stock = intent.getStringExtra("stock").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val rubs = intent.getBooleanExtra("rubs", false)
+        // Not goAsync: a rubs answer can take longer than its limit. Sous is in the foreground, so
+        // the process stays alive.
+        scope.launch {
+            val started = System.currentTimeMillis()
+            val lines: List<String> = if (rubs) {
+                val request = RubRequest(
+                    protein = intent.getStringExtra("protein")?.let { name ->
+                        Protein.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    },
+                    baseCuisine = null,
+                    chosenCuisine = intent.getStringExtra("cuisine"),
+                    inStock = stock,
+                    avoidNames = emptyList(),
+                )
+                describe(router.suggestRubs(request)) { "${it.name} (${it.type}): ${it.ingredientLines.joinToString("; ")}" }
+            } else {
+                val request = SubstituteRequest(
+                    missing = IngredientAmount(intent.getStringExtra("missing") ?: "buttermilk", 250.0, "ml"),
+                    recipeName = intent.getStringExtra("recipe") ?: "Pancakes",
+                    dishRole = DishRole.MAIN,
+                    inStock = stock,
+                )
+                describe(router.suggestSubstitutes(request)) { "${it.ingredientName} ×${it.ratio}: ${it.note}" }
+            }
+            val elapsed = System.currentTimeMillis() - started
+            lines.forEach { Log.i(TAG, it) }
+            Log.i(TAG, "Took $elapsed ms")
+            withContext(Dispatchers.Main) {
+                Toast.makeText(app, lines.joinToString("\n"), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun <T> describe(result: AiResult<List<T>>, line: (T) -> String): List<String> = when (result) {
+        is AiResult.Success -> listOf("${result.value.size} draft(s)") + result.value.map(line)
+        is AiResult.Failed -> listOf("Failed: ${result.failure}")
+        is AiResult.Unavailable -> listOf("Unavailable: ${result.availability}")
+    }
+
+    private companion object {
+        const val TAG = "AiDebug"
+    }
+}

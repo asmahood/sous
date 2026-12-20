@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+#### AI
+- Settings has an AI section: turn AI suggestions on or off, and see the AI model that runs on your phone (Gemini Nano, on phones that support it), whether it's ready, and a Download button with progress when it needs one. Nothing uses AI yet.
+
 ## [1.4.0] - 2026-12-19
 
 Insights and data: a Stats screen for waste, saves and cooking variety, and export and import of all your data to a file you keep.
