@@ -110,6 +110,35 @@ class AiRubsTest {
     }
 
     @Test
+    fun `repeated ingredients merge into one line before the stock check (#345)`() = runTest(dispatcher) {
+        provider.rubs = AiResult.Success(
+            listOf(
+                draft(
+                    "Repeating rub",
+                    "1 tsp salt",
+                    "2 tbsp olive oil",
+                    "3 cloves garlic",
+                    "1/2 tsp Salt",
+                    "1 tsp sumac",
+                    "1 tbsp olive oil",
+                    "1 tsp garlic",
+                    "1 pinch sumac",
+                    "1 tsp paprika",
+                ),
+            ),
+        )
+
+        val idea = subject.suggest(ask).value().single()
+
+        // Same unit: added up into the first line. Mixed units (in or out of the catalog): the first line stands.
+        val merged = listOf("1½ tsp salt", "3 tbsp olive oil", "3 cloves garlic", "1 tsp sumac", "1 tsp paprika")
+        assertEquals(merged, idea.lines.map { it.text })
+        assertEquals(merged, idea.draft.ingredientLines)
+        assertEquals(RubLineStatus.InStock, idea.lines.first().status)
+        assertEquals(listOf("sumac", "paprika"), idea.missing)
+    }
+
+    @Test
     fun `an idea with everything in stock has nothing missing`() = runTest(dispatcher) {
         provider.rubs = AiResult.Success(listOf(draft("Salt rub", "1 tsp salt", "garlic", type = null)))
 

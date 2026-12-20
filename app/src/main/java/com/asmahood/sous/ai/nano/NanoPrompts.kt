@@ -64,7 +64,8 @@ object NanoPrompts {
             appendLine()
             appendLine(
                 "Suggest up to $MAX_RUB_IDEAS different $kinds made mostly from what is in stock. " +
-                    "\"type\" is $kind. \"ingredients\" are at most $MAX_RUB_LINES lines, each an amount and an ingredient. " +
+                    "\"type\" is $kind. \"ingredients\" are at most $MAX_RUB_LINES lines, each one amount and one ingredient: " +
+                    "never two ingredients on a line (not \"1 tsp A and B\"), and no ingredient twice. " +
                     "\"steps\" are 1 or 2 short steps. " +
                     "\"suits\" lists proteins from: ${Protein.entries.filter { it != Protein.NONE }.joinToString(", ") { protein(it) }}.",
             )
