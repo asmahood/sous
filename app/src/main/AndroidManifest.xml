@@ -110,6 +110,21 @@
             android:name="com.google.firebase.provider.FirebaseInitProvider"
             android:authorities="${applicationId}.firebaseinitprovider"
             tools:node="remove" />
+        <!--
+            No analytics (#348): ML Kit's Gemini Nano library logs usage statistics (FIREBASE_ML_SDK)
+            through Google's datatransport to firebaselogging.googleapis.com, with no setting to turn
+            it off. Removing datatransport's only upload backend (CCT) makes it drop each event
+            before it's queued, and delete any already queued. Nano itself is unaffected. When ML
+            Kit is bumped, re-check on a device that databases/com.google.android.datatransport.events
+            stays empty after using Nano.
+        -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            android:exported="false">
+            <meta-data
+                android:name="backend:com.google.android.datatransport.cct.CctBackendFactory"
+                tools:node="remove" />
+        </service>
     </application>
 
 </manifest>
