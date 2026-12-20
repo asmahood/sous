@@ -1,5 +1,9 @@
 package com.asmahood.sous.ui.settings
 
+import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.AiProviderStatus
+import com.asmahood.sous.ai.AiRouter
+import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.notifications.digest.DigestScheduler
@@ -34,8 +38,16 @@ class SettingsViewModelTest {
     private val fakeScheduler = ExactScheduler()
     private val fakeDigestState = FakeDigestStateStore()
     private val nudgeNotifications = FakeNudgeNotifications(allowed = true)
+    private val nano = FakeAiProvider(name = "Nano", initial = AiAvailability.NeedsDownload)
     private val subject by lazy {
-        SettingsViewModel(fakeRepository, notifications, fakeScheduler, fakeDigestState, nudgeNotifications)
+        SettingsViewModel(
+            fakeRepository,
+            notifications,
+            fakeScheduler,
+            fakeDigestState,
+            nudgeNotifications,
+            AiRouter(fakeRepository, setOf(nano)),
+        )
     }
 
     /**
@@ -461,5 +473,34 @@ class SettingsViewModelTest {
         nudgeNotifications.allowed = false
         viewModel.onResume()
         assertFalse(loaded.notifications.nudgeCanPost)
+    }
+
+    // ---- AI ----
+
+    @Test
+    fun `AI is on by default and the switch saves`() = runWithState {
+        assertTrue(shown.aiEnabled)
+
+        viewModel.onAiEnabledChange(false)
+
+        assertFalse(saved.aiEnabled)
+        assertFalse(shown.aiEnabled)
+    }
+
+    @Test
+    fun `lists each AI provider with its status`() = runWithState {
+        assertEquals(listOf(AiProviderStatus(nano, AiAvailability.NeedsDownload)), loaded.aiProviders)
+
+        nano.availability.value = AiAvailability.Downloading(0.4f)
+
+        assertEquals(listOf(AiProviderStatus(nano, AiAvailability.Downloading(0.4f))), loaded.aiProviders)
+    }
+
+    @Test
+    fun `download starts the provider's download`() = runWithState {
+        viewModel.onAiDownload(nano)
+        settle()
+
+        assertEquals(1, nano.downloads)
     }
 }

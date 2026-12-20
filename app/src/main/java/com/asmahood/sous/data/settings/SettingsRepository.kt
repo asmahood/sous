@@ -69,4 +69,6 @@ interface SettingsRepository {
 
     /** Saves the grocery category order; an empty list goes back to the catalog's order. */
     suspend fun setGroceryCategoryOrder(categoryIds: List<Long>)
+
+    suspend fun setAiEnabled(enabled: Boolean)
 }

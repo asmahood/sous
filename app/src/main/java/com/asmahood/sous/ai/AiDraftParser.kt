@@ -1,0 +1,160 @@
+package com.asmahood.sous.ai
+
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeType
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * Reads model output as drafts (shapes in AiDrafts.kt). Models wrap JSON in code fences or prose,
+ * use strings for numbers and leave fields out, so this is tolerant, and it never throws: output
+ * with nothing usable is [AiFailure.BadOutput].
+ *
+ * - The JSON is taken from the first `{` or `[` to the last `}` or `]`, so fences and prose around
+ *   it don't matter. The wrapper object is optional: a bare list or a single item works too.
+ * - Unknown keys are ignored. Numbers may be strings ("30", "30 min", "1/2").
+ * - An item without its essentials is dropped and the others kept: a recipe needs a name and an
+ *   ingredient line, a substitute a name and a positive ratio (1 when not given). A field that
+ *   can't be read is left empty. Confidences are clamped to 0..1.
+ * - An empty list is a valid answer (no ideas); a list whose every item was dropped is not.
+ */
+object AiDraftParser {
+
+    private val json = Json { isLenient = true }
+
+    fun parseSubstitutes(text: String): AiResult<List<AiSubstituteDraft>> =
+        parseList(text, listKey = "substitutes", itemKey = "ingredient", ::readSubstitute)
+
+    fun parseRecipes(text: String): AiResult<List<AiRecipeDraft>> =
+        parseList(text, listKey = "recipes", itemKey = "name", ::readRecipe)
+
+    /** One recipe, as from photos: the first usable recipe in the output. */
+    fun parseRecipe(text: String): AiResult<AiRecipeDraft> = when (val result = parseRecipes(text)) {
+        is AiResult.Success -> result.value.firstOrNull()?.let { AiResult.Success(it) } ?: BAD_OUTPUT
+        is AiResult.Failed -> result
+        is AiResult.Unavailable -> result
+    }
+
+    private fun <T> parseList(
+        text: String,
+        listKey: String,
+        itemKey: String,
+        read: (JsonObject) -> T?,
+    ): AiResult<List<T>> = try {
+        val items = items(parse(text) ?: return BAD_OUTPUT, listKey, itemKey) ?: return BAD_OUTPUT
+        val drafts = items.mapNotNull { (it as? JsonObject)?.let(read) }
+        if (items.isNotEmpty() && drafts.isEmpty()) BAD_OUTPUT else AiResult.Success(drafts)
+    } catch (e: Exception) {
+        // Parsing must never throw: whatever went wrong, the output wasn't usable.
+        BAD_OUTPUT
+    }
+
+    private fun parse(text: String): JsonElement? {
+        val start = text.indexOfFirst { it == '{' || it == '[' }
+        val end = text.indexOfLast { it == '}' || it == ']' }
+        if (start < 0 || end <= start) return null
+        return try {
+            json.parseToJsonElement(text.substring(start, end + 1))
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
+    /** The items: the wrapper's list, a bare list, or a single item; null when none of these. */
+    private fun items(element: JsonElement, listKey: String, itemKey: String): List<JsonElement>? = when (element) {
+        is JsonArray -> element
+        is JsonObject -> when (val list = element[listKey]) {
+            is JsonArray -> list
+            is JsonObject -> listOf(list)
+            else -> if (itemKey in element) listOf(element) else null
+        }
+        else -> null
+    }
+
+    private fun readSubstitute(item: JsonObject): AiSubstituteDraft? {
+        val name = item.string("ingredient") ?: item.string("name") ?: return null
+        val ratio = when (val raw = item["ratio"]) {
+            null, JsonNull -> 1.0
+            else -> raw.number()?.takeIf { it > 0 } ?: return null
+        }
+        return AiSubstituteDraft(ingredientName = name, ratio = ratio, note = item.string("note"))
+    }
+
+    private fun readRecipe(item: JsonObject): AiRecipeDraft? {
+        val name = item.string("name") ?: return null
+        val rawLines = item["ingredients"].list()
+        val kept = rawLines.indices.filter { rawLines[it].text() != null }
+        if (kept.isEmpty()) return null
+        val confidence = item["confidence"] as? JsonObject
+        val lineConfidence = confidence?.get(DraftField.INGREDIENTS.key) as? JsonArray
+        return AiRecipeDraft(
+            name = name,
+            description = item.string("description"),
+            type = item.string("type")?.let(::recipeType),
+            minutes = item["minutes"].positiveInt(),
+            portions = item["portions"].positiveInt(),
+            ingredientLines = kept.map { rawLines[it].text()!! },
+            steps = item["steps"].list().mapNotNull { it.text() },
+            suits = item["suits"].list().mapNotNullTo(mutableSetOf()) { it.text()?.let(::protein) },
+            cuisine = item.string("cuisine"),
+            confidence = confidence?.let { fieldConfidence(it) }.orEmpty(),
+            lineConfidence = kept.map { lineConfidence?.getOrNull(it)?.number()?.let(::unitInterval) },
+        )
+    }
+
+    /** Each rated field's confidence; `ingredients` given as one number counts for the field. */
+    private fun fieldConfidence(confidence: JsonObject): Map<DraftField, Double> =
+        DraftField.entries.mapNotNull { field ->
+            val value = confidence[field.key] as? JsonPrimitive ?: return@mapNotNull null
+            value.number()?.let { field to unitInterval(it) }
+        }.toMap()
+
+    private fun unitInterval(value: Double): Double = value.coerceIn(0.0, 1.0)
+
+    private fun recipeType(name: String): RecipeType? = when (name.lowercase().replace('_', ' ').trim()) {
+        "main", "main dish" -> RecipeType.MAIN
+        "side", "side dish" -> RecipeType.SIDE
+        "rub", "spice rub", "dry rub" -> RecipeType.SPICE_RUB
+        "marinade" -> RecipeType.MARINADE
+        else -> null
+    }
+
+    private fun protein(name: String): Protein? =
+        Protein.entries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+
+    private fun JsonObject.string(key: String): String? = get(key)?.text()
+
+    /** A primitive's content, trimmed; null for null, blank, or not a primitive. */
+    private fun JsonElement.text(): String? =
+        (this as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** A list, or a single value as a list of one. */
+    private fun JsonElement?.list(): List<JsonElement> = when (this) {
+        null, JsonNull -> emptyList()
+        is JsonArray -> this
+        else -> listOf(this)
+    }
+
+    private fun JsonElement?.positiveInt(): Int? =
+        this?.number()?.takeIf { it >= 1 && it <= Int.MAX_VALUE }?.let { Math.round(it).toInt() }
+
+    /** A number, or the first number in a string ("30 min", "1/2"); null if there is none. */
+    private fun JsonElement.number(): Double? {
+        val text = text() ?: return null
+        FRACTION.find(text)?.let { match ->
+            val (top, bottom) = match.destructured
+            val denominator = bottom.toDouble()
+            return if (denominator == 0.0) null else top.toDouble() / denominator
+        }
+        return NUMBER.find(text)?.value?.toDoubleOrNull()?.takeIf { it.isFinite() }
+    }
+
+    private val FRACTION = Regex("""^\s*(\d+)\s*/\s*(\d+)""")
+    private val NUMBER = Regex("""-?\d+(?:\.\d+)?""")
+
+    private val BAD_OUTPUT = AiResult.Failed(AiFailure.BadOutput)
+}

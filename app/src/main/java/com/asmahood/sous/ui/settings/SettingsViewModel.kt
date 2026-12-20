@@ -2,6 +2,9 @@ package com.asmahood.sous.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.asmahood.sous.ai.AiProvider
+import com.asmahood.sous.ai.AiProviderStatus
+import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.Nutrient
@@ -36,6 +39,8 @@ sealed interface SettingsUiState {
          * ask for the permission. Null while not asking.
          */
         val askingFor: NotificationPrompt? = null,
+        /** The AI providers and whether each can run; empty hides the AI section. */
+        val aiProviders: List<AiProviderStatus> = emptyList(),
     ) : SettingsUiState
 }
 
@@ -95,16 +100,17 @@ class SettingsViewModel @Inject constructor(
     private val scheduler: DigestScheduler,
     private val digestState: DigestStateStore,
     private val nudgeNotifications: NudgeNotifications,
+    private val ai: AiRouter,
 ) : ViewModel() {
 
     private val access = MutableStateFlow(readAccess())
     private val asking = MutableStateFlow<NotificationPrompt?>(null)
 
     val uiState: StateFlow<SettingsUiState> =
-        combine(repository.settings, access, asking) { settings, access, asking ->
+        combine(repository.settings, access, asking, ai.providers()) { settings, access, asking, providers ->
             // Asking stops once what asked can post, however that came about.
             val stillAsking = asking?.takeUnless { access.canPostFor(it) }
-            SettingsUiState.Loaded(settings, access, stillAsking)
+            SettingsUiState.Loaded(settings, access, stillAsking, providers)
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), SettingsUiState.Loading)
 
@@ -224,6 +230,16 @@ class SettingsViewModel @Inject constructor(
     fun onNudgeDayChange(day: DayOfWeek) = update { repository.setWeeklyNudgeDay(day) }
 
     fun onNudgeTimeChange(time: LocalTime) = update { repository.setWeeklyNudgeTime(time) }
+
+    // ---- AI ----
+
+    /** Turns AI on or off. Off hides every AI action; nothing is sent to any provider. */
+    fun onAiEnabledChange(enabled: Boolean) = update { repository.setAiEnabled(enabled) }
+
+    /** Download on a provider's row: starts its model download; progress shows in the row. */
+    fun onAiDownload(provider: AiProvider) {
+        viewModelScope.launch { ai.download(provider) }
+    }
 
     /** Re-reads what the system allows: it may have changed in system settings. */
     fun onResume() {

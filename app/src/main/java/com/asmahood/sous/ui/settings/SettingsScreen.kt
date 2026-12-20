@@ -52,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -69,6 +70,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.AiProvider
+import com.asmahood.sous.ai.AiProviderStatus
 import com.asmahood.sous.data.backup.ExportResult
 import com.asmahood.sous.data.backup.ImportSummary
 import com.asmahood.sous.data.backup.ImportValidation
@@ -84,6 +88,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
+import kotlin.math.roundToInt
 
 /** Everything the Settings screen can do. */
 internal data class SettingsActions(
@@ -113,6 +118,9 @@ internal data class SettingsActions(
     val onToggleGoEasyNutrient: (Nutrient) -> Unit = {},
     /** A protein threshold already checked against [SettingsViewModel.PROTEIN_THRESHOLD_RANGE]. */
     val onProteinThresholdChange: (Int) -> Unit = {},
+    val onAiEnabledChange: (Boolean) -> Unit = {},
+    /** Download on an AI provider's row. */
+    val onAiDownload: (AiProvider) -> Unit = {},
     /** Export your data: the system save picker. */
     val onExport: () -> Unit = {},
     /** Import from a file: the system open picker. */
@@ -203,6 +211,8 @@ fun SettingsScreen(
             onToggleFavourNutrient = viewModel::onToggleFavourNutrient,
             onToggleGoEasyNutrient = viewModel::onToggleGoEasyNutrient,
             onProteinThresholdChange = viewModel::onProteinThresholdChange,
+            onAiEnabledChange = viewModel::onAiEnabledChange,
+            onAiDownload = viewModel::onAiDownload,
             onExport = { launchPicker(context) { exportTo.launch(backupViewModel.exportFileName()) } },
             onImport = { launchPicker(context) { importFrom.launch(IMPORT_MIME_TYPES) } },
             onConfirmImport = backupViewModel::onConfirmImport,
@@ -275,6 +285,10 @@ internal fun SettingsContent(
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 NotificationsSection(state, actions)
                 HorizontalDivider(Modifier.padding(top = 8.dp))
+                if (state.aiProviders.isNotEmpty()) {
+                    AiSection(state.settings.aiEnabled, state.aiProviders, actions)
+                    HorizontalDivider(Modifier.padding(top = 8.dp))
+                }
                 YourDataSection(actions)
                 Spacer(Modifier.height(24.dp))
             }
@@ -550,6 +564,66 @@ private fun NotificationsSection(state: SettingsUiState.Loaded, actions: Setting
         null -> Unit
     }
 }
+
+/**
+ * AI (#336): the switch, on by default, then each provider with where it runs and whether it can run
+ * now. Shown only once a provider is installed. Rows dim while AI is off.
+ */
+@Composable
+private fun AiSection(enabled: Boolean, providers: List<AiProviderStatus>, actions: SettingsActions) {
+    SettingsSection(stringResource(R.string.settings_section_ai)) {
+        SwitchRow(
+            label = stringResource(R.string.settings_ai),
+            checked = enabled,
+            onCheckedChange = actions.onAiEnabledChange,
+            supporting = stringResource(if (enabled) R.string.settings_ai_hint else R.string.settings_ai_off_hint),
+        )
+        providers.forEach { (provider, availability) ->
+            ListItem(
+                headlineContent = { Text(provider.name) },
+                supportingContent = {
+                    Text(stringResource(R.string.ai_provider_status, aiKind(provider.kind), aiStatus(availability)))
+                },
+                trailingContent = if (enabled && availability == AiAvailability.NeedsDownload) {
+                    { TextButton(onClick = { actions.onAiDownload(provider) }) { Text(stringResource(R.string.ai_download)) } }
+                } else {
+                    null
+                },
+                modifier = if (enabled) Modifier else Modifier.alpha(DIMMED_ALPHA),
+            )
+        }
+    }
+}
+
+@Composable
+private fun aiKind(kind: AiProvider.Kind): String = stringResource(
+    when (kind) {
+        AiProvider.Kind.ON_DEVICE -> R.string.ai_kind_on_device
+        AiProvider.Kind.CLOUD -> R.string.ai_kind_cloud
+    },
+)
+
+@Composable
+private fun aiStatus(availability: AiAvailability): String = when (availability) {
+    AiAvailability.Available -> stringResource(R.string.ai_status_ready)
+    AiAvailability.NeedsDownload -> stringResource(R.string.ai_status_needs_download)
+    is AiAvailability.Downloading -> availability.progress
+        ?.let { stringResource(R.string.ai_status_downloading_percent, (it.coerceIn(0f, 1f) * 100).roundToInt()) }
+        ?: stringResource(R.string.ai_status_downloading)
+    AiAvailability.NeedsConsent -> stringResource(R.string.ai_status_needs_consent)
+    is AiAvailability.Unavailable -> stringResource(
+        when (availability.reason) {
+            AiAvailability.Reason.Off -> R.string.ai_status_off
+            AiAvailability.Reason.Offline -> R.string.ai_status_offline
+            AiAvailability.Reason.NotSupported -> R.string.ai_status_not_supported
+            AiAvailability.Reason.Quota -> R.string.ai_status_quota
+            AiAvailability.Reason.NotSignedIn -> R.string.ai_status_not_signed_in
+        },
+    )
+}
+
+/** The disabled look for AI provider rows while AI is off: Material's 38% content alpha. */
+private const val DIMMED_ALPHA = 0.38f
 
 /** Export everything to a file, or replace everything with one (#56). */
 @Composable

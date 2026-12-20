@@ -79,6 +79,7 @@ class OfflineSettingsRepositoryTest {
         assertEquals(emptySet<DayOfWeek>(), settings.rememberedCookNights)
         assertEquals(0, settings.appliedSeedVersion)
         assertEquals(emptyList<Long>(), settings.groceryCategoryOrder)
+        assertEquals(true, settings.aiEnabled)
     }
 
     @Test
@@ -298,6 +299,7 @@ class OfflineSettingsRepositoryTest {
         setRememberedCookNights(CHANGED.rememberedCookNights)
         setAppliedSeedVersion(CHANGED.appliedSeedVersion)
         setGroceryCategoryOrder(CHANGED.groceryCategoryOrder)
+        setAiEnabled(CHANGED.aiEnabled)
     }
 
     /** One failing subscription to [FlakyDataStore.data]. */
@@ -367,6 +369,7 @@ class OfflineSettingsRepositoryTest {
             rememberedCookNights = setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY),
             appliedSeedVersion = 7,
             groceryCategoryOrder = listOf(3, 1, 2),
+            aiEnabled = false,
         )
     }
 }
