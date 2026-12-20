@@ -34,7 +34,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS `index_cuisine_name` ON `cuisine` (`name`);
 
 -- Substitutions: `original_amount` `original_unit` of the ingredient can be
 -- replaced by its parts. The seed's rows have source = 'SEED' and hidden = 0.
-CREATE TABLE IF NOT EXISTS `substitution` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `ingredient_id` INTEGER NOT NULL, `original_amount` REAL NOT NULL, `original_unit` TEXT NOT NULL, `two_way` INTEGER NOT NULL, `note` TEXT, `source` TEXT NOT NULL, `seed_key` TEXT, `hidden` INTEGER NOT NULL, FOREIGN KEY(`ingredient_id`) REFERENCES `ingredient`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS `substitution` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `ingredient_id` INTEGER NOT NULL, `original_amount` REAL NOT NULL, `original_unit` TEXT NOT NULL, `two_way` INTEGER NOT NULL, `note` TEXT, `source` TEXT NOT NULL, `seed_key` TEXT, `hidden` INTEGER NOT NULL, `one_off` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`ingredient_id`) REFERENCES `ingredient`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS `index_substitution_ingredient_id` ON `substitution` (`ingredient_id`);
 CREATE UNIQUE INDEX IF NOT EXISTS `index_substitution_seed_key` ON `substitution` (`seed_key`);
 
