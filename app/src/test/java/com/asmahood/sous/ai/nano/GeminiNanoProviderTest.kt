@@ -23,6 +23,7 @@ import com.google.mlkit.genai.common.GenAiException
 import com.google.mlkit.genai.common.GenAiException.ErrorCode
 import java.time.Duration
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -130,6 +131,63 @@ class GeminiNanoProviderTest {
             assertEquals(AiAvailability.NeedsDownload, awaitItem())
         }
         assertEquals(2, client.downloads)
+    }
+
+    @Test
+    fun `a download with no progress for three minutes offers the download again`() = runTest {
+        client.status = FeatureStatus.DOWNLOADABLE
+        val provider = provider()
+        provider.availability().test {
+            assertEquals(AiAvailability.NeedsDownload, awaitItem())
+            provider.download()
+            assertEquals(AiAvailability.Downloading(null), awaitItem())
+            assertEquals(AiAvailability.NeedsDownload, awaitItem())
+            assertEquals(GeminiNanoProvider.STALL_TIMEOUT.inWholeMilliseconds, testScheduler.currentTime)
+
+            client.resetDownload()
+            provider.download()
+            assertEquals(AiAvailability.Downloading(null), awaitItem())
+            client.downloadEvents.close()
+            assertEquals(AiAvailability.NeedsDownload, awaitItem())
+        }
+        assertEquals(2, client.downloads)
+    }
+
+    @Test
+    fun `progress keeps a slow download going`() = runTest {
+        client.status = FeatureStatus.DOWNLOADABLE
+        val provider = provider()
+        provider.availability().test {
+            assertEquals(AiAvailability.NeedsDownload, awaitItem())
+            provider.download()
+            assertEquals(AiAvailability.Downloading(null), awaitItem())
+            client.downloadEvents.send(DownloadStatus.DownloadStarted(1_000))
+            testScheduler.advanceTimeBy(150.seconds)
+            client.downloadEvents.send(DownloadStatus.DownloadProgress(250))
+            assertEquals(AiAvailability.Downloading(0.25f), awaitItem())
+            testScheduler.advanceTimeBy(150.seconds)
+            client.downloadEvents.send(DownloadStatus.DownloadProgress(500))
+            assertEquals(AiAvailability.Downloading(0.5f), awaitItem())
+            assertEquals(300_000L, testScheduler.currentTime)
+            // Stalls three minutes after the last progress.
+            assertEquals(AiAvailability.NeedsDownload, awaitItem())
+            assertEquals(480_000L, testScheduler.currentTime)
+        }
+        assertEquals(1, client.downloads)
+    }
+
+    @Test
+    fun `a stalled download that finished meanwhile is ready`() = runTest {
+        client.status = FeatureStatus.DOWNLOADABLE
+        val provider = provider()
+        provider.availability().test {
+            assertEquals(AiAvailability.NeedsDownload, awaitItem())
+            provider.download()
+            assertEquals(AiAvailability.Downloading(null), awaitItem())
+            client.status = FeatureStatus.AVAILABLE
+            assertEquals(AiAvailability.Available, awaitItem())
+            assertEquals(GeminiNanoProvider.STALL_TIMEOUT.inWholeMilliseconds, testScheduler.currentTime)
+        }
     }
 
     @Test

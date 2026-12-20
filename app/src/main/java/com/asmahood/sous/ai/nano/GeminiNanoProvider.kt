@@ -32,11 +32,14 @@ import kotlin.time.TimeSource
 import kotlin.time.toKotlinDuration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.timeout
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,7 +51,8 @@ import kotlinx.coroutines.launch
  * - **Status:** checked each time [availability] is collected. AICore's "unavailable" (an
  *   unsupported phone, an unlocked bootloader, no AICore) is [AiAvailability.Reason.NotSupported].
  * - **Download:** runs in the app scope so leaving Settings doesn't drop its progress; a download
- *   started elsewhere (by the system) is followed too.
+ *   started elsewhere (by the system) is followed too. One that reports nothing for [STALL_TIMEOUT] is
+ *   dropped and the status checked again, so a stuck download offers Download again.
  * - **Errors:** busy is retried with backoff, then [AiFailure.Busy]; the per-app battery quota makes
  *   it [AiAvailability.Reason.Quota] until the model's retry delay passes; a prompt over the window
  *   is [AiFailure.TooLong] without running it. Background use is refused by AICore and should never
@@ -138,13 +142,14 @@ class GeminiNanoProvider @Inject constructor(
     }
 
     /** Starts the download, or attaches to one in progress, unless already following one. */
+    @OptIn(FlowPreview::class)
     private fun startDownload() {
         if (!downloading.compareAndSet(false, true)) return
         phase.value = Phase.Downloading(null)
         scope.launch {
             try {
                 var total = 0L
-                client.download().collect { status ->
+                client.download().timeout(STALL_TIMEOUT).collect { status ->
                     if (status is DownloadStatus.DownloadStarted) {
                         total = status.bytesToDownload
                         Log.i(TAG, "Model download started: $total bytes")
@@ -157,6 +162,9 @@ class GeminiNanoProvider @Inject constructor(
                         Log.i(TAG, "Model download completed")
                     }
                 }
+            } catch (e: TimeoutCancellationException) {
+                // No word from AICore for a while: stop waiting; Idle shows what the model really is.
+                Log.w(TAG, "Model download stalled: no progress for $STALL_TIMEOUT")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -248,6 +256,9 @@ class GeminiNanoProvider @Inject constructor(
 
         /** The longest a busy model's own retry delay is honoured. */
         val MAX_BUSY_DELAY = 5.seconds
+
+        /** How long a download may report nothing before it's dropped and the status checked again. */
+        val STALL_TIMEOUT = 3.minutes
 
         /** The quota wait when the model doesn't give one. */
         val DEFAULT_QUOTA_WAIT = 1.minutes
