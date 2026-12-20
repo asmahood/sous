@@ -35,6 +35,7 @@ import com.asmahood.sous.ai.AiProvider
 import com.asmahood.sous.ai.AiProviderStatus
 import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.ai.FakeAiProvider
+import com.asmahood.sous.ai.chatgpt.ChatGptModel
 import com.asmahood.sous.ai.chatgpt.ModelUse
 import com.asmahood.sous.ai.chatgpt.SignInFailure
 import com.asmahood.sous.ai.chatgpt.SignInState
@@ -114,6 +115,8 @@ class SettingsScreenTest {
                         onChatGptCancel = { calls += "chatGptCancel" },
                         onChatGptSignOut = { calls += "chatGptSignOut" },
                         onChatGptManageUsage = { calls += "manageUsage" },
+                        onChatGptModelsRefresh = { calls += "modelsRefresh" },
+                        onChatGptModelChange = { calls += "model($it)" },
                         gemini = GeminiActions(
                             onChooseFile = { calls += "geminiFile" },
                             onValues = { p, a, k -> calls += "geminiValues($p,$a,$k)" },
@@ -784,6 +787,99 @@ class SettingsScreenTest {
         composeRule.onNode(hasText(string(R.string.cloud_ai_chatgpt)) and isSelectable()).performClick()
 
         assertEquals(listOf("preferred(CHATGPT)"), calls)
+    }
+
+    // ---- ChatGPT model choice (#347) ----
+
+    private val planModels = listOf(ChatGptModel("gpt-a", "Model A"), ChatGptModel("gpt-b", "Model B"))
+
+    private fun showModels(chosen: String? = null, signIn: SignInState = SignInState.SignedIn, ui: ChatGptUi = ChatGptUi(signIn, models = planModels)) =
+        show(
+            settings = Settings(dinnerPortions = 4, chatGptModel = chosen),
+            aiProviders = listOf(AiProviderStatus(chatGpt, if (signIn == SignInState.SignedIn) AiAvailability.Available else notSignedIn)),
+            chatGpt = ui,
+        )
+
+    @Test
+    fun `the Model choice is hidden while signed out`() {
+        showModels(signIn = SignInState.SignedOut)
+
+        text(R.string.chatgpt_status_signed_out).performScrollTo().assertIsDisplayed()
+        text(R.string.chatgpt_model).assertDoesNotExist()
+    }
+
+    @Test
+    fun `signed in, the Model choice shows Automatic by default`() {
+        showModels()
+
+        text(R.string.chatgpt_model).performScrollTo().assertIsDisplayed()
+        text(R.string.chatgpt_model_automatic_hint).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a chosen model shows by name`() {
+        showModels(chosen = "gpt-b")
+
+        composeRule.onNodeWithText("Model B").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a chosen model the plan no longer lists says Automatic is used`() {
+        showModels(chosen = "gpt-gone")
+
+        text(R.string.chatgpt_model_missing, "gpt-gone").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the dialog refreshes the list, offers Automatic and the plan's models, and choosing saves`() {
+        showModels(chosen = "gpt-a")
+
+        text(R.string.chatgpt_model).performScrollTo().performClick()
+
+        composeRule.onNode(hasText(string(R.string.chatgpt_model_automatic)) and isSelectable()).assertIsDisplayed()
+        composeRule.onNode(hasText("Model A") and isSelectable()).assertIsSelected()
+        composeRule.onNode(hasText("Model B") and isSelectable()).performClick()
+        assertEquals(listOf("modelsRefresh", "model(gpt-b)"), calls)
+    }
+
+    @Test
+    fun `choosing Automatic clears the choice`() {
+        showModels(chosen = "gpt-a")
+
+        text(R.string.chatgpt_model).performScrollTo().performClick()
+        composeRule.onNode(hasText(string(R.string.chatgpt_model_automatic)) and isSelectable()).performClick()
+
+        assertEquals(listOf("modelsRefresh", "model(null)"), calls)
+    }
+
+    @Test
+    fun `the dialog shows loading, then a failure with only Automatic`() {
+        var ui by mutableStateOf(ChatGptUi(SignInState.SignedIn, modelsLoad = ModelsLoad.LOADING))
+        composeRule.setContent {
+            SousTheme {
+                SettingsContent(
+                    state = SettingsUiState.Loaded(
+                        Settings(), NotificationAccess(), null,
+                        listOf(AiProviderStatus(chatGpt, AiAvailability.Available)), ui, GeminiUi(),
+                    ),
+                    actions = SettingsActions(
+                        onBack = {}, onStep = { _, _ -> }, onDinnerTimeChange = {}, onMaxCookWeeknightChange = {},
+                        onMaxCookWeekendChange = {}, onToggleWeekendDay = {}, onOpenCatalog = {},
+                        onOpenCuisinesAndTags = {}, onOpenStoreOrder = {},
+                    ),
+                    backup = BackupUiState.Idle,
+                )
+            }
+        }
+
+        text(R.string.chatgpt_model).performScrollTo().performClick()
+        text(R.string.chatgpt_models_loading).assertIsDisplayed()
+
+        ui = ui.copy(modelsLoad = ModelsLoad.FAILED)
+
+        text(R.string.chatgpt_models_failed).assertIsDisplayed()
+        text(R.string.chatgpt_models_loading).assertDoesNotExist()
+        composeRule.onNode(hasText(string(R.string.chatgpt_model_automatic)) and isSelectable()).assertIsSelected()
     }
 
     // ---- Gemini (#341) ----

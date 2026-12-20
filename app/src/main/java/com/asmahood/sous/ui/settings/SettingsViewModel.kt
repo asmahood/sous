@@ -8,6 +8,7 @@ import com.asmahood.sous.ai.AiProviderStatus
 import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.ai.chatgpt.ChatGptAccount
+import com.asmahood.sous.ai.chatgpt.ChatGptModel
 import com.asmahood.sous.ai.chatgpt.ModelUse
 import com.asmahood.sous.ai.chatgpt.SignInState
 import com.asmahood.sous.ai.gemini.ConfigField
@@ -79,13 +80,38 @@ data class GeminiUi(
 /** Why Gemini's values couldn't be used. */
 enum class GeminiSetupError { UNREADABLE, NOT_GOOGLE_SERVICES, NO_APP_FOR_PACKAGE, PROJECT_ID, APP_ID, API_KEY }
 
-/** ChatGPT's row beyond its availability: where the sign-in stands and the last model used. */
+/** ChatGPT's row beyond its availability: where the sign-in stands, the last model used and the plan's models. */
 data class ChatGptUi(
     val signIn: SignInState = SignInState.Loading,
     val lastModel: ModelUse? = null,
     /** Debug builds: the last Test ChatGPT outcome, or null. */
     val test: String? = null,
+    /** The models the plan offers, as last fetched; null before the first fetch. */
+    val models: List<ChatGptModel>? = null,
+    /** Where fetching the model list stands. */
+    val modelsLoad: ModelsLoad = ModelsLoad.IDLE,
 )
+
+/** Fetching ChatGPT's model list for the Model choice. */
+enum class ModelsLoad { IDLE, LOADING, FAILED }
+
+/** What the Model row shows for the chosen slug ([Settings.chatGptModel]). */
+sealed interface ModelShown {
+    /** No choice: Automatic. */
+    data object Automatic : ModelShown
+
+    /** The chosen model, as the plan lists it (or by slug until the list is known). */
+    data class Chosen(val label: String) : ModelShown
+
+    /** The chosen model isn't in the plan's list any more, so Automatic is used. */
+    data class Missing(val label: String) : ModelShown
+}
+
+fun ChatGptUi.modelShown(chosen: String?): ModelShown {
+    if (chosen == null) return ModelShown.Automatic
+    val list = models ?: return ModelShown.Chosen(chosen)
+    return list.firstOrNull { it.slug == chosen }?.let { ModelShown.Chosen(it.label) } ?: ModelShown.Missing(chosen)
+}
 
 /** The Preferred cloud AI choice shows once there's a choice: two or more cloud providers. */
 val SettingsUiState.Loaded.choosesCloudAi: Boolean
@@ -156,8 +182,12 @@ class SettingsViewModel @Inject constructor(
     private val asking = MutableStateFlow<NotificationPrompt?>(null)
     private val chatGptTest = MutableStateFlow<String?>(null)
 
+    private val modelsLoad = MutableStateFlow(ModelsLoad.IDLE)
+
     private val chatGptUi: Flow<ChatGptUi> =
-        combine(chatGpt.signIn, chatGpt.lastModel, chatGptTest) { signIn, model, test -> ChatGptUi(signIn, model, test) }
+        combine(chatGpt.signIn, chatGpt.lastModel, chatGptTest, chatGpt.models, modelsLoad) { signIn, model, test, models, load ->
+            ChatGptUi(signIn, model, test, models, load)
+        }
 
     private val geminiTest = MutableStateFlow<String?>(null)
     private val geminiAsking = MutableStateFlow(false)
@@ -193,6 +223,13 @@ class SettingsViewModel @Inject constructor(
     val openSignIn: Flow<String> = urls.receiveAsFlow()
 
     private val writes = Mutex()
+
+    init {
+        // Signed in with no list yet: fetch it, so the Model row can say when a chosen model has gone.
+        viewModelScope.launch {
+            chatGpt.signIn.collect { if (it == SignInState.SignedIn && chatGpt.models.value == null) onChatGptModelsRefresh() }
+        }
+    }
 
     /** Moves [setting] by [delta], kept within its range. */
     fun onStep(setting: StepperSetting, delta: Int) = update { current ->
@@ -336,6 +373,20 @@ class SettingsViewModel @Inject constructor(
     fun onChatGptSignOut() {
         chatGptTest.value = null
         viewModelScope.launch { chatGpt.signOut() }
+    }
+
+    /** Fetches ChatGPT's model list again, as the Model choice opens. */
+    fun onChatGptModelsRefresh() {
+        if (modelsLoad.value == ModelsLoad.LOADING) return
+        modelsLoad.value = ModelsLoad.LOADING
+        viewModelScope.launch {
+            modelsLoad.value = if (chatGpt.refreshModels()) ModelsLoad.IDLE else ModelsLoad.FAILED
+        }
+    }
+
+    /** Saves the ChatGPT model; null is Automatic. */
+    fun onChatGptModelChange(slug: String?) = update { current ->
+        if (current.chatGptModel != slug) repository.setChatGptModel(slug)
     }
 
     /** Debug builds only: Test ChatGPT. */

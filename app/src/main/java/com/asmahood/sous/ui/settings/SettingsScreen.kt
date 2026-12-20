@@ -141,6 +141,10 @@ internal data class SettingsActions(
     val onChatGptManageUsage: () -> Unit = {},
     /** Debug builds: one test request to ChatGPT. */
     val onChatGptTest: () -> Unit = {},
+    /** The Model choice opened: fetch the plan's models again. */
+    val onChatGptModelsRefresh: () -> Unit = {},
+    /** A ChatGPT model chosen; null is Automatic. */
+    val onChatGptModelChange: (String?) -> Unit = {},
     /** Gemini's rows (#341). */
     val gemini: GeminiActions = GeminiActions(),
     /** Export your data: the system save picker. */
@@ -253,6 +257,8 @@ fun SettingsScreen(
             onChatGptSignOut = viewModel::onChatGptSignOut,
             onChatGptManageUsage = { openInCustomTab(context, MANAGE_USAGE_URL) },
             onChatGptTest = viewModel::onChatGptTest,
+            onChatGptModelsRefresh = viewModel::onChatGptModelsRefresh,
+            onChatGptModelChange = viewModel::onChatGptModelChange,
             gemini = GeminiActions(
                 onChooseFile = { launchPicker(context) { geminiFile.launch(GEMINI_MIME_TYPES) } },
                 onValues = viewModel::onGeminiValues,
@@ -666,7 +672,7 @@ private fun AiSection(state: SettingsUiState.Loaded, actions: SettingsActions) {
         )
         state.aiProviders.forEach { (provider, availability) ->
             if (provider.cloud == CloudAi.CHATGPT) {
-                ChatGptRows(provider.name, availability, state.chatGpt, enabled, actions)
+                ChatGptRows(provider.name, availability, state.chatGpt, state.settings.chatGptModel, enabled, actions)
                 return@forEach
             }
             if (provider.cloud == CloudAi.GEMINI) {
@@ -709,18 +715,20 @@ private fun AiSection(state: SettingsUiState.Loaded, actions: SettingsActions) {
 
 /**
  * ChatGPT's row: its sign-in and status, with the one action that fits (Sign in, Cancel, Try again,
- * Sign out, or Manage usage at a usage limit), then Manage usage while signed in. Sign in shows
- * the notice first; Sign out asks first.
+ * Sign out, or Manage usage at a usage limit), then, while signed in, the Model choice (#347) and
+ * Manage usage. Sign in shows the notice first; Sign out asks first.
  */
 @Composable
 private fun ChatGptRows(
     name: String,
     availability: AiAvailability,
     ui: ChatGptUi,
+    chosenModel: String?,
     enabled: Boolean,
     actions: SettingsActions,
 ) {
     var notice by rememberSaveable { mutableStateOf(false) }
+    var choosingModel by rememberSaveable { mutableStateOf(false) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     val limit = SignInState.SIGN_IN_LIMIT_MINUTES
     val signedIn = ui.signIn == SignInState.SignedIn
@@ -771,6 +779,15 @@ private fun ChatGptRows(
         modifier = if (enabled) Modifier else Modifier.alpha(DIMMED_ALPHA),
     )
     if (signedIn && enabled) {
+        ValueRow(
+            label = stringResource(R.string.chatgpt_model),
+            value = when (val shown = ui.modelShown(chosenModel)) {
+                ModelShown.Automatic -> stringResource(R.string.chatgpt_model_automatic_hint)
+                is ModelShown.Chosen -> shown.label
+                is ModelShown.Missing -> stringResource(R.string.chatgpt_model_missing, shown.label)
+            },
+            onClick = { choosingModel = true },
+        )
         if (quota) {
             ActionRow(label = stringResource(R.string.chatgpt_sign_out), supporting = null, onClick = { confirmSignOut = true })
         } else {
@@ -799,6 +816,18 @@ private fun ChatGptRows(
             dismissButton = { TextButton(onClick = { notice = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
+    if (choosingModel && signedIn) {
+        ChatGptModelDialog(
+            ui = ui,
+            chosen = chosenModel,
+            onOpen = actions.onChatGptModelsRefresh,
+            onDismiss = { choosingModel = false },
+            onChoose = {
+                choosingModel = false
+                actions.onChatGptModelChange(it)
+            },
+        )
+    }
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
@@ -812,6 +841,73 @@ private fun ChatGptRows(
             },
             dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
+    }
+}
+
+/**
+ * Picks the ChatGPT model: Automatic, then the plan's models in its order, fetched again as the dialog
+ * opens. A chosen model the list doesn't have shows as Automatic, which is what's used. Choosing saves.
+ */
+@Composable
+private fun ChatGptModelDialog(
+    ui: ChatGptUi,
+    chosen: String?,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    onChoose: (String?) -> Unit,
+) {
+    LaunchedEffect(Unit) { onOpen() }
+    val selected = (ui.modelShown(chosen) as? ModelShown.Chosen)?.let { chosen }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.chatgpt_model)) },
+        text = {
+            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
+                ChoiceRow(
+                    label = stringResource(R.string.chatgpt_model_automatic),
+                    supporting = stringResource(R.string.chatgpt_model_automatic_detail),
+                    selected = selected == null,
+                    onClick = { onChoose(null) },
+                )
+                ui.models?.forEach { model ->
+                    ChoiceRow(label = model.label, supporting = null, selected = selected == model.slug, onClick = { onChoose(model.slug) })
+                }
+                when {
+                    ui.modelsLoad == ModelsLoad.LOADING && ui.models == null -> Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                        Text(stringResource(R.string.chatgpt_models_loading), modifier = Modifier.padding(start = 16.dp))
+                    }
+                    ui.modelsLoad == ModelsLoad.FAILED && ui.models == null -> Text(
+                        stringResource(R.string.chatgpt_models_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+/** A radio option in a choice dialog, with an optional second line. */
+@Composable
+private fun ChoiceRow(label: String, supporting: String?, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.padding(start = 16.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
     }
 }
 

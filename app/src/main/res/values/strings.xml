@@ -1805,6 +1805,13 @@
     <string name="chatgpt_status_quota">Usage limit reached. Your plan’s limit resets later.</string>
     <!-- The model that answered the last request ("Last answered by gpt-6-luna") -->
     <string name="chatgpt_last_model">Last answered by %1$s</string>
+    <string name="chatgpt_model">Model</string>
+    <string name="chatgpt_model_automatic">Automatic</string>
+    <string name="chatgpt_model_automatic_hint">Automatic · Picks a model for each task</string>
+    <string name="chatgpt_model_automatic_detail">A quick model for substitutes and rubs, your plan’s top model for recipe ideas, and one that reads images for photo import</string>
+    <string name="chatgpt_model_missing">Automatic · %1$s isn’t offered any more</string>
+    <string name="chatgpt_models_loading">Loading your plan’s models…</string>
+    <string name="chatgpt_models_failed">Couldn’t load ChatGPT’s models. Automatic still works.</string>
     <string name="chatgpt_notice_title">Sign in with ChatGPT</string>
     <plurals name="chatgpt_notice_body">
         <item quantity="one">Sous will use your ChatGPT plan for AI drafts. Requests count toward your plan’s usage limits, which Plus shares with your other apps over 5 hours.\n\nOnly ingredient names, recipe text and page photos are sent, and nothing is sent until you sign in. You sign in on ChatGPT’s own page; Sous never sees your password.\n\nSign-in has to finish within %1$d minute.</item>

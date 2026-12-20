@@ -61,6 +61,7 @@ class FakeSettingsRepository(initial: Settings = Settings()) : SettingsRepositor
     override suspend fun setAiEnabled(enabled: Boolean) = write { it.copy(aiEnabled = enabled) }
 
     override suspend fun setPreferredCloudAi(cloud: CloudAi) = write { it.copy(preferredCloudAi = cloud) }
+    override suspend fun setChatGptModel(slug: String?) = write { it.copy(chatGptModel = slug) }
 
     private fun unused(): Nothing = throw NotImplementedError("Not used by the Kitchen tab, setup, Plan my week, the grocery list or Settings")
 }

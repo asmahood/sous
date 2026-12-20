@@ -17,6 +17,7 @@ import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.ai.keepAsked
+import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.DishRole
 import java.io.IOException
 import java.net.ConnectException
@@ -42,11 +43,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -57,6 +58,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 /** The model a request asked for and the one that answered (the plan may route to another). */
 data class ModelUse(val requested: String, val served: String?)
@@ -67,6 +69,12 @@ interface ChatGptAccount {
 
     /** The last request's models, or null before the first since the app started. */
     val lastModel: StateFlow<ModelUse?>
+
+    /** The models the plan offers, as last fetched; null before the first fetch and after sign-out. */
+    val models: StateFlow<List<ChatGptModel>?>
+
+    /** Fetches the model list again; false when it couldn't be fetched. */
+    suspend fun refreshModels(): Boolean
 
     /** Starts a sign-in; the URL to open in a Custom Tab, or null when it couldn't start. */
     suspend fun startSignIn(): String?
@@ -93,9 +101,11 @@ interface ChatGptAccount {
  * - **Requests:** the Responses API with `store: false` and `stream: true`, `instructions` and an
  *   `input` array; plan usage refuses `temperature`, `max_output_tokens` and `previous_response_id`,
  *   so none are sent. Only `response.completed` is a success.
- * - **Model:** the first listed (`visibility == "list"`) model from `GET /v1/models`, and for photos
- *   the first that takes images when the list says. The model that answered is read from the stream
- *   and kept in [lastModel].
+ * - **Model:** the user's choice in Settings (`Settings.chatGptModel`) while `GET /v1/models` still
+ *   lists it, otherwise Automatic; see [ChatGptModels.choose] and [ChatGptModels.automatic] for the
+ *   rule. Substitutes and rubs ask for the model's lowest reasoning effort; if the plan refuses
+ *   `reasoning`, the request is sent once more without it and it isn't sent again until sign-out.
+ *   The model that answered is read from the stream and kept in [lastModel].
  * - **Errors:** a usage limit (429, or `subscription_sharing_usage_limit_exceeded` mid-stream) is
  *   Quota; a refused token refreshes once, then NotSignedIn; no connection is Offline; a request over
  *   the window is [AiFailure.TooLong]; a server error is retried once, then [AiFailure.Busy].
@@ -107,6 +117,7 @@ class ChatGptProvider @Inject constructor(
     private val network: NetworkMonitor,
     private val timeSource: TimeSource.WithComparableMarks,
     private val clock: Clock,
+    private val settings: SettingsRepository,
 ) : AiProvider, ChatGptAccount {
 
     override val name: String = "ChatGPT"
@@ -126,7 +137,12 @@ class ChatGptProvider @Inject constructor(
     private val quotaUntil = MutableStateFlow<ComparableTimeMark?>(null)
 
     private val modelsLock = Mutex()
-    private var models: List<ModelInfo>? = null
+    private val _models = MutableStateFlow<List<ChatGptModel>?>(null)
+    override val models: StateFlow<List<ChatGptModel>?> = _models.asStateFlow()
+
+    /** False once the plan has refused the `reasoning` parameter, until sign-out. */
+    @Volatile
+    private var reasoningAccepted = true
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -184,7 +200,17 @@ class ChatGptProvider @Inject constructor(
     override suspend fun signOut() {
         auth.signOut()
         quotaUntil.value = null
-        modelsLock.withLock { models = null }
+        modelsLock.withLock { _models.value = null }
+        reasoningAccepted = true
+    }
+
+    override suspend fun refreshModels(): Boolean = try {
+        modelsLock.withLock { fetchModels() } is Fetched.Models
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Models: ${e.javaClass.simpleName}")
+        false
     }
 
     override suspend fun testCall(): String {
@@ -219,15 +245,17 @@ class ChatGptProvider @Inject constructor(
     }
 
     private suspend fun <T> request(task: AiTask, prompt: ChatGptPrompt, parse: (String) -> AiResult<T>): AiResult<T> {
-        val model = when (val picked = model(task)) {
-            is Picked.Model -> picked.slug
+        val choice = when (val picked = model(task)) {
+            is Picked.Model -> picked.choice
             is Picked.Unusable -> return picked.result
         }
+        val model = choice.slug
         var busyRetried = false
         while (true) {
             val stream = ResponsesStream()
             val sse = SseReader()
-            val body = requestBody(model, prompt)
+            val effort = choice.effort?.takeIf { reasoningAccepted }
+            val body = requestBody(model, effort, prompt)
             val response = authorized { token ->
                 HttpRequest("POST", "${Siwc.API}/responses", bearer = token, body = body, accept = "text/event-stream")
                     .let { http.stream(it) { line -> sse.feed(line)?.let(stream::onData) } }
@@ -240,7 +268,7 @@ class ChatGptProvider @Inject constructor(
                 sse.finish()?.let(stream::onData)
                 val served = stream.servedModel ?: servedFromHeaders(ok.headers)
                 _lastModel.value = ModelUse(model, served)
-                Log.i(TAG, "$task: requested $model, served ${served ?: "unknown"}")
+                Log.i(TAG, "$task: requested $model (effort ${effort ?: "default"}), served ${served ?: "unknown"}")
                 return when (val outcome = stream.end()) {
                     ResponsesStream.Outcome.Completed -> {
                         val text = stream.text.toString()
@@ -256,6 +284,11 @@ class ChatGptProvider @Inject constructor(
             val error = errorOf(ok.body)
             Log.w(TAG, "$task: HTTP ${ok.status}, code ${error.code}")
             when {
+                ok.status == HTTP_BAD_REQUEST && effort != null && error.mentions("reasoning") -> {
+                    // Plan usage refuses some parameters: drop reasoning from now on and send again.
+                    Log.i(TAG, "$task: reasoning refused; sending without it")
+                    reasoningAccepted = false
+                }
                 ok.status == HTTP_TOO_MANY && error.code != RATE_LIMITED -> return quota(error, ok.headers)
                 error.code == CONTEXT_TOO_LONG -> return AiResult.Failed(AiFailure.TooLong)
                 ok.status == HTTP_TOO_MANY || ok.status >= HTTP_SERVER_ERROR -> {
@@ -265,7 +298,7 @@ class ChatGptProvider @Inject constructor(
                 }
                 ok.status == HTTP_NOT_FOUND || error.code?.contains("model") == true -> {
                     // The model may have gone from the list: fetch it again next time.
-                    modelsLock.withLock { models = null }
+                    modelsLock.withLock { _models.value = null }
                     return AiResult.Failed(AiFailure.Error)
                 }
                 else -> return AiResult.Failed(AiFailure.Error)
@@ -290,8 +323,9 @@ class ChatGptProvider @Inject constructor(
         return AiResult.Unavailable(QUOTA)
     }
 
-    private fun requestBody(model: String, prompt: ChatGptPrompt): String = buildJsonObject {
+    private fun requestBody(model: String, effort: String?, prompt: ChatGptPrompt): String = buildJsonObject {
         put("model", model)
+        if (effort != null) putJsonObject("reasoning") { put("effort", effort) }
         put("instructions", prompt.instructions)
         putJsonArray("input") {
             addJsonObject {
@@ -314,27 +348,38 @@ class ChatGptProvider @Inject constructor(
         put("stream", true)
     }.toString()
 
-    /** The model for [task], from the cached list or a fresh `GET /v1/models`. */
-    private suspend fun model(task: AiTask): Picked = modelsLock.withLock {
-        val list = models ?: run {
-            val response = authorized { token -> http.send(HttpRequest("GET", "${Siwc.API}/models", bearer = token)) }
-            val ok = when (response) {
-                is Authorized.Done -> response.response
-                is Authorized.Unusable -> return@withLock Picked.Unusable(response.result)
-            }
-            if (ok.status != HTTP_OK) {
-                Log.w(TAG, "Models: HTTP ${ok.status}")
-                val error = errorOf(ok.body)
-                return@withLock Picked.Unusable(
-                    if (ok.status == HTTP_TOO_MANY && error.code != RATE_LIMITED) quota(error, ok.headers) else AiResult.Failed(AiFailure.Error),
-                )
-            }
-            parseModels(ok.body).also {
-                Log.i(TAG, "Models listed: ${it.joinToString { m -> m.slug }}")
-                models = it
+    /** The model for [task], from the cached list or a fresh `GET /v1/models`, and the user's choice. */
+    private suspend fun model(task: AiTask): Picked {
+        val chosen = settings.settings.first().chatGptModel
+        val list = modelsLock.withLock {
+            _models.value ?: when (val fetched = fetchModels()) {
+                is Fetched.Models -> fetched.list
+                is Fetched.Unusable -> return Picked.Unusable(fetched.result)
             }
         }
-        pick(list, task)?.let { Picked.Model(it) } ?: Picked.Unusable(AiResult.Failed(AiFailure.Error))
+        return ChatGptModels.choose(list, task, chosen)?.let { Picked.Model(it) } ?: Picked.Unusable(AiResult.Failed(AiFailure.Error))
+    }
+
+    /** Fetches the model list into [models]; call with [modelsLock] held. */
+    private suspend fun fetchModels(): Fetched {
+        val response = authorized { token -> http.send(HttpRequest("GET", "${Siwc.API}/models", bearer = token)) }
+        val ok = when (response) {
+            is Authorized.Done -> response.response
+            is Authorized.Unusable -> return Fetched.Unusable(response.result)
+        }
+        if (ok.status != HTTP_OK) {
+            Log.w(TAG, "Models: HTTP ${ok.status}")
+            val error = errorOf(ok.body)
+            return Fetched.Unusable(
+                if (ok.status == HTTP_TOO_MANY && error.code != RATE_LIMITED) quota(error, ok.headers) else AiResult.Failed(AiFailure.Error),
+            )
+        }
+        val list = ChatGptModels.parse(ok.body)
+        Log.i(TAG, "Models listed: ${list.joinToString { it.slug }}")
+        // Model metadata only: nothing about the account.
+        if (BuildConfig.DEBUG) list.forEach { Log.d(TAG, "Model: ${it.describe()}") }
+        _models.value = list
+        return Fetched.Models(list)
     }
 
     /** Runs [call] with an access token; a refused token is refreshed and the call tried once more. */
@@ -363,20 +408,6 @@ class ChatGptProvider @Inject constructor(
         AccessToken.Failed -> Grant.Unusable(AiResult.Failed(AiFailure.Error))
     }
 
-    private fun parseModels(body: String): List<ModelInfo> {
-        val root = json.parseToJsonElement(body).jsonObject
-        val list = (root["models"] ?: root["data"]) as? JsonArray ?: return emptyList()
-        val objects = list.mapNotNull { it as? JsonObject }
-        if (BuildConfig.DEBUG) objects.firstOrNull()?.let { Log.d(TAG, "Model fields: ${it.keys.sorted()}") }
-        return objects
-            .filter { (it["visibility"] as? JsonPrimitive)?.contentOrNull.let { v -> v == null || v == "list" } }
-            .mapNotNull { o ->
-                val slug = ((o["slug"] ?: o["id"]) as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
-                val modalities = (o["input_modalities"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                ModelInfo(slug, modalities)
-            }
-    }
-
     private fun errorOf(body: String): ApiError = try {
         val root = json.parseToJsonElement(body).jsonObject
         val error = root["error"] as? JsonObject ?: root
@@ -384,7 +415,11 @@ class ChatGptProvider @Inject constructor(
         fun long(key: String) = (error[key] as? JsonPrimitive)?.longOrNull
         val resetsIn = long("resets_in_seconds")?.seconds
             ?: long("resets_at")?.let { (it - clock.millis() / MILLIS_PER_SECOND).seconds }
-        ApiError(string("code") ?: string("type"), resetsIn?.takeIf { it.isPositive() })
+        ApiError(
+            string("code") ?: string("type"),
+            resetsIn?.takeIf { it.isPositive() },
+            listOfNotNull(string("param"), string("message")).joinToString(" "),
+        )
     } catch (e: Exception) {
         ApiError(null, null)
     }
@@ -396,13 +431,18 @@ class ChatGptProvider @Inject constructor(
         return match?.value
     }
 
-    private data class ModelInfo(val slug: String, val inputModalities: List<String>?)
-
-    private data class ApiError(val code: String?, val resetsIn: Duration?)
+    private data class ApiError(val code: String?, val resetsIn: Duration?, val detail: String = "") {
+        fun mentions(word: String) = code?.contains(word) == true || detail.contains(word)
+    }
 
     private sealed interface Picked {
-        data class Model(val slug: String) : Picked
+        data class Model(val choice: ModelChoice) : Picked
         data class Unusable(val result: AiResult<Nothing>) : Picked
+    }
+
+    private sealed interface Fetched {
+        class Models(val list: List<ChatGptModel>) : Fetched
+        class Unusable(val result: AiResult<Nothing>) : Fetched
     }
 
     private sealed interface Grant {
@@ -419,6 +459,7 @@ class ChatGptProvider @Inject constructor(
         const val TAG = "ChatGpt"
 
         private const val HTTP_OK = 200
+        private const val HTTP_BAD_REQUEST = 400
         private const val HTTP_UNAUTHORIZED = 401
         private const val HTTP_NOT_FOUND = 404
         private const val HTTP_TOO_MANY = 429
@@ -441,14 +482,6 @@ class ChatGptProvider @Inject constructor(
 
         internal fun isUsageLimit(code: String) =
             code == "subscription_sharing_usage_limit_exceeded" || code.contains("usage_limit") || code.contains("quota")
-
-        /** The first listed model, or for photos the first that takes images when the list says which do. */
-        private fun pick(models: List<ModelInfo>, task: AiTask): String? {
-            if (task == AiTask.PHOTO_EXTRACT && models.any { it.inputModalities != null }) {
-                return models.firstOrNull { it.inputModalities?.contains("image") == true }?.slug
-            }
-            return models.firstOrNull()?.slug
-        }
 
         private fun IOException.isOffline() =
             this is UnknownHostException || this is ConnectException || this is NoRouteToHostException ||

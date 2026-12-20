@@ -80,6 +80,7 @@ class OfflineSettingsRepositoryTest {
         assertEquals(0, settings.appliedSeedVersion)
         assertEquals(emptyList<Long>(), settings.groceryCategoryOrder)
         assertEquals(true, settings.aiEnabled)
+        assertNull(settings.chatGptModel)
     }
 
     @Test
@@ -255,6 +256,20 @@ class OfflineSettingsRepositoryTest {
     }
 
     @Test
+    fun `the ChatGPT model is saved by slug and null goes back to Automatic`() = runTest {
+        val repository = newRepository()
+
+        repository.setChatGptModel("gpt-top")
+        assertEquals("gpt-top", repository.settings.first().chatGptModel)
+
+        repository.setChatGptModel(null)
+        assertNull(repository.settings.first().chatGptModel)
+
+        repository.setChatGptModel("  ")
+        assertNull(repository.settings.first().chatGptModel)
+    }
+
+    @Test
     fun `setters reject out-of-range values`() = runTest {
         val repository = newRepository()
         val rejected: List<suspend () -> Unit> = listOf(
@@ -300,6 +315,7 @@ class OfflineSettingsRepositoryTest {
         setAppliedSeedVersion(CHANGED.appliedSeedVersion)
         setGroceryCategoryOrder(CHANGED.groceryCategoryOrder)
         setAiEnabled(CHANGED.aiEnabled)
+        setChatGptModel(CHANGED.chatGptModel)
     }
 
     /** One failing subscription to [FlakyDataStore.data]. */
@@ -370,6 +386,7 @@ class OfflineSettingsRepositoryTest {
             appliedSeedVersion = 7,
             groceryCategoryOrder = listOf(3, 1, 2),
             aiEnabled = false,
+            chatGptModel = "gpt-top",
         )
     }
 }

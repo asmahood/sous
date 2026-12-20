@@ -74,4 +74,7 @@ interface SettingsRepository {
     suspend fun setAiEnabled(enabled: Boolean)
 
     suspend fun setPreferredCloudAi(cloud: CloudAi)
+
+    /** Saves the chosen ChatGPT model's slug; `null` goes back to Automatic. */
+    suspend fun setChatGptModel(slug: String?)
 }

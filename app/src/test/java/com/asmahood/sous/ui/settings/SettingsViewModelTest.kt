@@ -5,6 +5,7 @@ import com.asmahood.sous.ai.AiProviderStatus
 import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.ai.FakeAiProvider
+import com.asmahood.sous.ai.chatgpt.ChatGptModel
 import com.asmahood.sous.ai.chatgpt.FakeChatGptAccount
 import com.asmahood.sous.ai.chatgpt.SignInState
 import com.asmahood.sous.ai.gemini.FakeGeminiAccount
@@ -548,6 +549,49 @@ class SettingsViewModelTest {
         assertEquals(1, chatGpt.signOuts)
         assertEquals(1, chatGpt.dismissals)
         assertEquals("3 substitutes", loaded.chatGpt.test)
+    }
+
+    @Test
+    fun `signed in, the plan's models load once for the Model choice`() = runWithState {
+        assertEquals(0, chatGpt.refreshes)
+
+        chatGpt.signIn.value = SignInState.SignedIn
+        settle()
+
+        assertEquals(1, chatGpt.refreshes)
+        assertEquals(listOf("gpt-a", "gpt-b"), loaded.chatGpt.models?.map { it.slug })
+        assertEquals(ModelsLoad.IDLE, loaded.chatGpt.modelsLoad)
+    }
+
+    @Test
+    fun `the Model choice shows loading, then a failure`() = runWithState {
+        chatGpt.plan = null
+        chatGpt.refreshOpen.value = false
+
+        viewModel.onChatGptModelsRefresh()
+        assertEquals(ModelsLoad.LOADING, loaded.chatGpt.modelsLoad)
+
+        chatGpt.refreshOpen.value = true
+        settle()
+        assertEquals(ModelsLoad.FAILED, loaded.chatGpt.modelsLoad)
+    }
+
+    @Test
+    fun `choosing a ChatGPT model saves it, and Automatic clears it`() = runWithState {
+        viewModel.onChatGptModelChange("gpt-b")
+        assertEquals("gpt-b", saved.chatGptModel)
+
+        viewModel.onChatGptModelChange(null)
+        assertNull(saved.chatGptModel)
+    }
+
+    @Test
+    fun `the Model row shows Automatic, the chosen model, or that it's gone`() {
+        val models = listOf(ChatGptModel("gpt-a", "Model A"))
+        assertEquals(ModelShown.Automatic, ChatGptUi(models = models).modelShown(null))
+        assertEquals(ModelShown.Chosen("Model A"), ChatGptUi(models = models).modelShown("gpt-a"))
+        assertEquals(ModelShown.Chosen("gpt-x"), ChatGptUi(models = null).modelShown("gpt-x"))
+        assertEquals(ModelShown.Missing("gpt-x"), ChatGptUi(models = models).modelShown("gpt-x"))
     }
 
     // ---- Gemini (#341) ----

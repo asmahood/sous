@@ -9,6 +9,7 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * A [ChatGptHttp] for tests: each request is answered by the first matching rule (method and URL
@@ -128,6 +129,14 @@ class FakeNetworkMonitor(online: Boolean = true) : NetworkMonitor {
 class FakeChatGptAccount(initial: SignInState = SignInState.SignedOut) : ChatGptAccount {
     override val signIn = MutableStateFlow(initial)
     override val lastModel: StateFlow<ModelUse?> = MutableStateFlow(null)
+    override val models = MutableStateFlow<List<ChatGptModel>?>(null)
+
+    /** What the next [refreshModels] fetches; null fails it. */
+    var plan: List<ChatGptModel>? = listOf(ChatGptModel("gpt-a", "Model A"), ChatGptModel("gpt-b", "Model B"))
+
+    /** While false, [refreshModels] waits, as a slow network would. */
+    val refreshOpen = MutableStateFlow(true)
+    var refreshes = 0
     var url: String? = "https://auth.example/authorize"
     var cancels = 0
     var signOuts = 0
@@ -151,6 +160,13 @@ class FakeChatGptAccount(initial: SignInState = SignInState.SignedOut) : ChatGpt
     override suspend fun signOut() {
         signOuts++
         signIn.value = SignInState.SignedOut
+    }
+
+    override suspend fun refreshModels(): Boolean {
+        refreshes++
+        refreshOpen.first { it }
+        plan?.let { models.value = it }
+        return plan != null
     }
 
     override suspend fun testCall(): String {
