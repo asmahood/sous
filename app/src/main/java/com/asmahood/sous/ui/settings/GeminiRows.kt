@@ -21,11 +21,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDataType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -196,7 +199,7 @@ private fun AppCheckRow(secret: String?) {
     )
 }
 
-/** The three values, typed in; the API key is hidden as it's typed. */
+/** The three values, typed in; the API key is hidden as it's typed. None of them is offered to autofill. */
 @Composable
 private fun ValuesDialog(onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
     var projectId by rememberSaveable { mutableStateOf("") }
@@ -236,7 +239,8 @@ private fun ValueField(label: Int, value: String, onChange: (String) -> Unit, ta
             keyboardType = if (secret) KeyboardType.Password else KeyboardType.Ascii,
             imeAction = ImeAction.Next,
         ),
-        modifier = Modifier.fillMaxWidth().testTag(tag),
+        // Not for autofill: a password manager must never offer to save (or fill) these values.
+        modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDataType = ContentDataType.None },
     )
 }
 
