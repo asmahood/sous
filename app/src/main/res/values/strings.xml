@@ -650,6 +650,32 @@
     <string name="recipe_ai_rub_failed">Couldn’t get ideas this time.</string>
     <string name="recipe_ai_rub_unavailable_rub">AI can’t suggest rubs right now.</string>
     <string name="recipe_ai_rub_unavailable_marinade">AI can’t suggest marinades right now.</string>
+    <string name="suggest_new_entry">Suggest something new</string>
+    <string name="suggest_new_title">Suggest something new</string>
+    <string name="suggest_new_type">Type</string>
+    <string name="suggest_new_max_time">Max time</string>
+    <string name="suggest_new_portions">Portions</string>
+    <string name="suggest_new_must_use">Must use</string>
+    <string name="suggest_new_must_use_none">Anything in the kitchen</string>
+    <string name="suggest_new_add">Add</string>
+    <!-- Content description of a must-use chip's remove icon; %1$s is the ingredient. -->
+    <string name="suggest_new_remove">Remove %1$s</string>
+    <string name="suggest_new_asking">Asking %1$s for new recipes from what you have…</string>
+    <string name="suggest_new_asking_ai">Asking AI for new recipes from what you have…</string>
+    <!-- %1$s is the time ("30 min"), %2$d the portions. -->
+    <plurals name="suggest_new_time_portions">
+        <item quantity="one">%1$s · %2$d portion</item>
+        <item quantity="other">%1$s · %2$d portions</item>
+    </plurals>
+    <plurals name="suggest_new_portions_only">
+        <item quantity="one">%1$d portion</item>
+        <item quantity="other">%1$d portions</item>
+    </plurals>
+    <string name="suggest_new_ingredients">Ingredients</string>
+    <string name="suggest_new_steps">Steps</string>
+    <string name="suggest_new_change">Change</string>
+    <string name="suggest_new_discard">Discard</string>
+    <string name="suggest_new_unavailable">AI can’t suggest recipes right now.</string>
     <string name="recipe_seasoning_slot_rub">Rub</string>
     <string name="recipe_seasoning_slot_marinade">Marinade</string>
     <string name="recipe_seasoning_none_this_time">None this time</string>

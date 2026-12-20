@@ -234,6 +234,7 @@ fun SousNavHost(
                                 )
                             }
                         },
+                        onOpenRecipeForm = { token -> navController.navigate(RecipeForm(importToken = token)) },
                         onCookedMeal = { mealId ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 navController.navigate(MarkCooked(mealId = mealId))

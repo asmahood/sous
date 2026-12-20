@@ -103,9 +103,9 @@ class SuggestRubSheetTest {
                         name = "Smoky rub",
                         suits = listOf(Protein.CHICKEN, Protein.PORK),
                         lines = listOf(
-                            RubIdeaLine("1 tbsp paprika", RubLineStatus.InStock),
-                            RubIdeaLine("1 tsp cumin", RubLineStatus.Low),
-                            RubIdeaLine("1 tsp sumac", RubLineStatus.NotInCatalog),
+                            DraftLine("1 tbsp paprika", DraftLineStatus.InStock),
+                            DraftLine("1 tsp cumin", DraftLineStatus.Low),
+                            DraftLine("1 tsp sumac", DraftLineStatus.NotInCatalog),
                         ),
                         missing = listOf("sumac"),
                         steps = listOf("Mix and rub in."),

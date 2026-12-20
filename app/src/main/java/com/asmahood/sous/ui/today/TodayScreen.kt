@@ -66,6 +66,7 @@ import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.ui.components.RecipeThumbnail
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
@@ -80,6 +81,10 @@ import com.asmahood.sous.ui.recipes.NutritionFilterChip
 import com.asmahood.sous.ui.recipes.NutritionFilterSheet
 import com.asmahood.sous.ui.suggest.ReasonChips
 import com.asmahood.sous.ui.suggest.ReasonUi
+import com.asmahood.sous.ui.suggest.SuggestRecipeButton
+import com.asmahood.sous.ui.suggest.SuggestRecipeHost
+import com.asmahood.sous.ui.suggest.SuggestRecipeViewModel
+import com.asmahood.sous.ui.suggest.SuggestStart
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonCard
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
@@ -123,12 +128,17 @@ fun TodayScreen(
      * opening the sheet for missing line [lineId] (#50 AC1).
      */
     onAskSubstitute: (recipeId: Long, slot: SlotRef?, lineId: Long) -> Unit = { id, _, _ -> onOpenRecipe(id) },
+    /** The recipe form, filled from the [com.asmahood.sous.data.importer.ImportedRecipeStore] token: a new recipe idea saved (#49 AC6). */
+    onOpenRecipeForm: (String) -> Unit = {},
     viewModel: TodayViewModel = hiltViewModel(),
     digestViewModel: DigestCardViewModel = hiltViewModel(),
     aiViewModel: AiSubstitutesViewModel = hiltViewModel(),
+    suggestViewModel: SuggestRecipeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val aiSubstitutes by aiViewModel.available.collectAsStateWithLifecycle()
+    val canSuggestNew by suggestViewModel.available.collectAsStateWithLifecycle()
+    SuggestRecipeHost(suggestViewModel, onOpenRecipeForm)
     val digest by digestViewModel.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(digestViewModel) {
         digestViewModel.onResume()
@@ -242,6 +252,13 @@ fun TodayScreen(
         onOpenMealRecipe = onOpenMealRecipe,
         onOpenSuggestion = onOpenSuggestion,
         onAskSubstitute = if (aiSubstitutes) onAskSubstitute else null,
+        onSuggestNew = if (canSuggestNew) {
+            { filter, portions ->
+                suggestViewModel.open(SuggestStart(type = if (filter == RecipeTypeFilter.SIDES) RecipeType.SIDE else RecipeType.MAIN, portions = portions))
+            }
+        } else {
+            null
+        },
         past = PastMeals(
             today = today,
             missed = missed,
@@ -332,6 +349,11 @@ internal fun TodayScreen(
      * null (AI can't suggest now) hides it (#50 AC1).
      */
     onAskSubstitute: ((recipeId: Long, slot: SlotRef?, lineId: Long) -> Unit)? = null,
+    /**
+     * What can I make's Suggest something new, with the type switch's filter and the portions shown;
+     * null (AI can't suggest now) hides it (#49 AC1).
+     */
+    onSuggestNew: ((RecipeTypeFilter, Int) -> Unit)? = null,
     /** Missed meals and leftovers marked eaten; none by default. */
     past: PastMeals? = null,
     /** The daily digest's prompt or card (#52 AC7), at the top; hidden by default. */
@@ -462,7 +484,7 @@ internal fun TodayScreen(
                 }
                 whatCanIMake(
                     state, onFilter, { nutritionSheetOpen = true }, onNutritionFilter, onToggleExpanded, onOpenRecipe,
-                    onOpenSuggestion, onCookedIt, onAddToPlan, onAddMissingToList, onAskSubstitute,
+                    onOpenSuggestion, onCookedIt, onAddToPlan, onAddMissingToList, onAskSubstitute, onSuggestNew,
                 )
             }
         }
@@ -485,6 +507,7 @@ private fun LazyListScope.whatCanIMake(
     onAddToPlan: (Long) -> Unit,
     onAddMissingToList: (Long) -> Unit,
     onAskSubstitute: ((Long, SlotRef?, Long) -> Unit)?,
+    onSuggestNew: ((RecipeTypeFilter, Int) -> Unit)?,
 ) {
     item(key = "what-can-i-make") {
         Column(Modifier.padding(top = 8.dp)) {
@@ -503,6 +526,9 @@ private fun LazyListScope.whatCanIMake(
     item(key = "filter") { FilterSwitch(state.filter, onFilter) }
     item(key = "nutrition-filter") {
         NutritionFilterChip(state.nutrition, onClick = onOpenNutrition, modifier = Modifier.testTag(TODAY_NUTRITION_CHIP_TAG))
+    }
+    if (onSuggestNew != null) {
+        item(key = "suggest-new") { SuggestRecipeButton(onClick = { onSuggestNew(state.filter, state.portions) }) }
     }
     if (state.hiddenByNutrition) {
         // The sections' own empty text would blame the kitchen, not the filter.

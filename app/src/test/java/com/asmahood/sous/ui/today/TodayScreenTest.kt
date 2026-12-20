@@ -1,23 +1,24 @@
 package com.asmahood.sous.ui.today
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.UseSoonCount
@@ -28,6 +29,7 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.suggest.ReasonUi
+import com.asmahood.sous.ui.suggest.SUGGEST_RECIPE_BUTTON_TAG
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import java.time.LocalDate
@@ -87,6 +89,7 @@ class TodayScreenTest {
         ratingBusy: Boolean = false,
         tonight: TonightCard? = null,
         aiSubstitutes: Boolean = false,
+        suggestNew: Boolean = false,
     ) {
         composeRule.setContent {
             SousTheme {
@@ -118,10 +121,13 @@ class TodayScreenTest {
                     onOpenMealRecipe = { id, mealId -> openedMealRecipes += id to mealId },
                     onOpenSuggestion = { id, slot -> openedSuggestions += id to slot },
                     onAskSubstitute = if (aiSubstitutes) { id, slot, line -> asked += Triple(id, slot, line) } else null,
+                    onSuggestNew = if (suggestNew) { filter, portions -> suggestedNew += filter to portions } else null,
                 )
             }
         }
     }
+
+    private val suggestedNew = mutableListOf<Pair<RecipeTypeFilter, Int>>()
 
     private fun text(id: Int, vararg args: Any) = composeRule.onNodeWithText(context.getString(id, *args))
 
@@ -805,5 +811,23 @@ class TodayScreenTest {
         val stew = card(7, "Stew", Bucket.ALMOST, missing = listOf("stock"))
         show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, listOf(stew), 1, false), emptySections[2]), aiSubstitutes = true)
         text(R.string.recipe_ai_substitute_ask).assertDoesNotExist()
+    }
+
+    // ---- Suggest something new (#49 AC1) ----
+
+    @Test
+    fun `What can I make offers Suggest something new for the type shown and today's portions`() {
+        show(loaded(*emptySections.toTypedArray(), filter = RecipeTypeFilter.SIDES), suggestNew = true)
+
+        composeRule.onNodeWithTag(SUGGEST_RECIPE_BUTTON_TAG).performScrollTo().performClick()
+
+        assertEquals(listOf(RecipeTypeFilter.SIDES to 4), suggestedNew)
+    }
+
+    @Test
+    fun `without AI there's no Suggest something new`() {
+        show(loaded(*emptySections.toTypedArray()))
+
+        composeRule.onNodeWithTag(SUGGEST_RECIPE_BUTTON_TAG).assertDoesNotExist()
     }
 }
