@@ -16,6 +16,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.MainDispatcherRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import com.asmahood.sous.ui.tags.FakeTagRepository
@@ -36,8 +37,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** The Suggest a rub sheet (#51 AC1-AC4): setup, asking, ideas or what went wrong, and Save to the form. */
+@RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SuggestRubViewModelTest {
 
