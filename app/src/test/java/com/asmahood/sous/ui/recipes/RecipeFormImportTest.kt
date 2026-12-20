@@ -287,6 +287,29 @@ class RecipeFormImportTest {
     }
 
     @Test
+    fun `a new recipe idea from AI opens as a main with its time and cuisine, lines flagged until confirmed, and saves as AI`() {
+        val idea = recipe.copy(name = "Smoky beans", servings = 4, prepMinutes = null, cookMinutes = null, totalMinutes = 35, imageUrl = null, sourceUrl = "")
+        open(importStore.put(ImportedRecipeEntry(idea, photoPath = null, type = RecipeType.MAIN, cuisine = "Mexican", source = RecipeSource.AI)))
+
+        val form = vm.uiState.form
+        assertEquals(RecipeType.MAIN, form.type)
+        assertEquals("4", form.servings)
+        assertEquals("35", form.cookMinutes)
+        assertEquals(listOf("Mexican"), form.cuisines)
+        // The #319 path: a line without a confident match stays flagged until confirmed.
+        assertTrue(form.lines.any { it.needsConfirm })
+        assertNull(vm.uiState.importedFrom)
+        vm.confirmAll()
+
+        vm.save()
+
+        val draft = repository.createdDrafts.single()
+        assertEquals(RecipeSource.AI, draft.source)
+        assertEquals(RecipeType.MAIN, draft.type)
+        assertNull(draft.sourceUrl)
+    }
+
+    @Test
     fun `a saved recipe from the same page asks before saving`() {
         val existing = RecipeSummary(9, "Garlic pasta", RecipeType.MAIN)
         fakeRepository.nextSourceUrlMatch = { existing }

@@ -138,7 +138,7 @@ class SuggestRubViewModelTest {
         val idea = (viewModel.sheet.value as SuggestRubSheet.Ideas).ideas.single()
         assertEquals("Smoky rub", idea.name)
         assertEquals(listOf(Protein.CHICKEN, Protein.PORK), idea.suits)
-        assertEquals(listOf(RubIdeaLine("1 tbsp paprika", RubLineStatus.Missing), RubIdeaLine("1 tsp sumac", RubLineStatus.NotInCatalog)), idea.lines)
+        assertEquals(listOf(DraftLine("1 tbsp paprika", DraftLineStatus.Missing), DraftLine("1 tsp sumac", DraftLineStatus.NotInCatalog)), idea.lines)
         assertEquals(listOf("Paprika", "sumac"), idea.missing)
         assertEquals(listOf("Mix."), idea.steps)
     }

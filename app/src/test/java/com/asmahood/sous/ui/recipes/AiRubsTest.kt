@@ -97,11 +97,11 @@ class AiRubsTest {
 
         assertEquals(
             listOf(
-                RubIdeaLine("1 tsp salt", RubLineStatus.InStock),
-                RubIdeaLine("2 tbsp olive oil", RubLineStatus.Low),
-                RubIdeaLine("3 cloves garlic", RubLineStatus.InStock),
-                RubIdeaLine("500 ml salsa", RubLineStatus.Short),
-                RubIdeaLine("1 tsp sumac", RubLineStatus.NotInCatalog),
+                DraftLine("1 tsp salt", DraftLineStatus.InStock),
+                DraftLine("2 tbsp olive oil", DraftLineStatus.Low),
+                DraftLine("3 cloves garlic", DraftLineStatus.InStock),
+                DraftLine("500 ml salsa", DraftLineStatus.Short),
+                DraftLine("1 tsp sumac", DraftLineStatus.NotInCatalog),
             ),
             idea.lines,
         )
@@ -134,7 +134,7 @@ class AiRubsTest {
         val merged = listOf("1½ tsp salt", "3 tbsp olive oil", "3 cloves garlic", "1 tsp sumac", "1 tsp paprika")
         assertEquals(merged, idea.lines.map { it.text })
         assertEquals(merged, idea.draft.ingredientLines)
-        assertEquals(RubLineStatus.InStock, idea.lines.first().status)
+        assertEquals(DraftLineStatus.InStock, idea.lines.first().status)
         assertEquals(listOf("sumac", "paprika"), idea.missing)
     }
 

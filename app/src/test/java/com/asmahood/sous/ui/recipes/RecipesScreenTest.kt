@@ -495,4 +495,65 @@ class RecipesScreenTest {
         ai = false
         composeRule.onNode(entries).assertDoesNotExist()
     }
+
+    // ---- Suggest something new from an ingredient search (#49 AC1) ----
+
+    private fun showSuggestNew(state: RecipesUiState, ai: Boolean = true): MutableList<List<String>> {
+        val asked = mutableListOf<List<String>>()
+        composeRule.setContent {
+            SousTheme {
+                RecipesScreen(
+                    state = state,
+                    onQueryChange = {},
+                    onSortChange = {},
+                    onFiltersChange = {},
+                    onOpenCatalog = {},
+                    onNewRecipe = {},
+                    onOpenRecipe = {},
+                    canSuggestNew = ai,
+                    onSuggestNew = { asked += it },
+                )
+            }
+        }
+        return asked
+    }
+
+    private val withIngredients = options.copy(ingredientNames = mapOf(5L to "Salsa", 6L to "Rice"))
+
+    @Test
+    fun `the list filtered to ingredients offers Suggest something new using them, even with no recipe matching`() {
+        val state = library(emptyList()).copy(filters = RecipeFilters(ingredientIds = linkedSetOf(5L, 6L)), filterOptions = withIngredients)
+        val asked = showSuggestNew(state)
+
+        composeRule.onNodeWithText(text(R.string.suggest_new_entry)).performClick()
+
+        assertEquals(listOf(listOf("Salsa", "Rice")), asked)
+    }
+
+    @Test
+    fun `no ingredient filter, or no AI, offers no Suggest something new`() {
+        var ai by mutableStateOf(true)
+        var filters by mutableStateOf(RecipeFilters(types = setOf(RecipeType.MAIN)))
+        composeRule.setContent {
+            SousTheme {
+                RecipesScreen(
+                    state = filtered(filters).copy(filterOptions = withIngredients),
+                    onQueryChange = {},
+                    onSortChange = {},
+                    onFiltersChange = {},
+                    onOpenCatalog = {},
+                    onNewRecipe = {},
+                    onOpenRecipe = {},
+                    canSuggestNew = ai,
+                )
+            }
+        }
+        composeRule.onNodeWithText(text(R.string.suggest_new_entry)).assertDoesNotExist()
+
+        filters = RecipeFilters(ingredientIds = linkedSetOf(5L))
+        composeRule.onNodeWithText(text(R.string.suggest_new_entry)).assertIsDisplayed()
+
+        ai = false
+        composeRule.onNodeWithText(text(R.string.suggest_new_entry)).assertDoesNotExist()
+    }
 }

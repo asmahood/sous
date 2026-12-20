@@ -59,6 +59,10 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.ui.components.RecipeThumbnail
 import com.asmahood.sous.ui.nutrition.NutritionBadgeRow
+import com.asmahood.sous.ui.suggest.SuggestRecipeButton
+import com.asmahood.sous.ui.suggest.SuggestRecipeHost
+import com.asmahood.sous.ui.suggest.SuggestRecipeViewModel
+import com.asmahood.sous.ui.suggest.SuggestStart
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.formatDuration
 
@@ -80,10 +84,13 @@ fun RecipesScreen(
     onOpenRecipeForm: (String) -> Unit = {},
     viewModel: RecipesViewModel = hiltViewModel(),
     suggestRubViewModel: SuggestRubViewModel = hiltViewModel(),
+    suggestRecipeViewModel: SuggestRecipeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val canSuggestRub by suggestRubViewModel.available.collectAsStateWithLifecycle()
+    val canSuggestNew by suggestRecipeViewModel.available.collectAsStateWithLifecycle()
     SuggestRubHost(suggestRubViewModel, onOpenRecipeForm)
+    SuggestRecipeHost(suggestRecipeViewModel, onOpenRecipeForm)
     val query by viewModel.query.collectAsStateWithLifecycle()
     val ingredientSearch by viewModel.ingredientSearch.collectAsStateWithLifecycle()
     val ingredientQuery by viewModel.ingredientQuery.collectAsStateWithLifecycle()
@@ -104,6 +111,8 @@ fun RecipesScreen(
         onComposeMeal = onComposeMeal,
         canSuggestRub = canSuggestRub,
         onSuggestRub = { type -> suggestRubViewModel.open(RubBase(type, fromLibrary = true)) },
+        canSuggestNew = canSuggestNew,
+        onSuggestNew = { mustUse -> suggestRecipeViewModel.open(SuggestStart(mustUse = mustUse)) },
     )
 }
 
@@ -126,6 +135,10 @@ internal fun RecipesScreen(
     canSuggestRub: Boolean = false,
     /** Suggest a rub or marinade, of this type, for the library. */
     onSuggestRub: (RecipeType) -> Unit = {},
+    /** AI can suggest new recipes now: the list filtered to ingredients offers it, using them (#49 AC1). */
+    canSuggestNew: Boolean = false,
+    /** Suggest something new that must use these ingredients. */
+    onSuggestNew: (List<String>) -> Unit = {},
 ) {
     var openField by rememberSaveable { mutableStateOf<FilterField?>(null) }
     val listState = rememberLazyListState()
@@ -212,6 +225,13 @@ internal fun RecipesScreen(
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }
+                }
+                val mustUse = state.filters.ingredientIds.mapNotNull { state.filterOptions.ingredientNames?.get(it) }
+                if (canSuggestNew && mustUse.isNotEmpty()) {
+                    SuggestRecipeButton(
+                        onClick = { onSuggestNew(mustUse) },
+                        modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                    )
                 }
                 if (state.recipes.isEmpty()) {
                     NoMatch(

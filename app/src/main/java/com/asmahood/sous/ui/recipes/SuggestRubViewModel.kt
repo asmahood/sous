@@ -82,7 +82,7 @@ sealed interface SuggestRubSheet {
 data class RubIdeaView(
     val name: String,
     val suits: List<Protein>,
-    val lines: List<RubIdeaLine>,
+    val lines: List<DraftLine>,
     val missing: List<String>,
     val steps: List<String>,
 )

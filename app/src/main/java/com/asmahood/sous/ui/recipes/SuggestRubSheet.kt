@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -262,7 +261,7 @@ private fun IdeaCard(idea: RubIdeaView, marinade: Boolean, onSave: () -> Unit) {
             style = MaterialTheme.typography.labelLarge,
             color = if (idea.missing.isEmpty()) ready else bad,
         )
-        idea.lines.forEach { line -> IdeaLine(line, ready, bad) }
+        idea.lines.forEach { line -> DraftLineRow(line) }
         idea.steps.forEachIndexed { index, step ->
             Row {
                 Text(
@@ -280,16 +279,19 @@ private fun IdeaCard(idea: RubIdeaView, marinade: Boolean, onSave: () -> Unit) {
     }
 }
 
+/** One line of an AI draft with its stock status: a tick, or a warning with what's wrong. */
 @Composable
-private fun IdeaLine(line: RubIdeaLine, ready: Color, bad: Color) {
+internal fun DraftLineRow(line: DraftLine) {
+    val ready = MaterialTheme.extendedColors.ready.color
+    val bad = MaterialTheme.colorScheme.error
     val warning = MaterialTheme.extendedColors.warning.color
     val (label, color) = when (val status = line.status) {
-        RubLineStatus.InStock -> null to ready
-        RubLineStatus.Low -> stringResource(R.string.recipe_ai_rub_low) to warning
-        is RubLineStatus.Substitute -> stringResource(R.string.recipe_status_substitute, status.names) to ready
-        RubLineStatus.Short -> stringResource(R.string.recipe_ai_rub_short) to bad
-        RubLineStatus.Missing -> stringResource(R.string.recipe_status_missing) to bad
-        RubLineStatus.NotInCatalog -> stringResource(R.string.recipe_ai_rub_not_in_catalog) to bad
+        DraftLineStatus.InStock -> null to ready
+        DraftLineStatus.Low -> stringResource(R.string.recipe_ai_rub_low) to warning
+        is DraftLineStatus.Substitute -> stringResource(R.string.recipe_status_substitute, status.names) to ready
+        DraftLineStatus.Short -> stringResource(R.string.recipe_ai_rub_short) to bad
+        DraftLineStatus.Missing -> stringResource(R.string.recipe_status_missing) to bad
+        DraftLineStatus.NotInCatalog -> stringResource(R.string.recipe_ai_rub_not_in_catalog) to bad
     }
     Row(verticalAlignment = Alignment.Top) {
         Icon(
@@ -319,9 +321,9 @@ private fun SuggestRubIdeasPreview() {
                             name = "Smoky cumin rub",
                             suits = listOf(Protein.CHICKEN, Protein.PORK),
                             lines = listOf(
-                                RubIdeaLine("1 tbsp smoked paprika", RubLineStatus.InStock),
-                                RubIdeaLine("1 tsp cumin", RubLineStatus.Low),
-                                RubIdeaLine("1 tsp sumac", RubLineStatus.NotInCatalog),
+                                DraftLine("1 tbsp smoked paprika", DraftLineStatus.InStock),
+                                DraftLine("1 tsp cumin", DraftLineStatus.Low),
+                                DraftLine("1 tsp sumac", DraftLineStatus.NotInCatalog),
                             ),
                             missing = listOf("sumac"),
                             steps = listOf("Mix and rub over the meat."),
