@@ -61,7 +61,10 @@ class AiDebugReceiver : BroadcastReceiver() {
                     dishRole = DishRole.MAIN,
                     inStock = stock,
                 )
-                describe(router.suggestSubstitutes(request)) { "${it.ingredientName} ×${it.ratio}: ${it.note}" }
+                describe(router.suggestSubstitutes(request)) { draft ->
+                    val parts = draft.parts.joinToString(" + ") { "${it.amount} ${it.unit.orEmpty()} ${it.ingredientName}" }
+                    "$parts for ${draft.forAmount ?: 1} ${draft.forUnit.orEmpty()}: ${draft.note}"
+                }
             }
             val elapsed = System.currentTimeMillis() - started
             lines.forEach { Log.i(TAG, it) }

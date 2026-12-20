@@ -25,7 +25,7 @@ class NanoPromptsTest {
                 maxSuggestions = 2,
             ),
         ).text
-        listOf("Sour cream (120 g)", "Chili (main dish)", "Greek yogurt, Lime, Cream cheese", "up to 2", "\"substitutes\"", "\"ratio\"", "\"note\"")
+        listOf("Sour cream (120 g)", "Chili (main dish)", "Greek yogurt, Lime, Cream cheese", "up to 2", "\"substitutes\"", "\"for\"", "\"parts\"", "\"amount\"", "\"note\"", "two or three used together")
             .forEach { assertTrue("missing $it in:\n$prompt", prompt.contains(it)) }
     }
 
