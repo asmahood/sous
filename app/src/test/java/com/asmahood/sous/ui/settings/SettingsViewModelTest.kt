@@ -7,6 +7,9 @@ import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.ai.chatgpt.FakeChatGptAccount
 import com.asmahood.sous.ai.chatgpt.SignInState
+import com.asmahood.sous.ai.gemini.FakeGeminiAccount
+import com.asmahood.sous.ai.gemini.GeminiState
+import com.asmahood.sous.ai.gemini.TEST_CONFIG
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.notifications.digest.DigestScheduler
@@ -44,6 +47,7 @@ class SettingsViewModelTest {
     private val nudgeNotifications = FakeNudgeNotifications(allowed = true)
     private val nano = FakeAiProvider(name = "Nano", initial = AiAvailability.NeedsDownload)
     private val chatGpt = FakeChatGptAccount()
+    private val gemini = FakeGeminiAccount()
     private val subject by lazy {
         SettingsViewModel(
             fakeRepository,
@@ -53,6 +57,7 @@ class SettingsViewModelTest {
             nudgeNotifications,
             AiRouter(fakeRepository, setOf(nano)),
             chatGpt,
+            gemini,
         )
     }
 
@@ -543,5 +548,84 @@ class SettingsViewModelTest {
         assertEquals(1, chatGpt.signOuts)
         assertEquals(1, chatGpt.dismissals)
         assertEquals("3 substitutes", loaded.chatGpt.test)
+    }
+
+    // ---- Gemini (#341) ----
+
+    @Test
+    fun `typed values set Gemini up, then the notice shows`() = runWithState {
+        assertEquals(GeminiState.NotSetUp, loaded.gemini.state)
+
+        viewModel.onGeminiValues(TEST_CONFIG.projectId, TEST_CONFIG.appId, TEST_CONFIG.apiKey)
+        settle()
+
+        assertEquals(listOf(TEST_CONFIG), gemini.setUps)
+        assertEquals(GeminiState.SetUp(accepted = false), loaded.gemini.state)
+        assertTrue(loaded.gemini.askingNotice)
+        assertEquals("debug-secret-1", loaded.gemini.appCheckSecret)
+    }
+
+    @Test
+    fun `turning on in the notice is remembered, Not now sends nothing`() = runWithState {
+        gemini.state.value = GeminiState.SetUp(accepted = false)
+        viewModel.onGeminiTurnOn()
+        assertTrue(loaded.gemini.askingNotice)
+        viewModel.onGeminiNoticeDismiss()
+        assertFalse(loaded.gemini.askingNotice)
+        assertEquals(GeminiState.SetUp(accepted = false), loaded.gemini.state)
+
+        viewModel.onGeminiTurnOn()
+        viewModel.onGeminiNoticeAccept()
+        settle()
+
+        assertFalse(loaded.gemini.askingNotice)
+        assertEquals(GeminiState.SetUp(accepted = true), loaded.gemini.state)
+
+        viewModel.onGeminiTurnOff()
+        settle()
+        assertEquals(GeminiState.SetUp(accepted = false), loaded.gemini.state)
+    }
+
+    @Test
+    fun `setting up again once accepted doesn't ask again`() = runWithState {
+        gemini.state.value = GeminiState.SetUp(accepted = true)
+
+        viewModel.onGeminiValues(TEST_CONFIG.projectId, TEST_CONFIG.appId, TEST_CONFIG.apiKey)
+        settle()
+
+        assertFalse(loaded.gemini.askingNotice)
+    }
+
+    @Test
+    fun `bad values and files say what's wrong and save nothing`() = runWithState {
+        viewModel.onGeminiValues(TEST_CONFIG.projectId, "not-an-app-id", TEST_CONFIG.apiKey)
+        assertEquals(GeminiSetupError.APP_ID, loaded.gemini.setupError)
+        viewModel.onGeminiSetupErrorDismiss()
+        assertNull(loaded.gemini.setupError)
+
+        viewModel.onGeminiFile(null)
+        assertEquals(GeminiSetupError.UNREADABLE, loaded.gemini.setupError)
+        viewModel.onGeminiFile("""{"hello": 1}""")
+        assertEquals(GeminiSetupError.NOT_GOOGLE_SERVICES, loaded.gemini.setupError)
+        viewModel.onGeminiFile("""{"project_info": {"project_id": "sous-test1"}, "client": []}""")
+        assertEquals(GeminiSetupError.NO_APP_FOR_PACKAGE, loaded.gemini.setupError)
+
+        assertTrue(gemini.setUps.isEmpty())
+    }
+
+    @Test
+    fun `remove and test reach the account`() = runWithState {
+        gemini.state.value = GeminiState.SetUp(accepted = true)
+        viewModel.onGeminiTest()
+        settle()
+        assertEquals("3 ideas", loaded.gemini.test)
+
+        viewModel.onGeminiRemove()
+        settle()
+
+        assertEquals(1, gemini.removes)
+        assertEquals(GeminiState.NotSetUp, loaded.gemini.state)
+        assertNull(loaded.gemini.appCheckSecret)
+        assertNull(loaded.gemini.test)
     }
 }

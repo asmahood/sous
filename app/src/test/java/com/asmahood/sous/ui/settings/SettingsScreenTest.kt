@@ -22,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
@@ -36,6 +38,8 @@ import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.ai.chatgpt.ModelUse
 import com.asmahood.sous.ai.chatgpt.SignInFailure
 import com.asmahood.sous.ai.chatgpt.SignInState
+import com.asmahood.sous.ai.gemini.GeminiProblem
+import com.asmahood.sous.ai.gemini.GeminiState
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.testing.SousTestRunner
@@ -69,11 +73,12 @@ class SettingsScreenTest {
         backup: BackupUiState = BackupUiState.Idle,
         aiProviders: List<AiProviderStatus> = emptyList(),
         chatGpt: ChatGptUi = ChatGptUi(),
+        gemini: GeminiUi = GeminiUi(),
     ) {
         composeRule.setContent {
             SousTheme {
                 SettingsContent(
-                    state = SettingsUiState.Loaded(settings, access, askingFor, aiProviders, chatGpt),
+                    state = SettingsUiState.Loaded(settings, access, askingFor, aiProviders, chatGpt, gemini),
                     actions = SettingsActions(
                         onBack = { calls += "back" },
                         onStep = { setting, delta -> calls += "step($setting,$delta)" },
@@ -109,6 +114,17 @@ class SettingsScreenTest {
                         onChatGptCancel = { calls += "chatGptCancel" },
                         onChatGptSignOut = { calls += "chatGptSignOut" },
                         onChatGptManageUsage = { calls += "manageUsage" },
+                        gemini = GeminiActions(
+                            onChooseFile = { calls += "geminiFile" },
+                            onValues = { p, a, k -> calls += "geminiValues($p,$a,$k)" },
+                            onSetupErrorDismiss = { calls += "geminiErrorDismiss" },
+                            onTurnOn = { calls += "geminiTurnOn" },
+                            onNoticeAccept = { calls += "geminiAccept" },
+                            onNoticeDismiss = { calls += "geminiNotNow" },
+                            onTurnOff = { calls += "geminiTurnOff" },
+                            onRemove = { calls += "geminiRemove" },
+                            onTest = { calls += "geminiTest" },
+                        ),
                     ),
                     backup = backup,
                 )
@@ -768,5 +784,103 @@ class SettingsScreenTest {
         composeRule.onNode(hasText(string(R.string.cloud_ai_chatgpt)) and isSelectable()).performClick()
 
         assertEquals(listOf("preferred(CHATGPT)"), calls)
+    }
+
+    // ---- Gemini (#341) ----
+
+    private val geminiProvider = FakeAiProvider(name = "Gemini", kind = AiProvider.Kind.CLOUD, cloud = CloudAi.GEMINI)
+
+    private fun showGemini(state: GeminiState, availability: AiAvailability, ui: GeminiUi = GeminiUi(state)) =
+        show(
+            aiProviders = listOf(AiProviderStatus(nano, AiAvailability.Available), AiProviderStatus(geminiProvider, availability)),
+            gemini = ui,
+        )
+
+    private val notSetUp = AiAvailability.Unavailable(AiAvailability.Reason.NotSetUp)
+
+    @Test
+    fun `not set up, Set up offers a file or typed values`() {
+        showGemini(GeminiState.NotSetUp, notSetUp)
+
+        status(R.string.ai_kind_cloud, R.string.ai_status_not_set_up).performScrollTo().assertIsDisplayed()
+        text(R.string.gemini_app_check_token).assertDoesNotExist()
+        text(R.string.gemini_set_up).performScrollTo().performClick()
+        text(R.string.gemini_setup_body).assertIsDisplayed()
+        text(R.string.gemini_setup_choose_file).performClick()
+
+        assertEquals(listOf("geminiFile"), calls)
+    }
+
+    @Test
+    fun `typed values are saved once all three are filled`() {
+        showGemini(GeminiState.NotSetUp, notSetUp)
+        text(R.string.gemini_set_up).performScrollTo().performClick()
+        text(R.string.gemini_setup_enter_values).performClick()
+
+        text(R.string.gemini_values_save).assertIsNotEnabled()
+        composeRule.onNodeWithTag(PROJECT_TAG).performTextInput("sous-test1")
+        composeRule.onNodeWithTag(APP_TAG).performTextInput("1:1:android:ab")
+        composeRule.onNodeWithTag(KEY_TAG).performTextInput("AIzaKey")
+        text(R.string.gemini_values_save).performClick()
+
+        assertEquals(listOf("geminiValues(sous-test1,1:1:android:ab,AIzaKey)"), calls)
+    }
+
+    @Test
+    fun `set up but not turned on, Turn on, and the notice says what is sent`() {
+        showGemini(GeminiState.SetUp(accepted = false), AiAvailability.NeedsConsent)
+
+        status(R.string.ai_kind_cloud, R.string.ai_status_needs_consent).performScrollTo().assertIsDisplayed()
+        text(R.string.gemini_turn_on).performScrollTo().performClick()
+        assertEquals(listOf("geminiTurnOn"), calls)
+    }
+
+    @Test
+    fun `the notice turns on or sends nothing`() {
+        showGemini(GeminiState.SetUp(accepted = false), AiAvailability.NeedsConsent, GeminiUi(GeminiState.SetUp(false), askingNotice = true))
+
+        text(R.string.gemini_notice_title).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.gemini_notice_body)).assertIsDisplayed()
+        text(R.string.gemini_notice_not_now).performClick()
+        composeRule.onNode(hasText(string(R.string.gemini_notice_turn_on)) and hasAnyAncestor(isDialog())).performClick()
+
+        assertEquals(listOf("geminiNotNow", "geminiAccept"), calls)
+    }
+
+    @Test
+    fun `ready, it shows the free tier, this phone's App Check token, Turn off and Remove after asking`() {
+        showGemini(
+            GeminiState.SetUp(accepted = true),
+            AiAvailability.Available,
+            GeminiUi(GeminiState.SetUp(true), appCheckSecret = "secret-123"),
+        )
+
+        text(R.string.gemini_status_free).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("secret-123", substring = true).performScrollTo().assertIsDisplayed()
+        text(R.string.gemini_copy).performScrollTo().assertIsDisplayed()
+        text(R.string.gemini_turn_off).performScrollTo().performClick()
+        text(R.string.gemini_remove).performScrollTo().performClick()
+        text(R.string.gemini_remove_body).assertIsDisplayed()
+        text(R.string.gemini_remove_confirm).performClick()
+
+        assertEquals(listOf("geminiTurnOff", "geminiRemove"), calls)
+    }
+
+    @Test
+    fun `a refused App Check names the fix and offers Set up`() {
+        showGemini(GeminiState.SetUp(accepted = true, problem = GeminiProblem.APP_CHECK_REFUSED), notSetUp)
+
+        text(R.string.gemini_problem_app_check).performScrollTo().assertIsDisplayed()
+        text(R.string.gemini_set_up).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a setup error says what's wrong`() {
+        showGemini(GeminiState.NotSetUp, notSetUp, GeminiUi(GeminiState.NotSetUp, setupError = GeminiSetupError.NO_APP_FOR_PACKAGE))
+
+        text(R.string.gemini_setup_error_title).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.gemini_setup_error_no_app, com.asmahood.sous.BuildConfig.APPLICATION_ID)).assertIsDisplayed()
+        text(R.string.action_ok).performClick()
+        assertEquals(listOf("geminiErrorDismiss"), calls)
     }
 }

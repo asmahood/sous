@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.ai.AiProvider
 import com.asmahood.sous.ai.AiProviderStatus
 import com.asmahood.sous.ai.AiRouter
@@ -9,6 +10,11 @@ import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.ai.chatgpt.ChatGptAccount
 import com.asmahood.sous.ai.chatgpt.ModelUse
 import com.asmahood.sous.ai.chatgpt.SignInState
+import com.asmahood.sous.ai.gemini.ConfigField
+import com.asmahood.sous.ai.gemini.ConfigResult
+import com.asmahood.sous.ai.gemini.GeminiAccount
+import com.asmahood.sous.ai.gemini.GeminiConfig
+import com.asmahood.sous.ai.gemini.GeminiState
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.Nutrient
@@ -20,6 +26,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.DayOfWeek
 import java.time.LocalTime
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +34,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -50,8 +58,26 @@ sealed interface SettingsUiState {
         val aiProviders: List<AiProviderStatus> = emptyList(),
         /** ChatGPT's sign-in, for its row (#346). */
         val chatGpt: ChatGptUi = ChatGptUi(),
+        /** Gemini's setup, for its row (#341). */
+        val gemini: GeminiUi = GeminiUi(),
     ) : SettingsUiState
 }
+
+/** Gemini's row beyond its availability: its setup, App Check secret, and the setup dialogs. */
+data class GeminiUi(
+    val state: GeminiState = GeminiState.Loading,
+    /** This install's App Check debug secret, to register in the Firebase console; null until set up. */
+    val appCheckSecret: String? = null,
+    /** The one-time data notice is showing. */
+    val askingNotice: Boolean = false,
+    /** Why the last setup attempt failed, while its message shows. */
+    val setupError: GeminiSetupError? = null,
+    /** Debug builds: the last Test Gemini outcome, or null. */
+    val test: String? = null,
+)
+
+/** Why Gemini's values couldn't be used. */
+enum class GeminiSetupError { UNREADABLE, NOT_GOOGLE_SERVICES, NO_APP_FOR_PACKAGE, PROJECT_ID, APP_ID, API_KEY }
 
 /** ChatGPT's row beyond its availability: where the sign-in stands and the last model used. */
 data class ChatGptUi(
@@ -123,6 +149,7 @@ class SettingsViewModel @Inject constructor(
     private val nudgeNotifications: NudgeNotifications,
     private val ai: AiRouter,
     private val chatGpt: ChatGptAccount,
+    private val gemini: GeminiAccount,
 ) : ViewModel() {
 
     private val access = MutableStateFlow(readAccess())
@@ -132,11 +159,31 @@ class SettingsViewModel @Inject constructor(
     private val chatGptUi: Flow<ChatGptUi> =
         combine(chatGpt.signIn, chatGpt.lastModel, chatGptTest) { signIn, model, test -> ChatGptUi(signIn, model, test) }
 
+    private val geminiTest = MutableStateFlow<String?>(null)
+    private val geminiAsking = MutableStateFlow(false)
+    private val geminiSetupError = MutableStateFlow<GeminiSetupError?>(null)
+
+    /** The App Check secret, read again whenever the setup changes (it's made when Gemini is set up). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val geminiSecret: Flow<String?> =
+        gemini.state.mapLatest { if (it is GeminiState.SetUp) gemini.appCheckSecret() else null }
+
+    private val geminiUi: Flow<GeminiUi> =
+        combine(gemini.state, geminiSecret, geminiAsking, geminiSetupError, geminiTest) { state, secret, asking, error, test ->
+            GeminiUi(state, secret, asking, error, test)
+        }
+
     val uiState: StateFlow<SettingsUiState> =
-        combine(repository.settings, access, asking, ai.providers(), chatGptUi) { settings, access, asking, providers, chatGpt ->
+        combine(
+            repository.settings,
+            access,
+            asking,
+            ai.providers(),
+            combine(chatGptUi, geminiUi, ::Pair),
+        ) { settings, access, asking, providers, (chatGpt, gemini) ->
             // Asking stops once what asked can post, however that came about.
             val stillAsking = asking?.takeUnless { access.canPostFor(it) }
-            SettingsUiState.Loaded(settings, access, stillAsking, providers, chatGpt)
+            SettingsUiState.Loaded(settings, access, stillAsking, providers, chatGpt, gemini)
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), SettingsUiState.Loading)
 
@@ -295,6 +342,74 @@ class SettingsViewModel @Inject constructor(
     fun onChatGptTest() {
         chatGptTest.value = "…"
         viewModelScope.launch { chatGptTest.value = chatGpt.testCall() }
+    }
+
+    /** Set up from a picked google-services.json: its text, or null when it couldn't be read. */
+    fun onGeminiFile(text: String?) {
+        if (text == null) {
+            geminiSetupError.value = GeminiSetupError.UNREADABLE
+            return
+        }
+        setUpGemini(GeminiConfig.fromGoogleServices(text, BuildConfig.APPLICATION_ID))
+    }
+
+    /** Set up from values typed in. */
+    fun onGeminiValues(projectId: String, appId: String, apiKey: String) =
+        setUpGemini(GeminiConfig.of(projectId, appId, apiKey))
+
+    /** Saves good values, then shows the notice unless it was already accepted; otherwise says what's wrong. */
+    private fun setUpGemini(result: ConfigResult) {
+        when (result) {
+            is ConfigResult.Ok -> viewModelScope.launch {
+                geminiTest.value = null
+                gemini.setUp(result.config)
+                if ((gemini.state.value as? GeminiState.SetUp)?.accepted != true) geminiAsking.value = true
+            }
+            ConfigResult.NotGoogleServices -> geminiSetupError.value = GeminiSetupError.NOT_GOOGLE_SERVICES
+            is ConfigResult.NoAppForPackage -> geminiSetupError.value = GeminiSetupError.NO_APP_FOR_PACKAGE
+            is ConfigResult.Invalid -> geminiSetupError.value = when (result.field) {
+                ConfigField.PROJECT_ID -> GeminiSetupError.PROJECT_ID
+                ConfigField.APP_ID -> GeminiSetupError.APP_ID
+                ConfigField.API_KEY -> GeminiSetupError.API_KEY
+            }
+        }
+    }
+
+    fun onGeminiSetupErrorDismiss() {
+        geminiSetupError.value = null
+    }
+
+    /** Turn on: shows the one-time notice. */
+    fun onGeminiTurnOn() {
+        geminiAsking.value = true
+    }
+
+    /** Turn on in the notice: remembered; Gemini can be used from now on. */
+    fun onGeminiNoticeAccept() {
+        geminiAsking.value = false
+        viewModelScope.launch { gemini.setAccepted(true) }
+    }
+
+    /** Not now in the notice: nothing is sent and Gemini stays off. */
+    fun onGeminiNoticeDismiss() {
+        geminiAsking.value = false
+    }
+
+    /** Turn off: withdraws the consent; Gemini isn't used until it's turned on again. */
+    fun onGeminiTurnOff() {
+        viewModelScope.launch { gemini.setAccepted(false) }
+    }
+
+    /** Remove on the confirmation: deletes Gemini's values and consent. */
+    fun onGeminiRemove() {
+        geminiTest.value = null
+        viewModelScope.launch { gemini.remove() }
+    }
+
+    /** Debug builds only: Test Gemini. */
+    fun onGeminiTest() {
+        geminiTest.value = "…"
+        viewModelScope.launch { geminiTest.value = gemini.testCall() }
     }
 
     /** Re-reads what the system allows: it may have changed in system settings. */
