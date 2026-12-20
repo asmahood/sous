@@ -43,6 +43,15 @@ class FakeSubstitutionRepository : SubstitutionRepository {
         return 100L + created.size
     }
 
+    /** [createFromAi]'s drafts, with whether each was a one-off. */
+    val createdFromAi = mutableListOf<Pair<SubstitutionDraft, Boolean>>()
+
+    override suspend fun createFromAi(draft: SubstitutionDraft, oneOff: Boolean, keep: Set<Long>): Long {
+        saveFailure?.let { throw it }
+        createdFromAi += draft to oneOff
+        return 200L + createdFromAi.size
+    }
+
     override suspend fun update(id: Long, draft: SubstitutionDraft): SaveSubstitutionResult {
         saveFailure?.let { throw it }
         updated += id to draft

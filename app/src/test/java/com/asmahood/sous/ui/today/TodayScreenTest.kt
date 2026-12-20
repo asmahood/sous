@@ -82,6 +82,7 @@ class TodayScreenTest {
         rating: RatingCard? = null,
         ratingBusy: Boolean = false,
         tonight: TonightCard? = null,
+        aiSubstitutes: Boolean = false,
     ) {
         composeRule.setContent {
             SousTheme {
@@ -112,6 +113,7 @@ class TodayScreenTest {
                     onStartCookingMeal = { startedMeals += it },
                     onOpenMealRecipe = { id, mealId -> openedMealRecipes += id to mealId },
                     onOpenSuggestion = { id, slot -> openedSuggestions += id to slot },
+                    onAskSubstitute = if (aiSubstitutes) { id, slot, line -> asked += Triple(id, slot, line) } else null,
                 )
             }
         }
@@ -756,5 +758,33 @@ class TodayScreenTest {
         show(loaded(TodaySection(Bucket.READY, listOf(card(7, "Garlic chicken", Bucket.READY)), 1, false), *emptySections.drop(1).toTypedArray()))
 
         composeRule.onNodeWithContentDescription(context.getString(R.string.today_add_missing_card, "Garlic chicken")).assertDoesNotExist()
+    }
+
+    private val asked = mutableListOf<Triple<Long, SlotRef?, Long>>()
+
+    @Test
+    fun `an Almost card offers Ask for a substitute for its missing line only while AI can suggest (#50 AC1)`() {
+        val chili = card(6, "Chili", Bucket.ALMOST, missing = listOf("beans")).copy(askLineId = 61)
+        val state = loaded(emptySections[0], TodaySection(Bucket.ALMOST, listOf(chili), 1, false), emptySections[2])
+        show(state, aiSubstitutes = true)
+
+        text(R.string.recipe_ai_substitute_ask).performClick()
+
+        assertEquals(listOf(Triple(6L, null, 61L)), asked)
+        assertEquals(emptyList<Long>(), opened)
+    }
+
+    @Test
+    fun `without AI an Almost card has no Ask for a substitute`() {
+        val chili = card(6, "Chili", Bucket.ALMOST, missing = listOf("beans")).copy(askLineId = 61)
+        show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, listOf(chili), 1, false), emptySections[2]))
+        text(R.string.recipe_ai_substitute_ask).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a card with no line to ask about has no Ask for a substitute, even with AI`() {
+        val stew = card(7, "Stew", Bucket.ALMOST, missing = listOf("stock"))
+        show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, listOf(stew), 1, false), emptySections[2]), aiSubstitutes = true)
+        text(R.string.recipe_ai_substitute_ask).assertDoesNotExist()
     }
 }

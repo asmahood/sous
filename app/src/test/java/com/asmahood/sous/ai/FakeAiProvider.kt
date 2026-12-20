@@ -1,5 +1,7 @@
 package com.asmahood.sous.ai
 
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -26,6 +28,13 @@ class FakeAiProvider(
     /** The requests received, in order. */
     val requests = mutableListOf<Any>()
 
+    /** When set, every task waits for it before answering, as a slow model would. */
+    var gate: CompletableDeferred<Unit>? = null
+
+    /** How many requests were cancelled while waiting at [gate]. */
+    var cancelled = 0
+        private set
+
     var downloads = 0
         private set
 
@@ -43,8 +52,16 @@ class FakeAiProvider(
 
     override suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest) = answer(request, photoRecipe)
 
-    private fun <T> answer(request: Any, result: T): T {
+    private suspend fun <T> answer(request: Any, result: T): T {
         requests += request
+        gate?.let { waiting ->
+            try {
+                waiting.await()
+            } catch (e: CancellationException) {
+                cancelled++
+                throw e
+            }
+        }
         throwing?.let { throw it }
         return result
     }

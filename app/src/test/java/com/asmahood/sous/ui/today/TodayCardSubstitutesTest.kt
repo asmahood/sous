@@ -81,6 +81,25 @@ class TodayCardSubstitutesTest {
         assertEquals(null, card.seasoning)
     }
 
+    @Test
+    fun `an Almost card can ask about its first missing line, any other card about none (#50 AC1)`() {
+        val recipe = recipe(10, "Fried chicken", RecipeType.MAIN)
+        val lines = listOf(
+            line(recipe.id, 0, chicken, LineStatus.InStock(500.0, 400.0, BaseUnit.GRAM)),
+            line(recipe.id, 1, shallot, substitute(shallot, onion)),
+            line(recipe.id, 2, buttermilk, LineStatus.Missing),
+            line(recipe.id, 3, lemon, LineStatus.Missing),
+        )
+        fun card(bucket: Bucket): RecipeCard {
+            val scored = suggestion(recipe).let { it.copy(match = it.match.copy(lines = lines, bucket = bucket, missing = listOf(buttermilk, lemon))) }
+            return (kitchenState(listOf(scored)).toTodayUiState(RecipeTypeFilter.ALL, emptySet()) as TodayUiState.Loaded)
+                .sections.first { it.bucket == bucket }.cards.single()
+        }
+
+        assertEquals(1002L, card(Bucket.ALMOST).askLineId)
+        assertEquals(null, card(Bucket.NEEDS_SHOPPING).askLineId)
+    }
+
     private fun substitute(of: Ingredient, vararg parts: Ingredient) = LineStatus.Substitute(
         option = SubstituteOption(
             substitution = Substitution(id = of.id, ingredientId = of.id, originalAmount = 1.0, originalUnit = "each", source = SubstitutionSource.USER),

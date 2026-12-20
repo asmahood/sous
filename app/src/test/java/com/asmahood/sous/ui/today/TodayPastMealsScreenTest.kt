@@ -177,7 +177,7 @@ class TodayPastMealsScreenTest {
         val viewModel = viewModel(plan = plan)
         composeRule.setContent {
             SousTheme {
-                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest(main.dispatcher))
+                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest(main.dispatcher), aiViewModel = noAi())
             }
         }
 
@@ -202,7 +202,7 @@ class TodayPastMealsScreenTest {
         )
         composeRule.setContent {
             SousTheme {
-                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest(main.dispatcher))
+                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest(main.dispatcher), aiViewModel = noAi())
             }
         }
 
@@ -240,4 +240,9 @@ internal fun hiddenDigest(dispatcher: CoroutineDispatcher) = DigestCardViewModel
     DayTicker { flowOf(TODAY) },
     Clock.systemUTC(),
     dispatcher,
+)
+
+/** Almost cards' Ask for a substitute stays hidden: no AI provider. */
+private fun noAi() = AiSubstitutesViewModel(
+    com.asmahood.sous.ai.AiRouter(com.asmahood.sous.ui.kitchen.FakeSettingsRepository(), emptySet()),
 )

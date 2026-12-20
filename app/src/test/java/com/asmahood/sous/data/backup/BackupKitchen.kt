@@ -94,8 +94,10 @@ class BackupKitchen(private val photosDir: File) {
     )
     val substitutions = listOf(
         SubstitutionEntity(1, 10, 1.0, "cup", true, "Works in curries", SubstitutionSource.SEED, "sub_1", false),
+        // An AI suggestion used once (#50 AC3).
+        SubstitutionEntity(2, 10, 1.0, "cup", false, "less tangy", SubstitutionSource.AI, null, false, oneOff = true),
     )
-    val substitutionParts = listOf(SubstitutionPartEntity(1, 1, 11, 0.75, "tsp"))
+    val substitutionParts = listOf(SubstitutionPartEntity(1, 1, 11, 0.75, "tsp"), SubstitutionPartEntity(2, 2, 11, 1.0, "cup"))
     val recipes = listOf(
         RecipeEntity(
             id = 100, name = "Chicken curry", type = RecipeType.MAIN, servings = 4, prepMinutes = 15, cookMinutes = 70,

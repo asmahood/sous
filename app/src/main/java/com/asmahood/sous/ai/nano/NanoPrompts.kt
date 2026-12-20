@@ -27,16 +27,23 @@ object NanoPrompts {
             appendLine()
             appendLine(
                 "Choose up to ${request.maxSuggestions} substitutes for ${request.missing.name}, only from the " +
-                    "in-stock list, spelled exactly as listed. Leave out anything that would not work in this recipe. " +
-                    "\"ratio\" is how much substitute to use per 1 unit of ${request.missing.name}. " +
+                    "in-stock list, spelled exactly as listed. A substitute is one ingredient, or two or three used " +
+                    "together. Leave out anything that would not work in this recipe. " +
+                    "\"for\" is an amount of ${request.missing.name}; each part's \"amount\" is how much of it " +
+                    "replaces that amount. Write amounts as a number and a unit (g, kg, ml, l, tsp, tbsp, cup) or " +
+                    "just a number for whole items. " +
                     "\"note\" says in a few words how it changes the dish, for example \"less tangy\".",
             )
             appendLine("If nothing in stock works, answer {\"substitutes\": []}.")
             appendLine()
-            appendLine("Answer with JSON only, in this shape:")
-            append("""{"substitutes": [{"ingredient": "Greek yogurt", "ratio": 1.0, "note": "less tangy"}]}""")
+            appendLine("Answer with JSON only, in this shape, where A and B stand for names from the in-stock list:")
+            append(
+                """{"substitutes": [{"for": "1 cup", "parts": [{"ingredient": "A", "amount": "1 cup"}, """ +
+                    """{"ingredient": "B", "amount": "1 tbsp"}], "note": "a little thinner"}, """ +
+                    """{"for": "1 cup", "parts": [{"ingredient": "A", "amount": "1 cup"}], "note": "thicker"}]}""",
+            )
         }
-        return NanoPrompt(text, temperature = 0.2f, maxOutputTokens = 256)
+        return NanoPrompt(text, temperature = 0.2f, maxOutputTokens = 400)
     }
 
     fun rubs(request: RubRequest): NanoPrompt {

@@ -114,6 +114,14 @@ interface SubstitutionRepository {
     suspend fun create(draft: SubstitutionDraft): Long
 
     /**
+     * Adds an AI suggestion ([SubstitutionSource.AI]) and returns its id (#50 AC3). Saved, it is
+     * like the user's own: matching uses it and it shows on the ingredient's screen. A [oneOff] is
+     * used only where it is picked; before adding one, the one-offs no meal uses are deleted,
+     * except [keep] (the picks still shown somewhere).
+     */
+    suspend fun createFromAi(draft: SubstitutionDraft, oneOff: Boolean, keep: Set<Long> = emptySet()): Long
+
+    /**
      * Replaces the substitution with [draft]. A seeded one becomes the user's
      * ([SubstitutionSource.USER]) and keeps its seed key, so seed updates leave it alone.
      */

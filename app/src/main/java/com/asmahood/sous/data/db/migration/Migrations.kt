@@ -73,7 +73,17 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
 }
 
 /**
+ * Version 5 adds `substitution.one_off`: an AI suggestion used once, where it was picked (#50 AC3).
+ * Additive only: every existing row gets 0, so nothing already saved becomes a one-off.
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `substitution` ADD COLUMN `one_off` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/**
  * Every migration, oldest first, one per version step. A schema change adds its step here; see
  * "Changing the schema" on `SousDatabase`.
  */
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)

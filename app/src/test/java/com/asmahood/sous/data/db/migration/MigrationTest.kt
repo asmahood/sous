@@ -33,7 +33,8 @@ import org.junit.runner.RunWith
 /**
  * Migrating older databases. From version 1: nothing is lost, and events no longer lose their item
  * when it is deleted. From version 2: every row survives and the buy-original table is added. From
- * version 3: every row survives, slot portions included, and the slot portions table is added.
+ * version 3: every row survives, slot portions included, and the slot portions table is added. From
+ * version 4: every row survives and no substitution becomes a one-off.
  */
 @RunWith(SousTestRunner::class)
 class MigrationTest {
@@ -339,29 +340,34 @@ class MigrationTest {
      */
     private fun createVersion3(): Map<String, List<Map<String, Any?>>> =
         helper.createDatabase(TEST_DB, 3).use { db ->
-            fillVersion2Tables(db)
-            db.execSQL(
-                "INSERT INTO recipe (id, name, type, servings, freezes_well, seasoning, source, created_at, updated_at) " +
-                    "VALUES (2, 'Cajun rub', 'SPICE_RUB', 4, 0, 'NONE', 'MANUAL', 1000, 2000)",
-            )
-            db.execSQL("INSERT INTO recipe_suits (recipe_id, protein) VALUES (2, 'CHICKEN'), (2, 'PORK')")
-            db.execSQL("INSERT INTO meal_dish (id, meal_id, recipe_id, recipe_name, role) VALUES (3, 2, 2, 'Cajun rub', 'SEASONING')")
-            db.execSQL("UPDATE plan_slot SET portions = 5 WHERE date = 20793")
-            db.execSQL(
-                "INSERT INTO substitution (id, ingredient_id, original_amount, original_unit, two_way, note, source, seed_key, " +
-                    "hidden) VALUES (1, 3, 100.0, 'ml', 1, 'milder', 'USER', NULL, 0), " +
-                    "(2, 2, 1.0, 'tsp', 0, NULL, 'SEED', 'paprika-chili', 1)",
-            )
-            db.execSQL(
-                "INSERT INTO substitution_part (id, substitution_id, ingredient_id, amount, unit) VALUES " +
-                    "(1, 1, 1, 50.0, 'g'), (2, 2, 3, 1.0, 'tsp')",
-            )
-            db.execSQL(
-                "INSERT INTO meal_substitution (meal_id, recipe_ingredient_id, substitution_id) VALUES (2, 3, 1), (2, 2, NULL)",
-            )
-            db.execSQL("INSERT INTO grocery_buy_original (meal_id, ingredient_id) VALUES (2, 1)")
+            fillVersion3Tables(db)
             v3Tables.associateWith { db.rows(it, orderBy = "rowid") }
         }
+
+    /** Rows in every table of [v3Tables]; their schema is the same in versions 3 and 4. */
+    private fun fillVersion3Tables(db: SupportSQLiteDatabase) {
+        fillVersion2Tables(db)
+        db.execSQL(
+            "INSERT INTO recipe (id, name, type, servings, freezes_well, seasoning, source, created_at, updated_at) " +
+                "VALUES (2, 'Cajun rub', 'SPICE_RUB', 4, 0, 'NONE', 'MANUAL', 1000, 2000)",
+        )
+        db.execSQL("INSERT INTO recipe_suits (recipe_id, protein) VALUES (2, 'CHICKEN'), (2, 'PORK')")
+        db.execSQL("INSERT INTO meal_dish (id, meal_id, recipe_id, recipe_name, role) VALUES (3, 2, 2, 'Cajun rub', 'SEASONING')")
+        db.execSQL("UPDATE plan_slot SET portions = 5 WHERE date = 20793")
+        db.execSQL(
+            "INSERT INTO substitution (id, ingredient_id, original_amount, original_unit, two_way, note, source, seed_key, " +
+                "hidden) VALUES (1, 3, 100.0, 'ml', 1, 'milder', 'USER', NULL, 0), " +
+                "(2, 2, 1.0, 'tsp', 0, NULL, 'SEED', 'paprika-chili', 1)",
+        )
+        db.execSQL(
+            "INSERT INTO substitution_part (id, substitution_id, ingredient_id, amount, unit) VALUES " +
+                "(1, 1, 1, 50.0, 'g'), (2, 2, 3, 1.0, 'tsp')",
+        )
+        db.execSQL(
+            "INSERT INTO meal_substitution (meal_id, recipe_ingredient_id, substitution_id) VALUES (2, 3, 1), (2, 2, NULL)",
+        )
+        db.execSQL("INSERT INTO grocery_buy_original (meal_id, ingredient_id) VALUES (2, 1)")
+    }
 
     @Test
     fun `every row of a populated version 3 database survives the migration to version 4`() {
@@ -408,6 +414,50 @@ class MigrationTest {
         val rows = db.kitchenStateDao().load(LocalDate.ofEpochDay(20790))
         assertEquals(listOf(PlanSlotPortionsEntity(empty, MealType.LUNCH, 3)), rows.slotPortions)
         assertEquals(4, rows.planSlots.size)
+    }
+
+    // ---- Version 4 to 5 ----
+
+    /** Every table version 4 has rows in: version 3's plus the empty slots' portions. */
+    private val v4Tables = v3Tables + "plan_slot_portions"
+
+    /** Creates a populated version 4 database and returns each table's rows, as [rows] reads them. */
+    private fun createVersion4(): Map<String, List<Map<String, Any?>>> =
+        helper.createDatabase(TEST_DB, 4).use { db ->
+            fillVersion3Tables(db)
+            db.execSQL("INSERT INTO plan_slot_portions (date, meal_type, portions) VALUES (20794, 'LUNCH', 3)")
+            v4Tables.associateWith { db.rows(it, orderBy = "rowid") }
+        }
+
+    @Test
+    fun `every row of a populated version 4 database survives the migration to version 5, no substitution a one-off`() {
+        val before = createVersion4()
+
+        helper.runMigrationsAndValidate(TEST_DB, 5, true, MIGRATION_4_5).use { db ->
+            for (table in v4Tables - "substitution") {
+                assertEquals("$table changed", before.getValue(table), db.rows(table, orderBy = "rowid"))
+            }
+            val substitutions = db.rows("substitution", orderBy = "rowid")
+            assertEquals(2, substitutions.size)
+            // Each row as it was, with one_off 0 added.
+            assertEquals(before.getValue("substitution").map { it + ("one_off" to 0L) }, substitutions)
+        }
+    }
+
+    @Test
+    fun `the app opens a migrated version 4 database, matches its substitutions and can add a one-off`() = runTest {
+        createVersion4()
+
+        val db = SousDatabase.build(context, TEST_DB)
+        helper.closeWhenFinished(db)
+
+        val dao = db.substitutionDao()
+        assertFalse(dao.get(1)!!.oneOff)
+        assertFalse(dao.get(2)!!.oneOff)
+        assertEquals(listOf(1L), db.kitchenStateDao().load(LocalDate.ofEpochDay(20790)).substitutions.map { it.id })
+        assertEquals(MealSubstitutionEntity(2, 3, 1), db.mealSubstitutionDao().getForMeal(2).single { it.recipeIngredientId == 3L })
+        val oneOff = dao.insert(dao.get(1)!!.copy(id = 0, oneOff = true))
+        assertEquals(true, dao.get(oneOff)?.oneOff)
     }
 
     private companion object {

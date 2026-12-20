@@ -23,11 +23,14 @@ import com.asmahood.sous.engine.model.RecipeType
  * `type` is one of main, side, rub, marinade. `confidence` is optional: 0..1 per field, and for
  * `ingredients` a list parallel to the lines.
  *
- * Substitutes:
+ * Substitutes, each one or more in-stock ingredients together, with amounts for an amount of the
+ * missing ingredient:
  * ```
- * {"substitutes": [{"ingredient": "Greek yogurt", "ratio": 1.0, "note": "less tangy"}]}
+ * {"substitutes": [{"for": "1 cup", "parts": [{"ingredient": "Milk", "amount": "1 cup"},
+ *   {"ingredient": "Lemon juice", "amount": "1 tbsp"}], "note": "a little thinner"}]}
  * ```
- * `ratio` is substitute per unit of the original.
+ * A single ingredient may also come as `{"ingredient": "Greek yogurt", "ratio": 1.0, "note": "…"}`,
+ * where `ratio` is substitute per unit of the original, in the original's unit.
  */
 
 /** A recipe drafted by AI. Ingredient lines are text; the app's linker matches them to the catalog. */
@@ -62,10 +65,29 @@ enum class DraftField(val key: String) {
     CUISINE("cuisine"),
 }
 
-/** A substitute drafted by AI: use [ratio] of [ingredientName] per unit of the missing ingredient. */
+/**
+ * A substitute drafted by AI: all of [parts] together replace [forAmount] [forUnit] of the missing
+ * ingredient (1 cup milk + 1 tbsp lemon juice for 1 cup buttermilk).
+ */
 data class AiSubstituteDraft(
-    val ingredientName: String,
-    val ratio: Double,
+    val parts: List<AiSubstitutePart>,
+    /** How much of the missing ingredient [parts] replace; null when not said. */
+    val forAmount: Double? = null,
+    /** [forAmount]'s unit; null for none given (then the missing ingredient's own unit). */
+    val forUnit: String? = null,
     /** How it changes the dish ("less tangy"). */
     val note: String? = null,
+) {
+    /** One ingredient: [ratio] of it per unit of the missing ingredient, in that unit. */
+    constructor(ingredientName: String, ratio: Double, note: String? = null) :
+        this(listOf(AiSubstitutePart(ingredientName, ratio, unit = null)), note = note)
+}
+
+/** One ingredient of an [AiSubstituteDraft]. */
+data class AiSubstitutePart(
+    val ingredientName: String,
+    /** Above zero. */
+    val amount: Double,
+    /** Null for none given: the unit of the amount it's for. */
+    val unit: String?,
 )

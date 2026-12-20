@@ -37,6 +37,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -149,6 +150,7 @@ fun RecipeDetailScreen(
     viewModel: RecipeDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val aiSheet by viewModel.aiSheet.collectAsStateWithLifecycle()
     val currentOnDuplicated by rememberUpdatedState(onDuplicated)
     val currentOnGone by rememberUpdatedState(onGone)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -183,6 +185,9 @@ fun RecipeDetailScreen(
                 }
                 is RecipeDetailEvent.Planned -> planned = event.added
                 is RecipeDetailEvent.SeasoningSet -> seasoningSet = event
+                is RecipeDetailEvent.SubstituteSaved -> launch {
+                    snackbarHostState.showSnackbar(resources.getString(R.string.recipe_ai_substitute_saved, event.ingredient))
+                }
             }
         }
     }
@@ -229,6 +234,11 @@ fun RecipeDetailScreen(
             onAddLineToList = viewModel::onAddLineToList,
             onSwitchSubstitute = viewModel::onSwitchSubstitute,
             onUseSubstitute = viewModel::onUseSubstitute,
+            onAskSubstitute = viewModel::onAskSubstitute,
+            onCancelAsk = viewModel::onDismissAiSheet,
+            onRetryAsk = viewModel::onRetryAsk,
+            onUseSuggestion = viewModel::onUseSuggestion,
+            onSaveSuggestion = viewModel::onSaveSuggestion,
             onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
@@ -239,6 +249,7 @@ fun RecipeDetailScreen(
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
+        aiSheet = aiSheet,
     )
 }
 
@@ -270,6 +281,16 @@ internal data class RecipeDetailActions(
     val onSwitchSubstitute: (Long, Long?) -> Unit = { _, _ -> },
     /** A line using the original by choice goes back to a substitute: the line's id. */
     val onUseSubstitute: (Long) -> Unit = {},
+    /** A missing line's Ask for a substitute: the line's id (#50 AC1). */
+    val onAskSubstitute: (Long) -> Unit = {},
+    /** The AI sheet's Cancel or Close, or the sheet dismissed. */
+    val onCancelAsk: () -> Unit = {},
+    /** The AI sheet's Try again. */
+    val onRetryAsk: () -> Unit = {},
+    /** A suggestion's Use it this time: its index. */
+    val onUseSuggestion: (Int) -> Unit = {},
+    /** A suggestion's Save: its index. */
+    val onSaveSuggestion: (Int) -> Unit = {},
     /** The seasoning slot's Change. */
     val onOpenSeasoningPicker: () -> Unit = {},
     val onDismissSeasoningPicker: () -> Unit = {},
@@ -292,8 +313,11 @@ internal fun RecipeDetailScreen(
     actions: RecipeDetailActions,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    /** The Ask for a substitute sheet, while it's open. */
+    aiSheet: AiSubstituteSheet? = null,
 ) {
     val loaded = state as? RecipeDetailUiState.Loaded
+    aiSheet?.let { AiSubstituteSheetView(it, actions) }
     val scope = rememberCoroutineScope()
     val sourceFailed = stringResource(R.string.recipe_detail_source_failed)
     loaded?.confirmDelete?.let {
@@ -379,6 +403,7 @@ internal fun RecipeDetailScreen(
             actions,
             Modifier.padding(innerPadding),
             whyThis = loaded.whyThis,
+            aiSubstitutes = loaded.aiSubstitutes,
             onSourceFailed = { scope.launch { snackbarHostState.showSnackbar(sourceFailed) } },
         )
     }
@@ -472,6 +497,7 @@ private fun RecipeDetailContent(
     actions: RecipeDetailActions,
     modifier: Modifier = Modifier,
     whyThis: List<ReasonUi>? = null,
+    aiSubstitutes: Boolean = false,
     onSourceFailed: () -> Unit = {},
 ) {
     var showAllCooks by rememberSaveable(recipe.id) { mutableStateOf(false) }
@@ -557,6 +583,11 @@ private fun RecipeDetailContent(
                     onAddToList = { actions.onAddLineToList(index) },
                     onSwitch = { switching = line.lineId },
                     onUseSubstitute = { actions.onUseSubstitute(line.lineId) },
+                    onAskSubstitute = if (aiSubstitutes && line.canAskForSubstitute) {
+                        { actions.onAskSubstitute(line.lineId) }
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -1253,9 +1284,10 @@ private fun IngredientLine(
     onAddToList: () -> Unit,
     onSwitch: () -> Unit = {},
     onUseSubstitute: () -> Unit = {},
+    onAskSubstitute: (() -> Unit)? = null,
 ) {
     Row(verticalAlignment = Alignment.Top) {
-        IngredientLineText(line, today, Modifier.weight(1f), onSwitch, onUseSubstitute)
+        IngredientLineText(line, today, Modifier.weight(1f), onSwitch, onUseSubstitute, onAskSubstitute)
         IconButton(onClick = onAddToList) {
             Icon(
                 painterResource(R.drawable.ic_playlist_add),
@@ -1273,6 +1305,7 @@ private fun IngredientLineText(
     modifier: Modifier,
     onSwitch: () -> Unit = {},
     onUseSubstitute: () -> Unit = {},
+    onAskSubstitute: (() -> Unit)? = null,
 ) {
     val (statusText, tone) = statusOf(line.status)
     val color = if (line.optional) MaterialTheme.colorScheme.onSurfaceVariant else tone.color()
@@ -1308,6 +1341,12 @@ private fun IngredientLineText(
                 TextButton(onClick = onUseSubstitute, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text(stringResource(R.string.recipe_substitute_use))
                 }
+            }
+        }
+        if (onAskSubstitute != null) {
+            TextButton(onClick = onAskSubstitute, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.recipe_ai_substitute_ask), modifier = Modifier.padding(start = 8.dp))
             }
         }
         if (line.needsThaw) {
@@ -1414,6 +1453,115 @@ internal fun SubstituteSheet(choices: SubstituteChoices, onChoose: (Long?) -> Un
                 details = listOf(statusOf(choices.originalStatus).first),
                 onClick = { choose(null) },
             )
+        }
+    }
+}
+
+/**
+ * The Ask for a substitute sheet (#50 AC1-AC4): the request running with Cancel, then up to 3
+ * suggestions from what's in stock, each to use this time or save; or none, or what went wrong.
+ * Dismissing it cancels a running request.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AiSubstituteSheetView(sheet: AiSubstituteSheet, actions: RecipeDetailActions) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = actions.onCancelAsk, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                stringResource(R.string.recipe_ai_substitute_title, sheet.missing),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+            when (sheet) {
+                is AiSubstituteSheet.Asking -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+                        Spacer(Modifier.width(16.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                sheet.model?.let { stringResource(R.string.recipe_ai_substitute_asking, it) }
+                                    ?: stringResource(R.string.recipe_ai_substitute_asking_ai),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                stringResource(R.string.recipe_ai_substitute_asking_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    SheetButtons { TextButton(onClick = actions.onCancelAsk) { Text(stringResource(R.string.action_cancel)) } }
+                }
+                is AiSubstituteSheet.Suggestions -> {
+                    sheet.suggestions.forEachIndexed { index, suggestion ->
+                        if (index > 0) HorizontalDivider()
+                        AiSuggestionRow(
+                            suggestion,
+                            onUse = { actions.onUseSuggestion(index) },
+                            onSave = { actions.onSaveSuggestion(index) },
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.recipe_ai_substitute_disclaimer),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                is AiSubstituteSheet.NoneInStock -> {
+                    Text(stringResource(R.string.recipe_ai_substitute_none, sheet.missing), style = MaterialTheme.typography.bodyLarge)
+                    SheetButtons { TextButton(onClick = actions.onCancelAsk) { Text(stringResource(R.string.recipe_ai_substitute_close)) } }
+                }
+                is AiSubstituteSheet.Failed -> {
+                    Text(stringResource(R.string.recipe_ai_substitute_failed), style = MaterialTheme.typography.bodyLarge)
+                    SheetButtons {
+                        TextButton(onClick = actions.onCancelAsk) { Text(stringResource(R.string.recipe_ai_substitute_close)) }
+                        TextButton(onClick = actions.onRetryAsk) { Text(stringResource(R.string.recipe_ai_substitute_try_again)) }
+                    }
+                }
+                is AiSubstituteSheet.Unavailable -> {
+                    Text(
+                        stringResource(sheet.reason ?: R.string.recipe_ai_substitute_unavailable),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    SheetButtons { TextButton(onClick = actions.onCancelAsk) { Text(stringResource(R.string.recipe_ai_substitute_close)) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetButtons(content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { content() }
+}
+
+@Composable
+private fun AiSuggestionRow(suggestion: AiSuggestionView, onUse: () -> Unit, onSave: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(suggestion.amounts, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            stringResource(R.string.recipe_ai_substitute_for, suggestion.original),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        suggestion.note?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        ) {
+            TextButton(onClick = onSave) { Text(stringResource(R.string.recipe_ai_substitute_save)) }
+            FilledTonalButton(onClick = onUse) { Text(stringResource(R.string.recipe_ai_substitute_use)) }
         }
     }
 }

@@ -25,7 +25,17 @@ class OfflineSubstitutionRepository @Inject constructor(
             .map { rows -> rows.toIngredientSubstitutions(ingredientId) }
             .distinctUntilChanged()
 
-    override suspend fun create(draft: SubstitutionDraft): Long {
+    override suspend fun create(draft: SubstitutionDraft): Long = insert(draft, SubstitutionSource.USER, oneOff = false)
+
+    override suspend fun createFromAi(draft: SubstitutionDraft, oneOff: Boolean, keep: Set<Long>): Long {
+        val clean = draft.validated()
+        return db.withTransaction {
+            if (oneOff) dao.deleteUnusedOneOffs(keep)
+            insert(clean, SubstitutionSource.AI, oneOff)
+        }
+    }
+
+    private suspend fun insert(draft: SubstitutionDraft, source: SubstitutionSource, oneOff: Boolean): Long {
         val clean = draft.validated()
         return db.withTransaction {
             val id = dao.insert(
@@ -35,9 +45,10 @@ class OfflineSubstitutionRepository @Inject constructor(
                     originalUnit = clean.original.unit,
                     twoWay = clean.twoWay,
                     note = clean.note,
-                    source = SubstitutionSource.USER,
+                    source = source,
                     seedKey = null,
                     hidden = false,
+                    oneOff = oneOff,
                 ),
             )
             dao.insertParts(clean.partEntities(id))

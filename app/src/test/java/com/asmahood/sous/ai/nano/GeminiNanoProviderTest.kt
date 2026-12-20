@@ -181,7 +181,7 @@ class GeminiNanoProviderTest {
         assertEquals(AiResult.Success(listOf(AiSubstituteDraft("Plain yogurt", 0.75, "thicker"))), result)
         val prompt = client.prompts.single()
         assertTrue(prompt.text.contains("Buttermilk (250 ml)"))
-        assertEquals(256, prompt.maxOutputTokens)
+        assertEquals(400, prompt.maxOutputTokens)
     }
 
     @Test
@@ -197,7 +197,7 @@ class GeminiNanoProviderTest {
     @Test
     fun `a prompt over the window is too long and never runs`() = runTest {
         client.limit = 4000
-        client.tokens = 4000 - 256 + 1
+        client.tokens = 4000 - 400 + 1
         assertEquals(AiResult.Failed(AiFailure.TooLong), provider().suggestSubstitutes(substitutes))
         assertTrue(client.prompts.isEmpty())
     }
@@ -205,7 +205,7 @@ class GeminiNanoProviderTest {
     @Test
     fun `a prompt that just fits runs`() = runTest {
         client.limit = 4000
-        client.tokens = 4000 - 256
+        client.tokens = 4000 - 400
         client.answers += """{"substitutes": []}"""
         assertEquals(AiResult.Success(emptyList<AiSubstituteDraft>()), provider().suggestSubstitutes(substitutes))
     }

@@ -81,6 +81,55 @@ class AiDraftParserTest {
     }
 
     @Test
+    fun `reads a substitute made of several parts, with amounts and what they're for`() {
+        val result = AiDraftParser.parseSubstitutes(
+            """{"substitutes": [
+                {"for": "1 cup", "parts": [{"ingredient": "Milk", "amount": "1 cup"}, {"ingredient": "Lemon juice", "amount": "1 tbsp"}],
+                 "note": "a little thinner"},
+                {"for": "250 ml", "parts": [{"name": "Plain yogurt", "amount": "1 1/2", "unit": "cup"}]},
+                {"parts": [{"ingredient": "Lime juice", "amount": "1/2 tbsp."}, {"ingredient": "Water"}]}
+            ]}""",
+        )
+
+        assertEquals(
+            listOf(
+                AiSubstituteDraft(
+                    listOf(AiSubstitutePart("Milk", 1.0, "cup"), AiSubstitutePart("Lemon juice", 1.0, "tbsp")),
+                    forAmount = 1.0,
+                    forUnit = "cup",
+                    note = "a little thinner",
+                ),
+                AiSubstituteDraft(listOf(AiSubstitutePart("Plain yogurt", 1.5, "cup")), forAmount = 250.0, forUnit = "ml"),
+                AiSubstituteDraft(listOf(AiSubstitutePart("Lime juice", 0.5, "tbsp"), AiSubstitutePart("Water", 1.0, null))),
+            ),
+            result.value(),
+        )
+    }
+
+    @Test
+    fun `a substitute with a part that can't be read is dropped whole`() {
+        val result = AiDraftParser.parseSubstitutes(
+            """{"substitutes": [
+                {"parts": [{"ingredient": "Milk", "amount": "1 cup"}, {"amount": "1 tbsp"}]},
+                {"parts": [{"ingredient": "Milk", "amount": "-1 cup"}]},
+                {"parts": []},
+                {"for": "a splash", "parts": [{"ingredient": "Milk"}]},
+                {"parts": [{"ingredient": "Cream", "amount": 2}]}
+            ]}""",
+        )
+
+        assertEquals(listOf(AiSubstituteDraft(listOf(AiSubstitutePart("Cream", 2.0, null)))), result.value())
+    }
+
+    @Test
+    fun `the one-ingredient form is a single part per unit of the original`() {
+        assertEquals(
+            AiSubstituteDraft(listOf(AiSubstitutePart("Greek yogurt", 0.75, null)), note = "thicker"),
+            AiDraftParser.parseSubstitutes("""{"ingredient": "Greek yogurt", "ratio": 0.75, "note": "thicker"}""").value().single(),
+        )
+    }
+
+    @Test
     fun `no substitutes is a valid answer`() {
         assertEquals(emptyList<AiSubstituteDraft>(), AiDraftParser.parseSubstitutes("""{"substitutes": []}""").value())
     }

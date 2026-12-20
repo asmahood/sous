@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -117,10 +118,17 @@ fun TodayScreen(
     onOpenDigest: () -> Unit = {},
     /** Called once the load gate opens (the first content shows); holds the launch splash until then. */
     onContentReady: () -> Unit = {},
+    /**
+     * An Almost card's Ask for a substitute: recipe detail of [recipeId] for [slot] (when known),
+     * opening the sheet for missing line [lineId] (#50 AC1).
+     */
+    onAskSubstitute: (recipeId: Long, slot: SlotRef?, lineId: Long) -> Unit = { id, _, _ -> onOpenRecipe(id) },
     viewModel: TodayViewModel = hiltViewModel(),
     digestViewModel: DigestCardViewModel = hiltViewModel(),
+    aiViewModel: AiSubstitutesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val aiSubstitutes by aiViewModel.available.collectAsStateWithLifecycle()
     val digest by digestViewModel.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(digestViewModel) {
         digestViewModel.onResume()
@@ -233,6 +241,7 @@ fun TodayScreen(
         onStartCookingMeal = onStartCookingMeal,
         onOpenMealRecipe = onOpenMealRecipe,
         onOpenSuggestion = onOpenSuggestion,
+        onAskSubstitute = if (aiSubstitutes) onAskSubstitute else null,
         past = PastMeals(
             today = today,
             missed = missed,
@@ -318,6 +327,11 @@ internal fun TodayScreen(
     onOpenMealRecipe: (recipeId: Long, mealId: Long) -> Unit = { id, _ -> onOpenRecipe(id) },
     /** A suggestion card's tap: the recipe's id and the slot it's suggested for. */
     onOpenSuggestion: (recipeId: Long, slot: SlotRef) -> Unit = { id, _ -> onOpenRecipe(id) },
+    /**
+     * An Almost card's Ask for a substitute: the recipe's id, the slot and the missing line's id;
+     * null (AI can't suggest now) hides it (#50 AC1).
+     */
+    onAskSubstitute: ((recipeId: Long, slot: SlotRef?, lineId: Long) -> Unit)? = null,
     /** Missed meals and leftovers marked eaten; none by default. */
     past: PastMeals? = null,
     /** The daily digest's prompt or card (#52 AC7), at the top; hidden by default. */
@@ -448,7 +462,7 @@ internal fun TodayScreen(
                 }
                 whatCanIMake(
                     state, onFilter, { nutritionSheetOpen = true }, onNutritionFilter, onToggleExpanded, onOpenRecipe,
-                    onOpenSuggestion, onCookedIt, onAddToPlan, onAddMissingToList,
+                    onOpenSuggestion, onCookedIt, onAddToPlan, onAddMissingToList, onAskSubstitute,
                 )
             }
         }
@@ -470,6 +484,7 @@ private fun LazyListScope.whatCanIMake(
     onCookedIt: (Long, Int) -> Unit,
     onAddToPlan: (Long) -> Unit,
     onAddMissingToList: (Long) -> Unit,
+    onAskSubstitute: ((Long, SlotRef?, Long) -> Unit)?,
 ) {
     item(key = "what-can-i-make") {
         Column(Modifier.padding(top = 8.dp)) {
@@ -513,6 +528,9 @@ private fun LazyListScope.whatCanIMake(
                 onCookedIt = { onCookedIt(card.recipeId, state.portions) },
                 onAddToPlan = { onAddToPlan(card.recipeId) },
                 onAddMissingToList = { onAddMissingToList(card.recipeId) },
+                onAskSubstitute = card.askLineId?.let { lineId ->
+                    onAskSubstitute?.let { ask -> { ask(card.recipeId, state.slot, lineId) } }
+                },
             )
         }
         if (section.canExpand) {
@@ -588,6 +606,8 @@ private fun RecipeCardItem(
     onCookedIt: () -> Unit,
     onAddToPlan: () -> Unit,
     onAddMissingToList: () -> Unit,
+    /** Ask for a substitute for its first missing line; null hides it. */
+    onAskSubstitute: (() -> Unit)? = null,
 ) {
     Card(
         onClick = onClick,
@@ -627,6 +647,16 @@ private fun RecipeCardItem(
                 }
                 SubstituteLine(card.substitutes)
                 card.caveats.forEach { CaveatLine(it) }
+                if (onAskSubstitute != null) {
+                    TextButton(
+                        onClick = onAskSubstitute,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.offset(x = (-8).dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.recipe_ai_substitute_ask), modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
             }
             // An Almost recipe's two ways to get cooking (#33 AC1): add missing to the list, or plan it.
             if (card.bucket == Bucket.ALMOST) {

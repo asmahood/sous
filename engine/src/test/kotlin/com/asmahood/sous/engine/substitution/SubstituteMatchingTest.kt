@@ -265,6 +265,51 @@ class SubstituteMatchingTest {
         m.bucket shouldBe Bucket.ALMOST
     }
 
+    // ---- One-offs: AI suggestions used this time (#50 AC3) ----
+
+    /** Shallot missing; onion in a one-off (id 1, two-way, which it ignores) and leek in the table (id 2). */
+    private fun withOneOff(planned: Boolean = false) = kitchen {
+        val a = alliums()
+        stock(a.onion, 1000.0)
+        stock(a.leek, 1000.0)
+        substitution(a.shallot, 1.0, "each", KitchenBuilder.Part(a.onion, 0.5, "each"), twoWay = true, oneOff = true)
+        substitution(a.shallot, 1.0, "each", KitchenBuilder.Part(a.leek, 0.5, "each"))
+        lateinit var shallotLine: RecipeIngredient
+        val recipe = recipe("Vinaigrette") { shallotLine = line(a.shallot, 2.0, "each") }
+        recipe("Onion soup") { line(a.onion, 300.0, "g") }
+        if (planned) {
+            val meal = planned(recipe, on = today.plusDays(1))
+            mealSubstitutionId(meal, shallotLine, 1)
+        }
+    }
+
+    @Test
+    fun `a one-off never covers a line by itself, nor shows as another choice`() {
+        val k = withOneOff()
+        k.substitutesFor(1).map { it.substitution.id } shouldBe listOf(2L)
+        val sub = match(k).substitute()
+        sub.option.substitution.id shouldBe 2
+        sub.alternatives.shouldBeEmpty()
+        // Its two-way flag doesn't make it cover onions either.
+        k.substitutesFor(2).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a one-off covers the line it was picked for, at its amounts`() {
+        val sub = match(withOneOff(), chosen = mapOf(1L to 1L)).substitute()
+        sub.option.substitution.id shouldBe 1
+        sub.parts.single().ingredient.name shouldBe "Onion"
+        sub.parts.single().amount!! shouldBe (150.0 plusOrMinus 1e-9)
+        sub.alternatives.map { it.substitution.id } shouldBe listOf(2L)
+    }
+
+    @Test
+    fun `a planned meal's pick of a one-off is kept and used`() {
+        val k = withOneOff(planned = true)
+        k.substitutionsOf(1) shouldBe mapOf(1L to 1L)
+        match(k, forMealId = 1).substitute().option.substitution.id shouldBe 1
+    }
+
     @Test
     fun `a chosen substitute that isn't in stock falls back to the best one`() {
         match(twoSubstitutes(), chosen = mapOf(1L to 99L)).substitute().option.substitution.id shouldBe 2

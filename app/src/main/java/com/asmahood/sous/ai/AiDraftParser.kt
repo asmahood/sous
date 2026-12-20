@@ -18,8 +18,10 @@ import kotlinx.serialization.json.JsonPrimitive
  *   it don't matter. The wrapper object is optional: a bare list or a single item works too.
  * - Unknown keys are ignored. Numbers may be strings ("30", "30 min", "1/2").
  * - An item without its essentials is dropped and the others kept: a recipe needs a name and an
- *   ingredient line, a substitute a name and a positive ratio (1 when not given). A field that
- *   can't be read is left empty. Confidences are clamped to 0..1.
+ *   ingredient line; a substitute needs a part, each a name with a positive amount (1 when not
+ *   given), and drops whole if one of its parts can't be read. A field that can't be read is left
+ *   empty. Confidences are clamped to 0..1.
+ * - Amounts may carry their unit ("1 cup", "1 1/2 tbsp", "0.5"), or give it as a separate `unit`.
  * - An empty list is a valid answer (no ideas); a list whose every item was dropped is not.
  */
 object AiDraftParser {
@@ -76,12 +78,47 @@ object AiDraftParser {
     }
 
     private fun readSubstitute(item: JsonObject): AiSubstituteDraft? {
-        val name = item.string("ingredient") ?: item.string("name") ?: return null
-        val ratio = when (val raw = item["ratio"]) {
-            null, JsonNull -> 1.0
-            else -> raw.number()?.takeIf { it > 0 } ?: return null
+        val note = item.string("note")
+        val rawParts = item["parts"]
+        if (rawParts == null || rawParts == JsonNull) {
+            val name = item.string("ingredient") ?: item.string("name") ?: return null
+            val ratio = when (val raw = item["ratio"]) {
+                null, JsonNull -> 1.0
+                else -> raw.number()?.takeIf { it > 0 } ?: return null
+            }
+            return AiSubstituteDraft(ingredientName = name, ratio = ratio, note = note)
         }
-        return AiSubstituteDraft(ingredientName = name, ratio = ratio, note = item.string("note"))
+        val parts = rawParts.list().map { (it as? JsonObject)?.let(::readPart) ?: return null }
+        if (parts.isEmpty()) return null
+        val forAmount = item["for"]?.takeUnless { it == JsonNull }?.let { amount(it, item.string("for_unit")) ?: return null }
+        return AiSubstituteDraft(parts, forAmount?.first, forAmount?.second, note)
+    }
+
+    private fun readPart(part: JsonObject): AiSubstitutePart? {
+        val name = part.string("ingredient") ?: part.string("name") ?: return null
+        val (amount, unit) = when (val raw = part["amount"]) {
+            null, JsonNull -> 1.0 to part.string("unit")
+            else -> amount(raw, part.string("unit")) ?: return null
+        }
+        return AiSubstitutePart(name, amount, unit)
+    }
+
+    /** "1 cup", "1 1/2 tbsp", "0.5" or 2, with [unit] when the text has none; null without a positive number. */
+    private fun amount(element: JsonElement, unit: String?): Pair<Double, String?>? {
+        val text = element.text() ?: return null
+        val match = AMOUNT.find(text) ?: return null
+        val (whole, top, bottom, decimal) = match.destructured
+        val value = when {
+            top.isNotEmpty() -> {
+                val denominator = bottom.toDouble()
+                if (denominator == 0.0) return null
+                (whole.toDoubleOrNull() ?: 0.0) + top.toDouble() / denominator
+            }
+            else -> decimal.toDoubleOrNull() ?: return null
+        }
+        if (!value.isFinite() || value <= 0) return null
+        val written = text.substring(match.range.last + 1).trim().trimEnd('.').takeIf { it.isNotEmpty() }
+        return value to (written ?: unit?.takeIf { it.isNotBlank() })
     }
 
     private fun readRecipe(item: JsonObject): AiRecipeDraft? {
@@ -155,6 +192,9 @@ object AiDraftParser {
 
     private val FRACTION = Regex("""^\s*(\d+)\s*/\s*(\d+)""")
     private val NUMBER = Regex("""-?\d+(?:\.\d+)?""")
+
+    /** A leading amount: "1 1/2", "1/2", "0.5" or "2". */
+    private val AMOUNT = Regex("""^\s*(?:(?:(\d+)\s+)?(\d+)\s*/\s*(\d+)|(\d+(?:\.\d+)?))""")
 
     private val BAD_OUTPUT = AiResult.Failed(AiFailure.BadOutput)
 }

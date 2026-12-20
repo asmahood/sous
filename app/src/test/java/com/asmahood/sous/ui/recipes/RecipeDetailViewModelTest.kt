@@ -2,6 +2,20 @@ package com.asmahood.sous.ui.recipes
 
 import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
+import app.cash.turbine.test
+import kotlinx.coroutines.CompletableDeferred
+import com.asmahood.sous.engine.match.LineStatus
+import com.asmahood.sous.engine.model.SubstitutionSource
+import com.asmahood.sous.data.substitution.SubstitutionDraft
+import com.asmahood.sous.data.substitution.SubstitutionAmount
+import com.asmahood.sous.ai.SubstituteRequest
+import com.asmahood.sous.ai.FakeAiProvider
+import com.asmahood.sous.ai.AiSubstitutePart
+import com.asmahood.sous.ai.AiSubstituteDraft
+import com.asmahood.sous.ai.AiResult
+import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.data.substitution.OfflineSubstitutionRepository
+import com.asmahood.sous.data.substitution.SubstitutionRepository
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
 import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
@@ -122,7 +136,9 @@ class RecipeDetailViewModelTest {
         planRepository: PlanRepository = plans,
         handle: SavedStateHandle = SavedStateHandle(mapOf("recipeId" to id) + saved),
         notes: CookNoteRepository = OfflineCookNoteRepository(f.db, f.clock),
-    ) = RecipeDetailViewModel(handle, repository, f.repository, tags, adds, planRepository, notes)
+        substitutions: SubstitutionRepository = OfflineSubstitutionRepository(f.db),
+        ai: AiSubstitutes = aiSubstitutes(),
+    ) = RecipeDetailViewModel(handle, repository, f.repository, tags, adds, planRepository, notes, substitutions, ai)
 
     /**
      * Runs [block] while the state is collected, as the screen would. The collector lives in
@@ -546,7 +562,8 @@ class RecipeDetailViewModelTest {
             override fun observeMatch(recipeId: Long, portions: Int, forMealId: Long?, chosen: Map<Long, Long?>, seasoningId: Long?): Flow<RecipeMatch?> =
                 if (portions == 2) f.repository.observeMatch(recipeId, portions, forMealId, chosen, seasoningId) else emptyFlow()
         }
-        val vm = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, stalled, tags, groceryAdds, plans, OfflineCookNoteRepository(f.db, f.clock))
+        val vm = RecipeDetailViewModel(SavedStateHandle(mapOf("recipeId" to recipeId)), recipes, stalled, tags, groceryAdds, plans, OfflineCookNoteRepository(f.db, f.clock),
+            OfflineSubstitutionRepository(f.db), aiSubstitutes())
         withState(vm) {
             vm.awaitLoaded()
 
@@ -987,5 +1004,199 @@ class RecipeDetailViewModelTest {
             val salsa = vm.awaitLoaded { it.salsa().status is LineStatusView.Substitute }.recipe.salsa()
             assertFalse(both in salsa.substitute!!.options.map { it.substitutionId })
         }
+    }
+
+    // ---- Ask for a substitute (#50) ----------------------------------------------------------------
+
+    private val nano = FakeAiProvider(name = "Gemini Nano")
+
+    /** For 100 ml of salsa, a clove of garlic: in stock, so it covers the salsa line. */
+    private val garlicForSalsa = AiSubstituteDraft(listOf(AiSubstitutePart("Garlic", 1.0, "clove")), 100.0, "ml", "punchier")
+
+    private fun aiViewModel(saved: Map<String, Any?> = emptyMap()) = viewModel(saved = saved, ai = aiSubstitutes(nano))
+
+    private suspend fun RecipeDetailViewModel.awaitSheet(predicate: (AiSubstituteSheet?) -> Boolean): AiSubstituteSheet? =
+        aiSheet.first(predicate)
+
+    /** The salsa line's id, once loaded. */
+    private suspend fun RecipeDetailViewModel.salsaLine(): Long = awaitLoaded().recipe.lines[3].lineId
+
+    @Test
+    fun `a missing line with no substitute in stock offers Ask for a substitute while AI can suggest`() = runTest(main.dispatcher) {
+        val withAi = aiViewModel()
+        withState(withAi) {
+            val loaded = withAi.await { it is RecipeDetailUiState.Loaded && it.aiSubstitutes } as RecipeDetailUiState.Loaded
+            // The short chicken and the missing salsa; not what's in stock, nor the optional tomatoes.
+            assertEquals(listOf(true, false, false, true, false), loaded.recipe.lines.map { it.canAskForSubstitute })
+        }
+        val noAi = viewModel()
+        withState(noAi) {
+            assertFalse(noAi.awaitLoaded().aiSubstitutes)
+        }
+    }
+
+    @Test
+    fun `a line a table substitute covers doesn't offer it`() = runTest(main.dispatcher) {
+        f.substitution(f.inventory.salsa, 100.0, "ml", KitchenFixture.Line(f.inventory.garlic, 1.0, "clove"))
+        val vm = aiViewModel()
+        withState(vm) {
+            val line = vm.awaitLoaded { it.lines[3].status is LineStatusView.Substitute }.recipe.lines[3]
+            assertFalse(line.canAskForSubstitute)
+        }
+    }
+
+    @Test
+    fun `asking shows the request running, then the suggestions in stock`() = runTest(main.dispatcher) {
+        nano.gate = CompletableDeferred()
+        nano.substitutes = AiResult.Success(listOf(garlicForSalsa, AiSubstituteDraft("Sour cream", 1.0)))
+        val vm = aiViewModel()
+        withState(vm) {
+            val line = vm.salsaLine()
+
+            vm.onAskSubstitute(line)
+            assertEquals(AiSubstituteSheet.Asking(line, "salsa", "Gemini Nano"), vm.awaitSheet { it is AiSubstituteSheet.Asking && it.model != null })
+            nano.gate!!.complete(Unit)
+
+            val sheet = vm.awaitSheet { it is AiSubstituteSheet.Suggestions } as AiSubstituteSheet.Suggestions
+            assertEquals(listOf(AiSuggestionView("1 clove garlic", "100 ml salsa", "punchier")), sheet.suggestions)
+            val request = nano.requests.single() as SubstituteRequest
+            assertEquals("Salsa", request.missing.name)
+            assertEquals("Chicken dinner", request.recipeName)
+            assertFalse("Salsa" in request.inStock)
+            assertTrue("Garlic" in request.inStock)
+        }
+    }
+
+    @Test
+    fun `cancel stops the request and closes the sheet`() = runTest(main.dispatcher) {
+        nano.gate = CompletableDeferred()
+        nano.substitutes = AiResult.Success(listOf(garlicForSalsa))
+        val vm = aiViewModel()
+        withState(vm) {
+            vm.onAskSubstitute(vm.salsaLine())
+            vm.awaitSheet { it is AiSubstituteSheet.Asking && it.model != null }
+            advanceUntilIdle()
+            assertEquals(1, nano.requests.size)
+
+            vm.onDismissAiSheet()
+            advanceUntilIdle()
+            nano.gate!!.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(1, nano.cancelled)
+            assertNull(vm.aiSheet.value)
+        }
+    }
+
+    @Test
+    fun `nothing usable in stock says so, and output that can't be read offers Try again`() = runTest(main.dispatcher) {
+        nano.substitutes = AiResult.Success(listOf(AiSubstituteDraft("Sour cream", 1.0)))
+        val vm = aiViewModel()
+        withState(vm) {
+            val line = vm.salsaLine()
+            vm.onAskSubstitute(line)
+            assertEquals(AiSubstituteSheet.NoneInStock(line, "salsa"), vm.awaitSheet { it is AiSubstituteSheet.NoneInStock })
+
+            nano.substitutes = AiResult.Failed(AiFailure.BadOutput)
+            vm.onRetryAsk()
+            assertEquals(AiSubstituteSheet.Failed(line, "salsa"), vm.awaitSheet { it is AiSubstituteSheet.Failed })
+
+            nano.substitutes = AiResult.Success(listOf(garlicForSalsa))
+            vm.onRetryAsk()
+            vm.awaitSheet { it is AiSubstituteSheet.Suggestions }
+            assertEquals(3, nano.requests.size)
+        }
+    }
+
+    @Test
+    fun `use it this time picks a one-off for the line here, which never shows on the ingredient`() = runTest(main.dispatcher) {
+        nano.substitutes = AiResult.Success(listOf(garlicForSalsa))
+        val vm = aiViewModel()
+        withState(vm) {
+            vm.onAskSubstitute(vm.salsaLine())
+            vm.awaitSheet { it is AiSubstituteSheet.Suggestions }
+
+            vm.onUseSuggestion(0)
+
+            val loaded = vm.awaitLoaded { it.lines[3].status is LineStatusView.Substitute }
+            assertNull(vm.aiSheet.value)
+            val oneOff = loaded.substitutes.getValue(loaded.recipe.lines[3].lineId)!!
+            val row = f.db.substitutionDao().get(oneOff)!!
+            assertTrue(row.oneOff)
+            assertEquals(SubstitutionSource.AI, row.source)
+            assertEquals("punchier", row.note)
+            assertTrue(OfflineSubstitutionRepository(f.db).observeFor(f.inventory.salsa).first().substitutions.isEmpty())
+        }
+        // Another recipe missing salsa isn't covered by it.
+        val stew = f.awaitState { it.snapshot.recipe(f.chickenStew) != null }.matches.getValue(f.chickenStew)
+        assertTrue(stew.lines.none { it.status is LineStatus.Substitute })
+    }
+
+    @Test
+    fun `use it this time on a planned meal saves the pick to the meal`() = runTest(main.dispatcher) {
+        nano.substitutes = AiResult.Success(listOf(garlicForSalsa))
+        val mealId = f.meal(recipeId, MealStatus.PLANNED, f.today.plusDays(1))
+        val vm = aiViewModel(saved = mapOf("mealId" to mealId))
+        withState(vm) {
+            val line = vm.salsaLine()
+            vm.onAskSubstitute(line)
+            vm.awaitSheet { it is AiSubstituteSheet.Suggestions }
+
+            vm.onUseSuggestion(0)
+
+            vm.awaitLoaded { it.lines[3].status is LineStatusView.Substitute }
+            val pick = f.db.mealSubstitutionDao().getForMeal(mealId).single()
+            assertEquals(line, pick.recipeIngredientId)
+            assertTrue(f.db.substitutionDao().get(pick.substitutionId!!)!!.oneOff)
+
+            // A later one-off elsewhere keeps the one the meal uses.
+            OfflineSubstitutionRepository(f.db).createFromAi(
+                SubstitutionDraft(SubstitutionAmount(f.inventory.salsa, 1.0, "ml"), listOf(SubstitutionAmount(f.inventory.garlic, 1.0, "clove"))),
+                oneOff = true,
+            )
+            assertTrue(f.db.substitutionDao().get(pick.substitutionId)!!.oneOff)
+        }
+    }
+
+    @Test
+    fun `save adds an AI substitution that matching uses from now on`() = runTest(main.dispatcher) {
+        nano.substitutes = AiResult.Success(listOf(garlicForSalsa))
+        val vm = aiViewModel()
+        withState(vm) {
+            vm.onAskSubstitute(vm.salsaLine())
+            vm.awaitSheet { it is AiSubstituteSheet.Suggestions }
+
+            vm.events.test {
+                vm.onSaveSuggestion(0)
+                assertEquals(RecipeDetailEvent.SubstituteSaved("salsa"), awaitItem())
+            }
+
+            vm.awaitLoaded { it.lines[3].status is LineStatusView.Substitute }
+            val saved = OfflineSubstitutionRepository(f.db).observeFor(f.inventory.salsa).first().substitutions.single()
+            assertEquals(SubstitutionSource.AI, saved.source)
+            assertEquals(listOf("Garlic"), saved.parts.map { it.name })
+        }
+        val stew = f.awaitState { state -> state.matches[f.chickenStew]?.lines?.any { it.status is LineStatus.Substitute } == true }
+        assertTrue(stew.matches.getValue(f.chickenStew).lines.any { it.status is LineStatus.Substitute })
+    }
+
+    @Test
+    fun `opened from an Almost card, the line's sheet opens once`() = runTest(main.dispatcher) {
+        nano.substitutes = AiResult.Success(listOf(garlicForSalsa))
+        val probe = viewModel()
+        val line = withStateResult(probe) { probe.salsaLine() }
+        val handle = SavedStateHandle(mapOf("recipeId" to recipeId, "askLineId" to line))
+        val vm = viewModel(handle = handle, ai = aiSubstitutes(nano))
+        withState(vm) {
+            assertEquals(line, vm.awaitSheet { it is AiSubstituteSheet.Suggestions }!!.lineId)
+            assertEquals(true, handle.get<Boolean>(RecipeDetailViewModel.ASKED_KEY))
+        }
+    }
+
+    private suspend fun <T> TestScope.withStateResult(vm: RecipeDetailViewModel, block: suspend () -> T): T {
+        var result: T? = null
+        withState(vm) { result = block() }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
     }
 }

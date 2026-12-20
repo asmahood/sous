@@ -51,13 +51,21 @@ import com.asmahood.sous.ui.plan.MealAdded
 import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.suggest.suggestionReasons
 import com.asmahood.sous.ui.suggest.toReasonUi
+import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.AiResult
+import com.asmahood.sous.ai.unavailableMessage
+import com.asmahood.sous.data.substitution.SubstitutionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URI
 import java.net.URISyntaxException
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -117,6 +125,8 @@ class RecipeDetailViewModel @Inject constructor(
     private val groceryAdds: GroceryAdds,
     private val plans: PlanRepository,
     private val notes: CookNoteRepository,
+    private val substitutions: SubstitutionRepository,
+    private val aiSubstitutes: AiSubstitutes,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<RecipeDetail>()
@@ -164,6 +174,21 @@ class RecipeDetailViewModel @Inject constructor(
     /** Whether the shown match is for a planned meal, whose substitutes are saved to it. */
     @Volatile
     private var shownPlanned: Boolean = false
+
+    /** The snapshot the shown match was read from, for asking AI about one of its lines. */
+    @Volatile
+    private var shownSnapshot: KitchenSnapshot? = null
+
+    private val _aiSheet = MutableStateFlow<AiSubstituteSheet?>(null)
+
+    /** The Ask for a substitute sheet, while it's open (#50). */
+    val aiSheet: StateFlow<AiSubstituteSheet?> = _aiSheet.asStateFlow()
+
+    /** The request running for the sheet; cancelled with it. */
+    private var askJob: Job? = null
+
+    /** What the sheet's [AiSubstituteSheet.Suggestions] show, in order. */
+    private var suggestions: List<AiSuggestion> = emptyList()
 
     private val states = kitchen.state.filterNotNull()
 
@@ -338,9 +363,109 @@ class RecipeDetailViewModel @Inject constructor(
                 }
             }
         }.combine(whyThis) { state, why -> if (state is RecipeDetailUiState.Loaded) state.copy(whyThis = why) else state }
+            .combine(aiSubstitutes.availability()) { state, ai ->
+                if (state is RecipeDetailUiState.Loaded) state.copy(aiSubstitutes = ai == AiAvailability.Available) else state
+            }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), RecipeDetailUiState.Loading)
 
     private val loaded: RecipeDetailUiState.Loaded? get() = uiState.value as? RecipeDetailUiState.Loaded
+
+    init {
+        // From an Almost card: open that line's sheet once, if it still qualifies when the recipe loads.
+        val askLineId = route.askLineId
+        if (askLineId != null && savedStateHandle.get<Boolean>(ASKED_KEY) != true) {
+            viewModelScope.launch {
+                val state = uiState.first { it !is RecipeDetailUiState.Loading }
+                savedStateHandle[ASKED_KEY] = true
+                val ready = state is RecipeDetailUiState.Loaded && state.aiSubstitutes &&
+                    state.recipe.lines.any { it.lineId == askLineId && it.canAskForSubstitute }
+                if (ready) onAskSubstitute(askLineId)
+            }
+        }
+    }
+
+    /**
+     * Ask for a substitute on line [lineId] (#50 AC1-AC2): asks AI with the line as shown, and the
+     * sheet shows the request running, then the suggestions in stock, none, or what went wrong.
+     */
+    fun onAskSubstitute(lineId: Long) {
+        val match = shownMatch ?: return
+        val snapshot = shownSnapshot ?: return
+        val line = match.lines.firstOrNull { it.line.source.line.id == lineId } ?: return
+        val missing = line.ingredient.name.inSentence()
+        askJob?.cancel()
+        suggestions = emptyList()
+        _aiSheet.value = AiSubstituteSheet.Asking(lineId, missing, model = null)
+        askJob = viewModelScope.launch {
+            val model = aiSubstitutes.answeringModel().first()
+            _aiSheet.value = AiSubstituteSheet.Asking(lineId, missing, model)
+            val result = try {
+                val recipe = line.dish.let { if (it == MatchedDish.SEASONING) match.seasoning?.recipe else null } ?: match.recipe.recipe
+                aiSubstitutes.suggest(snapshot, recipe, line.ingredient, line.line.amount, line.line.unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            _aiSheet.value = when (result) {
+                is AiResult.Success -> {
+                    suggestions = result.value
+                    if (result.value.isEmpty()) {
+                        AiSubstituteSheet.NoneInStock(lineId, missing)
+                    } else {
+                        AiSubstituteSheet.Suggestions(lineId, missing, result.value.map { it.toView() })
+                    }
+                }
+                is AiResult.Unavailable -> AiSubstituteSheet.Unavailable(lineId, missing, result.availability.unavailableMessage())
+                is AiResult.Failed, null -> AiSubstituteSheet.Failed(lineId, missing)
+            }
+        }
+    }
+
+    /** The sheet's Try again: asks once more for the same line. */
+    fun onRetryAsk() {
+        _aiSheet.value?.let { onAskSubstitute(it.lineId) }
+    }
+
+    /** The sheet's Cancel, or the sheet dismissed: stops a running request and closes it. */
+    fun onDismissAiSheet() {
+        askJob?.cancel()
+        askJob = null
+        suggestions = emptyList()
+        _aiSheet.value = null
+    }
+
+    /**
+     * Use it this time (#50 AC3): suggestion [index] is kept as a one-off substitution and picked
+     * for the line, for this cook only (or the planned meal's), as the substitute sheet's switch does.
+     */
+    fun onUseSuggestion(index: Int) = applySuggestion(index, oneOff = true)
+
+    /** Save (#50 AC3): suggestion [index] is saved to the substitutions, so matching uses it from now on, and picked for the line. */
+    fun onSaveSuggestion(index: Int) = applySuggestion(index, oneOff = false)
+
+    private fun applySuggestion(index: Int, oneOff: Boolean) {
+        val sheet = _aiSheet.value as? AiSubstituteSheet.Suggestions ?: return
+        val suggestion = suggestions.getOrNull(index) ?: return
+        onDismissAiSheet()
+        viewModelScope.launch {
+            // Picks still shown here keep their one-offs; others no meal uses are cleared out.
+            val keep = decodeChosen(savedStateHandle.get<LongArray>(CHOSEN_KEY)).values.filterNotNull().toSet()
+            val id = try {
+                substitutions.createFromAi(suggestion.toDraft(), oneOff, keep)
+            } catch (e: SQLiteException) {
+                null
+            } catch (e: IllegalArgumentException) {
+                null
+            }
+            if (id == null) {
+                _events.send(RecipeDetailEvent.Failed(RecipeMenuAction.SUBSTITUTE))
+                return@launch
+            }
+            choose(sheet.lineId, SubstituteChoice.Pick(id))
+            if (!oneOff) _events.send(RecipeDetailEvent.SubstituteSaved(sheet.missing))
+        }
+    }
 
     /**
      * The portions control: match and show the recipe at [value] portions, kept within
@@ -599,6 +724,7 @@ class RecipeDetailViewModel @Inject constructor(
         val originals = originalsChosen(shown.matched, shown.snapshot)
         shownMatch = match
         shownPlanned = shown.matched.request.planned
+        shownSnapshot = shown.snapshot
         val recipe = match.recipe.recipe
         val history = at.history
         val cookDates = at.cooks.associate { it.mealId to it.date }
@@ -711,6 +837,9 @@ class RecipeDetailViewModel @Inject constructor(
         /** Room ids start at 1, so 0 stands for "use the original". */
         private const val ORIGINAL = 0L
 
+        /** Set once the route's askLineId has been acted on, so it opens the sheet only once. */
+        const val ASKED_KEY = "askedForSubstitute"
+
     }
 }
 
@@ -758,6 +887,7 @@ internal fun LineMatch.toView(factor: Double, snapshot: KitchenSnapshot? = null,
         reserved = reserved.map { ReservedView(ingredient.amount(it.amount), it.date, it.mealType) },
         substitute = substitute,
         dish = dish,
+        canAskForSubstitute = countsAsMissing && substitute == null,
     )
 }
 
@@ -766,6 +896,13 @@ private fun LineStatus.Substitute.toOptionView(): SubstituteOptionView = Substit
     substitutionId = option.substitution.id,
     names = parts.joinToString(" + ") { it.ingredient.name.inSentence() },
     amounts = parts.takeIf { list -> list.all { it.writtenAmount != null } }?.joinToString(" + ") { it.amountText() },
+    note = note,
+)
+
+/** An AI suggestion as the sheet shows it. */
+private fun AiSuggestion.toView(): AiSuggestionView = AiSuggestionView(
+    amounts = parts.joinToString(" + ") { partAmount(it.amount, it.unit, it.ingredient) },
+    original = partAmount(original.amount, original.unit, original.ingredient),
     note = note,
 )
 
