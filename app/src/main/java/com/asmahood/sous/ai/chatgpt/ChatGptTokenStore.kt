@@ -21,11 +21,11 @@ interface SecretCipher {
 }
 
 /**
- * AES-256-GCM with a key generated inside the Android Keystore under [ALIAS]: the key never leaves
+ * AES-256-GCM with a key generated inside the Android Keystore under [alias]: the key never leaves
  * it, and it doesn't travel with a backup or to another phone. Output is the 12-byte IV, then the
- * ciphertext and tag.
+ * ciphertext and tag. Each feature uses its own alias (ChatGPT's tokens, Gemini's setup).
  */
-class KeystoreCipher : SecretCipher {
+class KeystoreCipher(private val alias: String = CHATGPT_ALIAS) : SecretCipher {
 
     override fun encrypt(plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -43,10 +43,10 @@ class KeystoreCipher : SecretCipher {
     @Synchronized
     private fun key(): SecretKey {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(KEY_BITS)
@@ -55,13 +55,18 @@ class KeystoreCipher : SecretCipher {
         return generator.generateKey()
     }
 
-    private companion object {
-        const val KEYSTORE = "AndroidKeyStore"
-        const val ALIAS = "sous_chatgpt"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val IV_BYTES = 12
-        const val TAG_BITS = 128
-        const val KEY_BITS = 256
+    companion object {
+        /** ChatGPT's tokens (#346). */
+        const val CHATGPT_ALIAS = "sous_chatgpt"
+
+        /** Gemini's setup values (#341). */
+        const val GEMINI_ALIAS = "sous_gemini"
+
+        private const val KEYSTORE = "AndroidKeyStore"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val IV_BYTES = 12
+        private const val TAG_BITS = 128
+        private const val KEY_BITS = 256
     }
 }
 

@@ -1,0 +1,64 @@
+package com.asmahood.sous.ai.gemini
+
+import com.google.firebase.ai.type.Schema
+
+/**
+ * The response schemas Gemini answers in: the JSON shapes in AiDrafts.kt, which the tolerant
+ * AiDraftParser reads. Only the fields a draft can't do without are required.
+ */
+internal object GeminiSchemas {
+
+    fun of(shape: GeminiShape): Schema = when (shape) {
+        GeminiShape.RECIPES -> recipes
+        GeminiShape.SUBSTITUTES -> substitutes
+    }
+
+    private val score = Schema.double(description = "How clearly this was read, 0 to 1", minimum = 0.0, maximum = 1.0)
+
+    private val recipe = Schema.obj(
+        properties = mapOf(
+            "name" to Schema.string(),
+            "description" to Schema.string(description = "One sentence"),
+            "type" to Schema.enumeration(listOf("main", "side", "rub", "marinade")),
+            "minutes" to Schema.integer(description = "Total time in minutes"),
+            "portions" to Schema.integer(),
+            "ingredients" to Schema.array(Schema.string(description = "One amount and one ingredient, e.g. 200 g rice")),
+            "steps" to Schema.array(Schema.string()),
+            "suits" to Schema.array(Schema.string(description = "A protein this rub or marinade suits")),
+            "cuisine" to Schema.string(),
+            "confidence" to Schema.obj(
+                properties = mapOf(
+                    "name" to score,
+                    "description" to score,
+                    "minutes" to score,
+                    "portions" to score,
+                    "steps" to score,
+                    "cuisine" to score,
+                    "ingredients" to Schema.array(score, description = "One per ingredient line, in order"),
+                ),
+                optionalProperties = listOf("name", "description", "minutes", "portions", "steps", "cuisine", "ingredients"),
+            ),
+        ),
+        optionalProperties = listOf("description", "type", "minutes", "portions", "steps", "suits", "cuisine", "confidence"),
+    )
+
+    private val recipes = Schema.obj(mapOf("recipes" to Schema.array(recipe)))
+
+    private val substitute = Schema.obj(
+        properties = mapOf(
+            "for" to Schema.string(description = "How much of the missing ingredient these parts replace, e.g. 1 cup"),
+            "parts" to Schema.array(
+                Schema.obj(
+                    mapOf(
+                        "ingredient" to Schema.string(description = "An in-stock ingredient, named as listed"),
+                        "amount" to Schema.string(description = "Amount with unit, e.g. 1 tbsp"),
+                    ),
+                ),
+            ),
+            "note" to Schema.string(description = "How it changes the dish"),
+        ),
+        optionalProperties = listOf("for", "note"),
+    )
+
+    private val substitutes = Schema.obj(mapOf("substitutes" to Schema.array(substitute)))
+}

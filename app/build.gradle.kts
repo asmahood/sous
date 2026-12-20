@@ -206,6 +206,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.coil.compose)
     implementation(libs.mlkit.genai.prompt)
+    // Gemini through Firebase AI Logic (#341). No google-services plugin: Firebase is started at
+    // runtime from values the user sets up on the phone, so no Firebase key is in the repo or APK.
+    // App Check's debug provider is the per-phone allowlist (see GeminiProvider).
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.ai)
+    implementation(libs.firebase.appcheck.debug)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
