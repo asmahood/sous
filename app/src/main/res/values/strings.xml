@@ -1667,6 +1667,35 @@
         <item quantity="other">%d days</item>
     </plurals>
 
+    <!-- AI (#336) -->
+    <string name="settings_section_ai">AI</string>
+    <string name="settings_ai">Use AI</string>
+    <string name="settings_ai_hint">Drafts substitutes and recipes for you to check. Nothing is saved until you save it.</string>
+    <string name="settings_ai_off_hint">AI suggestions are hidden</string>
+    <string name="ai_kind_on_device">On this phone</string>
+    <string name="ai_kind_cloud">Online</string>
+    <!-- A provider's Settings row: where it runs · its status ("On this phone · Ready") -->
+    <string name="ai_provider_status">%1$s · %2$s</string>
+    <string name="ai_status_ready">Ready</string>
+    <string name="ai_status_needs_download">Needs a download</string>
+    <string name="ai_status_downloading">Downloading</string>
+    <string name="ai_status_downloading_percent">Downloading %1$d%%</string>
+    <string name="ai_status_needs_consent">Asks before its first use</string>
+    <string name="ai_status_not_supported">Not available on this phone</string>
+    <string name="ai_status_offline">Offline</string>
+    <string name="ai_status_quota">Limit reached, try again later</string>
+    <string name="ai_status_not_signed_in">Needs you to sign in</string>
+    <string name="ai_status_off">Off</string>
+    <string name="ai_download">Download</string>
+    <!-- Why an AI action is disabled -->
+    <string name="ai_unavailable_off">AI is off in Settings</string>
+    <string name="ai_unavailable_offline">You’re offline</string>
+    <string name="ai_unavailable_not_supported">AI isn’t available on this phone</string>
+    <string name="ai_unavailable_quota">AI limit reached, try again later</string>
+    <string name="ai_unavailable_not_signed_in">Sign in to use AI</string>
+    <string name="ai_unavailable_needs_download">AI needs a download in Settings</string>
+    <string name="ai_unavailable_downloading">AI is downloading</string>
+
     <!-- Export and import (#56) -->
     <string name="settings_section_your_data">Your data</string>
     <string name="backup_export">Export your data</string>

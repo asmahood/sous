@@ -46,6 +46,8 @@ data class Settings(
      * catalog's order. Categories it doesn't name follow in catalog order.
      */
     val groceryCategoryOrder: List<Long> = emptyList(),
+    /** AI drafts (substitutes, rubs, recipe ideas, photo import) are offered; off hides them. */
+    val aiEnabled: Boolean = true,
 ) {
     companion object {
         /** Fallback until first-run setup asks for the household size. */

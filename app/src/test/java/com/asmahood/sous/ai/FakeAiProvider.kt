@@ -1,0 +1,51 @@
+package com.asmahood.sous.ai
+
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/**
+ * An [AiProvider] for tests: its [availability] is set directly, each task answers with the result
+ * scripted for it (or throws [throwing]), and every request it receives is recorded in [requests].
+ */
+class FakeAiProvider(
+    override val name: String = "Fake",
+    override val kind: AiProvider.Kind = AiProvider.Kind.ON_DEVICE,
+    override val tasks: Set<AiTask> = AiTask.entries.toSet(),
+    initial: AiAvailability = AiAvailability.Available,
+) : AiProvider {
+
+    val availability = MutableStateFlow(initial)
+
+    var substitutes: AiResult<List<AiSubstituteDraft>> = AiResult.Success(emptyList())
+    var rubs: AiResult<List<AiRecipeDraft>> = AiResult.Success(emptyList())
+    var recipes: AiResult<List<AiRecipeDraft>> = AiResult.Success(emptyList())
+    var photoRecipe: AiResult<AiRecipeDraft> = AiResult.Failed(AiFailure.BadOutput)
+
+    /** When set, every task throws this instead of answering. */
+    var throwing: Exception? = null
+
+    /** The requests received, in order. */
+    val requests = mutableListOf<Any>()
+
+    var downloads = 0
+        private set
+
+    override fun availability() = availability
+
+    override suspend fun download() {
+        downloads++
+    }
+
+    override suspend fun suggestSubstitutes(request: SubstituteRequest) = answer(request, substitutes)
+
+    override suspend fun suggestRubs(request: RubRequest) = answer(request, rubs)
+
+    override suspend fun generateRecipes(request: RecipeIdeasRequest) = answer(request, recipes)
+
+    override suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest) = answer(request, photoRecipe)
+
+    private fun <T> answer(request: Any, result: T): T {
+        requests += request
+        throwing?.let { throw it }
+        return result
+    }
+}

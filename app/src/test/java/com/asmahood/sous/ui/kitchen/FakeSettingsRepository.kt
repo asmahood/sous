@@ -57,6 +57,7 @@ class FakeSettingsRepository(initial: Settings = Settings()) : SettingsRepositor
     override suspend fun setAppliedSeedVersion(version: Int) = unused()
     override suspend fun setGroceryCategoryOrder(categoryIds: List<Long>) =
         settings.update { it.copy(groceryCategoryOrder = categoryIds.distinct()) }
+    override suspend fun setAiEnabled(enabled: Boolean) = write { it.copy(aiEnabled = enabled) }
 
     private fun unused(): Nothing = throw NotImplementedError("Not used by the Kitchen tab, setup, Plan my week, the grocery list or Settings")
 }

@@ -26,6 +26,10 @@ import com.asmahood.sous.R
 import com.asmahood.sous.data.backup.ExportResult
 import com.asmahood.sous.data.backup.ImportSummary
 import com.asmahood.sous.data.backup.ImportValidation
+import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.AiProvider
+import com.asmahood.sous.ai.AiProviderStatus
+import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.testing.SousTestRunner
@@ -56,11 +60,12 @@ class SettingsScreenTest {
         access: NotificationAccess = NotificationAccess(),
         askingFor: NotificationPrompt? = null,
         backup: BackupUiState = BackupUiState.Idle,
+        aiProviders: List<AiProviderStatus> = emptyList(),
     ) {
         composeRule.setContent {
             SousTheme {
                 SettingsContent(
-                    state = SettingsUiState.Loaded(settings, access, askingFor),
+                    state = SettingsUiState.Loaded(settings, access, askingFor, aiProviders),
                     actions = SettingsActions(
                         onBack = { calls += "back" },
                         onStep = { setting, delta -> calls += "step($setting,$delta)" },
@@ -89,6 +94,8 @@ class SettingsScreenTest {
                         onCancelImport = { calls += "cancelImport" },
                         onDismissBackup = { calls += "dismissBackup" },
                         onRestart = { calls += "restart" },
+                        onAiEnabledChange = { calls += "ai($it)" },
+                        onAiDownload = { calls += "aiDownload(${it.name})" },
                     ),
                     backup = backup,
                 )
@@ -555,5 +562,87 @@ class SettingsScreenTest {
 
         text(R.string.backup_imported_photos_later).assertIsDisplayed()
         text(R.string.backup_imported_settings_kept).assertIsDisplayed()
+    }
+
+    // ---- AI ----
+
+    private val nano = FakeAiProvider(name = "Gemini Nano", kind = AiProvider.Kind.ON_DEVICE)
+    private val cloud = FakeAiProvider(name = "Gemini", kind = AiProvider.Kind.CLOUD)
+
+    private fun status(kind: Int, status: Int, vararg args: Any) =
+        text(R.string.ai_provider_status, string(kind), string(status, *args))
+
+    @Test
+    fun `the AI section is hidden while no provider is installed`() {
+        show()
+
+        text(R.string.settings_section_your_data).performScrollTo().assertIsDisplayed()
+        text(R.string.settings_section_ai).assertDoesNotExist()
+        text(R.string.settings_ai).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the AI section shows the switch and each provider's status`() {
+        show(
+            aiProviders = listOf(
+                AiProviderStatus(nano, AiAvailability.Downloading(0.4f)),
+                AiProviderStatus(cloud, AiAvailability.Unavailable(AiAvailability.Reason.Offline)),
+            ),
+        )
+
+        text(R.string.settings_section_ai).performScrollTo().assertIsDisplayed()
+        text(R.string.settings_ai).performScrollTo().assertIsOn()
+        text(R.string.settings_ai_hint).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Gemini Nano").performScrollTo().assertIsDisplayed()
+        status(R.string.ai_kind_on_device, R.string.ai_status_downloading_percent, 40).performScrollTo().assertIsDisplayed()
+        status(R.string.ai_kind_cloud, R.string.ai_status_offline).performScrollTo().assertIsDisplayed()
+        text(R.string.ai_download).assertDoesNotExist()
+    }
+
+    @Test
+    fun `each provider state has its status`() {
+        show(
+            aiProviders = listOf(
+                AiProviderStatus(nano, AiAvailability.Available),
+                AiProviderStatus(cloud, AiAvailability.NeedsConsent),
+                AiProviderStatus(FakeAiProvider(name = "A"), AiAvailability.Unavailable(AiAvailability.Reason.NotSupported)),
+                AiProviderStatus(FakeAiProvider(name = "B"), AiAvailability.Unavailable(AiAvailability.Reason.Quota)),
+                AiProviderStatus(FakeAiProvider(name = "C"), AiAvailability.Unavailable(AiAvailability.Reason.NotSignedIn)),
+                AiProviderStatus(FakeAiProvider(name = "D"), AiAvailability.Downloading(null)),
+            ),
+        )
+
+        status(R.string.ai_kind_on_device, R.string.ai_status_ready).performScrollTo().assertIsDisplayed()
+        status(R.string.ai_kind_cloud, R.string.ai_status_needs_consent).performScrollTo().assertIsDisplayed()
+        status(R.string.ai_kind_on_device, R.string.ai_status_not_supported).performScrollTo().assertIsDisplayed()
+        status(R.string.ai_kind_on_device, R.string.ai_status_quota).performScrollTo().assertIsDisplayed()
+        status(R.string.ai_kind_on_device, R.string.ai_status_not_signed_in).performScrollTo().assertIsDisplayed()
+        status(R.string.ai_kind_on_device, R.string.ai_status_downloading).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a model to download offers Download`() {
+        show(aiProviders = listOf(AiProviderStatus(nano, AiAvailability.NeedsDownload)))
+
+        status(R.string.ai_kind_on_device, R.string.ai_status_needs_download).performScrollTo().assertIsDisplayed()
+        text(R.string.ai_download).performScrollTo().performClick()
+
+        assertEquals(listOf("aiDownload(Gemini Nano)"), calls)
+    }
+
+    @Test
+    fun `the AI switch toggles it`() {
+        show(aiProviders = listOf(AiProviderStatus(nano, AiAvailability.NeedsDownload)))
+        text(R.string.settings_ai).performScrollTo().performClick()
+        assertEquals(listOf("ai(false)"), calls)
+    }
+
+    @Test
+    fun `with AI off the switch is off and Download is hidden`() {
+        show(Settings(aiEnabled = false), aiProviders = listOf(AiProviderStatus(nano, AiAvailability.NeedsDownload)))
+
+        text(R.string.settings_ai).performScrollTo().assertIsOff()
+        text(R.string.settings_ai_off_hint).performScrollTo().assertIsDisplayed()
+        text(R.string.ai_download).assertDoesNotExist()
     }
 }
