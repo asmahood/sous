@@ -63,6 +63,7 @@ import java.time.LocalDate
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -124,6 +125,7 @@ class ExportFormatTest {
     private val substitutions = listOf(
         SubstitutionEntity(1, 10, 1.0, "cup", true, "Works in curries", SubstitutionSource.SEED, "sub_1", false),
         SubstitutionEntity(2, 11, 2.5, "g", false, null, SubstitutionSource.USER, null, true),
+        SubstitutionEntity(3, 10, 1.0, "cup", false, "less tangy", SubstitutionSource.AI, null, false, oneOff = true),
     )
     private val substitutionParts = listOf(SubstitutionPartEntity(1, 1, 11, 0.75, "tsp"))
     private val recipes = listOf(
@@ -445,6 +447,18 @@ class ExportFormatTest {
         listOf(extraKey, missingTable, missingColumn).forEach { bad ->
             assertThrows(SerializationException::class.java) { ExportFormat.decode(bad.toString()) }
         }
+    }
+
+    @Test
+    fun `a file from before one-off substitutions reads every substitution as not one`() {
+        val json = Json.parseToJsonElement(ExportFormat.encode(document())).jsonObject
+        val tables = json["tables"]!!.jsonObject
+        val withoutOneOff = JsonArray(tables["substitution"]!!.jsonArray.map { JsonObject(it.jsonObject - "one_off") })
+        val older = JsonObject(json + ("tables" to JsonObject(tables + ("substitution" to withoutOneOff))))
+
+        val read = ExportFormat.decode(older.toString()).tables.substitution.map { it.toEntity() }
+
+        assertEquals(substitutions.map { it.copy(oneOff = false) }, read)
     }
 
     @Test

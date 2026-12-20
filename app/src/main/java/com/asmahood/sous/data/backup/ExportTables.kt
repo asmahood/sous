@@ -323,6 +323,8 @@ data class SubstitutionRow(
     @SerialName("source") val source: String,
     @SerialName("seed_key") val seedKey: String?,
     @SerialName("hidden") val hidden: Boolean,
+    /** Since database version 5; files written before it lack it. */
+    @SerialName("one_off") val oneOff: Boolean = false,
 )
 
 fun SubstitutionEntity.toRow() = SubstitutionRow(
@@ -335,6 +337,7 @@ fun SubstitutionEntity.toRow() = SubstitutionRow(
     source = source.name,
     seedKey = seedKey,
     hidden = hidden,
+    oneOff = oneOff,
 )
 
 fun SubstitutionRow.toEntity() = SubstitutionEntity(
@@ -347,6 +350,7 @@ fun SubstitutionRow.toEntity() = SubstitutionEntity(
     source = SubstitutionSource.valueOf(source),
     seedKey = seedKey,
     hidden = hidden,
+    oneOff = oneOff,
 )
 
 @Serializable

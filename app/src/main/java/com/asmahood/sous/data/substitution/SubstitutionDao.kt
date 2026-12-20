@@ -41,8 +41,8 @@ private const val SHOWN_FOR_BARE = """
 interface SubstitutionDao {
     /**
      * One row per part of every substitution that shows on [ingredientId]'s screen, hidden ones
-     * included: those that replace it, and two-way ones whose only part it is. Ordered by
-     * substitution, then part.
+     * included: those that replace it, and two-way ones whose only part it is. One-offs never show.
+     * Ordered by substitution, then part.
      */
     @Query(
         """
@@ -53,7 +53,7 @@ interface SubstitutionDao {
         JOIN ingredient oi ON oi.id = s.ingredient_id
         JOIN substitution_part p ON p.substitution_id = s.id
         JOIN ingredient pi ON pi.id = p.ingredient_id
-        WHERE $SHOWN_FOR
+        WHERE s.one_off = 0 AND ($SHOWN_FOR)
         ORDER BY s.id, p.id
         """,
     )
@@ -83,6 +83,18 @@ interface SubstitutionDao {
 
     @Query("UPDATE substitution SET hidden = :hidden WHERE id = :id")
     suspend fun setHidden(id: Long, hidden: Boolean): Int
+
+    /**
+     * Deletes the one-offs no meal's substitution choice points at, except [keep]. Their parts
+     * cascade. Returns how many.
+     */
+    @Query(
+        """
+        DELETE FROM substitution WHERE one_off = 1 AND id NOT IN (:keep)
+            AND id NOT IN (SELECT substitution_id FROM meal_substitution WHERE substitution_id IS NOT NULL)
+        """,
+    )
+    suspend fun deleteUnusedOneOffs(keep: Collection<Long>): Int
 
     /** Un-hides the seeded substitutions that show on [ingredientId]'s screen. Returns how many. */
     @Query("UPDATE substitution SET hidden = 0 WHERE hidden = 1 AND seed_key IS NOT NULL AND ($SHOWN_FOR_BARE)")

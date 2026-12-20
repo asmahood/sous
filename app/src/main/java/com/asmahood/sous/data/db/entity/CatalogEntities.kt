@@ -180,6 +180,8 @@ data class SubstitutionEntity(
     val source: SubstitutionSource,
     @ColumnInfo(name = "seed_key") val seedKey: String?,
     val hidden: Boolean,
+    /** An AI suggestion used once, where it was picked (#50 AC3); since version 5. */
+    @ColumnInfo(name = "one_off", defaultValue = "0") val oneOff: Boolean = false,
 )
 
 /**

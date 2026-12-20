@@ -143,6 +143,7 @@ fun SubstitutionEntity.toModel() = Substitution(
     source = source,
     seedKey = seedKey,
     hidden = hidden,
+    oneOff = oneOff,
 )
 
 fun Substitution.toEntity() = SubstitutionEntity(
@@ -155,6 +156,7 @@ fun Substitution.toEntity() = SubstitutionEntity(
     source = source,
     seedKey = seedKey,
     hidden = hidden,
+    oneOff = oneOff,
 )
 
 fun SubstitutionPartEntity.toModel() = SubstitutionPart(

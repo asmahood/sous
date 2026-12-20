@@ -24,7 +24,10 @@ sealed interface SubstituteChoice {
     /** No substitute: use the original ingredient. */
     data object Original : SubstituteChoice
 
-    /** Substitution [substitutionId] if it's in stock, else as [Auto]. */
+    /**
+     * Substitution [substitutionId] if it's in stock, else as [Auto]. A one-off substitution is
+     * only ever used this way.
+     */
     data class Pick(val substitutionId: Long) : SubstituteChoice
 }
 
@@ -60,7 +63,10 @@ object SubstituteResolver {
         choice: SubstituteChoice = SubstituteChoice.Auto,
     ): LineStatus.Substitute? {
         if (choice == SubstituteChoice.Original) return null
-        val usable = kitchen.substitutesFor(line.source.ingredient.id)
+        val ingredientId = line.source.ingredient.id
+        // A one-off counts only when it is the pick (#50 AC3).
+        val oneOff = (choice as? SubstituteChoice.Pick)?.let { kitchen.oneOffFor(ingredientId, it.substitutionId) }
+        val usable = (kitchen.substitutesFor(ingredientId) + listOfNotNull(oneOff))
             .mapNotNull { evaluate(kitchen, line, it, pool) }
             .sortedWith(compareBy(nullsLast()) { it: Candidate -> it.useBy }.thenBy { it.option.parts.size })
         if (usable.isEmpty()) return null

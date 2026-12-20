@@ -382,6 +382,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         twoWay: Boolean = false,
         note: String? = null,
         hidden: Boolean = false,
+        oneOff: Boolean = false,
     ): Substitution {
         val substitution = Substitution(
             id = substitutions.size + 1L,
@@ -390,8 +391,9 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
             originalUnit = unit,
             twoWay = twoWay,
             note = note,
-            source = SubstitutionSource.USER,
+            source = if (oneOff) SubstitutionSource.AI else SubstitutionSource.USER,
             hidden = hidden,
+            oneOff = oneOff,
         )
         substitutions += substitution
         parts.forEach {

@@ -324,4 +324,52 @@ class SubstitutionRepositoryTest {
         assertEquals(listOf(own, reversed), shown(buttermilk).substitutions.map { it.id })
         assertEquals(1, shown(butter).hiddenSeeded)
     }
+
+    // createFromAi (#50 AC3)
+
+    @Test
+    fun `a saved AI suggestion shows on the ingredient's screen as AI`() = runTest {
+        val id = repository.createFromAi(buttermilkDraft(note = "a little thinner"), oneOff = false)
+
+        val substitution = shown(buttermilk).substitutions.single()
+        assertEquals(id, substitution.id)
+        assertEquals(SubstitutionSource.AI, substitution.source)
+        assertEquals("a little thinner", substitution.note)
+        assertFalse(db.substitutionDao().get(id)!!.oneOff)
+    }
+
+    @Test
+    fun `a one-off is kept as AI but never shows on the ingredient's screen`() = runTest {
+        val id = repository.createFromAi(buttermilkDraft(), oneOff = true)
+
+        val row = db.substitutionDao().get(id)!!
+        assertTrue(row.oneOff)
+        assertEquals(SubstitutionSource.AI, row.source)
+        assertFalse(row.hidden)
+        assertEquals(2, db.substitutionDao().getParts(id).size)
+        assertTrue(shown(buttermilk).substitutions.isEmpty())
+        assertTrue(shown(milk).substitutions.isEmpty())
+    }
+
+    @Test
+    fun `a new one-off clears the unused ones but those kept, and leaves saved ones alone`() = runTest {
+        val saved = repository.createFromAi(buttermilkDraft(), oneOff = false)
+        val own = repository.create(buttermilkDraft())
+        val unused = repository.createFromAi(buttermilkDraft(), oneOff = true)
+        val kept = repository.createFromAi(buttermilkDraft(), oneOff = true, keep = setOf(unused))
+
+        repository.createFromAi(buttermilkDraft(), oneOff = true, keep = setOf(kept))
+
+        assertNull(db.substitutionDao().get(unused))
+        assertTrue(db.substitutionDao().getParts(unused).isEmpty())
+        assertTrue(db.substitutionDao().get(kept)!!.oneOff)
+        assertEquals(setOf(saved, own), shown(buttermilk).substitutions.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `an AI suggestion that can't be saved is refused like the user's own`() = runTest {
+        assertThrowsIllegalArgument {
+            repository.createFromAi(buttermilkDraft().copy(parts = emptyList()), oneOff = true)
+        }
+    }
 }

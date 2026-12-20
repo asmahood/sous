@@ -153,7 +153,7 @@ abstract class SousDatabase : RoomDatabase() {
         const val NAME = "sous.db"
 
         /** The schema version; see "Changing the schema" above. */
-        const val VERSION = 4
+        const val VERSION = 5
 
         /**
          * The app's database, as the app opens it: [migrations] and no destructive fallback, so a

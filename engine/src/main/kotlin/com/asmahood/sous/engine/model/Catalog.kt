@@ -146,6 +146,11 @@ data class Substitution(
     val seedKey: String? = null,
     /** Hidden by the user. */
     val hidden: Boolean = false,
+    /**
+     * Used once, where it was picked (an AI suggestion used "this time", #50 AC3): it never covers
+     * a line on its own and doesn't show on the ingredient's screen.
+     */
+    val oneOff: Boolean = false,
 )
 
 /** One ingredient of a [Substitution]'s replacement (1.1). */
