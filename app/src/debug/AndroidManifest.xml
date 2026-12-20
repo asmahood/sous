@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- #340 spike: the loopback listener's short foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
     <application>
         <!-- Debug-only way into screens that have no entry point yet (see SousNavHost). -->
         <activity
@@ -52,6 +55,21 @@
             android:name=".ai.AiDebugReceiver"
             android:exported="true"
             tools:ignore="ExportedReceiver" />
+
+        <!--
+            #340 spike, never merged: Sign in with ChatGPT + one streamed Responses call:
+            adb shell am start -n <package>/com.asmahood.sous.ai.chatgpt.ChatGptSpikeActivity
+        -->
+        <activity
+            android:name=".ai.chatgpt.ChatGptSpikeActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Sous" />
+
+        <service
+            android:name=".ai.chatgpt.LoopbackService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
     </application>
 
 </manifest>
