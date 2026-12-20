@@ -25,6 +25,8 @@ import com.asmahood.sous.engine.search.CatalogEntry
 import com.asmahood.sous.engine.search.IngredientMatcher
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.engine.snapshot.RecipeLine
+import com.asmahood.sous.engine.units.UnitFormatter
+import com.asmahood.sous.engine.units.UnitNames
 import java.time.Instant
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
@@ -150,7 +152,7 @@ class AiRubs @Inject constructor(
         simulation: PlanSimulation,
         entries: List<CatalogEntry>,
     ): RubIdea? {
-        val texts = draft.ingredientLines.map { it.trim() }.filter { it.isNotEmpty() }
+        val texts = mergeDuplicates(draft.ingredientLines.map { it.trim() }.filter { it.isNotEmpty() }, snapshot, entries)
         val now = Instant.EPOCH
         val recipe = Recipe(
             id = DRAFT_ID,
@@ -197,6 +199,34 @@ class AiRubs @Inject constructor(
             .map { index -> linked[index]?.ingredient?.name ?: IngredientLineParser.parse(texts[index]).ingredient.ifBlank { texts[index] } }
             .distinctBy { it.lowercase() }
         return RubIdea(draft.copy(ingredientLines = texts), lines, missing)
+    }
+
+    /**
+     * [texts] with repeated ingredients merged into the first line that names them: lines that link to
+     * the same catalog ingredient, or that name the same thing outside the catalog. Their amounts are
+     * added up when every one has a single amount in the same unit ("1 tsp salt" and "1/2 tsp salt"
+     * make "1½ tsp salt"); otherwise the first line stands for them all.
+     */
+    private fun mergeDuplicates(texts: List<String>, snapshot: KitchenSnapshot, entries: List<CatalogEntry>): List<String> {
+        val parsed = texts.map { IngredientLineParser.parse(it) }
+        val keys = texts.indices.map { index ->
+            val name = parsed[index].ingredient.ifBlank { texts[index] }
+            val match = IngredientMatcher.match(name, entries)
+            match.bestId?.takeIf { match.confident && snapshot.ingredient(it) != null }?.let { "id:$it" }
+                ?: "name:${name.trim().lowercase()}"
+        }
+        return texts.indices.groupBy { keys[it] }.values.map { group ->
+            val first = parsed[group.first()]
+            val unit = UnitNames.normalise(first.unit)
+            val summable = group.size > 1 && group.all { index ->
+                parsed[index].amount != null && parsed[index].amountMax == null && UnitNames.normalise(parsed[index].unit) == unit
+            }
+            if (summable && first.ingredient.isNotBlank()) {
+                "${UnitFormatter.format(group.sumOf { parsed[it].amount!! }, first.unit)} ${first.ingredient}"
+            } else {
+                texts[group.first()]
+            }
+        }
     }
 
     private fun statusOf(status: LineStatus): RubLineStatus = when (status) {

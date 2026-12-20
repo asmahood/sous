@@ -55,6 +55,15 @@ class NanoPromptsTest {
     }
 
     @Test
+    fun `the rubs prompt asks for one ingredient per line and none twice (#345)`() {
+        val prompt = NanoPrompts.rubs(RubRequest(Protein.CHICKEN, null, null, listOf("Cumin"), emptyList())).text
+
+        assertTrue(prompt, "each one amount and one ingredient" in prompt)
+        assertTrue(prompt, "never two ingredients on a line" in prompt)
+        assertTrue(prompt, "no ingredient twice" in prompt)
+    }
+
+    @Test
     fun `the rubs prompt leaves out what wasn't given`() {
         val prompt = NanoPrompts.rubs(RubRequest(Protein.NONE, null, null, listOf("Cumin"), emptyList())).text
         assertFalse(prompt.contains("For:"))

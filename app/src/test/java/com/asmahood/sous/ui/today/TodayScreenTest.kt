@@ -1,13 +1,16 @@
 package com.asmahood.sous.ui.today
 
 import android.content.Context
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
@@ -29,6 +32,7 @@ import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.usesoon.UseSoonSummary
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -772,6 +776,21 @@ class TodayScreenTest {
 
         assertEquals(listOf(Triple(6L, null, 61L)), asked)
         assertEquals(emptyList<Long>(), opened)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h2000dp")
+    fun `on a narrow phone an Almost card's Ask for a substitute fits on one line (#345)`() {
+        val chili = card(6, "Chili con carne", Bucket.ALMOST, minutes = 45, missing = listOf("kidney beans")).copy(askLineId = 61)
+        show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, listOf(chili), 1, false), emptySections[2]), aiSubstitutes = true)
+
+        val results = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText(context.getString(R.string.recipe_ai_substitute_ask), useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val layout = results.single()
+        assertEquals(1, layout.lineCount)
+        assertFalse(layout.isLineEllipsized(0))
     }
 
     @Test

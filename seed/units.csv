@@ -79,8 +79,11 @@ sage,package,21
 sage,leaf,1/2
 chives,bunch,25
 lemon,g,1/100
+lemon,ml,1/45
 lime,g,1/67
+lime,ml,1/30
 orange,g,1/140
+orange,ml,1/80
 grapefruit,g,1/250
 clementine,g,1/75
 apple,g,1/180

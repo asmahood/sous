@@ -335,6 +335,29 @@ class SeedMergerTest {
         assertEquals(listOf("prawn"), aliases(customId))
     }
 
+    @Test
+    fun `a new seeded unit reaches an unedited ingredient but not one the user edited`() = runTest {
+        val before = produce(1)
+            .ingredient("lemon", "Lemon", units = mapOf("g" to 0.01))
+            .ingredient("lime", "Lime", units = mapOf("g" to 1 / 67.0))
+        merger(before).mergeIfNeeded()
+        val lemon = bySeedKey("lemon")
+        db.ingredientDao().update(lemon.copy(fridgeDays = 21, userModified = true))
+        db.ingredientUnitDao().insert(IngredientUnitEntity(ingredientId = lemon.id, unit = "ml", factor = 1 / 50.0, isSeeded = false))
+
+        val after = produce(2)
+            .ingredient("lemon", "Lemon", aliases = listOf("lemon juice"), units = mapOf("g" to 0.01, "ml" to 1 / 45.0))
+            .ingredient("lime", "Lime", aliases = listOf("lime juice"), units = mapOf("g" to 1 / 67.0, "ml" to 1 / 30.0))
+        merger(after).mergeIfNeeded()
+
+        // The edited lemon keeps its own juice volume and gets neither the seeded one nor the alias.
+        assertEquals(listOf("g" to 0.01, "ml" to 1 / 50.0), units(lemon.id).sortedBy { it.first })
+        assertEquals(emptyList<String>(), aliases(lemon.id))
+        val lime = bySeedKey("lime")
+        assertEquals(listOf("g" to 1 / 67.0, "ml" to 1 / 30.0), units(lime.id).sortedBy { it.first })
+        assertEquals(listOf("lime juice"), aliases(lime.id))
+    }
+
     // ---- competing names and aliases ---------------------------------------
 
     private fun produce(version: Int) = TestSeed(version).category("Produce")

@@ -238,6 +238,9 @@ def test_unit_factors_positive(db):
     ("tomatoes", "Tomato"),
     ("chickpeas", "Canned chickpeas"),
     ("prawns", "Shrimp"),
+    ("lemon juice", "Lemon"),
+    ("lime juice", "Lime"),
+    ("orange juice", "Orange"),
 ])
 def test_search_finds_names_and_aliases(db, query, name):
     rows = db.execute(
@@ -322,12 +325,19 @@ def test_every_linked_ingredient_has_a_gram_path(db):
     assert missing == []
 
 
+# Citrus counted per fruit: their ml row is the juice in one fruit, not the
+# whole fruit's volume, so it implies no density.
+JUICE_BY_VOLUME = {"lemon", "lime", "orange"}
+
+
 def test_implied_densities_are_plausible(db):
     # Grams per millilitre wherever an ingredient converts both ways; an
     # inverted factor (g per ml where ml per g is meant) lands far outside.
     units = seeded_units(db)
     densities = {}
     for key, base in db.execute("SELECT seed_key, base_unit FROM ingredient"):
+        if key in JUICE_BY_VOLUME:
+            continue
         own = units.get(key, {})
         if base == "GRAM" and "ml" in own:
             densities[key] = own["ml"]
@@ -360,6 +370,19 @@ def test_gram_conversion_golden_values(db, key, amount, unit, grams):
     else:
         in_base = amount * own[unit]
     assert in_base / own["g"] == pytest.approx(grams, abs=0.1)
+
+
+@pytest.mark.parametrize("key, amount, unit, fruits", [
+    ("lemon", 1, "tbsp", 1 / 3),  # 1 lemon is about 3 tbsp of juice
+    ("lemon", 45, "ml", 1),
+    ("lime", 2, "tbsp", 1),  # about 2 tbsp of juice per lime
+    ("orange", 80, "ml", 1),  # about 1/3 cup per orange
+])
+def test_citrus_juice_converts_by_volume(db, key, amount, unit, fruits):
+    base, each = db.execute("SELECT base_unit, each_unit_name FROM ingredient WHERE seed_key = ?", (key,)).fetchone()
+    assert (base, each) == ("EACH", key)
+    in_ml = amount * {"ml": 1, "tsp": 5, "tbsp": 15}[unit]
+    assert in_ml * seeded_units(db)[key]["ml"] == pytest.approx(fruits, abs=0.001)
 
 
 def test_every_linked_ingredient_has_a_serving(db):

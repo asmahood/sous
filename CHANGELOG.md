@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ask for a substitute: when nothing you have in stock covers a missing ingredient, the recipe view (and an Almost card on Today) can ask AI for up to 3 substitutes made only from what you have, one ingredient or a few together, each with amounts and how it changes the dish. Use one just this time, or save it to your substitutions so matching uses it from then on.
 - Suggest a rub or marinade: a rubbed or marinated recipe, and the recipe list filtered to Spice rub or Marinade, can ask AI for up to 3 ideas built from the spices and staples you have, optionally for a cuisine (and a protein, from the list). Each shows its ingredients and amounts, steps and what it suits, with what you have and what's missing checked by the app. Save one to review it in the recipe form; it's saved as a Spice rub or Marinade from AI and shows in the picker as not tried yet.
 
+### Fixed
+- Recipes that call for lemon, lime or orange juice by the spoon or cup now count it against your lemons, limes and oranges (about 3 tbsp of juice per lemon, 2 per lime, ⅓ cup per orange), and "lemon juice" finds Lemon.
+
 ## [1.4.0] - 2026-12-19
 
 Insights and data: a Stats screen for waste, saves and cooking variety, and export and import of all your data to a file you keep.

@@ -7,6 +7,7 @@ import com.asmahood.sous.ai.AiSubstitutePart
 import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.ai.IngredientAmount
 import com.asmahood.sous.ai.SubstituteRequest
+import com.asmahood.sous.data.db.entity.IngredientUnitEntity
 import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.data.kitchen.KitchenFixture.Line
 import com.asmahood.sous.engine.model.DishRole
@@ -124,6 +125,47 @@ class AiSubstitutesTest {
         assertEquals(buttermilk, draft.original.ingredientId)
         assertEquals(listOf(milk, lemonJuice), draft.parts.map { it.ingredientId })
         assertEquals("a little thinner", draft.note)
+    }
+
+    /** A counted lemon in stock, with the seed's units: a whole one weighs 100 g, and [juiceMl] its juice. */
+    private suspend fun countedLemon(juiceMl: Double?): Long {
+        val garlic = f.db.ingredientDao().getById(f.inventory.garlic)!!
+        val lemon = f.db.ingredientDao().insert(garlic.copy(id = 0, name = "Lemon", eachUnitName = "lemon"))
+        f.db.ingredientUnitDao().insert(IngredientUnitEntity(ingredientId = lemon, unit = "g", factor = 0.01, isSeeded = true))
+        juiceMl?.let {
+            f.db.ingredientUnitDao().insert(IngredientUnitEntity(ingredientId = lemon, unit = "ml", factor = 1 / it, isSeeded = true))
+        }
+        f.batch(lemon, 2.0, useBy = f.today.plusDays(20))
+        f.awaitState { it.snapshot.batchesOf(lemon).isNotEmpty() }
+        return lemon
+    }
+
+    private val milkAndLemon = AiResult.Success(
+        listOf(
+            AiSubstituteDraft(
+                listOf(AiSubstitutePart("Milk", 1.0, "cup"), AiSubstitutePart("lemon", 1.0, "tbsp")),
+                forAmount = 1.0,
+                forUnit = "cup",
+            ),
+        ),
+    )
+
+    @Test
+    fun `milk and a spoon of lemon survives when lemons convert by their juice (#345)`() = runTest(dispatcher) {
+        countedLemon(juiceMl = 45.0)
+        provider.substitutes = milkAndLemon
+
+        val combined = suggest().value().single()
+
+        assertEquals(listOf(Triple("Milk", 1.0, "cup"), Triple("Lemon", 1.0, "tbsp")), combined.parts())
+    }
+
+    @Test
+    fun `milk and a spoon of lemon is dropped when lemons convert by weight only`() = runTest(dispatcher) {
+        countedLemon(juiceMl = null)
+        provider.substitutes = milkAndLemon
+
+        assertEquals(emptyList<AiSuggestion>(), suggest().value())
     }
 
     @Test
