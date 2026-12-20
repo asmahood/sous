@@ -177,7 +177,7 @@ class TodayPastMealsScreenTest {
         val viewModel = viewModel(plan = plan)
         composeRule.setContent {
             SousTheme {
-                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest(main.dispatcher), aiViewModel = noAi())
+                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest(main.dispatcher), aiViewModel = noAi(), suggestViewModel = noSuggest())
             }
         }
 
@@ -202,7 +202,7 @@ class TodayPastMealsScreenTest {
         )
         composeRule.setContent {
             SousTheme {
-                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest(main.dispatcher), aiViewModel = noAi())
+                TodayScreen(onOpenRecipe = {}, onNewRecipe = {}, onOpenUseSoon = {}, onOpenItem = {}, viewModel = viewModel, digestViewModel = hiddenDigest(main.dispatcher), aiViewModel = noAi(), suggestViewModel = noSuggest())
             }
         }
 
@@ -245,4 +245,17 @@ internal fun hiddenDigest(dispatcher: CoroutineDispatcher) = DigestCardViewModel
 /** Almost cards' Ask for a substitute stays hidden: no AI provider. */
 private fun noAi() = AiSubstitutesViewModel(
     com.asmahood.sous.ai.AiRouter(com.asmahood.sous.ui.kitchen.FakeSettingsRepository(), emptySet()),
+)
+
+/** What can I make's Suggest something new stays hidden: no AI provider. */
+private fun noSuggest() = com.asmahood.sous.ui.suggest.SuggestRecipeViewModel(
+    com.asmahood.sous.ui.suggest.AiRecipeIdeas(
+        com.asmahood.sous.ai.AiRouter(FakeSettingsRepository(), emptySet()),
+        com.asmahood.sous.ui.catalog.FakeCatalogRepository(),
+        FakeKitchenStateRepository(),
+    ),
+    com.asmahood.sous.ui.tags.FakeTagRepository(),
+    FakeSettingsRepository(),
+    com.asmahood.sous.data.importer.ImportedRecipeStore(),
+    com.asmahood.sous.ai.gemini.FakeGeminiAccount(),
 )
