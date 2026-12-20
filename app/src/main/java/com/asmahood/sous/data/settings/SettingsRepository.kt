@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.settings
 
+import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.engine.model.Nutrient
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -71,4 +72,6 @@ interface SettingsRepository {
     suspend fun setGroceryCategoryOrder(categoryIds: List<Long>)
 
     suspend fun setAiEnabled(enabled: Boolean)
+
+    suspend fun setPreferredCloudAi(cloud: CloudAi)
 }

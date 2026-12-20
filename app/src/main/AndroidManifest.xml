@@ -8,10 +8,15 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!--
-        Only for a web page the user shares to Sous, and that page's recipe photo (data/web/PageFetcher).
-        There is no background traffic; network_security_config allows HTTPS only.
+        For a web page the user shares to Sous, and that page's recipe photo (data/web/PageFetcher),
+        and for ChatGPT once the user signs in (ai/chatgpt). There is no background traffic;
+        network_security_config allows HTTPS only. Network state lets ChatGPT show Offline.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- The short foreground service that keeps Sous awake while Sign in with ChatGPT waits for the browser. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <application
         android:name=".SousApplication"
@@ -46,6 +51,15 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!--
+            Holds Sous in the foreground while Sign in with ChatGPT's loopback listener waits for
+            the browser's redirect. Android stops a short service after about 3 minutes.
+        -->
+        <service
+            android:name=".ai.chatgpt.ChatGptSignInService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
 
         <!-- The daily digest's alarm; only the app's own PendingIntent sends it. -->
         <receiver

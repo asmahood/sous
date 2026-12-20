@@ -23,6 +23,9 @@ interface AiProvider {
 
     val kind: Kind
 
+    /** Which cloud AI this is, for the preferred cloud AI setting; null for on-device providers. */
+    val cloud: CloudAi? get() = null
+
     /** The tasks this provider can run. */
     val tasks: Set<AiTask>
 
@@ -43,3 +46,6 @@ interface AiProvider {
     /** Where the model runs. On-device providers are tried first: private and free. */
     enum class Kind { ON_DEVICE, CLOUD }
 }
+
+/** The cloud AIs the user can prefer in Settings. Gemini is the default (#341); ChatGPT is optional (#346). */
+enum class CloudAi { GEMINI, CHATGPT }

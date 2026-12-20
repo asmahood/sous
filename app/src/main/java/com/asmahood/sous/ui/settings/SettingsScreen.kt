@@ -9,6 +9,7 @@ import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,13 +67,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.R
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiProvider
 import com.asmahood.sous.ai.AiProviderStatus
+import com.asmahood.sous.ai.CloudAi
+import com.asmahood.sous.ai.chatgpt.SignInFailure
+import com.asmahood.sous.ai.chatgpt.SignInState
 import com.asmahood.sous.data.backup.ExportResult
 import com.asmahood.sous.data.backup.ImportSummary
 import com.asmahood.sous.data.backup.ImportValidation
@@ -121,6 +127,16 @@ internal data class SettingsActions(
     val onAiEnabledChange: (Boolean) -> Unit = {},
     /** Download on an AI provider's row. */
     val onAiDownload: (AiProvider) -> Unit = {},
+    val onPreferredCloudAiChange: (CloudAi) -> Unit = {},
+    /** Continue with ChatGPT on the notice, or Try again: starts the sign-in. */
+    val onChatGptSignIn: () -> Unit = {},
+    /** Cancel while the sign-in waits for the browser. */
+    val onChatGptCancel: () -> Unit = {},
+    val onChatGptSignOut: () -> Unit = {},
+    /** Manage usage: the plan's usage page in the browser. */
+    val onChatGptManageUsage: () -> Unit = {},
+    /** Debug builds: one test request to ChatGPT. */
+    val onChatGptTest: () -> Unit = {},
     /** Export your data: the system save picker. */
     val onExport: () -> Unit = {},
     /** Import from a file: the system open picker. */
@@ -162,6 +178,9 @@ fun SettingsScreen(
                 ?: return@collect
             context.startActivity(Intent.makeRestartActivityTask(component))
         }
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.openSignIn.collect { url -> if (!openInCustomTab(context, url)) viewModel.onChatGptCancel() }
     }
     LifecycleResumeEffect(viewModel) {
         viewModel.onResume()
@@ -213,6 +232,12 @@ fun SettingsScreen(
             onProteinThresholdChange = viewModel::onProteinThresholdChange,
             onAiEnabledChange = viewModel::onAiEnabledChange,
             onAiDownload = viewModel::onAiDownload,
+            onPreferredCloudAiChange = viewModel::onPreferredCloudAiChange,
+            onChatGptSignIn = viewModel::onChatGptSignIn,
+            onChatGptCancel = viewModel::onChatGptCancel,
+            onChatGptSignOut = viewModel::onChatGptSignOut,
+            onChatGptManageUsage = { openInCustomTab(context, MANAGE_USAGE_URL) },
+            onChatGptTest = viewModel::onChatGptTest,
             onExport = { launchPicker(context) { exportTo.launch(backupViewModel.exportFileName()) } },
             onImport = { launchPicker(context) { importFrom.launch(IMPORT_MIME_TYPES) } },
             onConfirmImport = backupViewModel::onConfirmImport,
@@ -239,6 +264,21 @@ private const val ZIP_MIME_TYPE = "application/zip"
 
 /** What the open picker offers: zips, however the storage provider labels them. */
 private val IMPORT_MIME_TYPES = arrayOf(ZIP_MIME_TYPE, "application/x-zip-compressed", "application/octet-stream")
+
+/** ChatGPT's usage page for the signed-in plan. */
+private const val MANAGE_USAGE_URL = "https://chatgpt.com/settings/usage"
+
+/**
+ * Opens [url] in a Custom Tab (never a WebView), in Sous's own task so the sign-in can bring Sous
+ * back. False, with a toast, when there's no browser.
+ */
+private fun openInCustomTab(context: Context, url: String): Boolean = try {
+    CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, url.toUri())
+    true
+} catch (e: ActivityNotFoundException) {
+    Toast.makeText(context, R.string.chatgpt_no_browser, Toast.LENGTH_LONG).show()
+    false
+}
 
 /** Opens a system file picker; a phone without one gets a toast instead of a crash. */
 private fun launchPicker(context: Context, launch: () -> Unit) {
@@ -286,7 +326,7 @@ internal fun SettingsContent(
                 NotificationsSection(state, actions)
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 if (state.aiProviders.isNotEmpty()) {
-                    AiSection(state.settings.aiEnabled, state.aiProviders, actions)
+                    AiSection(state, actions)
                     HorizontalDivider(Modifier.padding(top = 8.dp))
                 }
                 YourDataSection(actions)
@@ -567,10 +607,13 @@ private fun NotificationsSection(state: SettingsUiState.Loaded, actions: Setting
 
 /**
  * AI (#336): the switch, on by default, then each provider with where it runs and whether it can run
- * now. Shown only once a provider is installed. Rows dim while AI is off.
+ * now; ChatGPT's row (#346) adds its sign-in. Then the Preferred cloud AI, once there's a choice.
+ * Shown only once a provider is installed. Rows dim while AI is off.
  */
 @Composable
-private fun AiSection(enabled: Boolean, providers: List<AiProviderStatus>, actions: SettingsActions) {
+private fun AiSection(state: SettingsUiState.Loaded, actions: SettingsActions) {
+    val enabled = state.settings.aiEnabled
+    var choosingCloud by rememberSaveable { mutableStateOf(false) }
     SettingsSection(stringResource(R.string.settings_section_ai)) {
         SwitchRow(
             label = stringResource(R.string.settings_ai),
@@ -578,7 +621,11 @@ private fun AiSection(enabled: Boolean, providers: List<AiProviderStatus>, actio
             onCheckedChange = actions.onAiEnabledChange,
             supporting = stringResource(if (enabled) R.string.settings_ai_hint else R.string.settings_ai_off_hint),
         )
-        providers.forEach { (provider, availability) ->
+        state.aiProviders.forEach { (provider, availability) ->
+            if (provider.cloud == CloudAi.CHATGPT) {
+                ChatGptRows(provider.name, availability, state.chatGpt, enabled, actions)
+                return@forEach
+            }
             ListItem(
                 headlineContent = { Text(provider.name) },
                 supportingContent = {
@@ -592,8 +639,169 @@ private fun AiSection(enabled: Boolean, providers: List<AiProviderStatus>, actio
                 modifier = if (enabled) Modifier else Modifier.alpha(DIMMED_ALPHA),
             )
         }
+        if (state.choosesCloudAi) {
+            ValueRow(
+                label = stringResource(R.string.settings_preferred_cloud_ai),
+                value = cloudAiName(state.settings.preferredCloudAi),
+                onClick = { choosingCloud = true },
+                enabled = enabled,
+            )
+        }
+    }
+    if (choosingCloud) {
+        CloudAiDialog(
+            current = state.settings.preferredCloudAi,
+            onDismiss = { choosingCloud = false },
+            onChoose = {
+                choosingCloud = false
+                actions.onPreferredCloudAiChange(it)
+            },
+        )
     }
 }
+
+/**
+ * ChatGPT's row: its sign-in and status, with the one action that fits (Sign in, Cancel, Try again,
+ * Sign out, or Manage usage at a usage limit), then Manage usage while signed in. Sign in shows
+ * the notice first; Sign out asks first.
+ */
+@Composable
+private fun ChatGptRows(
+    name: String,
+    availability: AiAvailability,
+    ui: ChatGptUi,
+    enabled: Boolean,
+    actions: SettingsActions,
+) {
+    var notice by rememberSaveable { mutableStateOf(false) }
+    var confirmSignOut by rememberSaveable { mutableStateOf(false) }
+    val limit = SignInState.SIGN_IN_LIMIT_MINUTES
+    val signedIn = ui.signIn == SignInState.SignedIn
+    val quota = signedIn && availability == AiAvailability.Unavailable(AiAvailability.Reason.Quota)
+    val status = when (val signIn = ui.signIn) {
+        SignInState.Loading -> stringResource(R.string.ai_provider_status, aiKind(AiProvider.Kind.CLOUD), aiStatus(availability))
+        SignInState.SignedOut -> stringResource(R.string.chatgpt_status_signed_out)
+        SignInState.Waiting -> pluralStringResource(R.plurals.chatgpt_status_waiting, limit, limit)
+        SignInState.Finishing -> stringResource(R.string.chatgpt_status_finishing)
+        SignInState.TimedOut -> pluralStringResource(R.plurals.chatgpt_status_timed_out, limit, limit)
+        is SignInState.Failed -> stringResource(
+            when (signIn.reason) {
+                SignInFailure.Cancelled -> R.string.chatgpt_status_cancelled
+                SignInFailure.Refused -> R.string.chatgpt_status_refused
+                SignInFailure.NoPlan -> R.string.chatgpt_status_no_plan
+                SignInFailure.Offline -> R.string.chatgpt_status_offline
+                SignInFailure.Error -> R.string.chatgpt_status_error
+            },
+        )
+        SignInState.SignedIn -> when {
+            quota -> stringResource(R.string.chatgpt_status_quota)
+            availability == AiAvailability.Available -> stringResource(R.string.chatgpt_status_ready)
+            else -> stringResource(R.string.ai_provider_status, aiKind(AiProvider.Kind.CLOUD), aiStatus(availability))
+        }
+    }
+    val action: Pair<Int, () -> Unit>? = when (ui.signIn) {
+        SignInState.Loading, SignInState.Finishing -> null
+        SignInState.SignedOut -> R.string.chatgpt_sign_in to { notice = true }
+        SignInState.Waiting -> R.string.action_cancel to actions.onChatGptCancel
+        SignInState.TimedOut, is SignInState.Failed -> R.string.chatgpt_try_again to actions.onChatGptSignIn
+        SignInState.SignedIn -> if (quota) {
+            R.string.chatgpt_manage_usage to actions.onChatGptManageUsage
+        } else {
+            R.string.chatgpt_sign_out to { confirmSignOut = true }
+        }
+    }
+    ListItem(
+        headlineContent = { Text(name) },
+        supportingContent = {
+            Column {
+                Text(status)
+                if (signedIn) ui.lastModel?.let { Text(stringResource(R.string.chatgpt_last_model, it.served ?: it.requested)) }
+            }
+        },
+        trailingContent = action?.takeIf { enabled }?.let { (label, onClick) ->
+            { TextButton(onClick = onClick) { Text(stringResource(label)) } }
+        },
+        modifier = if (enabled) Modifier else Modifier.alpha(DIMMED_ALPHA),
+    )
+    if (signedIn && enabled) {
+        if (quota) {
+            ActionRow(label = stringResource(R.string.chatgpt_sign_out), supporting = null, onClick = { confirmSignOut = true })
+        } else {
+            LinkRow(
+                label = stringResource(R.string.chatgpt_manage_usage),
+                supporting = stringResource(R.string.chatgpt_manage_usage_hint),
+                onClick = actions.onChatGptManageUsage,
+            )
+        }
+        if (BuildConfig.DEBUG) {
+            // Debug builds only: the router tries the on-device model first, so this reaches ChatGPT directly.
+            ActionRow(label = "Test ChatGPT (debug)", supporting = ui.test, onClick = actions.onChatGptTest)
+        }
+    }
+    if (notice) {
+        AlertDialog(
+            onDismissRequest = { notice = false },
+            title = { Text(stringResource(R.string.chatgpt_notice_title)) },
+            text = { Text(pluralStringResource(R.plurals.chatgpt_notice_body, limit, limit)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    notice = false
+                    actions.onChatGptSignIn()
+                }) { Text(stringResource(R.string.chatgpt_notice_continue)) }
+            },
+            dismissButton = { TextButton(onClick = { notice = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text(stringResource(R.string.chatgpt_sign_out_title)) },
+            text = { Text(stringResource(R.string.chatgpt_sign_out_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSignOut = false
+                    actions.onChatGptSignOut()
+                }) { Text(stringResource(R.string.chatgpt_sign_out)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+/** Picks the preferred cloud AI; choosing saves. */
+@Composable
+private fun CloudAiDialog(current: CloudAi, onDismiss: () -> Unit, onChoose: (CloudAi) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_preferred_cloud_ai)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                CloudAi.entries.forEach { cloud ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .selectable(selected = cloud == current, role = Role.RadioButton, onClick = { onChoose(cloud) }),
+                    ) {
+                        RadioButton(selected = cloud == current, onClick = null)
+                        Text(cloudAiName(cloud), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+@Composable
+private fun cloudAiName(cloud: CloudAi): String = stringResource(
+    when (cloud) {
+        CloudAi.GEMINI -> R.string.cloud_ai_gemini
+        CloudAi.CHATGPT -> R.string.cloud_ai_chatgpt
+    },
+)
 
 @Composable
 private fun aiKind(kind: AiProvider.Kind): String = stringResource(
@@ -644,10 +852,10 @@ private fun YourDataSection(actions: SettingsActions) {
 
 /** A row that does something here, rather than opening another screen. */
 @Composable
-private fun ActionRow(label: String, supporting: String, onClick: () -> Unit) {
+private fun ActionRow(label: String, supporting: String?, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(label) },
-        supportingContent = { Text(supporting) },
+        supportingContent = supporting?.let { { Text(it) } },
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
     )
 }

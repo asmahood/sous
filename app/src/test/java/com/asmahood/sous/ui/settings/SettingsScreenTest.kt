@@ -12,7 +12,9 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -29,7 +31,11 @@ import com.asmahood.sous.data.backup.ImportValidation
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiProvider
 import com.asmahood.sous.ai.AiProviderStatus
+import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.ai.FakeAiProvider
+import com.asmahood.sous.ai.chatgpt.ModelUse
+import com.asmahood.sous.ai.chatgpt.SignInFailure
+import com.asmahood.sous.ai.chatgpt.SignInState
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.testing.SousTestRunner
@@ -39,6 +45,7 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,11 +68,12 @@ class SettingsScreenTest {
         askingFor: NotificationPrompt? = null,
         backup: BackupUiState = BackupUiState.Idle,
         aiProviders: List<AiProviderStatus> = emptyList(),
+        chatGpt: ChatGptUi = ChatGptUi(),
     ) {
         composeRule.setContent {
             SousTheme {
                 SettingsContent(
-                    state = SettingsUiState.Loaded(settings, access, askingFor, aiProviders),
+                    state = SettingsUiState.Loaded(settings, access, askingFor, aiProviders, chatGpt),
                     actions = SettingsActions(
                         onBack = { calls += "back" },
                         onStep = { setting, delta -> calls += "step($setting,$delta)" },
@@ -96,6 +104,11 @@ class SettingsScreenTest {
                         onRestart = { calls += "restart" },
                         onAiEnabledChange = { calls += "ai($it)" },
                         onAiDownload = { calls += "aiDownload(${it.name})" },
+                        onPreferredCloudAiChange = { calls += "preferred($it)" },
+                        onChatGptSignIn = { calls += "chatGptSignIn" },
+                        onChatGptCancel = { calls += "chatGptCancel" },
+                        onChatGptSignOut = { calls += "chatGptSignOut" },
+                        onChatGptManageUsage = { calls += "manageUsage" },
                     ),
                     backup = backup,
                 )
@@ -644,5 +657,116 @@ class SettingsScreenTest {
         text(R.string.settings_ai).performScrollTo().assertIsOff()
         text(R.string.settings_ai_off_hint).performScrollTo().assertIsDisplayed()
         text(R.string.ai_download).assertDoesNotExist()
+    }
+
+    // ---- ChatGPT (#346) ----
+
+    private fun plural(id: Int, count: Int) =
+        composeRule.onNodeWithText(context.resources.getQuantityString(id, count, count))
+
+    private val chatGpt = FakeAiProvider(name = "ChatGPT", kind = AiProvider.Kind.CLOUD, cloud = CloudAi.CHATGPT)
+    private val notSignedIn = AiAvailability.Unavailable(AiAvailability.Reason.NotSignedIn)
+
+    private fun showChatGpt(signIn: SignInState, availability: AiAvailability = notSignedIn, model: ModelUse? = null) =
+        show(
+            aiProviders = listOf(AiProviderStatus(nano, AiAvailability.Available), AiProviderStatus(chatGpt, availability)),
+            chatGpt = ChatGptUi(signIn, model),
+        )
+
+    @Test
+    fun `signed out, Sign in shows the notice before anything is opened`() {
+        showChatGpt(SignInState.SignedOut)
+
+        text(R.string.chatgpt_status_signed_out).performScrollTo().assertIsDisplayed()
+        text(R.string.chatgpt_sign_in).performScrollTo().performClick()
+
+        plural(R.plurals.chatgpt_notice_body, SignInState.SIGN_IN_LIMIT_MINUTES).assertIsDisplayed()
+        assertTrue(calls.isEmpty())
+        text(R.string.chatgpt_notice_continue).performClick()
+        assertEquals(listOf("chatGptSignIn"), calls)
+    }
+
+    @Test
+    fun `cancelling the notice signs nothing in`() {
+        showChatGpt(SignInState.SignedOut)
+        text(R.string.chatgpt_sign_in).performScrollTo().performClick()
+
+        text(R.string.action_cancel).performClick()
+
+        text(R.string.chatgpt_notice_continue).assertDoesNotExist()
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun `while waiting it says the time limit and offers Cancel`() {
+        showChatGpt(SignInState.Waiting)
+
+        plural(R.plurals.chatgpt_status_waiting, SignInState.SIGN_IN_LIMIT_MINUTES).performScrollTo().assertIsDisplayed()
+        text(R.string.action_cancel).performScrollTo().performClick()
+
+        assertEquals(listOf("chatGptCancel"), calls)
+    }
+
+    @Test
+    fun `a timed out sign-in says why and offers Try again`() {
+        showChatGpt(SignInState.TimedOut)
+
+        plural(R.plurals.chatgpt_status_timed_out, SignInState.SIGN_IN_LIMIT_MINUTES).performScrollTo().assertIsDisplayed()
+        text(R.string.chatgpt_try_again).performScrollTo().performClick()
+
+        assertEquals(listOf("chatGptSignIn"), calls)
+    }
+
+    @Test
+    fun `a failed sign-in names its reason`() {
+        showChatGpt(SignInState.Failed(SignInFailure.NoPlan))
+
+        text(R.string.chatgpt_status_no_plan).performScrollTo().assertIsDisplayed()
+        text(R.string.chatgpt_try_again).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `signed in it shows the plan, the model that answered, Manage usage and Sign out after asking`() {
+        showChatGpt(SignInState.SignedIn, AiAvailability.Available, ModelUse("gpt-a", "gpt-b"))
+
+        text(R.string.chatgpt_status_ready).performScrollTo().assertIsDisplayed()
+        text(R.string.chatgpt_last_model, "gpt-b").performScrollTo().assertIsDisplayed()
+        text(R.string.chatgpt_manage_usage).performScrollTo().performClick()
+        text(R.string.chatgpt_sign_out).performScrollTo().performClick()
+        assertEquals(listOf("manageUsage"), calls)
+
+        text(R.string.chatgpt_sign_out_body).assertIsDisplayed()
+        composeRule.onNode(hasText(string(R.string.chatgpt_sign_out)) and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(listOf("manageUsage", "chatGptSignOut"), calls)
+    }
+
+    @Test
+    fun `at a usage limit Manage usage is the main action`() {
+        showChatGpt(SignInState.SignedIn, AiAvailability.Unavailable(AiAvailability.Reason.Quota))
+
+        text(R.string.chatgpt_status_quota).performScrollTo().assertIsDisplayed()
+        text(R.string.chatgpt_manage_usage).performScrollTo().performClick()
+
+        assertEquals(listOf("manageUsage"), calls)
+    }
+
+    @Test
+    fun `the preferred cloud AI shows only once there are two cloud AIs, and choosing saves`() {
+        showChatGpt(SignInState.SignedIn, AiAvailability.Available)
+        text(R.string.settings_preferred_cloud_ai).assertDoesNotExist()
+    }
+
+    @Test
+    fun `with Gemini and ChatGPT the preferred cloud AI can be chosen`() {
+        val gemini = FakeAiProvider(name = "Gemini", kind = AiProvider.Kind.CLOUD, cloud = CloudAi.GEMINI)
+        show(
+            aiProviders = listOf(AiProviderStatus(gemini, AiAvailability.Available), AiProviderStatus(chatGpt, notSignedIn)),
+            chatGpt = ChatGptUi(SignInState.SignedOut),
+        )
+
+        text(R.string.settings_preferred_cloud_ai).performScrollTo().performClick()
+        composeRule.onNode(hasText(string(R.string.cloud_ai_chatgpt)) and isSelectable()).performClick()
+
+        assertEquals(listOf("preferred(CHATGPT)"), calls)
     }
 }

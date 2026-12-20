@@ -1,0 +1,291 @@
+package com.asmahood.sous.ai.chatgpt
+
+import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.ai.AiResult
+import com.asmahood.sous.ai.IngredientAmount
+import com.asmahood.sous.ai.InventoryLine
+import com.asmahood.sous.ai.PhotoExtractRequest
+import com.asmahood.sous.ai.RecipeIdeasRequest
+import com.asmahood.sous.ai.RubRequest
+import com.asmahood.sous.ai.SubstituteRequest
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.SousTestRunner
+import java.net.UnknownHostException
+import java.time.Instant
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.testTimeSource
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(SousTestRunner::class)
+class ChatGptProviderTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val http = FakeChatGptHttp()
+    private val network = FakeNetworkMonitor()
+    private val clock = MutableClock(Instant.ofEpochSecond(1_000_000))
+    private val store by lazy { testStore(folder.newFolder("chatgpt")) }
+
+    private val substitutes = SubstituteRequest(
+        missing = IngredientAmount("Buttermilk", 1.0, "cup"),
+        recipeName = "Pancakes",
+        dishRole = DishRole.MAIN,
+        inStock = listOf("Milk", "Lemon"),
+    )
+
+    private val responses = "${Siwc.API}/responses"
+    private val models = "${Siwc.API}/models"
+
+    /** Runs [block] with a provider; [signedIn] saves a session first. */
+    private fun test(signedIn: Boolean = true, block: suspend TestScope.(ChatGptProvider) -> Unit) = runTest {
+        if (signedIn) {
+            store.saveClient(ChatGptClient("urn:uuid:1", "oaiapp_1"))
+            store.saveSession(ChatGptSession("at-1", "rt-1", null, expiresAt = 1_000_000 + 3600))
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val appScope = CoroutineScope(SupervisorJob() + dispatcher)
+        val auth = ChatGptAuth(store, http, IdTokenVerifier { "{}" }, FakeSignInHost(), { FakeListener() }, appScope, dispatcher, clock)
+        val provider = ChatGptProvider(auth, http, network, testTimeSource, clock)
+        try {
+            auth.state.first { it != SignInState.Loading }
+            block(provider)
+        } finally {
+            appScope.cancel()
+        }
+    }
+
+    private fun listModels(body: String = """{"models":[{"slug":"gpt-hidden","visibility":"hide"},{"slug":"gpt-a","visibility":"list"},{"slug":"gpt-b"}]}""") =
+        http.on("GET", models, body = body)
+
+    /** A streamed answer of [text] in two deltas, completed by [served]. */
+    private fun answer(text: String, served: String = "gpt-served", times: Int? = null) {
+        val half = text.length / 2
+        val events = listOf(
+            """{"type":"response.created","response":{"model":"gpt-a"}}""",
+            """{"type":"response.output_text.delta","delta":${JsonPrimitive(text.substring(0, half))}}""",
+            """{"type":"response.output_text.delta","delta":${JsonPrimitive(text.substring(half))}}""",
+            """{"type":"response.completed","response":{"model":"$served","usage":{"output_tokens":5}}}""",
+        )
+        http.on("POST", responses, body = events.joinToString("") { "event: x\ndata: $it\n\n" }, times = times)
+    }
+
+    private val substitutesJson =
+        """{"substitutes":[{"for":"1 cup","parts":[{"ingredient":"Milk","amount":"1 cup"},{"ingredient":"Lemon","amount":"1"}]}]}"""
+
+    private fun sentBody(index: Int = 0): JsonObject = Json.parseToJsonElement(http.requestsTo(responses)[index].body!!).jsonObject
+
+    @Test
+    fun `signed out is not signed in, without any request`() = test(signedIn = false) { provider ->
+        assertEquals(AiAvailability.Unavailable(AiAvailability.Reason.NotSignedIn), provider.availability().first())
+        assertEquals(AiResult.Unavailable(AiAvailability.Unavailable(AiAvailability.Reason.NotSignedIn)), provider.suggestSubstitutes(substitutes))
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `signed in and online is available, offline is offline`() = test { provider ->
+        assertEquals(AiAvailability.Available, provider.availability().first())
+        network.online.value = false
+        assertEquals(AiAvailability.Unavailable(AiAvailability.Reason.Offline), provider.availability().first())
+    }
+
+    @Test
+    fun `a request streams from the first listed model without storing, and records the served model`() = test { provider ->
+        listModels()
+        answer(substitutesJson)
+
+        val result = provider.suggestSubstitutes(substitutes)
+
+        assertTrue(result is AiResult.Success && result.value.single().parts.size == 2)
+        val sent = http.requestsTo(responses).single()
+        assertEquals("text/event-stream", sent.accept)
+        assertEquals("at-1", sent.bearer)
+        val body = sentBody()
+        assertEquals("gpt-a", body["model"]!!.jsonPrimitive.content)
+        assertFalse(body["store"]!!.jsonPrimitive.boolean)
+        assertTrue(body["stream"]!!.jsonPrimitive.boolean)
+        assertEquals(ChatGptPrompts.INSTRUCTIONS, body["instructions"]!!.jsonPrimitive.content)
+        assertTrue(body["input"] is JsonArray)
+        listOf("temperature", "max_output_tokens", "previous_response_id").forEach { assertFalse(it, body.containsKey(it)) }
+        assertEquals(ModelUse("gpt-a", "gpt-served"), provider.lastModel.value)
+    }
+
+    @Test
+    fun `the model list is fetched once`() = test { provider ->
+        listModels()
+        answer(substitutesJson)
+
+        provider.suggestSubstitutes(substitutes)
+        provider.suggestSubstitutes(substitutes)
+
+        assertEquals(1, http.requestsTo(models).size)
+        assertEquals(2, http.requestsTo(responses).size)
+    }
+
+    @Test
+    fun `rubs keep the kind asked for and recipe ideas are at most three`() = test { provider ->
+        listModels()
+        answer(
+            """{"recipes":[{"name":"Smoky rub","type":"rub","ingredients":["1 tsp paprika"]},""" +
+                """{"name":"Lemon marinade","type":"marinade","ingredients":["1 lemon"]}]}""",
+            times = 1,
+        )
+        val rubs = provider.suggestRubs(RubRequest(Protein.CHICKEN, null, null, listOf("Paprika"), avoidNames = emptyList()))
+        assertEquals(listOf("Smoky rub"), (rubs as AiResult.Success).value.map { it.name })
+
+        val four = (1..4).joinToString(",") { """{"name":"Idea $it","type":"main","ingredients":["1 egg"]}""" }
+        answer("""{"recipes":[$four]}""")
+        val ideas = provider.generateRecipes(
+            RecipeIdeasRequest(
+                type = RecipeType.MAIN, cuisine = null, maxMinutes = 30, portions = 2, mustUse = listOf("Spinach"),
+                inventory = listOf(InventoryLine("Spinach", useSoon = true)), avoidNames = emptyList(),
+            ),
+        )
+        assertEquals(3, (ideas as AiResult.Success).value.size)
+        assertTrue(sentBody(1).toString().contains("Spinach, use soon"))
+    }
+
+    @Test
+    fun `photos go as images to the first model that takes them`() = test { provider ->
+        listModels(
+            """{"models":[{"slug":"gpt-text","visibility":"list","input_modalities":["text"]},""" +
+                """{"slug":"gpt-vision","visibility":"list","input_modalities":["text","image"]}]}""",
+        )
+        answer("""{"recipes":[{"name":"Scones","type":"side","ingredients":["2 cups flour"]}]}""")
+
+        val result = provider.extractRecipeFromPhotos(PhotoExtractRequest(listOf(byteArrayOf(1, 2, 3))))
+
+        assertEquals("Scones", (result as AiResult.Success).value.name)
+        val body = sentBody()
+        assertEquals("gpt-vision", body["model"]!!.jsonPrimitive.content)
+        val content = body["input"]!!.jsonArray[0].jsonObject["content"]!!.jsonArray
+        assertEquals("input_image", content[1].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("data:image/jpeg;base64,AQID", content[1].jsonObject["image_url"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a usage limit is quota until it resets`() = test { provider ->
+        listModels()
+        http.on(
+            "POST", responses, status = 429, times = 1,
+            body = """{"error":{"code":"subscription_sharing_usage_limit_exceeded","resets_in_seconds":600}}""",
+        )
+
+        val result = provider.suggestSubstitutes(substitutes)
+
+        val quota = AiAvailability.Unavailable(AiAvailability.Reason.Quota)
+        assertEquals(AiResult.Unavailable(quota), result)
+        assertEquals(quota, provider.availability().first())
+        advanceTimeBy(10.minutes + 1.minutes)
+        assertEquals(AiAvailability.Available, provider.availability().first())
+    }
+
+    @Test
+    fun `a usage limit mid-stream is quota`() = test { provider ->
+        listModels()
+        http.on(
+            "POST", responses,
+            body = "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"usage_limit_reached\"}}}\n\n",
+        )
+
+        assertEquals(
+            AiResult.Unavailable(AiAvailability.Unavailable(AiAvailability.Reason.Quota)),
+            provider.suggestSubstitutes(substitutes),
+        )
+    }
+
+    @Test
+    fun `a refused token is refreshed and the request tried once more`() = test { provider ->
+        listModels()
+        http.on("POST", responses, status = 401, times = 1)
+        http.on("POST", Siwc.TOKEN, body = tokenBody(access = "at-2", refresh = "rt-2"))
+        answer(substitutesJson)
+
+        assertTrue(provider.suggestSubstitutes(substitutes) is AiResult.Success)
+        assertEquals(listOf("at-1", "at-2"), http.requestsTo(responses).map { it.bearer })
+    }
+
+    @Test
+    fun `a token refused twice signs out`() = test { provider ->
+        listModels()
+        http.on("POST", responses, status = 401)
+        http.on("POST", Siwc.TOKEN, body = tokenBody(access = "at-2"))
+
+        assertEquals(
+            AiResult.Unavailable(AiAvailability.Unavailable(AiAvailability.Reason.NotSignedIn)),
+            provider.suggestSubstitutes(substitutes),
+        )
+        assertEquals(SignInState.SignedOut, provider.signIn.value)
+    }
+
+    @Test
+    fun `no connection is offline`() = test { provider ->
+        http.on("GET", models, throws = UnknownHostException())
+
+        assertEquals(
+            AiResult.Unavailable(AiAvailability.Unavailable(AiAvailability.Reason.Offline)),
+            provider.suggestSubstitutes(substitutes),
+        )
+    }
+
+    @Test
+    fun `a server error is retried once, then busy`() = test { provider ->
+        listModels()
+        http.on("POST", responses, status = 503, times = 1)
+        answer(substitutesJson, times = 1)
+        assertTrue(provider.suggestSubstitutes(substitutes) is AiResult.Success)
+
+        http.on("POST", responses, status = 500)
+        assertEquals(AiResult.Failed(AiFailure.Busy), provider.suggestSubstitutes(substitutes))
+    }
+
+    @Test
+    fun `too long and unreadable answers are failures the router understands`() = test { provider ->
+        listModels()
+        http.on("POST", responses, status = 400, times = 1, body = """{"error":{"code":"context_length_exceeded"}}""")
+        assertEquals(AiResult.Failed(AiFailure.TooLong), provider.suggestSubstitutes(substitutes))
+
+        answer("Sorry, I can't help with that.")
+        assertEquals(AiResult.Failed(AiFailure.BadOutput), provider.suggestSubstitutes(substitutes))
+    }
+
+    @Test
+    fun `sign out clears the quota and the model list`() = test { provider ->
+        listModels()
+        answer(substitutesJson)
+        provider.suggestSubstitutes(substitutes)
+        http.on("POST", Siwc.REVOKE)
+
+        provider.signOut()
+
+        assertEquals(AiAvailability.Unavailable(AiAvailability.Reason.NotSignedIn), provider.availability().first())
+        assertEquals(1, http.requestsTo(Siwc.REVOKE).size)
+    }
+}

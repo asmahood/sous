@@ -13,6 +13,7 @@ class FakeAiProvider(
     override val kind: AiProvider.Kind = AiProvider.Kind.ON_DEVICE,
     override val tasks: Set<AiTask> = AiTask.entries.toSet(),
     initial: AiAvailability = AiAvailability.Available,
+    override val cloud: CloudAi? = null,
 ) : AiProvider {
 
     val availability = MutableStateFlow(initial)

@@ -1,5 +1,6 @@
 package com.asmahood.sous.data.settings
 
+import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.engine.model.Nutrient
 import java.time.DayOfWeek
 import java.time.LocalTime
@@ -48,6 +49,8 @@ data class Settings(
     val groceryCategoryOrder: List<Long> = emptyList(),
     /** AI drafts (substitutes, rubs, recipe ideas, photo import) are offered; off hides them. */
     val aiEnabled: Boolean = true,
+    /** The cloud AI tried first after the on-device model; Gemini unless the user chose ChatGPT. */
+    val preferredCloudAi: CloudAi = CloudAi.GEMINI,
 ) {
     companion object {
         /** Fallback until first-run setup asks for the household size. */

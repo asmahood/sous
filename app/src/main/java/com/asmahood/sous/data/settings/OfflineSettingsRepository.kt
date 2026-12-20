@@ -1,6 +1,7 @@
 package com.asmahood.sous.data.settings
 
 import androidx.datastore.core.DataStore
+import com.asmahood.sous.ai.CloudAi
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -150,6 +151,8 @@ class OfflineSettingsRepository @Inject constructor(
 
     override suspend fun setAiEnabled(enabled: Boolean) = set(Keys.AI_ENABLED, enabled)
 
+    override suspend fun setPreferredCloudAi(cloud: CloudAi) = set(Keys.PREFERRED_CLOUD_AI, cloud.name)
+
     private suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         dataStore.edit { it[key] = value }
     }
@@ -179,6 +182,7 @@ class OfflineSettingsRepository @Inject constructor(
         /** Comma-separated category ids: a string set would lose the order. */
         val GROCERY_CATEGORY_ORDER = stringPreferencesKey("grocery_category_order")
         val AI_ENABLED = booleanPreferencesKey("ai_enabled")
+        val PREFERRED_CLOUD_AI = stringPreferencesKey("preferred_cloud_ai")
     }
 
     private companion object {
@@ -223,6 +227,7 @@ class OfflineSettingsRepository @Inject constructor(
             appliedSeedVersion = this[Keys.APPLIED_SEED_VERSION] ?: DEFAULTS.appliedSeedVersion,
             groceryCategoryOrder = this[Keys.GROCERY_CATEGORY_ORDER]?.toIdList() ?: DEFAULTS.groceryCategoryOrder,
             aiEnabled = this[Keys.AI_ENABLED] ?: DEFAULTS.aiEnabled,
+            preferredCloudAi = this[Keys.PREFERRED_CLOUD_AI]?.let { enumOrNull<CloudAi>(it) } ?: DEFAULTS.preferredCloudAi,
         )
 
         /** Ids in order; parts that aren't ids are dropped, and repeats after the first. */

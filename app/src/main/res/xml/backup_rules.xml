@@ -9,4 +9,5 @@
     <include domain="database" path="sous.db-wal" />
     <include domain="file" path="datastore/settings.preferences_pb" />
     <!-- files/photos/ (recipe photos) is excluded by not being included. -->
+    <!-- ChatGPT's sign-in is in no_backup/, which is never backed up. -->
 </full-backup-content>

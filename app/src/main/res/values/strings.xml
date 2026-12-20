@@ -1740,6 +1740,46 @@
     <string name="ai_unavailable_needs_download">AI needs a download in Settings</string>
     <string name="ai_unavailable_downloading">AI is downloading</string>
 
+    <!-- ChatGPT, optional (#346) -->
+    <string name="chatgpt_sign_in">Sign in</string>
+    <string name="chatgpt_sign_out">Sign out</string>
+    <string name="chatgpt_try_again">Try again</string>
+    <string name="chatgpt_manage_usage">Manage usage</string>
+    <string name="chatgpt_manage_usage_hint">Your plan’s usage on chatgpt.com</string>
+    <string name="chatgpt_status_signed_out">Online · Not signed in. Uses your ChatGPT plan.</string>
+    <plurals name="chatgpt_status_waiting">
+        <item quantity="one">Finish signing in within %1$d minute</item>
+        <item quantity="other">Finish signing in within %1$d minutes</item>
+    </plurals>
+    <string name="chatgpt_status_finishing">Signing in…</string>
+    <plurals name="chatgpt_status_timed_out">
+        <item quantity="one">Sign-in timed out. It has to finish within %1$d minute.</item>
+        <item quantity="other">Sign-in timed out. It has to finish within %1$d minutes.</item>
+    </plurals>
+    <string name="chatgpt_status_cancelled">Sign-in was cancelled</string>
+    <string name="chatgpt_status_refused">ChatGPT didn’t accept the sign-in</string>
+    <string name="chatgpt_status_no_plan">This ChatGPT account’s plan can’t be used by apps</string>
+    <string name="chatgpt_status_offline">Couldn’t finish signing in: you’re offline</string>
+    <string name="chatgpt_status_error">Sign-in didn’t finish</string>
+    <string name="chatgpt_status_ready">Online · Ready · Using your ChatGPT plan</string>
+    <string name="chatgpt_status_quota">Usage limit reached. Your plan’s limit resets later.</string>
+    <!-- The model that answered the last request ("Last answered by gpt-6-luna") -->
+    <string name="chatgpt_last_model">Last answered by %1$s</string>
+    <string name="chatgpt_notice_title">Sign in with ChatGPT</string>
+    <plurals name="chatgpt_notice_body">
+        <item quantity="one">Sous will use your ChatGPT plan for AI drafts. Requests count toward your plan’s usage limits, which Plus shares with your other apps over 5 hours.\n\nOnly ingredient names, recipe text and page photos are sent, and nothing is sent until you sign in. You sign in on ChatGPT’s own page; Sous never sees your password.\n\nSign-in has to finish within %1$d minute.</item>
+        <item quantity="other">Sous will use your ChatGPT plan for AI drafts. Requests count toward your plan’s usage limits, which Plus shares with your other apps over 5 hours.\n\nOnly ingredient names, recipe text and page photos are sent, and nothing is sent until you sign in. You sign in on ChatGPT’s own page; Sous never sees your password.\n\nSign-in has to finish within %1$d minutes.</item>
+    </plurals>
+    <string name="chatgpt_notice_continue">Continue with ChatGPT</string>
+    <string name="chatgpt_sign_out_title">Sign out of ChatGPT?</string>
+    <string name="chatgpt_sign_out_body">Sous stops using your ChatGPT plan and forgets its sign-in. Sous stays in your ChatGPT connected apps until you remove it there.</string>
+    <string name="chatgpt_no_browser">No browser to sign in with</string>
+    <string name="chatgpt_sign_in_channel">ChatGPT sign-in</string>
+    <string name="chatgpt_sign_in_notification">Waiting for you to sign in to ChatGPT</string>
+    <string name="settings_preferred_cloud_ai">Preferred cloud AI</string>
+    <string name="cloud_ai_gemini">Gemini</string>
+    <string name="cloud_ai_chatgpt">ChatGPT</string>
+
     <!-- Export and import (#56) -->
     <string name="settings_section_your_data">Your data</string>
     <string name="backup_export">Export your data</string>
