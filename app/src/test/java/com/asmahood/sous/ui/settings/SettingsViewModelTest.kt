@@ -3,7 +3,10 @@ package com.asmahood.sous.ui.settings
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiProviderStatus
 import com.asmahood.sous.ai.AiRouter
+import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.ai.FakeAiProvider
+import com.asmahood.sous.ai.chatgpt.FakeChatGptAccount
+import com.asmahood.sous.ai.chatgpt.SignInState
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.notifications.digest.DigestScheduler
@@ -15,6 +18,7 @@ import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.time.DayOfWeek
 import java.time.LocalTime
+import app.cash.turbine.test
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -39,6 +43,7 @@ class SettingsViewModelTest {
     private val fakeDigestState = FakeDigestStateStore()
     private val nudgeNotifications = FakeNudgeNotifications(allowed = true)
     private val nano = FakeAiProvider(name = "Nano", initial = AiAvailability.NeedsDownload)
+    private val chatGpt = FakeChatGptAccount()
     private val subject by lazy {
         SettingsViewModel(
             fakeRepository,
@@ -47,6 +52,7 @@ class SettingsViewModelTest {
             fakeDigestState,
             nudgeNotifications,
             AiRouter(fakeRepository, setOf(nano)),
+            chatGpt,
         )
     }
 
@@ -502,5 +508,40 @@ class SettingsViewModelTest {
         settle()
 
         assertEquals(1, nano.downloads)
+    }
+
+    @Test
+    fun `the preferred cloud AI saves`() = runWithState {
+        assertEquals(CloudAi.GEMINI, shown.preferredCloudAi)
+
+        viewModel.onPreferredCloudAiChange(CloudAi.CHATGPT)
+
+        assertEquals(CloudAi.CHATGPT, saved.preferredCloudAi)
+    }
+
+    @Test
+    fun `signing in to ChatGPT opens its page and shows the wait`() = runWithState {
+        assertEquals(SignInState.SignedOut, loaded.chatGpt.signIn)
+
+        viewModel.openSignIn.test {
+            viewModel.onChatGptSignIn()
+            settle()
+            assertEquals("https://auth.example/authorize", awaitItem())
+        }
+        assertEquals(SignInState.Waiting, loaded.chatGpt.signIn)
+    }
+
+    @Test
+    fun `ChatGPT cancel, sign out and test reach the account`() = runWithState {
+        viewModel.onChatGptCancel()
+        viewModel.onChatGptSignOut()
+        viewModel.onChatGptDismiss()
+        viewModel.onChatGptTest()
+        settle()
+
+        assertEquals(1, chatGpt.cancels)
+        assertEquals(1, chatGpt.signOuts)
+        assertEquals(1, chatGpt.dismissals)
+        assertEquals("3 substitutes", loaded.chatGpt.test)
     }
 }

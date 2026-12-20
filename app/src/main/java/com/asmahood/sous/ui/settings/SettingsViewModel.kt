@@ -5,6 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.ai.AiProvider
 import com.asmahood.sous.ai.AiProviderStatus
 import com.asmahood.sous.ai.AiRouter
+import com.asmahood.sous.ai.CloudAi
+import com.asmahood.sous.ai.chatgpt.ChatGptAccount
+import com.asmahood.sous.ai.chatgpt.ModelUse
+import com.asmahood.sous.ai.chatgpt.SignInState
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.Nutrient
@@ -16,11 +20,14 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.DayOfWeek
 import java.time.LocalTime
 import javax.inject.Inject
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -41,8 +48,22 @@ sealed interface SettingsUiState {
         val askingFor: NotificationPrompt? = null,
         /** The AI providers and whether each can run; empty hides the AI section. */
         val aiProviders: List<AiProviderStatus> = emptyList(),
+        /** ChatGPT's sign-in, for its row (#346). */
+        val chatGpt: ChatGptUi = ChatGptUi(),
     ) : SettingsUiState
 }
+
+/** ChatGPT's row beyond its availability: where the sign-in stands and the last model used. */
+data class ChatGptUi(
+    val signIn: SignInState = SignInState.Loading,
+    val lastModel: ModelUse? = null,
+    /** Debug builds: the last Test ChatGPT outcome, or null. */
+    val test: String? = null,
+)
+
+/** The Preferred cloud AI choice shows once there's a choice: two or more cloud providers. */
+val SettingsUiState.Loaded.choosesCloudAi: Boolean
+    get() = aiProviders.count { it.provider.kind == AiProvider.Kind.CLOUD } >= 2
 
 /** What was turned on and needs notifications, so the explanation speaks of it. */
 enum class NotificationPrompt { DIGEST, NUDGE }
@@ -101,18 +122,28 @@ class SettingsViewModel @Inject constructor(
     private val digestState: DigestStateStore,
     private val nudgeNotifications: NudgeNotifications,
     private val ai: AiRouter,
+    private val chatGpt: ChatGptAccount,
 ) : ViewModel() {
 
     private val access = MutableStateFlow(readAccess())
     private val asking = MutableStateFlow<NotificationPrompt?>(null)
+    private val chatGptTest = MutableStateFlow<String?>(null)
+
+    private val chatGptUi: Flow<ChatGptUi> =
+        combine(chatGpt.signIn, chatGpt.lastModel, chatGptTest) { signIn, model, test -> ChatGptUi(signIn, model, test) }
 
     val uiState: StateFlow<SettingsUiState> =
-        combine(repository.settings, access, asking, ai.providers()) { settings, access, asking, providers ->
+        combine(repository.settings, access, asking, ai.providers(), chatGptUi) { settings, access, asking, providers, chatGpt ->
             // Asking stops once what asked can post, however that came about.
             val stillAsking = asking?.takeUnless { access.canPostFor(it) }
-            SettingsUiState.Loaded(settings, access, stillAsking, providers)
+            SettingsUiState.Loaded(settings, access, stillAsking, providers, chatGpt)
         }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), SettingsUiState.Loading)
+
+    private val urls = Channel<String>(Channel.BUFFERED)
+
+    /** A sign-in page to open in a Custom Tab. */
+    val openSignIn: Flow<String> = urls.receiveAsFlow()
 
     private val writes = Mutex()
 
@@ -239,6 +270,31 @@ class SettingsViewModel @Inject constructor(
     /** Download on a provider's row: starts its model download; progress shows in the row. */
     fun onAiDownload(provider: AiProvider) {
         viewModelScope.launch { ai.download(provider) }
+    }
+
+    fun onPreferredCloudAiChange(cloud: CloudAi) = update { repository.setPreferredCloudAi(cloud) }
+
+    /** Continue with ChatGPT (or Try again): starts the sign-in and opens its page. */
+    fun onChatGptSignIn() {
+        viewModelScope.launch { chatGpt.startSignIn()?.let { urls.send(it) } }
+    }
+
+    /** Cancel while waiting, or the browser couldn't be opened. */
+    fun onChatGptCancel() {
+        viewModelScope.launch { chatGpt.cancelSignIn() }
+    }
+
+    fun onChatGptDismiss() = chatGpt.dismissSignInResult()
+
+    fun onChatGptSignOut() {
+        chatGptTest.value = null
+        viewModelScope.launch { chatGpt.signOut() }
+    }
+
+    /** Debug builds only: Test ChatGPT. */
+    fun onChatGptTest() {
+        chatGptTest.value = "…"
+        viewModelScope.launch { chatGptTest.value = chatGpt.testCall() }
     }
 
     /** Re-reads what the system allows: it may have changed in system settings. */
