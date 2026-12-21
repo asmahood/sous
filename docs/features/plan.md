@@ -1,0 +1,78 @@
+# Plan
+
+![The Plan tab](../images/plan.png)
+
+The **Plan** tab is your week: a lunch and a dinner for each day, from today on. Planning lets
+Sous set aside what each meal needs, tell you what to thaw or marinate and when, and put what's
+missing on the grocery list.
+
+## The week
+
+- Days are grouped as **This week**, **Next week** and so on; scroll for more.
+- Each slot shows its meal, **Empty**, **Skipped** or **Leftovers**.
+- A cook slot says how many portions it cooks ("Cooks 4 portions"), how many are eaten there, and
+  where the leftovers go.
+- **Prep** lines remind you what to do ahead: "Thaw chicken thighs for Thursday dinner", "Start
+  marinating…".
+
+## Planning a meal
+
+There are several ways in:
+
+- **Plan week** (top bar) opens **Plan my week**. Choose the days and switch on the dinners you
+  can cook (**Cook dinner** or **No cooking**), then tap **Plan**. Sous drafts **Your week** from
+  your recipes and kitchen, with leftovers on the nights you don't cook, and shows what it would
+  use up and what you'd need to buy. **Swap**, **Lock** or **Remove** any meal, add sides,
+  **Regenerate** the rest, and **Accept** to put it on your plan. Meals already planned or
+  skipped are kept.
+- Tap an empty slot, then **Add meal**: pick a **Main**, add **Sides**, and set the **Portions to
+  cook**. The slot sheet also lists suggestions and any leftovers you could eat there.
+- From a recipe: **Add to plan** in its ⋮ menu, then pick the slot.
+- From Today: the calendar button on a suggestion.
+- **Compose a meal**, below.
+
+Portions start from **Dinner portions** and **Lunch portions** in Settings. **Skip this slot**
+marks a slot you won't need (eating out, say).
+
+## Compose a meal
+
+**Compose a meal** builds a meal around a main: pick a **Cuisine** (or **Any cuisine**) and a
+**Main**, then a **Rub** or **Marinade** if the main takes one, and sides from **Suggested
+sides**. Every dish is scaled to the meal's **Portions**. **This meal** shows what's missing, or
+"Everything's in the kitchen."
+
+Then **Add to plan**, or **Cook now** to go straight to cook mode.
+
+Open it from the Recipes tab's top bar, a main recipe's ⋮ menu, or an empty plan slot.
+
+## Leftovers
+
+When a meal cooks more than you'll eat, Sous asks where the leftovers should go: **Accept** its
+suggested slots, **Pick slots** yourself, or **Not now**. Leftovers can be planned up to **Max
+leftover days** after cooking (2 unless you change it in Settings), and never past their use-by.
+
+When a day ends, its planned leftovers are marked eaten and taken out of the kitchen. If you
+didn't eat them, tap **Didn't eat** on the card on Today to put them back.
+
+## What the plan sets aside
+
+Each planned meal from today on **reserves** what it needs from your kitchen, scaled to its
+portions, in the order you'll cook. Sous uses the batches that will still be good on the day
+first, and the fridge and pantry before the freezer.
+
+Anything it can't reserve is **missing** for that meal. The slot sheet lists it ("Missing: eggs:
+2 short"), along with a substitute you have that could cover it, and it goes on the
+[grocery list](grocery.md). "To taste" and optional ingredients, and staples tracked by level,
+aren't reserved.
+
+## Changing a planned meal
+
+Tap a planned slot to:
+
+- **Start cooking** or **Cook now** (today's meals; see [cooking.md](cooking.md));
+- change its rub or marinade, or switch to a substitute;
+- change the portions cooked or eaten there;
+- **Move** it to another slot, **Skip** it or **Remove** it.
+
+If a planned meal wasn't marked cooked, Today asks "Did you cook it?" with **Cooked it**, **Move**
+and **Remove**.

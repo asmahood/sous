@@ -1,0 +1,105 @@
+# Recipes
+
+![A recipe](../images/recipe.png)
+
+The **Recipes** tab is your recipe library. Every recipe shows whether you can make it now:
+**Ready**, **Almost** or **Needs shopping**.
+
+## Finding a recipe
+
+- **Search recipes** by name.
+- Filter by **Ingredient** (recipes that use all of the ones you pick), **Type**, **Cuisine**,
+  **Main protein**, **Tag**, **Max time** or **Nutrition**. **Clear all** removes the filters.
+- **Sort** by **Name**, **Readiness**, **Rating**, **Total time**, **Recently cooked** or **Least
+  recently cooked**.
+- **Recipes using this** on a kitchen item, or **Recipes** in Use soon, opens the list filtered
+  to that ingredient.
+
+The top bar also has **Compose a meal** (see [plan.md](plan.md#compose-a-meal)) and the
+**Ingredient catalog**.
+
+## A recipe
+
+A recipe shows its photo, type, servings and times, then:
+
+- **Portions**: scale the recipe to the portions you want, to your household, or ×2.
+- Whether it's ready, what's missing, and whether something needs thawing or marinating first.
+  **Add missing to list** puts what's missing on the grocery list.
+- **Ingredients**, each with its state: "In stock", "Short: have 200 g of 400 g", "Missing",
+  "In the freezer: thaw first", and so on.
+- **Steps**, **Nutrition**, **Cook notes** and **Cook history**.
+
+**Start cooking** opens cook mode and **Cooked it** marks it cooked (see
+[cooking.md](cooking.md)). The ⋮ menu has **Compose a meal**, **Add to plan**, **Duplicate** and
+**Delete**. Deleting a recipe keeps its past cooks in your history.
+
+## Adding a recipe
+
+There are three ways to add one.
+
+**By hand.** Tap **New recipe** (or **New recipe > Type it in**). Fill in the **Name**, **Type**
+(**Main**, **Side**, **Rub** or **Marinade**), what it makes, prep and cook times, ingredients
+(one per line, like "2 cloves garlic, minced"), steps, cuisine, main protein and tags. Add a photo
+from the gallery or the camera. Sous links each ingredient line to its catalog; check the ones it
+highlights before you save.
+
+**Share a web page.** In your browser (or any app), share a recipe page to **Sous**. Sous
+fetches the page, reads the recipe and its photo, and opens it as a new recipe with "Imported from
+…". Check it and **Save**. If the page has no recipe Sous can read, paste the ingredients and steps
+instead (**Paste instead**). Sous warns you if you already imported that page.
+
+**From photos (AI).** With a cloud AI set up, **New recipe > From photos** reads a recipe from a
+book or card: **Take photo** or **Choose photos**, one per page in order (up to 6), then **Read
+recipe**. The draft opens as a new recipe with your photos beside it, and highlights what to check
+against them. If it can't read the photos, **Enter it myself**. See [ai.md](ai.md).
+
+## Rubs, marinades and pairings
+
+Rubs and marinades are recipes too, of type **Rub** or **Marinade**. A marinade has a time:
+**Marinate at least** and **No more than** some hours.
+
+A main or side whose **Seasoning** is **Rubbed** or **Marinated** has a **Rub** or **Marinade**
+slot. Sous picks one that suits the main protein and that you can make; tap **Change** to choose
+another (or **None this time**). The pick shows how you rated it with this dish and whether you
+have what it needs. The rub's ingredients are listed with the recipe's, and a planned marinade adds a
+"Start marinating…" reminder to the plan.
+
+A rub you made ahead and kept in the kitchen is used as a **Made-ahead batch** instead of its
+ingredients. Each rub's **Cook history** lists what you've **Paired with** it.
+
+With AI on, **Suggest a rub** or **Suggest a marinade** asks AI for ideas from what you have.
+
+## Substitutions
+
+When an ingredient is missing and you have something that can stand in, the recipe says "Use
+buttermilk instead" or "Substitute available: …". Tap **Switch** or **Use it**; you can always go
+back to the original.
+
+Substitutions come from the catalog (**Built-in**) or from you (**Mine**). Manage them on the
+ingredient's page in the **Ingredient catalog**, under **Substitutions**: **Add substitution**,
+**Edit** or **Delete**. Deleting a built-in one hides it, and you can restore it later. Editing a
+built-in one makes it yours.
+
+With AI on, **Ask for a substitute** on a missing ingredient asks AI for a substitute from what you
+have. **Use it this time** uses it once; **Save** adds it to the ingredient's substitutions.
+
+## Nutrition
+
+Each recipe has a **Per serving** nutrition panel (calories, fat, sodium, carbohydrate, fibre,
+sugars, protein and more, with % daily values), worked out from the catalog. If some ingredients
+have no nutrition data, the panel says how many weren't counted. Salt added to taste isn't
+included.
+
+Badges call out what stands out: **High in fibre**, **High in iron**, **High in calcium**, **High
+in protein**, and warnings for **High in sodium**, **High in sugars** and **High in saturated
+fat**. Set what counts as high in protein, and which nutrients to favour or go easy on, in
+**Settings > Nutrition** (see [settings-and-data.md](settings-and-data.md)).
+
+## Cuisines, tags and the ingredient catalog
+
+- **Cuisines & tags** (in Settings) renames or deletes your own cuisines and tags. Built-in
+  cuisines can't be changed.
+- The **Ingredient catalog** lists every ingredient Sous knows (about 450 to start with). Open one
+  to change its category, usual location, shelf life, tracking, units, other names, nutrition and
+  substitutions, or add your own with **New ingredient**. **Reset to default** undoes your edits to
+  a built-in ingredient.
