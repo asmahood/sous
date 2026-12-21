@@ -347,6 +347,18 @@ class MarkCookedTest {
     }
 
     @Test
+    fun `a glaze or dressing cooked on its own is a seasoning dish and a batch in the fridge (#364)`() = runTest(dispatcher) {
+        for ((type, days) in listOf(RecipeType.GLAZE to RecipeDefaults.GLAZE_KEEP_DAYS, RecipeType.DRESSING to RecipeDefaults.DRESSING_KEEP_DAYS)) {
+            val recipe = f.recipe("A ${type.name.lowercase()}", type)
+            val made = cook(MarkCooked(plan(CookDish(recipe, 2)), portions = 2))
+            val item = checkNotNull(item(made.preparedItemIds.single()))
+            assertEquals(type.name, Location.FRIDGE, item.location)
+            assertEquals(type.name, f.today.plusDays(days.toLong()), item.useBy)
+            assertEquals(listOf(DishRole.SEASONING), cookDao.getDishes(made.mealId).map { it.role })
+        }
+    }
+
+    @Test
     fun `a made-ahead batch standing in for the rub takes its level, and undo puts it back`() = runTest(dispatcher) {
         val jar = cook(MarkCooked(plan(CookDish(f.cajunRub, 2)), portions = 2)).preparedItemIds.single()
         val plan = plan(CookDish(f.garlicChicken, 2), CookDish(f.cajunRub, 2))

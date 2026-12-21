@@ -217,14 +217,26 @@ class RecipeFormScreenTest {
 
     @Test
     fun `a main or side picks its seasoning, and has no marinating time`() {
-        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.SIDE, seasoning = Seasoning.RUBBED), suggestedProtein = Protein.CHICKEN))
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.MAIN, seasoning = Seasoning.RUBBED), suggestedProtein = Protein.CHICKEN))
 
         composeRule.onNodeWithText(string(R.string.recipe_form_seasoning), ignoreCase = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_rubbed)).assertIsSelected()
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_none)).assertIsNotSelected()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_glazed)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_marinated)).performScrollTo().performClick()
         assertEquals(listOf(Seasoning.MARINATED), seasoningChanges)
         composeRule.onNodeWithText(string(R.string.recipe_form_marinate_min)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a side offers None, Seasoned, Glazed or Dressed, and shows a rub as Seasoned`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.SIDE, seasoning = Seasoning.RUBBED), suggestedProtein = Protein.CHICKEN))
+
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_seasoned)).performScrollTo().assertIsSelected()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_marinated)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_rubbed)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_dressed)).performScrollTo().performClick()
+        assertEquals(listOf(Seasoning.DRESSED), seasoningChanges)
     }
 
     @Test

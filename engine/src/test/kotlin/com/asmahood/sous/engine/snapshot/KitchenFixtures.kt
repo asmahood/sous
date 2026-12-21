@@ -309,7 +309,8 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
     }
 
     /**
-     * A meal of [main] (and [sides], and [seasonings] rated [seasoningRating]) cooked [on] a day
+     * A meal of [main] (and [sides], and [seasonings] rated [seasoningRating], and each side's
+     * seasoning in [sideSeasonings] rated the same, going with that side) cooked [on] a day
      * in a COOK slot. With
      * [leftovers], also the leftover item, kept for the recipe's
      * leftover days (else [FIXTURE_LEFTOVER_DAYS]).
@@ -324,6 +325,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         leftovers: Int? = null,
         seasonings: List<Recipe> = emptyList(),
         seasoningRating: Rating? = null,
+        sideSeasonings: Map<Recipe, Recipe> = emptyMap(),
     ): Meal {
         val meal = Meal(
             id = meals.size + 1L,
@@ -333,8 +335,9 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
             cookedAt = on.atTime(settings.dinnerTime).atZone(FIXTURE_ZONE).toInstant(),
             createdAt = now,
         )
-        addMeal(meal, main, sides, rating, on, mealType, portions = null)
+        val dishes = addMeal(meal, main, sides, rating, on, mealType, portions = null)
         seasonings.forEach { dish(meal, it, DishRole.SEASONING, seasoningRating) }
+        sideSeasonings.forEach { (side, seasoning) -> dish(meal, seasoning, DishRole.SEASONING, seasoningRating, dishes.getValue(side.id).id) }
         if (leftovers != null && leftovers > 0) {
             leftover(
                 main.name,
@@ -347,8 +350,8 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
     }
 
     /**
-     * A meal of [main] (and [sides], and [seasonings]: rubs or marinades) planned
-     * [on] a day. [portions] overrides the slot's default; without it the meal
+     * A meal of [main] (and [sides], and [seasonings]: rubs or marinades, and each side's
+     * seasoning in [sideSeasonings], going with that side) planned [on] a day. [portions] overrides the slot's default; without it the meal
      * takes the default for [mealType].
      */
     fun planned(
@@ -358,6 +361,7 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         portions: Int? = null,
         sides: List<Recipe> = emptyList(),
         seasonings: List<Recipe> = emptyList(),
+        sideSeasonings: Map<Recipe, Recipe> = emptyMap(),
     ): Meal {
         val meal = Meal(
             id = meals.size + 1L,
@@ -365,8 +369,9 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
             portions = portions ?: settings.defaultPortions(mealType),
             createdAt = now,
         )
-        addMeal(meal, main, sides, rating = null, on, mealType, portions)
+        val dishes = addMeal(meal, main, sides, rating = null, on, mealType, portions)
         seasonings.forEach { dish(meal, it, DishRole.SEASONING, rating = null) }
+        sideSeasonings.forEach { (side, seasoning) -> dish(meal, seasoning, DishRole.SEASONING, rating = null, dishes.getValue(side.id).id) }
         return meal
     }
 
@@ -433,15 +438,15 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         on: LocalDate,
         mealType: MealType,
         portions: Int?,
-    ) {
+    ): Map<Long, MealDish> {
         meals += meal
-        dish(meal, main, DishRole.MAIN, rating)
-        sides.forEach { dish(meal, it, DishRole.SIDE, rating = null) }
+        val dishes = listOf(dish(meal, main, DishRole.MAIN, rating)) + sides.map { dish(meal, it, DishRole.SIDE, rating = null) }
         planSlots += PlanSlot(date = on, mealType = mealType, kind = SlotKind.COOK, mealId = meal.id, portions = portions)
+        return dishes.associateBy { it.recipeId!! }
     }
 
-    private fun dish(meal: Meal, recipe: Recipe, role: DishRole, rating: Rating?) {
-        mealDishes += MealDish(
+    private fun dish(meal: Meal, recipe: Recipe, role: DishRole, rating: Rating?, forDishId: Long? = null): MealDish =
+        MealDish(
             id = mealDishes.size + 1L,
             mealId = meal.id,
             recipeId = recipe.id,
@@ -449,8 +454,8 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
             role = role,
             rating = rating,
             ratedAt = rating?.let { meal.cookedAt },
-        )
-    }
+            forDishId = forDishId,
+        ).also { mealDishes += it }
 
     private fun item(
         kind: InventoryKind,

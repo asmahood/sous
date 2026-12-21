@@ -111,6 +111,16 @@ class BackupKitchen(private val photosDir: File) {
             seasoning = Seasoning.NONE, marinateMinHours = null, marinateMaxHours = null,
             source = RecipeSource.MANUAL, sourceUrl = null, createdAt = t1, updatedAt = t1,
         ),
+        // A glazed side, its glaze and a dressing (#364).
+        plainRecipe(102, "Roast carrots", RecipeType.SIDE, Seasoning.GLAZED),
+        plainRecipe(103, "Honey glaze", RecipeType.GLAZE),
+        plainRecipe(104, "Lemon vinaigrette", RecipeType.DRESSING),
+    )
+
+    private fun plainRecipe(id: Long, name: String, type: RecipeType, seasoning: Seasoning = Seasoning.NONE) = RecipeEntity(
+        id = id, name = name, type = type, servings = 4, prepMinutes = null, cookMinutes = null, photoPath = null,
+        mainProtein = null, leftoversKeepDays = null, freezesWell = false, seasoning = seasoning, marinateMinHours = null,
+        marinateMaxHours = null, source = RecipeSource.MANUAL, sourceUrl = null, createdAt = t1, updatedAt = t1,
     )
     val recipeIngredients = listOf(
         RecipeIngredientEntity(1, 100, 0, "500 g chicken thighs, diced", 10, 500.0, "g", "diced", false),
@@ -129,6 +139,8 @@ class BackupKitchen(private val photosDir: File) {
     val mealDishes = listOf(
         MealDishEntity(1, 200, 100, "Chicken curry", DishRole.MAIN, Rating.UP, t2),
         MealDishEntity(2, 201, null, "Deleted soup", DishRole.SIDE, null, null),
+        MealDishEntity(3, 200, 102, "Roast carrots", DishRole.SIDE, null, null),
+        MealDishEntity(4, 200, 103, "Honey glaze", DishRole.SEASONING, Rating.MEH, t2, forDishId = 3),
     )
     val cookNotes = listOf(CookNoteEntity(1, 100, 200, "Less salt", t1, t2))
     val inventoryItems = listOf(

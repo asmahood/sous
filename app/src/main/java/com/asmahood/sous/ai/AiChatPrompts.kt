@@ -101,6 +101,8 @@ object AiChatPrompts {
         RecipeType.SIDE -> "side"
         RecipeType.SPICE_RUB -> "rub"
         RecipeType.MARINADE -> "marinade"
+        RecipeType.GLAZE -> "glaze"
+        RecipeType.DRESSING -> "dressing"
     }
 
     private fun readiness(missing: Int) = if (missing == 0) "ready" else "missing $missing"

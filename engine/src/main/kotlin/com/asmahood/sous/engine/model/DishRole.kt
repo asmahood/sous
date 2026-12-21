@@ -5,6 +5,6 @@ enum class DishRole {
     MAIN,
     SIDE,
 
-    /** A rub or marinade applied to the main (1.1). */
+    /** A rub, marinade, glaze or dressing applied to a main or side ([MealDish.forDishId]; 1.1). */
     SEASONING,
 }

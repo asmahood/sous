@@ -326,6 +326,8 @@
     <string name="recipe_type_side">Side</string>
     <string name="recipe_type_spice_rub">Spice rub</string>
     <string name="recipe_type_marinade">Marinade</string>
+    <string name="recipe_type_glaze">Glaze</string>
+    <string name="recipe_type_dressing">Dressing</string>
     <string name="recipe_type_spice_rub_short">Rub</string>
 
     <string name="recipe_form_add_photo">Add photo</string>
@@ -346,6 +348,9 @@
     <string name="recipe_seasoning_none">None</string>
     <string name="recipe_seasoning_rubbed">Rubbed</string>
     <string name="recipe_seasoning_marinated">Marinated</string>
+    <string name="recipe_seasoning_seasoned">Seasoned</string>
+    <string name="recipe_seasoning_glazed">Glazed</string>
+    <string name="recipe_seasoning_dressed">Dressed</string>
     <string name="recipe_form_marinate_min">Marinate at least</string>
     <string name="recipe_form_marinate_max">No more than</string>
     <string name="recipe_form_hours_suffix">h</string>

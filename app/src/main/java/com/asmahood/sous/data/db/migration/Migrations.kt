@@ -83,7 +83,25 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
 }
 
 /**
+ * Version 6 (#364): sides get their own seasonings, glazes and dressings.
+ * - Adds `meal_dish.for_dish_id`, the dish of the same meal a SEASONING dish goes with. Every
+ *   existing row gets null, which means the meal's main (or its first side without one), exactly
+ *   as before.
+ * - Sides have their own choices now (None, Seasoned, Glazed, Dressed). Marinades are for mains
+ *   only, so a side set to Marinated becomes None; a Rubbed side becomes Seasoned, which pairs
+ *   with the same rubs. Nothing else changes: mains keep their seasoning, and every meal, dish
+ *   and rating is kept, so the side's pairing history and ratings survive.
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `meal_dish` ADD COLUMN `for_dish_id` INTEGER")
+        db.execSQL("UPDATE `recipe` SET `seasoning` = 'NONE' WHERE `type` = 'SIDE' AND `seasoning` = 'MARINATED'")
+        db.execSQL("UPDATE `recipe` SET `seasoning` = 'SEASONED' WHERE `type` = 'SIDE' AND `seasoning` = 'RUBBED'")
+    }
+}
+
+/**
  * Every migration, oldest first, one per version step. A schema change adds its step here; see
  * "Changing the schema" on `SousDatabase`.
  */
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)

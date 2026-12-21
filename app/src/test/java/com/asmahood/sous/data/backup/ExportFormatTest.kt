@@ -72,6 +72,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -141,6 +142,17 @@ class ExportFormatTest {
             seasoning = Seasoning.NONE, marinateMinHours = null, marinateMaxHours = null,
             source = RecipeSource.MANUAL, sourceUrl = null, createdAt = t1, updatedAt = t1,
         ),
+        sideRecipe(102, "Roast carrots", RecipeType.SIDE, Seasoning.GLAZED),
+        sideRecipe(103, "Honey glaze", RecipeType.GLAZE),
+        sideRecipe(104, "Lemon vinaigrette", RecipeType.DRESSING),
+        sideRecipe(105, "Green salad", RecipeType.SIDE, Seasoning.DRESSED),
+        sideRecipe(106, "Roast potatoes", RecipeType.SIDE, Seasoning.SEASONED),
+    )
+
+    private fun sideRecipe(id: Long, name: String, type: RecipeType, seasoning: Seasoning = Seasoning.NONE) = RecipeEntity(
+        id = id, name = name, type = type, servings = 4, prepMinutes = null, cookMinutes = null, photoPath = null,
+        mainProtein = null, leftoversKeepDays = null, freezesWell = false, seasoning = seasoning, marinateMinHours = null,
+        marinateMaxHours = null, source = RecipeSource.MANUAL, sourceUrl = null, createdAt = t1, updatedAt = t1,
     )
     private val recipeIngredients = listOf(
         RecipeIngredientEntity(1, 100, 0, "500 g chicken thighs, diced", 10, 500.0, "g", "diced", false),
@@ -197,6 +209,8 @@ class ExportFormatTest {
     private val mealDishes = listOf(
         MealDishEntity(1, 200, 100, "Chicken curry", DishRole.MAIN, Rating.UP, t2),
         MealDishEntity(2, 201, null, "Deleted soup", DishRole.SIDE, null, null),
+        MealDishEntity(3, 200, 102, "Roast carrots", DishRole.SIDE, null, null),
+        MealDishEntity(4, 200, 103, "Honey glaze", DishRole.SEASONING, Rating.MEH, t2, forDishId = 3),
     )
     private val planSlots = listOf(
         PlanSlotEntity(day, MealType.DINNER, SlotKind.COOK, 201, 3, t2),
@@ -459,6 +473,32 @@ class ExportFormatTest {
         val read = ExportFormat.decode(older.toString()).tables.substitution.map { it.toEntity() }
 
         assertEquals(substitutions.map { it.copy(oneOff = false) }, read)
+    }
+
+    @Test
+    fun `a file from before side seasonings reads every dish as going with the main, and sides' old choices as the migration does`() {
+        val json = Json.parseToJsonElement(ExportFormat.encode(document())).jsonObject
+        val tables = json["tables"]!!.jsonObject
+        val withoutForDish = JsonArray(tables["meal_dish"]!!.jsonArray.map { JsonObject(it.jsonObject - "for_dish_id") })
+        val oldSides = JsonArray(
+            tables["recipe"]!!.jsonArray.map { row ->
+                val seasoning = when (row.jsonObject["id"]!!.jsonPrimitive.long) {
+                    102L -> "MARINATED"
+                    106L -> "RUBBED"
+                    else -> return@map row
+                }
+                JsonObject(row.jsonObject + ("seasoning" to JsonPrimitive(seasoning)))
+            },
+        )
+        val older = JsonObject(json + ("tables" to JsonObject(tables + ("meal_dish" to withoutForDish) + ("recipe" to oldSides))))
+
+        val read = ExportFormat.decode(older.toString()).tables
+
+        assertEquals(mealDishes.map { it.copy(forDishId = null) }, read.mealDish.map { it.toEntity() })
+        val seasonings = read.recipe.map { it.toEntity(photosDir) }.associate { it.id to it.seasoning }
+        assertEquals(Seasoning.NONE, seasonings[102])
+        assertEquals(Seasoning.SEASONED, seasonings[106])
+        assertEquals(Seasoning.MARINATED, seasonings[100])
     }
 
     @Test

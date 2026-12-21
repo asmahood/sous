@@ -125,4 +125,42 @@ class CookSessionPlannerTest {
             CookSessionPlanner.plan(listOf(chicken, chicken.copy(recipeId = 9)), emptySet())
         }
     }
+
+    // ---- A side's own seasoning (#364) ----
+
+    private val glaze = CookSessionDish(6, "Honey glaze", DishRole.SEASONING, listOf("Melt butter.", "Stir in honey."), forRecipeId = 4)
+
+    @Test
+    fun `a side's glaze goes first in the side's tab and the main's rub in the main's`() {
+        val session = CookSessionPlanner.plan(listOf(chicken, rice, rub, glaze), emptySet())
+
+        session shouldBe CookSession(
+            listOf(
+                CookTab(1, "Roast chicken", DishRole.MAIN, steps(rub) + steps(chicken)),
+                CookTab(4, "Rice", DishRole.SIDE, steps(glaze) + steps(rice)),
+            ),
+        )
+    }
+
+    @Test
+    fun `a made-ahead glaze is one step in the side's tab, and a marinade caveat stays with the main`() {
+        val session = CookSessionPlanner.plan(listOf(chicken, rice, glaze, marinade), setOf(6L), wontFit)
+
+        session.tabs[0].steps shouldBe listOf(text(marinade, 0, wontFit), text(marinade, 1)) + steps(chicken)
+        session.tabs[1].steps shouldBe listOf(CookStep.UseMadeAhead(6)) + steps(rice)
+    }
+
+    @Test
+    fun `a side cooked alone with its glaze has one tab`() {
+        val session = CookSessionPlanner.plan(listOf(rice, glaze), emptySet())
+
+        session.tabs.single() shouldBe CookTab(4, "Rice", DishRole.SIDE, steps(glaze) + steps(rice))
+    }
+
+    @Test
+    fun `a glaze for a side that isn't cooked is treated as the main's`() {
+        val session = CookSessionPlanner.plan(listOf(chicken, glaze.copy(forRecipeId = 99)), emptySet())
+
+        session.tabs.single().steps.map { it.recipeId } shouldBe listOf(6L, 6L, 1L, 1L)
+    }
 }

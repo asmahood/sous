@@ -55,13 +55,13 @@ import java.time.Duration
  * choice, else the one with the earliest use-by; choosing null keeps the
  * original. Hidden substitutions are never used.
  *
- * With a rub or marinade (#14 AC5), its lines, scaled to the base's
- * portions, are matched with the base's as one recipe: tagged
- * [MatchedDish.SEASONING], listed after the base's, sharing the same pools
+ * With a rub, marinade, glaze or dressing (#14 AC5, #364), its lines, scaled
+ * to the base's portions, are matched with the base's as one recipe: tagged
+ * [MatchedDish.SEASONING] with their [LineMatch.seasoningId], listed after the base's, sharing the same pools
  * (required lines of both dishes before optional ones), with substitutes, and
  * counted in the same missing list and bucket. If the seasoning has a
- * made-ahead batch in date today ([MadeAhead], #14 AC6), every seasoning line
- * is [LineStatus.MadeAhead] instead: its ingredients aren't checked and take
+ * made-ahead batch in date today ([MadeAhead], #14 AC6), every line of that
+ * seasoning is [LineStatus.MadeAhead] instead: its ingredients aren't checked and take
  * no stock. A paired marinade whose minimum marinating time is longer than
  * what's left until dinner is a [TonightCaveat.MarinadeWontFit].
  *
@@ -110,8 +110,9 @@ object Matcher {
      * meal [forMealId] has reserved if set. [chosen] maps a recipe line's id
      * ([com.asmahood.sous.engine.model.RecipeIngredient.id], not its ingredient's id) to the
      * substitution to use for that line, or to null to use the original; a line not in it uses
-     * [forMealId]'s saved choice, else the best substitute in stock. [seasoning], the rub or
-     * marinade already scaled to the recipe's portions, is matched with it.
+     * [forMealId]'s saved choice, else the best substitute in stock. [seasoning], the base's rub,
+     * marinade, glaze or dressing already scaled to the recipe's portions, is matched with it, and
+     * so is each of [sideSeasonings] (a whole meal's sides', #364), after it.
      */
     fun match(
         kitchen: KitchenSnapshot,
@@ -120,6 +121,7 @@ object Matcher {
         forMealId: Long? = null,
         chosen: Map<Long, Long?> = emptyMap(),
         seasoning: ScaledRecipe? = null,
+        sideSeasonings: List<ScaledRecipe> = emptyList(),
     ): RecipeMatch {
         val pools = mutableMapOf<Long, StockPool>()
         val reservations = reservationsByIngredient(simulation, exceptMealId = forMealId)
@@ -127,26 +129,30 @@ object Matcher {
         val pool = { ingredientId: Long ->
             pools.getOrPut(ingredientId) { StockPool.of(simulation, ingredientId, own[ingredientId]) }
         }
-        val entries = recipe.lines.map { it to MatchedDish.BASE } +
-            seasoning?.lines.orEmpty().map { it to MatchedDish.SEASONING }
-        val madeAhead = seasoning?.let { MadeAhead.batchFor(kitchen, it.recipe.id, kitchen.today) }
+        val seasonings = listOfNotNull(seasoning) + sideSeasonings
+        val entries = recipe.lines.map { Entry(it, MatchedDish.BASE, null) } +
+            seasonings.flatMap { s -> s.lines.map { Entry(it, MatchedDish.SEASONING, s.recipe.id) } }
+        val madeAheads = seasonings.map { it.recipe.id }.distinct()
+            .mapNotNull { id -> MadeAhead.batchFor(kitchen, id, kitchen.today)?.let { id to it } }
+            .toMap()
         val matched = arrayOfNulls<LineMatch>(entries.size)
         val taken = arrayOfNulls<StockPool.Taken>(entries.size)
         val choices = forMealId?.let { kitchen.substitutionsOf(it) }.orEmpty() + chosen
         // Required lines take their stock and get their substitutes before optional lines take any,
         // as in the plan simulation, which never allocates optional lines.
-        val (optional, required) = entries.indices.partition { entries[it].first.source.optional }
+        val (optional, required) = entries.indices.partition { entries[it].line.source.optional }
         for (group in listOf(required, optional)) {
             for (index in group) {
-                val (line, dish) = entries[index]
-                if (dish == MatchedDish.SEASONING && madeAhead != null) {
-                    matched[index] = madeAheadLine(line, madeAhead)
+                val (line, dish, seasoningId) = entries[index]
+                val madeAhead = seasoningId?.let { madeAheads[it] }
+                if (madeAhead != null) {
+                    matched[index] = madeAheadLine(line, madeAhead, seasoningId)
                     taken[index] = StockPool.Taken.NOTHING
                     continue
                 }
                 val ingredient = line.source.ingredient
                 val (match, took) = matchLine(kitchen, line, pool(ingredient.id), reservations[ingredient.id].orEmpty())
-                matched[index] = match.copy(dish = dish)
+                matched[index] = match.copy(dish = dish, seasoningId = seasoningId)
                 taken[index] = took
             }
             for (index in group) {
@@ -170,11 +176,16 @@ object Matcher {
             lines = lines,
             missing = missing,
             bucket = bucketOf(missing.size),
-            caveats = caveats(kitchen, lines, seasoning, madeAhead),
+            caveats = caveats(kitchen, lines, seasonings, madeAheads),
             seasoning = seasoning,
-            madeAhead = madeAhead,
+            madeAhead = seasoning?.let { madeAheads[it.recipe.id] },
+            seasonings = seasonings,
+            madeAheads = madeAheads,
         )
     }
+
+    /** One line to match: from the base, or from seasoning [seasoningId]. */
+    private data class Entry(val line: ScaledLine, val dish: MatchedDish, val seasoningId: Long?)
 
     /** The bucket for [missingCount] missing ingredients. */
     fun bucketOf(missingCount: Int): Bucket {
@@ -219,13 +230,14 @@ object Matcher {
         return match to taken
     }
 
-    private fun madeAheadLine(line: ScaledLine, batch: InventoryItem): LineMatch = LineMatch(
+    private fun madeAheadLine(line: ScaledLine, batch: InventoryItem, seasoningId: Long): LineMatch = LineMatch(
         line = line,
         status = LineStatus.MadeAhead(batch, batch.level!!),
         optional = line.source.optional,
         needsThaw = false,
         reserved = emptyList(),
         dish = MatchedDish.SEASONING,
+        seasoningId = seasoningId,
     )
 
     private fun exactStatus(have: Double, amount: LineAmount.Base): LineStatus {
@@ -272,8 +284,8 @@ object Matcher {
     private fun caveats(
         kitchen: KitchenSnapshot,
         lines: List<LineMatch>,
-        seasoning: ScaledRecipe?,
-        madeAhead: InventoryItem?,
+        seasonings: List<ScaledRecipe>,
+        madeAheads: Map<Long, InventoryItem>,
     ): List<TonightCaveat> {
         val caveats = mutableListOf<TonightCaveat>()
         val thaw = lines.filter { it.needsThaw }
@@ -284,9 +296,12 @@ object Matcher {
                 }
             }
             .distinctBy { it.id }
-        val frozenBatch = madeAhead?.takeIf { it.location == Location.FREEZER }
-        if (thaw.isNotEmpty() || frozenBatch != null) caveats += TonightCaveat.Thaw(thaw, frozenBatch)
-        seasoning?.let { marinadeCaveat(kitchen, it) }?.let { caveats += it }
+        val frozenBatches = seasonings.mapNotNull { madeAheads[it.recipe.id] }.distinctBy { it.id }
+            .filter { it.location == Location.FREEZER }
+        if (thaw.isNotEmpty() || frozenBatches.isNotEmpty()) {
+            caveats += TonightCaveat.Thaw(thaw, frozenBatches.firstOrNull(), frozenBatches)
+        }
+        seasonings.firstNotNullOfOrNull { marinadeCaveat(kitchen, it) }?.let { caveats += it }
         return caveats
     }
 

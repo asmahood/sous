@@ -16,6 +16,8 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.mainSeasoningOf
+import com.asmahood.sous.engine.model.seasoningFor
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.plan.LeftoverAllocator
@@ -273,14 +275,14 @@ private fun marinateFits(mealId: Long, target: SlotRef, snapshot: KitchenSnapsho
 }
 
 /**
- * The meal's rub or marinade when its main is rubbed or marinated, as it is now: its first
- * SEASONING dish's name, or null for "None this time". Null when the main isn't seasoned (or is gone).
+ * The meal's rub or marinade when its main is rubbed or marinated, as it is now: the name of the
+ * SEASONING dish that goes with the main ([mainSeasoningOf]), or null for "None this time". Null when the main isn't seasoned (or is gone).
  */
 internal fun pairingOf(entry: PlanEntry?, snapshot: KitchenSnapshot): PairingUi? {
     val dishes = entry?.dishes ?: return null
     val main = dishes.firstOrNull { it.role == DishRole.MAIN }?.recipeId?.let { snapshot.recipe(it) } ?: return null
     if (main.seasoning == Seasoning.NONE) return null
-    val seasoning = dishes.firstOrNull { it.role == DishRole.SEASONING }
+    val seasoning = mainSeasoningOf(dishes)
     return PairingUi(
         kind = main.seasoning,
         baseId = main.id,
@@ -332,7 +334,10 @@ internal fun plannedMatch(kitchen: KitchenState, mealId: Long, dishes: List<Meal
         simulation = kitchen.simulation,
         mainId = dishes.firstOrNull { it.role == DishRole.MAIN }?.recipeId,
         sideIds = dishes.filter { it.role == DishRole.SIDE }.mapNotNull { it.recipeId },
-        seasoningId = dishes.firstOrNull { it.role == DishRole.SEASONING }?.recipeId,
+        seasoningId = mainSeasoningOf(dishes)?.recipeId,
+        sideSeasoningIds = dishes.filter { it.role == DishRole.SIDE && it.recipeId != null }
+            .mapNotNull { side -> seasoningFor(side, dishes)?.recipeId?.let { side.recipeId!! to it } }
+            .toMap(),
         portions = portions,
         forMealId = mealId,
         chosen = bought,

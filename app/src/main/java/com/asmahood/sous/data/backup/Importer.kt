@@ -456,6 +456,11 @@ class RoomImporter internal constructor(
         references("grocery_buy_original", "ingredient_id", t.groceryBuyOriginal, ingredients) { it.ingredientId }
         references("meal_dish", "meal_id", t.mealDish, meals) { it.mealId }
         references("meal_dish", "recipe_id", t.mealDish, recipes) { it.recipeId }
+        val dishMeals = t.mealDish.associate { it.id to it.mealId }
+        for (dish in t.mealDish) {
+            val base = dish.forDishId ?: continue
+            if (dishMeals[base] != dish.mealId) corrupt("meal_dish.for_dish_id $base isn't a dish of meal ${dish.mealId}")
+        }
         references("plan_slot", "meal_id", t.planSlot, meals) { it.mealId }
         references("meal_substitution", "meal_id", t.mealSubstitution, meals) { it.mealId }
         references("meal_substitution", "recipe_ingredient_id", t.mealSubstitution, recipeIngredients) {

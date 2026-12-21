@@ -74,13 +74,26 @@ class RecipeSeasoningTest {
     @Test
     fun `a main or side saves its seasoning`() = runTest(dispatcher) {
         assertEquals(Seasoning.RUBBED, recipe(saved(draft(RecipeType.MAIN, Seasoning.RUBBED))).seasoning)
-        assertEquals(Seasoning.MARINATED, recipe(saved(draft(RecipeType.SIDE, Seasoning.MARINATED))).seasoning)
+        assertEquals(Seasoning.MARINATED, recipe(saved(draft(RecipeType.MAIN, Seasoning.MARINATED))).seasoning)
+        assertEquals(Seasoning.SEASONED, recipe(saved(draft(RecipeType.SIDE, Seasoning.SEASONED))).seasoning)
+        assertEquals(Seasoning.GLAZED, recipe(saved(draft(RecipeType.SIDE, Seasoning.GLAZED))).seasoning)
+        assertEquals(Seasoning.DRESSED, recipe(saved(draft(RecipeType.SIDE, Seasoning.DRESSED))).seasoning)
     }
 
     @Test
-    fun `a rub or marinade saves no seasoning`() = runTest(dispatcher) {
+    fun `a side can't be marinated and a main can't be glazed or dressed (#364)`() = runTest(dispatcher) {
+        assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.SIDE, Seasoning.MARINATED))).seasoning)
+        assertEquals(Seasoning.SEASONED, recipe(saved(draft(RecipeType.SIDE, Seasoning.RUBBED))).seasoning)
+        assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.MAIN, Seasoning.GLAZED))).seasoning)
+        assertEquals(Seasoning.RUBBED, recipe(saved(draft(RecipeType.MAIN, Seasoning.SEASONED))).seasoning)
+    }
+
+    @Test
+    fun `a rub, marinade, glaze or dressing saves no seasoning`() = runTest(dispatcher) {
         assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.SPICE_RUB, Seasoning.RUBBED))).seasoning)
         assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.MARINADE, Seasoning.MARINATED))).seasoning)
+        assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.GLAZE, Seasoning.GLAZED))).seasoning)
+        assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.DRESSING, Seasoning.DRESSED))).seasoning)
     }
 
     // --- Marinating hours ---
@@ -192,9 +205,13 @@ class RecipeSeasoningTest {
         assertEquals(Seasoning.NONE, recipe(main).seasoning)
         assertEquals(4.0, recipe(main).marinateMinHours)
 
-        repository.updateRecipe(main, draft(RecipeType.SIDE, Seasoning.MARINATED, min = 4.0))
-        assertEquals(Seasoning.MARINATED, recipe(main).seasoning)
+        repository.updateRecipe(main, draft(RecipeType.SIDE, Seasoning.GLAZED, min = 4.0))
+        assertEquals(Seasoning.GLAZED, recipe(main).seasoning)
         assertNull(recipe(main).marinateMinHours)
+
+        // A side can't be marinated (#364).
+        repository.updateRecipe(main, draft(RecipeType.SIDE, Seasoning.MARINATED))
+        assertEquals(Seasoning.NONE, recipe(main).seasoning)
     }
 
     @Test

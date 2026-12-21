@@ -20,6 +20,7 @@ import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.notifications.timer.CookTimerScheduler
 import com.asmahood.sous.notifications.timer.CookTimerStore
@@ -198,7 +199,8 @@ class CookModeViewModel @Inject constructor(
 
     private data class Selection(val ticked: Set<Long>, val tab: Int, val pages: Map<Long, Int>)
 
-    private data class Dish(val recipeId: Long, val name: String, val role: DishRole)
+    /** [forRecipeId]: for a seasoning that goes with a side, that side's recipe id (#364); else null. */
+    private data class Dish(val recipeId: Long, val name: String, val role: DishRole, val forRecipeId: Long? = null)
 
     /** What's being cooked; distinct only when the dishes, portions or choices change. */
     private data class Target(
@@ -211,13 +213,17 @@ class CookModeViewModel @Inject constructor(
         val main: Dish? get() = dishes.firstOrNull { it.role == DishRole.MAIN }
 
         /** The rub or marinade matched with the main; null without a main or one. */
-        val mainSeasoning: Dish? get() = main?.let { dishes.firstOrNull { it.role == DishRole.SEASONING } }
+        val mainSeasoning: Dish? get() = main?.let { dishes.firstOrNull { it.role == DishRole.SEASONING && it.forRecipeId == null } }
 
         /** The dishes matched on their own: every one but [mainSeasoning]. */
         val matched: List<Dish> get() = dishes - setOfNotNull(mainSeasoning)
 
-        /** The tab a dish's lines go on: a seasoning's go on the main's, when there is one. */
-        fun tabOf(dish: Dish): Long = main?.takeIf { dish.role == DishRole.SEASONING }?.recipeId ?: dish.recipeId
+        /** The tab a dish's lines go on: a seasoning's go on its side's, else on the main's when there is one. */
+        fun tabOf(dish: Dish): Long = if (dish.role == DishRole.SEASONING) {
+            dish.forRecipeId ?: main?.recipeId ?: dish.recipeId
+        } else {
+            dish.recipeId
+        }
     }
 
     /** Null when the recipe or meal is gone, or the meal is already cooked. */
@@ -226,7 +232,8 @@ class CookModeViewModel @Inject constructor(
         if (mealId != null) {
             val meal = snapshot.meals.firstOrNull { it.id == mealId }?.takeIf { it.status == MealStatus.PLANNED } ?: return null
             val dishes = snapshot.dishesOf(mealId).mapNotNull { dish ->
-                dish.recipeId?.let { snapshot.recipe(it) }?.let { Dish(it.id, it.name, dish.role) }
+                val forSide = snapshot.baseOf(dish)?.takeIf { dish.role == DishRole.SEASONING && it.role == DishRole.SIDE }
+                dish.recipeId?.let { snapshot.recipe(it) }?.let { Dish(it.id, it.name, dish.role, forSide?.recipeId) }
             }.distinctBy { it.recipeId }
             if (dishes.isEmpty()) return null
             return Target(
@@ -291,7 +298,7 @@ class CookModeViewModel @Inject constructor(
         val mainMatch = main?.let { matches[it] }
         val madeAhead = dishes.filter { it.role == DishRole.SEASONING && MadeAhead.batchFor(snapshot, it.recipeId, snapshot.today) != null }
         val session = CookSessionPlanner.plan(
-            dishes = dishes.map { CookSessionDish(it.recipeId, it.name, it.role, extras.getValue(it)!!.steps) },
+            dishes = dishes.map { CookSessionDish(it.recipeId, it.name, it.role, extras.getValue(it)!!.steps, it.forRecipeId) },
             madeAheadSeasoningIds = madeAhead.map { it.recipeId }.toSet(),
             marinadeWontFit = mainMatch?.caveats?.filterIsInstance<TonightCaveat.MarinadeWontFit>()?.firstOrNull(),
         )
@@ -352,7 +359,7 @@ class CookModeViewModel @Inject constructor(
 
         private const val STOP_TIMEOUT_MILLIS = 5_000L
         private val MEAL_TYPES = setOf(RecipeType.MAIN, RecipeType.SIDE)
-        private val SEASONING_TYPES = setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE)
+        private val SEASONING_TYPES = SeasoningRules.SEASONING_TYPES
 
         private fun decodePages(encoded: LongArray?): Map<Long, Int> =
             encoded?.toList()?.chunked(2)?.filter { it.size == 2 }?.associate { (recipeId, page) -> recipeId to page.toInt() }.orEmpty()

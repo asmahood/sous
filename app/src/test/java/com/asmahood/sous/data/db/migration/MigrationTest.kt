@@ -11,17 +11,23 @@ import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.GroceryBuyOriginalEntity
 import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.db.entity.PlanSlotPortionsEntity
+import com.asmahood.sous.data.kitchen.KitchenEngine
+import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.DiscardReason
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,7 +40,8 @@ import org.junit.runner.RunWith
  * Migrating older databases. From version 1: nothing is lost, and events no longer lose their item
  * when it is deleted. From version 2: every row survives and the buy-original table is added. From
  * version 3: every row survives, slot portions included, and the slot portions table is added. From
- * version 4: every row survives and no substitution becomes a one-off.
+ * version 4: every row survives and no substitution becomes a one-off. From version 5: every row
+ * survives, sides get their own seasoning choices and every pairing and rating is kept.
  */
 @RunWith(SousTestRunner::class)
 class MigrationTest {
@@ -458,6 +465,105 @@ class MigrationTest {
         assertEquals(MealSubstitutionEntity(2, 3, 1), db.mealSubstitutionDao().getForMeal(2).single { it.recipeIngredientId == 3L })
         val oneOff = dao.insert(dao.get(1)!!.copy(id = 0, oneOff = true))
         assertEquals(true, dao.get(oneOff)?.oneOff)
+    }
+
+    // ---- Version 5 to 6 ----
+
+    /** Every table version 5 has rows in: version 4's. */
+    private val v5Tables = v4Tables
+
+    /**
+     * Creates a populated version 5 database and returns each table's rows, as [rows] reads them.
+     * On top of version 4's rows: Tray bake (a main) is rubbed and its planned meal has the Cajun
+     * rub; Pork chops is marinated; Roast carrots is a marinated side and Roast potatoes a rubbed
+     * one; Rice is a plain side. Cooked meals pair the Tray bake with the rub (rated up, with the
+     * carrots as a side), the pork with the marinade (rated down), and the carrots on their own
+     * with the marinade (rated meh).
+     */
+    private fun createVersion5(): Map<String, List<Map<String, Any?>>> =
+        helper.createDatabase(TEST_DB, 5).use { db ->
+            fillVersion3Tables(db)
+            db.execSQL("INSERT INTO plan_slot_portions (date, meal_type, portions) VALUES (20794, 'LUNCH', 3)")
+            db.execSQL("UPDATE recipe SET seasoning = 'RUBBED' WHERE id = 1")
+            db.execSQL(
+                "INSERT INTO recipe (id, name, type, servings, main_protein, freezes_well, seasoning, marinate_min_hours, " +
+                    "source, created_at, updated_at) VALUES " +
+                    "(3, 'Pork chops', 'MAIN', 4, 'PORK', 0, 'MARINATED', NULL, 'MANUAL', 1000, 2000), " +
+                    "(4, 'Lemon marinade', 'MARINADE', 4, NULL, 0, 'NONE', 2.0, 'MANUAL', 1000, 2000), " +
+                    "(5, 'Roast carrots', 'SIDE', 4, NULL, 0, 'MARINATED', NULL, 'MANUAL', 1000, 2000), " +
+                    "(6, 'Roast potatoes', 'SIDE', 4, NULL, 0, 'RUBBED', NULL, 'MANUAL', 1000, 2000), " +
+                    "(7, 'Rice', 'SIDE', 4, NULL, 0, 'NONE', NULL, 'MANUAL', 1000, 2000)",
+            )
+            db.execSQL(
+                "INSERT INTO meal (id, status, portions, leftover_portions, cooked_at, rating_dismissed, created_at) VALUES " +
+                    "(3, 'COOKED', 4, 0, 1728000000, 0, 1000), (4, 'COOKED', 4, 0, 1728100000, 0, 1000), " +
+                    "(5, 'COOKED', 4, 0, 1728200000, 0, 1000)",
+            )
+            db.execSQL(
+                "INSERT INTO meal_dish (id, meal_id, recipe_id, recipe_name, role, rating, rated_at) VALUES " +
+                    "(4, 3, 1, 'Tray bake', 'MAIN', 'UP', 9000), (5, 3, 5, 'Roast carrots', 'SIDE', NULL, NULL), " +
+                    "(6, 3, 2, 'Cajun rub', 'SEASONING', 'UP', 9000), " +
+                    "(7, 4, 3, 'Pork chops', 'MAIN', NULL, NULL), (8, 4, 4, 'Lemon marinade', 'SEASONING', 'DOWN', 9000), " +
+                    "(9, 5, 5, 'Roast carrots', 'SIDE', NULL, NULL), (10, 5, 4, 'Lemon marinade', 'SEASONING', 'MEH', 9000)",
+            )
+            db.execSQL(
+                "INSERT INTO plan_slot (date, meal_type, kind, meal_id, portions, consumed_at) VALUES " +
+                    "(20000, 'DINNER', 'COOK', 3, NULL, NULL), (20001, 'DINNER', 'COOK', 4, NULL, NULL), " +
+                    "(20002, 'DINNER', 'COOK', 5, NULL, NULL)",
+            )
+            v5Tables.associateWith { db.rows(it, orderBy = "rowid") }
+        }
+
+    @Test
+    fun `migrating version 5 to 6 moves Marinated sides to None and Rubbed sides to Seasoned, and keeps every other row`() {
+        val before = createVersion5()
+
+        helper.runMigrationsAndValidate(TEST_DB, 6, true, MIGRATION_5_6).use { db ->
+            for (table in v5Tables - "recipe" - "meal_dish") {
+                assertEquals("$table changed", before.getValue(table), db.rows(table, orderBy = "rowid"))
+            }
+            // Every dish as it was, going with the main as before (no for_dish_id).
+            assertEquals(before.getValue("meal_dish").map { it + ("for_dish_id" to null) }, db.rows("meal_dish", orderBy = "rowid"))
+            val recipes = db.rows("recipe", orderBy = "rowid")
+            val changed = mapOf(5L to "NONE", 6L to "SEASONED")
+            assertEquals(
+                before.getValue("recipe").map { row -> changed[row["id"]]?.let { row + ("seasoning" to it) } ?: row },
+                recipes,
+            )
+            assertEquals(
+                mapOf(1L to "RUBBED", 2L to "NONE", 3L to "MARINATED", 4L to "NONE", 5L to "NONE", 6L to "SEASONED", 7L to "NONE"),
+                recipes.associate { it["id"] to it["seasoning"] },
+            )
+        }
+    }
+
+    @Test
+    fun `the app opens a migrated version 5 database and keeps every pairing and its rating`() = runTest {
+        createVersion5()
+
+        val db = SousDatabase.build(context, TEST_DB)
+        helper.closeWhenFinished(db)
+
+        val today = LocalDate.ofEpochDay(20790)
+        val snapshot = KitchenEngine.snapshot(db.kitchenStateDao().load(today), Settings(), Instant.ofEpochSecond(1_796_000_000), ZoneOffset.UTC)
+        assertEquals(Seasoning.RUBBED, snapshot.recipe(1)?.seasoning)
+        assertEquals(Seasoning.MARINATED, snapshot.recipe(3)?.seasoning)
+        assertEquals(Seasoning.NONE, snapshot.recipe(5)?.seasoning)
+        assertEquals(Seasoning.SEASONED, snapshot.recipe(6)?.seasoning)
+        // The rubbed main's cooks: without a rub, then with it, rated up; the marinated main's with its marinade, rated down.
+        assertEquals(listOf(null to null, 2L to Rating.UP), snapshot.pairingsOf(1).map { it.seasoningId to it.rating })
+        assertEquals(listOf(4L to Rating.DOWN), snapshot.pairingsOf(3).map { it.seasoningId to it.rating })
+        // The once-marinated side keeps its history: cooked alone with the marinade (meh), and as a side.
+        assertEquals(listOf(4L to Rating.MEH, null to null), snapshot.pairingsOf(5).map { it.seasoningId to it.rating })
+        assertEquals(
+            listOf("Roast carrots" to Rating.MEH, "Pork chops" to Rating.DOWN),
+            snapshot.pairingsWith(4).map { it.baseName to it.latestRating },
+        )
+        assertEquals(listOf("Tray bake" to Rating.UP), snapshot.pairingsWith(2).map { it.baseName to it.latestRating })
+        // The planned meal's rub still goes with its main.
+        val planned = db.planDao().getDishes(2)
+        assertEquals(listOf(null, null), planned.map { it.forDishId })
+        assertEquals(1L, snapshot.baseOf(snapshot.dishesOf(2).single { it.role == DishRole.SEASONING })?.recipeId)
     }
 
     private companion object {

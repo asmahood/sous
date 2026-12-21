@@ -152,5 +152,5 @@ private val RecipeType.role: DishRole
     get() = when (this) {
         RecipeType.MAIN -> DishRole.MAIN
         RecipeType.SIDE -> DishRole.SIDE
-        RecipeType.SPICE_RUB, RecipeType.MARINADE -> DishRole.SEASONING
+        RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING -> DishRole.SEASONING
     }

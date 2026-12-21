@@ -1,7 +1,10 @@
 package com.asmahood.sous.data.rating
 
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.mainSeasoningOf
+import com.asmahood.sous.engine.model.seasoningFor
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
@@ -12,6 +15,8 @@ data class RateableDish(
     val recipeId: Long?,
     val recipeName: String,
     val role: DishRole,
+    /** For a SEASONING dish, the dish it goes with ([MealDish.forDishId]); null for the main (or the first side without one). */
+    val forDishId: Long? = null,
 )
 
 /**
@@ -26,8 +31,21 @@ data class UnratedMeal(val mealId: Long, val cookedAt: Instant?, val dishes: Lis
     /** The sides, each rated only if the user expands the prompt. */
     val sides: List<RateableDish> get() = dishes.filter { it.role == DishRole.SIDE }
 
-    /** The rub or marinade whose rating is the pairing's: the first SEASONING dish, as the engine reads it. */
-    val seasoning: RateableDish? get() = dishes.firstOrNull { it.role == DishRole.SEASONING }
+    /**
+     * The main's seasoning, whose rating is the main's pairing rating ([mainSeasoningOf], as the
+     * engine reads it); without a main, the first SEASONING dish (a side cooked with its own).
+     */
+    val seasoning: RateableDish? get() =
+        mainSeasoningOf(asMealDishes)?.let(::rateable) ?: dishes.firstOrNull { it.role == DishRole.SEASONING }.takeIf { main == null }
+
+    /** The seasoning that goes with main or side [base] (#364), whose rating is that pairing's; null if none. */
+    fun seasoningOf(base: RateableDish): RateableDish? =
+        asMealDishes.firstOrNull { it.id == base.dishId }?.let { seasoningFor(it, asMealDishes) }?.let(::rateable)
+
+    private val asMealDishes: List<MealDish>
+        get() = dishes.map { MealDish(it.dishId, mealId, it.recipeId, it.recipeName, it.role, forDishId = it.forDishId) }
+
+    private fun rateable(dish: MealDish): RateableDish? = dishes.firstOrNull { it.dishId == dish.id }
 }
 
 sealed interface RateResult {

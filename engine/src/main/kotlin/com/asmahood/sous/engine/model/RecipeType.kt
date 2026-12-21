@@ -6,4 +6,10 @@ enum class RecipeType {
     SIDE,
     SPICE_RUB,
     MARINADE,
+
+    /** A glaze for a side (#364). */
+    GLAZE,
+
+    /** A dressing for a side (#364). */
+    DRESSING,
 }

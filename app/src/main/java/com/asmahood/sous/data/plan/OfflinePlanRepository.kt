@@ -3,7 +3,6 @@ package com.asmahood.sous.data.plan
 import androidx.room.withTransaction
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.entity.InventoryItemEntity
-import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.MealSubstitutionEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
@@ -23,6 +22,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.pairing.SeasoningPicker
@@ -75,10 +75,14 @@ class OfflinePlanRepository @Inject constructor(
         require(portions == null || portions > 0) { "portions must be positive, was $portions" }
         val sides = sideRecipeIds.distinct() - mainRecipeId
         val settings = settingsRepository.settings.first()
-        val pick = planDao.getRecipes(listOf(mainRecipeId)).singleOrNull()?.let { main ->
+        // Each base's pre-selected seasoning, by base recipe id: the main's and each side's.
+        val picks = planDao.getRecipes(listOf(mainRecipeId)).singleOrNull()?.let { main ->
             val override = planDao.getSlotPortions(slot.date, slot.mealType)?.portions
-            defaultSeasoning(main, portions ?: defaultPortions(main, slot.mealType, settings, override))
-        }
+            val cooking = portions ?: defaultPortions(main, slot.mealType, settings, override)
+            (listOf(main) + planDao.getRecipes(sides)).mapNotNull { base ->
+                defaultSeasoning(base, cooking)?.let { base.id to it }
+            }.toMap()
+        }.orEmpty()
 
         return db.withTransaction {
             planDao.getSlot(slot.date, slot.mealType)?.let { return@withTransaction AddMealResult.SlotTaken(it.toModel()) }
@@ -103,13 +107,11 @@ class OfflinePlanRepository @Inject constructor(
                     createdAt = clock.instant().truncatedTo(ChronoUnit.MILLIS),
                 ),
             )
-            // The pick is re-read here: it may have been deleted since.
-            val seasoning = pick?.let { planDao.getRecipes(listOf(it)).singleOrNull() }
-            planDao.insertDishes(
-                listOf(dish(mealId, main, DishRole.MAIN)) +
-                    sides.map { dish(mealId, recipes.getValue(it), DishRole.SIDE) } +
-                    listOfNotNull(seasoning?.let { dish(mealId, it, DishRole.SEASONING) }),
-            )
+            // The picks are re-read here: they may have been deleted since.
+            val picked = planDao.getRecipes(picks.values.distinct()).associateBy { it.id }
+            val seasonings = picks.mapNotNull { (baseId, pick) -> picked[pick]?.let { baseId to it } }.toMap()
+            planDao.insertMealDishes(mealId, main, sides.map { recipes.getValue(it) }, seasonings)
+            val seasoning = seasonings[main.id]
             planDao.insertSlot(
                 PlanSlotEntity(
                     date = slot.date,
@@ -120,7 +122,13 @@ class OfflinePlanRepository @Inject constructor(
                     consumedAt = null,
                 ),
             )
-            AddMealResult.Added(mealId, cooked, seasoning?.id, seasoning?.let { tooLate(it, slot, settings) })
+            AddMealResult.Added(
+                mealId = mealId,
+                portions = cooked,
+                seasoningId = seasoning?.id,
+                tooLate = seasoning?.let { tooLate(it, slot, settings) },
+                sideSeasoningIds = sides.mapNotNull { side -> seasonings[side]?.let { side to it.id } }.toMap(),
+            )
         }
     }
 
@@ -274,42 +282,44 @@ class OfflinePlanRepository @Inject constructor(
         SetSubstitutionResult.Set
     }
 
-    override suspend fun setSeasoning(mealId: Long, recipeId: Long?): SetSeasoningResult {
+    override suspend fun setSeasoning(mealId: Long, recipeId: Long?, forDishId: Long?): SetSeasoningResult {
         val settings = settingsRepository.settings.first()
         return db.withTransaction {
             val meal = planDao.getMeal(mealId) ?: return@withTransaction SetSeasoningResult.MealNotFound
             if (meal.status != MealStatus.PLANNED) return@withTransaction SetSeasoningResult.NotPlanned
             val dishes = planDao.getDishes(mealId)
-            val current = dishes.filter { it.role == DishRole.SEASONING }
+            val base = if (forDishId != null) {
+                dishes.firstOrNull { it.id == forDishId && (it.role == DishRole.MAIN || it.role == DishRole.SIDE) }
+            } else {
+                dishes.filter { it.role == DishRole.MAIN }.minByOrNull { it.id }
+            }
+            val current = base?.let { seasoningsOf(dishes, it) }.orEmpty()
             val recipe = recipeId?.let {
                 planDao.getRecipes(listOf(it)).singleOrNull() ?: return@withTransaction SetSeasoningResult.RecipeNotFound
             }
             if (recipe != null) {
-                val mainId = dishes.filter { it.role == DishRole.MAIN }.minByOrNull { it.id }?.recipeId
-                val main = mainId?.let { planDao.getRecipes(listOf(it)).singleOrNull() }
-                val wanted = when (main?.seasoning) {
-                    Seasoning.RUBBED -> RecipeType.SPICE_RUB
-                    Seasoning.MARINATED -> RecipeType.MARINADE
-                    Seasoning.NONE, null -> null
-                }
+                val baseRecipe = base?.recipeId?.let { planDao.getRecipes(listOf(it)).singleOrNull() }
+                val wanted = baseRecipe?.let { SeasoningRules.pairedType(it.seasoning) }
                 if (wanted == null || recipe.type != wanted) return@withTransaction SetSeasoningResult.NotApplicable
+            } else if (base == null) {
+                return@withTransaction if (forDishId == null) SetSeasoningResult.Set() else SetSeasoningResult.NotApplicable
             }
             val cook = planDao.getCookSlot(mealId)?.let { SlotRef(it.date, it.mealType) }
             val tooLate = if (recipe != null && cook != null) tooLate(recipe, cook, settings) else null
             if (current.map { it.recipeId } == listOfNotNull(recipe?.id)) {
                 return@withTransaction SetSeasoningResult.Set(tooLate = tooLate)
             }
-            planDao.deleteSeasoningDishes(mealId)
-            recipe?.let { planDao.insertDishes(listOf(dish(mealId, it, DishRole.SEASONING))) }
+            planDao.deleteDishes(current.map { it.id })
+            recipe?.let { planDao.insertDish(mealDish(mealId, it, DishRole.SEASONING, forDishId = base.id)) }
             SetSeasoningResult.Set(clearUncovered(meal, settings), tooLate)
         }
     }
 
     override suspend fun swapDish(mealId: Long, dishId: Long, recipeId: Long): SwapDishResult {
         val settings = settingsRepository.settings.first()
-        // A new main's rub or marinade, picked before the transaction as addMeal does.
-        val newMain = planDao.getDishes(mealId).firstOrNull { it.id == dishId }?.role == DishRole.MAIN
-        val pick = if (newMain) {
+        // The new main's or side's seasoning, picked before the transaction as addMeal does.
+        val role = planDao.getDishes(mealId).firstOrNull { it.id == dishId }?.role
+        val pick = if (role == DishRole.MAIN || role == DishRole.SIDE) {
             val portions = planDao.getMeal(mealId)?.portions
             val recipe = planDao.getRecipes(listOf(recipeId)).singleOrNull()
             if (portions != null && recipe != null) defaultSeasoning(recipe, portions) else null
@@ -332,11 +342,10 @@ class OfflinePlanRepository @Inject constructor(
             require(recipe.type == type) { "recipe $recipeId is a ${recipe.type}, not a $type for a ${dish.role}" }
             require(dishes.none { it.recipeId == recipeId }) { "recipe $recipeId is already a dish of meal $mealId" }
             planDao.updateDish(dish.copy(recipeId = recipe.id, recipeName = recipe.name, rating = null, ratedAt = null))
-            if (dish.role == DishRole.MAIN) {
-                planDao.deleteSeasoningDishes(mealId)
-                val seasoning = pick?.let { planDao.getRecipes(listOf(it)).singleOrNull() }
-                seasoning?.let { planDao.insertDishes(listOf(dish(mealId, it, DishRole.SEASONING))) }
-            }
+            // The dish's own seasoning goes; the new recipe's pick takes its place.
+            planDao.deleteDishes(seasoningsOf(dishes, dish).map { it.id })
+            val seasoning = pick?.let { planDao.getRecipes(listOf(it)).singleOrNull() }
+            seasoning?.let { planDao.insertDish(mealDish(mealId, it, DishRole.SEASONING, forDishId = dish.id)) }
             SwapDishResult.Swapped(clearUncovered(meal, settings))
         }
     }
@@ -590,29 +599,20 @@ class OfflinePlanRepository @Inject constructor(
     private fun today(): LocalDate = LocalDate.ofInstant(clock.instant(), clock.zone)
 
     /**
-     * The rub or marinade to pre-select for [main] cooking [portions] (#38 AC1), from the current
-     * kitchen state; null for a main that isn't rubbed or marinated, or with none offered. The
-     * kitchen state is only read for a rubbed or marinated main.
+     * The seasoning to pre-select for main or side [base] cooking [portions] (#38 AC1, #364), from
+     * the current kitchen state; null for a base with [Seasoning.NONE], or with none offered. The
+     * kitchen state is only read for a seasoned base.
      */
-    private suspend fun defaultSeasoning(main: RecipeEntity, portions: Int): Long? {
-        if (main.seasoning == Seasoning.NONE) return null
+    private suspend fun defaultSeasoning(base: RecipeEntity, portions: Int): Long? {
+        if (base.seasoning == Seasoning.NONE) return null
         val kitchen = kitchenStateRepository.state.filterNotNull().first()
-        return SeasoningPicker.defaultPick(kitchen.snapshot, kitchen.simulation, main.id, portions)?.recipe?.id
+        return SeasoningPicker.defaultPick(kitchen.snapshot, kitchen.simulation, base.id, portions)?.recipe?.id
     }
 
     /** [seasoning]'s timing for a meal cooked at [slot] when it's already too late to start it; else null. */
     private fun tooLate(seasoning: RecipeEntity, slot: SlotRef, settings: Settings): MarinadeTiming? =
         MarinadeTiming.of(settings.toKitchenSettings(), clock.zone, slot.date, slot.mealType, seasoning.toModel())
             ?.takeIf { it.tooLate(clock.instant()) }
-
-    private fun dish(mealId: Long, recipe: RecipeEntity, role: DishRole) = MealDishEntity(
-        mealId = mealId,
-        recipeId = recipe.id,
-        recipeName = recipe.name,
-        role = role,
-        rating = null,
-        ratedAt = null,
-    )
 
     private companion object {
         val SLOT_ORDER: Comparator<PlanEntry> = compareBy({ it.slot.date }, { it.slot.mealType.ordinal })

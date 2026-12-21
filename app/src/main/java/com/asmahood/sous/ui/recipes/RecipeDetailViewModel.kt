@@ -26,6 +26,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.pairing.SeasoningOption
 import com.asmahood.sous.engine.recipes.IngredientLineParser
 import com.asmahood.sous.engine.scaling.ScaledLine
@@ -227,7 +228,7 @@ class RecipeDetailViewModel @Inject constructor(
                 kind == Seasoning.NONE -> SeasoningSource.NotSeasoned
                 mealId != null && snapshot.plannedCookMeals().any { it.meal.id == mealId } -> SeasoningSource.Planned(
                     snapshot.dishesOf(mealId)
-                        .firstOrNull { it.role == DishRole.SEASONING && it.recipeId != null }
+                        .firstOrNull { it.role == DishRole.SEASONING && it.recipeId != null && snapshot.baseOf(it)?.recipeId == recipeId }
                         ?.recipeId
                         ?.takeIf { snapshot.recipe(it)?.type == kind.seasoningType },
                 )
@@ -853,9 +854,9 @@ class RecipeDetailViewModel @Inject constructor(
     }
 }
 
-/** The rub or marinade recipes a base seasoned this way is matched with. */
+/** The recipes a base seasoned this way is matched with ([SeasoningRules.pairedType]); only read when not NONE. */
 private val Seasoning.seasoningType: RecipeType
-    get() = if (this == Seasoning.MARINATED) RecipeType.MARINADE else RecipeType.SPICE_RUB
+    get() = SeasoningRules.pairedType(this) ?: RecipeType.SPICE_RUB
 
 private fun TonightCaveat.toView(): CaveatView = when (this) {
     is TonightCaveat.Thaw -> CaveatView.Thaw(ingredients.map { it.name } + listOfNotNull(madeAhead?.name))

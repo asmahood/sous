@@ -17,14 +17,16 @@ import java.time.LocalDate
 
 /**
  * A meal being composed and not saved yet (#34): main [mainId], its sides
- * [sideIds] in order, and the main's rub or marinade [seasoningId] if any, all
- * at [portions].
+ * [sideIds] in order, the main's rub or marinade [seasoningId] if any, and each
+ * side's seasoning, glaze or dressing in [sideSeasoningIds] (side recipe id to
+ * seasoning recipe id, #364), all at [portions].
  */
 data class ComposedMeal(
     val mainId: Long,
     val sideIds: List<Long> = emptyList(),
     val seasoningId: Long? = null,
     val portions: Int,
+    val sideSeasoningIds: Map<Long, Long> = emptyMap(),
 ) {
     init {
         require(portions > 0) { "portions must be positive, was $portions" }
@@ -101,8 +103,9 @@ object MealComposer {
      * an ingredient two dishes share can be short only together, and counts
      * once. As for a single recipe, a slightly short line isn't missing; a
      * required "to taste" line with nothing in stock and a required staple
-     * that's OUT are; a line an in-stock substitute covers isn't; and a rub or
-     * marinade with a made-ahead batch adds no lines.
+     * that's OUT are; a line an in-stock substitute covers isn't; and a
+     * seasoning with a made-ahead batch adds no lines. Each side is matched with
+     * its own seasoning, glaze or dressing ([ComposedMeal.sideSeasoningIds]).
      */
     fun match(
         kitchen: KitchenSnapshot,
@@ -114,16 +117,25 @@ object MealComposer {
         val main = kitchen.recipe(composed.mainId) ?: return null
         val sides = composed.sideIds.map { kitchen.recipe(it) ?: return null }
         val seasoning = composed.seasoningId?.let { kitchen.recipe(it) }
+        val sideSeasonings = sides.mapNotNull { side ->
+            composed.sideSeasoningIds[side.id]?.let { kitchen.recipe(it) }?.let { side.id to it }
+        }.toMap()
         val dishes = listOf(main to DishRole.MAIN) +
             sides.map { it to DishRole.SIDE } +
-            listOfNotNull(seasoning?.let { it to DishRole.SEASONING })
+            listOfNotNull(seasoning?.let { it to DishRole.SEASONING }) +
+            sideSeasonings.values.map { it to DishRole.SEASONING }
         val meal = kitchen.withHypotheticalMeal(dishes, date, mealType, composed.portions)
         val withMeal = meal.kitchen
         val simulation = PlanSimulator.simulate(withMeal)
         val portions = composed.portions
         val mainMatch = Matcher.match(withMeal, simulation, main.id, portions, forMealId = meal.mealId, seasoningId = seasoning?.id)!!
-        val sideMatches = sides.map { Matcher.match(withMeal, simulation, it.id, portions, forMealId = meal.mealId)!! }
-        val combined = matchDishes(withMeal, simulation, main.id, sides.map { it.id }, seasoning?.id, portions, forMealId = meal.mealId)!!
+        val sideMatches = sides.map {
+            Matcher.match(withMeal, simulation, it.id, portions, forMealId = meal.mealId, seasoningId = sideSeasonings[it.id]?.id)!!
+        }
+        val combined = matchDishes(
+            withMeal, simulation, main.id, sides.map { it.id }, seasoning?.id, portions, forMealId = meal.mealId,
+            sideSeasoningIds = sideSeasonings.mapValues { it.value.id },
+        )!!
         return ComposedMealMatch(
             dishes = listOf(mainMatch) + sideMatches,
             missingIngredientIds = combined.missing.mapTo(LinkedHashSet()) { it.id },
@@ -133,11 +145,13 @@ object MealComposer {
 
     /**
      * A meal's dishes matched together as one recipe by [Matcher]'s rules: main [mainId] with its
-     * rub or marinade [seasoningId], then sides [sideIds] in order, every dish at [portions],
+     * rub or marinade [seasoningId], then sides [sideIds] in order, each with its seasoning, glaze
+     * or dressing in [sideSeasoningIds] (side recipe id to seasoning recipe id), every dish at [portions],
      * sharing one pool per ingredient, for planned meal [forMealId] if set (its own reservations
      * count as available) with the substitutes [chosen] per recipe line id, as in [Matcher.match].
      * The combined match's [RecipeMatch.missing] and [RecipeMatch.bucket] are the meal's; its
-     * lines are the main's, the sides', then the rub's or marinade's.
+     * lines are the main's, the sides', then the main's seasoning's and the sides' seasonings' in
+     * side order.
      *
      * A main or side that isn't a recipe in the snapshot is left out (the rub or marinade goes with
      * a missing main), as is an unknown rub or marinade. Null when no dish is left.
@@ -151,14 +165,22 @@ object MealComposer {
         portions: Int,
         forMealId: Long? = null,
         chosen: Map<Long, Long?> = emptyMap(),
+        sideSeasoningIds: Map<Long, Long> = emptyMap(),
     ): RecipeMatch? {
         require(portions > 0) { "portions must be positive, was $portions" }
         val main = mainId?.let { RecipeScaler.scale(kitchen, it, portions) }
         val seasoning = main?.let { base -> seasoningId?.let { RecipeScaler.scaleSeasoning(kitchen, it, base) } }
-        val dishes = listOfNotNull(main) + sideIds.mapNotNull { RecipeScaler.scale(kitchen, it, portions) }
+        val sides = sideIds.mapNotNull { RecipeScaler.scale(kitchen, it, portions) }
+        val sideSeasonings = sides.mapNotNull { side ->
+            sideSeasoningIds[side.recipe.id]?.let { RecipeScaler.scaleSeasoning(kitchen, it, side) }
+        }
+        val dishes = listOfNotNull(main) + sides
         val first = dishes.firstOrNull() ?: return null
         // One recipe of every dish's lines, so they share stock as one meal.
         val allLines = first.copy(lines = dishes.flatMap { it.lines })
-        return Matcher.match(kitchen, simulation, allLines, forMealId = forMealId, chosen = chosen, seasoning = seasoning)
+        return Matcher.match(
+            kitchen, simulation, allLines, forMealId = forMealId, chosen = chosen,
+            seasoning = seasoning, sideSeasonings = sideSeasonings,
+        )
     }
 }

@@ -406,6 +406,8 @@ private fun typeLabel(type: RecipeType): Int = when (type) {
     RecipeType.SIDE -> R.string.recipe_type_side
     RecipeType.SPICE_RUB -> R.string.recipe_type_spice_rub
     RecipeType.MARINADE -> R.string.recipe_type_marinade
+    RecipeType.GLAZE -> R.string.recipe_type_glaze
+    RecipeType.DRESSING -> R.string.recipe_type_dressing
 }
 
 @Composable

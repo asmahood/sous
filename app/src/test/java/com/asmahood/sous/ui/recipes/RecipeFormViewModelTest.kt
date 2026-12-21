@@ -983,8 +983,13 @@ class RecipeFormViewModelTest {
         vm.onTypeChange(RecipeType.SPICE_RUB)
         assertFalse(vm.uiState.form.hasSeasoning)
         assertEquals(Seasoning.NONE, vm.uiState.form.toDraft(Protein.NONE).seasoning)
-        vm.onTypeChange(RecipeType.SIDE)
+        vm.onTypeChange(RecipeType.MAIN)
         assertEquals(Seasoning.MARINATED, vm.uiState.form.toDraft(Protein.NONE).seasoning)
+        // A side can't be marinated (#364): it sends None, and a rub carries over as Seasoned.
+        vm.onTypeChange(RecipeType.SIDE)
+        assertEquals(Seasoning.NONE, vm.uiState.form.toDraft(Protein.NONE).seasoning)
+        vm.onSeasoningChange(Seasoning.RUBBED)
+        assertEquals(Seasoning.SEASONED, vm.uiState.form.toDraft(Protein.NONE).seasoning)
     }
 
     @Test

@@ -2,7 +2,6 @@ package com.asmahood.sous.data.week
 
 import androidx.room.withTransaction
 import com.asmahood.sous.data.db.SousDatabase
-import com.asmahood.sous.data.db.entity.MealDishEntity
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.db.entity.MealEntity
 import com.asmahood.sous.data.db.entity.PlanSlotEntity
@@ -12,10 +11,10 @@ import com.asmahood.sous.data.kitchen.toKitchenSettings
 import com.asmahood.sous.data.plan.LeftoverAssignment
 import com.asmahood.sous.data.plan.SLOT_REF_ORDER
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.plan.insertMealDishes
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.compose.SideSuggestion
-import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Seasoning
@@ -122,28 +121,36 @@ class OfflinePlanMyWeekRepository @Inject constructor(
     }
 
     /**
-     * The rub or marinade to pre-select for each session with a rubbed or marinated main, by date
-     * (#38 AC1): [SeasoningPicker.defaultPick] at the session's portions against the current
-     * kitchen state, which is only read when some session needs one.
+     * The seasoning to pre-select for each seasoned main and side of each session, by date, then
+     * by base recipe id (#38 AC1, #364): [SeasoningPicker.defaultPick] at the session's portions
+     * against the current kitchen state, which is only read when some session needs one.
      */
-    private suspend fun seasoningPicks(draft: WeekDraft): Map<LocalDate, Long> {
-        val seasoned = draft.sessions.filter { it.main.recipe.seasoning != Seasoning.NONE }
-        if (seasoned.isEmpty()) return emptyMap()
+    private suspend fun seasoningPicks(draft: WeekDraft): Map<LocalDate, Map<Long, Long>> {
+        val bases = draft.sessions.associate { session -> session to (listOf(session.main.recipe) + session.sides) }
+            .mapValues { (_, recipes) -> recipes.filter { it.seasoning != Seasoning.NONE } }
+            .filterValues { it.isNotEmpty() }
+        if (bases.isEmpty()) return emptyMap()
         val kitchen = kitchenStateRepository.state.filterNotNull().first()
         return withContext(dispatcher) {
-            seasoned.mapNotNull { session ->
-                SeasoningPicker.defaultPick(kitchen.snapshot, kitchen.simulation, session.main.recipe.id, session.portions)
-                    ?.let { session.date to it.recipe.id }
-            }.toMap()
+            bases.map { (session, recipes) ->
+                session.date to recipes.mapNotNull { base ->
+                    SeasoningPicker.defaultPick(kitchen.snapshot, kitchen.simulation, base.id, session.portions)
+                        ?.let { base.id to it.recipe.id }
+                }.toMap()
+            }.filter { it.second.isNotEmpty() }.toMap()
         }
     }
 
     /**
-     * Writes [draft]'s sessions into the plan, keeping what is there, each with its rub or
-     * marinade in [picks] (one deleted since is left out), noting each marinade it's already too
+     * Writes [draft]'s sessions into the plan, keeping what is there, each main and side with its
+     * seasoning in [picks] (one deleted since is left out), noting each marinade it's already too
      * late to marinate long enough by [settings]' dinner time (#15 AC5). Call in a transaction.
      */
-    private suspend fun write(draft: WeekDraft, picks: Map<LocalDate, Long>, settings: KitchenSettings?): AcceptResult.Accepted {
+    private suspend fun write(
+        draft: WeekDraft,
+        picks: Map<LocalDate, Map<Long, Long>>,
+        settings: KitchenSettings?,
+    ): AcceptResult.Accepted {
         val today = LocalDate.now(clock)
         val createdAt = clock.instant().truncatedTo(ChronoUnit.MILLIS)
         val mealIds = linkedMapOf<LocalDate, Long>()
@@ -160,9 +167,10 @@ class OfflinePlanMyWeekRepository @Inject constructor(
                 skipped += SkippedSession(session.date, reason)
                 continue
             }
-            val pick = picks[session.date]
-            val recipes = planDao.getRecipes(listOf(session.main.recipe.id) + session.sides.map { it.id } + listOfNotNull(pick))
-                .associateBy { it.id }
+            val sessionPicks = picks[session.date].orEmpty()
+            val recipes = planDao.getRecipes(
+                (listOf(session.main.recipe.id) + session.sides.map { it.id } + sessionPicks.values).distinct(),
+            ).associateBy { it.id }
             val main = recipes[session.main.recipe.id]
             if (main == null) {
                 skipped += SkippedSession(session.date, SkipReason.RECIPE_GONE)
@@ -178,11 +186,8 @@ class OfflinePlanMyWeekRepository @Inject constructor(
                     createdAt = createdAt,
                 ),
             )
-            planDao.insertDishes(
-                listOf(dish(mealId, main, DishRole.MAIN)) +
-                    session.sides.mapNotNull { recipes[it.id] }.map { dish(mealId, it, DishRole.SIDE) } +
-                    listOfNotNull(pick?.let { recipes[it] }?.let { dish(mealId, it, DishRole.SEASONING) }),
-            )
+            val seasonings = sessionPicks.mapNotNull { (baseId, pick) -> recipes[pick]?.let { baseId to it } }.toMap()
+            planDao.insertMealDishes(mealId, main, session.sides.mapNotNull { recipes[it.id] }, seasonings)
             planDao.insertSlot(slot(session.date, MealType.DINNER, SlotKind.COOK, mealId, portions = null))
             for (leftover in session.leftovers) {
                 if (planDao.getSlot(leftover.date, leftover.mealType) != null) {
@@ -191,7 +196,7 @@ class OfflinePlanMyWeekRepository @Inject constructor(
                 }
                 planDao.insertSlot(slot(leftover.date, leftover.mealType, SlotKind.LEFTOVERS, mealId, leftover.portions))
             }
-            pick?.let { recipes[it] }?.let { seasoning -> tooLate(seasoning, session.date, settings) }?.let { tooLate += it }
+            seasonings[main.id]?.let { seasoning -> tooLate(seasoning, session.date, settings) }?.let { tooLate += it }
             mealIds[session.date] = mealId
         }
         return AcceptResult.Accepted(mealIds, skipped, kept.sortedWith(SLOT_REF_ORDER), tooLate)
@@ -206,15 +211,6 @@ class OfflinePlanMyWeekRepository @Inject constructor(
 
     private fun slot(date: LocalDate, mealType: MealType, kind: SlotKind, mealId: Long, portions: Int?) =
         PlanSlotEntity(date = date, mealType = mealType, kind = kind, mealId = mealId, portions = portions, consumedAt = null)
-
-    private fun dish(mealId: Long, recipe: RecipeEntity, role: DishRole) = MealDishEntity(
-        mealId = mealId,
-        recipeId = recipe.id,
-        recipeName = recipe.name,
-        role = role,
-        rating = null,
-        ratedAt = null,
-    )
 
     private companion object {
         const val WEEK_DAYS = 7L

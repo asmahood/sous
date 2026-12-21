@@ -58,6 +58,6 @@ class OfflineRatingRepository @Inject constructor(
     private fun MealWithDishes.toUnratedMeal() = UnratedMeal(
         mealId = meal.id,
         cookedAt = meal.cookedAt,
-        dishes = dishes.sortedBy { it.id }.map { RateableDish(it.id, it.recipeId, it.recipeName, it.role) },
+        dishes = dishes.sortedBy { it.id }.map { RateableDish(it.id, it.recipeId, it.recipeName, it.role, it.forDishId) },
     )
 }
