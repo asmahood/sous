@@ -128,6 +128,8 @@ class OfflinePlanRepository @Inject constructor(
                 seasoningId = seasoning?.id,
                 tooLate = seasoning?.let { tooLate(it, slot, settings) },
                 sideSeasoningIds = sides.mapNotNull { side -> seasonings[side]?.let { side to it.id } }.toMap(),
+                sideDishIds = planDao.getDishes(mealId).filter { it.role == DishRole.SIDE && it.recipeId != null }
+                    .associate { it.recipeId!! to it.id },
             )
         }
     }

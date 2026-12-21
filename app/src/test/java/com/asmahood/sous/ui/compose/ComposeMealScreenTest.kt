@@ -89,9 +89,10 @@ class ComposeMealScreenTest {
         recipe(103, "Grilled chicken").copy(seasoning = Seasoning.RUBBED),
         recipe(200, "Garlic bread", RecipeType.SIDE),
         recipe(201, "Plain rice", RecipeType.SIDE),
-        recipe(203, "Polenta", RecipeType.SIDE),
+        recipe(203, "Polenta", RecipeType.SIDE).copy(seasoning = Seasoning.GLAZED),
         recipe(300, "Paprika rub", RecipeType.SPICE_RUB),
         recipe(301, "Herb rub", RecipeType.SPICE_RUB),
+        recipe(400, "Honey glaze", RecipeType.GLAZE),
     )
 
     private var nextLine = 1L
@@ -108,6 +109,7 @@ class ComposeMealScreenTest {
         line(203, polenta.id, 150.0),
         line(300, paprika.id, 10.0),
         line(301, basil.id, 10.0),
+        line(400, paprika.id, 10.0),
     )
 
     private val cuisines = listOf(
@@ -307,6 +309,17 @@ class ComposeMealScreenTest {
         assertGone("Choose a rub")
         text("Herb rub").assertIsDisplayed()
         text("Missing: Basil").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a glazed side shows its Glaze under it, picked in its own picker`() {
+        show(ComposeMeal(tonight, mainId = 100))
+        text("Polenta").performClick()
+
+        text("Glaze").assertIsDisplayed()
+        text("Honey glaze").performClick()
+
+        text("Choose a glaze").assertIsDisplayed()
     }
 
     @Test

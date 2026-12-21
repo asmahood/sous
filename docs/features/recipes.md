@@ -38,7 +38,7 @@ A recipe shows its photo, type, servings and times, then:
 There are three ways to add one.
 
 **By hand.** Tap **New recipe** (or **New recipe > Type it in**). Fill in the **Name**, **Type**
-(**Main**, **Side**, **Rub** or **Marinade**), what it makes, prep and cook times, ingredients
+(**Main**, **Side**, **Spice rub**, **Marinade**, **Glaze** or **Dressing**), what it makes, prep and cook times, ingredients
 (one per line, like "2 cloves garlic, minced"), steps, cuisine, main protein and tags. Add a photo
 from the gallery or the camera. Sous links each ingredient line to its catalog; check the ones it
 highlights before you save.
@@ -53,19 +53,30 @@ book or card: **Take photo** or **Choose photos**, one per page in order (up to 
 recipe**. The draft opens as a new recipe with your photos beside it, and highlights what to check
 against them. If it can't read the photos, **Enter it myself**. See [ai.md](ai.md).
 
-## Rubs, marinades and pairings
+## Rubs, marinades, glazes, dressings and pairings
 
-Rubs and marinades are recipes too, of type **Rub** or **Marinade**. A marinade has a time:
-**Marinate at least** and **No more than** some hours.
+Rubs, marinades, glazes and dressings are recipes too, of type **Spice rub**, **Marinade**,
+**Glaze** or **Dressing**. A marinade has a time: **Marinate at least** and **No more than** some
+hours. Glazes and dressings have none.
 
-A main or side whose **Seasoning** is **Rubbed** or **Marinated** has a **Rub** or **Marinade**
-slot. Sous picks one that suits the main protein and that you can make; tap **Change** to choose
-another (or **None this time**). The pick shows how you rated it with this dish and whether you
-have what it needs. The rub's ingredients are listed with the recipe's, and a planned marinade adds a
-"Start marinating…" reminder to the plan.
+A recipe's **Seasoning** says what it's paired with:
 
-A rub you made ahead and kept in the kitchen is used as a **Made-ahead batch** instead of its
-ingredients. Each rub's **Cook history** lists what you've **Paired with** it.
+- a main is **None**, **Rubbed** or **Marinated**;
+- a side is **None**, **Seasoned** (it uses your spice rubs, so one blend can do a steak and the
+  carrots), **Glazed** or **Dressed**.
+
+Changing the type resets a Seasoning the new type can't have.
+
+A seasoned main or side has a slot named for it: **Rub**, **Marinade**, **Seasoning**, **Glaze** or
+**Dressing**. Sous picks one that suits the main protein (a side without one: vegetables) and that
+you can make; tap **Change** to choose another (or **None this time**). The pick shows how you rated
+it with this dish ("Not tried with this" if you haven't) and whether you have what it needs. Its
+ingredients are listed with the recipe's, and a planned marinade adds a "Start marinating…"
+reminder to the plan.
+
+A rub, glaze or dressing you made ahead and kept in the kitchen is used as a **Made-ahead batch**
+instead of its ingredients. Each one's **Cook history** lists the mains and sides you've **Paired
+with** it.
 
 With AI on, **Suggest a rub** or **Suggest a marinade** asks AI for ideas from what you have.
 

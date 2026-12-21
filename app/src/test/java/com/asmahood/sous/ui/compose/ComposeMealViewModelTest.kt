@@ -10,6 +10,7 @@ import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeCuisine
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
@@ -140,7 +141,11 @@ class ComposeMealViewModelTest {
     )
 
     /** The kitchen with [inventory], simulated for real so stock counts as available. */
-    private fun state(inventory: List<InventoryItem> = this.inventory): KitchenState = fixture.kitchen(
+    private fun state(
+        inventory: List<InventoryItem> = this.inventory,
+        recipes: List<Recipe> = this.recipes,
+        lines: List<RecipeIngredient> = this.lines,
+    ): KitchenState = fixture.kitchen(
         recipes = recipes,
         ingredients = listOf(pasta, tomato, cheese, onion, beef, tortilla, bread, rice, beans, polenta, paprika, basil, chicken),
         inventory = inventory,
@@ -318,20 +323,20 @@ class ComposeMealViewModelTest {
     @Test
     fun `a main that isn't rubbed or marinated asks for no seasoning`() = runWithState(ComposeMeal(tonight, mainId = 100)) {
         assertNull(ready.seasoning)
-        viewModel.onOpenSeasoningPicker()
+        viewModel.onOpenSeasoningPicker(100)
         assertNull(ready.seasoningPicker)
         assertNull(ready.composed?.seasoningId)
     }
 
     @Test
     fun `a rubbed main pre-selects the default rub`() = runWithState(ComposeMeal(tonight, mainId = 103)) {
-        assertEquals(SeasoningUi(Seasoning.RUBBED, 300, "Paprika rub"), ready.seasoning)
+        assertEquals(SeasoningUi(Seasoning.RUBBED, 300, "Paprika rub", 103), ready.seasoning)
         assertEquals(300L, ready.composed?.seasoningId)
     }
 
     @Test
     fun `the picker offers the rubs and choosing one closes it`() = runWithState(ComposeMeal(tonight, mainId = 103)) {
-        viewModel.onOpenSeasoningPicker()
+        viewModel.onOpenSeasoningPicker(103)
         val picker = ready.seasoningPicker
         assertNotNull(picker)
         picker!!
@@ -341,17 +346,64 @@ class ComposeMealViewModelTest {
         viewModel.onChooseSeasoning(301)
 
         assertNull(ready.seasoningPicker)
-        assertEquals(SeasoningUi(Seasoning.RUBBED, 301, "Herb rub"), ready.seasoning)
+        assertEquals(SeasoningUi(Seasoning.RUBBED, 301, "Herb rub", 103), ready.seasoning)
         assertEquals(CombinedBucketUi(Bucket.ALMOST, listOf("Basil")), ready.combined)
     }
 
     @Test
     fun `none this time leaves the rub out`() = runWithState(ComposeMeal(tonight, mainId = 103)) {
-        viewModel.onOpenSeasoningPicker()
+        viewModel.onOpenSeasoningPicker(103)
         viewModel.onChooseSeasoning(null)
 
-        assertEquals(SeasoningUi(Seasoning.RUBBED, null, null), ready.seasoning)
+        assertEquals(SeasoningUi(Seasoning.RUBBED, null, null, 103), ready.seasoning)
         assertNull(ready.composed?.seasoningId)
+    }
+
+    // ---- A side's seasoning, glaze or dressing (#364) ----
+
+    /** Polenta glazed, with Honey glaze (paprika, in stock) and Maple glaze (basil, not). */
+    private val glazed = state(
+        recipes = recipes.map { if (it.id == 203L) it.copy(seasoning = Seasoning.GLAZED) else it } +
+            listOf(recipe(400, "Honey glaze", RecipeType.GLAZE), recipe(401, "Maple glaze", RecipeType.GLAZE)),
+        lines = lines + listOf(line(400, paprika.id, 10.0), line(401, basil.id, 10.0)),
+    )
+
+    @Test
+    fun `a glazed side gets the default glaze, and its own picker changes it`() = runWithState(ComposeMeal(tonight, mainId = 100), glazed) {
+        viewModel.onToggleSide(203)
+
+        assertEquals(mapOf(203L to SeasoningUi(Seasoning.GLAZED, 400, "Honey glaze", 203)), ready.sideSeasonings)
+        assertEquals(mapOf(203L to 400L), ready.composed?.sideSeasoningIds)
+        assertNull(ready.seasoning)
+
+        viewModel.onOpenSeasoningPicker(203)
+        val picker = ready.seasoningPicker!!
+        assertEquals(Seasoning.GLAZED, picker.kind)
+        assertEquals(Protein.VEGETABLES, picker.protein)
+        assertEquals(listOf(400L, 401L), picker.options.map { it.recipeId })
+
+        viewModel.onChooseSeasoning(401)
+
+        assertNull(ready.seasoningPicker)
+        assertEquals(SeasoningUi(Seasoning.GLAZED, 401, "Maple glaze", 203), ready.sideSeasonings[203])
+        assertEquals(mapOf(203L to 401L), ready.composed?.sideSeasoningIds)
+        assertTrue("Basil" in ready.combined!!.missing)
+    }
+
+    @Test
+    fun `None this time leaves a side's glaze out, and taking the side off drops it`() = runWithState(ComposeMeal(tonight, mainId = 100), glazed) {
+        viewModel.onToggleSide(203)
+        viewModel.onOpenSeasoningPicker(203)
+        viewModel.onChooseSeasoning(null)
+
+        assertEquals(SeasoningUi(Seasoning.GLAZED, null, null, 203), ready.sideSeasonings[203])
+        assertEquals(emptyMap<Long, Long>(), ready.composed?.sideSeasoningIds)
+
+        viewModel.onToggleSide(203)
+        assertTrue(ready.sideSeasonings.isEmpty())
+        // Back on, it starts from the default again.
+        viewModel.onToggleSide(203)
+        assertEquals(400L, ready.sideSeasonings[203]?.selectedId)
     }
 
     // ---- Portions and the combined bucket (AC5) ----

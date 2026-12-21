@@ -8,8 +8,9 @@ full-screen view that keeps the screen on.
 - A meal with several dishes has a tab for each.
 - Each dish starts with its **Ingredients**: tick them off as you gather them, then tap **Start
   steps**.
-- Go through the steps with **Next** and **Back**. A rub or marinade's steps come first. Your
-  latest cook note for the recipe is shown.
+- Go through the steps with **Next** and **Back**. A rub or marinade's steps come first on the
+  main's tab, and a side's seasoning, glaze or dressing on the side's, each labelled ("Glaze: Honey
+  butter glaze"). Your latest cook note for the recipe is shown.
 - **Timers:** tap a time in a step ("simmer for 20 min") to start a timer. Timers keep running
   when you leave cook mode or lock the phone, and ring with a notification you can **Cancel**.
   The first time, Sous asks to let timers go off on time.
@@ -30,8 +31,8 @@ opens **Mark as cooked**. It shows what will come out of your kitchen before any
 
 Tap **Mark cooked**. Sous takes the ingredients out of the kitchen (this meal's reserved stock
 first, then the rest, expired stock last), and adds the leftovers to the fridge or freezer as one
-item named after the meal. A rub or marinade made on its own goes into the kitchen as a made-ahead
-batch.
+item named after the meal. A rub, marinade, glaze or dressing made on its own goes into the kitchen as a
+made-ahead batch.
 
 If cooking takes stock another planned meal was counting on, Sous tells you; that meal will be
 short until you restock. A message offers **Undo**, as long as the kitchen and the meal haven't
@@ -55,5 +56,6 @@ on the recipe and in cook mode.
 - **Delete** a cook from its ⋮ menu. Within 24 hours you can tick **Restore inventory** to put the
   ingredients back.
 
-A recipe's **Cook history** shows how often you've cooked it and, for rubs and marinades, what
-you've **Paired with** them.
+A recipe's **Cook history** shows how often you've cooked it and, for rubs, marinades, glazes
+and dressings, what you've **Paired with** them. In History, each main or side shows what it was
+cooked with ("With Honey glaze").

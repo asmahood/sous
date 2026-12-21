@@ -389,4 +389,52 @@ class RecipeDetailSeasoningTest {
             assertEquals(listOf("Cajun rub"), history.entries.single().pairedWith)
         }
     }
+
+    // ---- A side's seasoning, glaze or dressing (#364) ----
+
+    /** A glazed side of salt with no main protein, and a salt glaze; returns (side, glaze). */
+    private suspend fun glazedSide(): Pair<Long, Long> {
+        val side = f.recipe("Roast carrots", RecipeType.SIDE)
+        f.lines(side, Line(f.inventory.salt, null))
+        edit(side) { it.copy(seasoning = Seasoning.GLAZED) }
+        val glaze = f.recipe("Honey glaze", RecipeType.GLAZE)
+        f.lines(glaze, Line(f.inventory.salt, null))
+        f.awaitState { it.snapshot.recipe(glaze) != null && it.snapshot.recipe(side)?.seasoning == Seasoning.GLAZED }
+        return side to glaze
+    }
+
+    @Test
+    fun `a glazed side's slot is its glaze, filtered by vegetables`() = runTest(main.dispatcher) {
+        val (side, glaze) = glazedSide()
+        val vm = viewModel(SavedStateHandle(mapOf("recipeId" to side)))
+        withState(vm) {
+            val loaded = vm.awaitLoaded { it.seasoningId != null }
+            val slot = loaded.recipe.seasoning!!
+            assertEquals(Seasoning.GLAZED, slot.kind)
+            assertEquals(Protein.VEGETABLES, slot.protein)
+            assertEquals("Honey glaze", slot.name)
+            assertEquals(glaze, loaded.seasoningId)
+
+            vm.onOpenSeasoningPicker()
+            val picker = vm.awaitLoaded { it.picker != null }.picker!!
+            assertEquals(Seasoning.GLAZED, picker.kind)
+            assertEquals(listOf(glaze), picker.options.map { it.recipeId })
+        }
+    }
+
+    @Test
+    fun `a glaze's history lists the sides it was paired with`() = runTest(main.dispatcher) {
+        val (side, glaze) = glazedSide()
+        f.db.runInTransaction {
+            val mealId = f.meals.meal(MealStatus.COOKED)
+            f.meals.dish(mealId, side, "Roast carrots", DishRole.SIDE)
+            f.meals.dish(mealId, glaze, "Honey glaze", DishRole.SEASONING, Rating.UP)
+            f.meals.slot(mealId, f.today.minusDays(1))
+        }
+        val vm = viewModel(SavedStateHandle(mapOf("recipeId" to glaze)))
+        withState(vm) {
+            val history = vm.awaitLoaded { it.recipe.cookHistory.timesCooked == 1 }.recipe.cookHistory
+            assertEquals(listOf(PairingView("Roast carrots", 1, Rating.UP)), history.pairings)
+        }
+    }
 }

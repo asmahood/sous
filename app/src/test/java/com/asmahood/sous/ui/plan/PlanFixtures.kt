@@ -78,8 +78,9 @@ class PlanFixture {
     }
 
     /** Adds rub or marinade [recipeId] to meal [mealId] as its SEASONING dish. */
-    fun seasoning(mealId: Long, recipeId: Long, name: String) {
-        dishes += MealDish(id = mealId * 10 + 9, mealId = mealId, recipeId = recipeId, recipeName = name, role = DishRole.SEASONING)
+    /** A SEASONING dish of [mealId]; [forDishId] is the side it goes with (null: the main). */
+    fun seasoning(mealId: Long, recipeId: Long, name: String, forDishId: Long? = null, id: Long = mealId * 10 + 9) {
+        dishes += MealDish(id = id, mealId = mealId, recipeId = recipeId, recipeName = name, role = DishRole.SEASONING, forDishId = forDishId)
     }
 
     fun cook(mealId: Long, days: Long, type: MealType, portions: Int? = null) {
@@ -203,7 +204,7 @@ class FakePlanRepository : PlanRepository {
     override suspend fun setSubstitution(mealId: Long, recipeIngredientId: Long, choice: SubstituteChoice): SetSubstitutionResult =
         call("setSubstitution", mealId, recipeIngredientId, choice) { setSubstitutionResult }
     override suspend fun setSeasoning(mealId: Long, recipeId: Long?, forDishId: Long?): SetSeasoningResult =
-        call("setSeasoning", mealId, recipeId ?: "none") { setSeasoningResult }
+        call("setSeasoning", mealId, recipeId ?: "none", *listOfNotNull(forDishId?.let { "for $it" }).toTypedArray()) { setSeasoningResult }
     override suspend fun setSlotPortions(slot: SlotRef, portions: Int?): SetSlotPortionsResult =
         call("setSlotPortions", slot, portions ?: "default") { setSlotPortionsResult }
     override suspend fun suggestLeftoverFill(mealId: Long): LeftoverFill? = fill

@@ -589,6 +589,40 @@ class AddMealViewModelTest {
     }
 
     @Test
+    fun `a side's chosen glaze replaces the pre-selected one on that side's dish`() = runWithState(
+        composed(320).copy(sideSeasoningIds = listOf(331L)),
+    ) {
+        porkChopsKitchen()
+        plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320, sideSeasoningIds = mapOf(200L to 330L), sideDishIds = mapOf(200L to 72L))
+
+        viewModel.onSave()
+
+        assertEquals(
+            listOf(listOf("addMeal", tonight, 300L, listOf(200L), 2), listOf<Any>("setSeasoning", 7L, 331L, "for 72")),
+            plan.calls,
+        )
+        assertEquals(listOf(plannedPorkChops), events)
+    }
+
+    @Test
+    fun `a side's None this time removes its glaze, and one chosen as pre-selected changes nothing`() = runWithState(
+        composed(320).copy(sideRecipeIds = listOf(200, 201), sideSeasoningIds = listOf(0L, 340L)),
+    ) {
+        porkChopsKitchen()
+        plan.addResult = AddMealResult.Added(
+            7,
+            2,
+            seasoningId = 320,
+            sideSeasoningIds = mapOf(200L to 330L, 201L to 340L),
+            sideDishIds = mapOf(200L to 72L, 201L to 73L),
+        )
+
+        viewModel.onSave()
+
+        assertEquals(listOf(listOf<Any>("setSeasoning", 7L, "none", "for 72")), plan.calls.filter { it.first() == "setSeasoning" })
+    }
+
+    @Test
     fun `None this time removes the pre-selected marinade, so the meal has no seasoning dish`() = runWithState(composed(null)) {
         porkChopsKitchen()
         plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320, tooLate = timing(320, tonight, 12.0))

@@ -48,7 +48,7 @@ sealed interface ComposeMealUiState {
         val suggestedSides: List<SideOptionUi>,
         /** The main's rub or marinade (AC4); null when the main is neither rubbed nor marinated. */
         val seasoning: SeasoningUi?,
-        /** The seasoning picker while it's open. */
+        /** The seasoning picker while it's open, for the main or a side. */
         val seasoningPicker: SeasoningPickerView?,
         /** The portions every dish is scaled to. */
         val portions: Int,
@@ -56,6 +56,8 @@ sealed interface ComposeMealUiState {
         val combined: CombinedBucketUi?,
         /** The meal to cook or plan; null until a main is picked. */
         val composed: ComposedMeal?,
+        /** Each picked side's seasoning, glaze or dressing (#364), by side id; sides that have none are left out. */
+        val sideSeasonings: Map<Long, SeasoningUi> = emptyMap(),
     ) : ComposeMealUiState
 }
 
@@ -75,10 +77,11 @@ data class ComposedDishUi(val id: Long, val name: String, val bucket: Bucket?)
 data class SideOptionUi(val id: Long, val name: String, val bucket: Bucket?, val sharesCuisine: Boolean)
 
 /**
- * The main's rub or marinade: [kind] says which, [selectedId] and [selectedName] the one chosen;
- * null for "None this time" (or when there's none to pick).
+ * The rub or marinade of the main, or the seasoning, glaze or dressing of a side, recipe [baseId]:
+ * [kind] says which, [selectedId] and [selectedName] the one chosen; null for "None this time" (or
+ * when there's none to pick).
  */
-data class SeasoningUi(val kind: Seasoning, val selectedId: Long?, val selectedName: String?)
+data class SeasoningUi(val kind: Seasoning, val selectedId: Long?, val selectedName: String?, val baseId: Long = 0)
 
 /** The meal's combined [bucket] and the names of the ingredients it's [missing], by name. */
 data class CombinedBucketUi(val bucket: Bucket, val missing: List<String>)

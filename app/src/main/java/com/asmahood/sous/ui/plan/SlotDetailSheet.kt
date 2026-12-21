@@ -50,10 +50,10 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.week.SkipReason
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
-import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.recipes.SeasoningPickerView
+import com.asmahood.sous.ui.recipes.words
 import com.asmahood.sous.ui.suggest.ReasonChips
 import java.time.LocalDate
 
@@ -86,8 +86,8 @@ internal data class SlotDetailActions(
     val onSuggest: (slot: SlotRef, recipeId: Long) -> Unit = { _, _ -> },
     /** Buys original [ingredientId] for the open meal instead of its substitute ([buy]), or goes back. */
     val onSetBuyOriginal: (ingredientId: Long, buy: Boolean) -> Unit = { _, _ -> },
-    /** The pairing row's Change: opens the seasoning picker. */
-    val onOpenSeasoningPicker: () -> Unit = {},
+    /** A pairing row's Change: opens the seasoning picker for that meal dish (its main or a side). */
+    val onOpenSeasoningPicker: (dishId: Long) -> Unit = {},
     /** The seasoning picker's choice: a rub or marinade, or null for "None this time". */
     val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
     val onSuitsOnlyChange: (Boolean) -> Unit = {},
@@ -314,10 +314,17 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
     }
 
     Spacer(Modifier.padding(top = 8.dp))
+    // Each dish, with its rub, marinade, seasoning, glaze or dressing right under it (#364).
     detail.dishes.forEach { dish ->
         DishRow(dish, plannedMealId = detail.mealId.takeUnless { detail.cooked }, actions)
+        detail.pairings.firstOrNull { it.dishId == dish.id }?.let { pairing ->
+            PairingRow(pairing, canChange = !detail.cooked, onChange = { actions.onOpenSeasoningPicker(pairing.dishId) })
+        }
     }
-    detail.pairing?.let { PairingRow(it, canChange = !detail.cooked, onChange = actions.onOpenSeasoningPicker) }
+    // A pairing whose dish isn't listed (never expected) still shows, after the dishes.
+    detail.pairings.filter { pairing -> detail.dishes.none { it.id == pairing.dishId } }.forEach { pairing ->
+        PairingRow(pairing, canChange = !detail.cooked, onChange = { actions.onOpenSeasoningPicker(pairing.dishId) })
+    }
 
     if (detail.cooked) {
         Detail(stringResource(R.string.plan_detail_cooked), Modifier.padding(top = 8.dp))
@@ -391,16 +398,16 @@ private fun ColumnScope.CookDetail(detail: SlotDetailUi.Cook, today: LocalDate, 
     }
 }
 
-/** "Rub: Cajun rub" or "Marinade: None this time", with Change on a planned meal (#38 AC2). */
+/** "Rub: Cajun rub", "Glaze: None this time" and so on, with Change on a planned meal (#38 AC2, #364). */
 @Composable
 private fun PairingRow(pairing: PairingUi, canChange: Boolean, onChange: () -> Unit) {
-    val rub = pairing.kind != Seasoning.MARINATED
+    val words = pairing.kind.words
     val name = pairing.name ?: stringResource(R.string.recipe_seasoning_none_this_time)
     ListItem(
-        headlineContent = { Text(stringResource(if (rub) R.string.plan_detail_rub else R.string.plan_detail_marinade, name)) },
+        headlineContent = { Text(stringResource(words.named, name)) },
         trailingContent = if (canChange) {
             {
-                val description = stringResource(if (rub) R.string.recipe_seasoning_change_rub else R.string.recipe_seasoning_change_marinade)
+                val description = stringResource(words.change)
                 TextButton(onClick = onChange, modifier = Modifier.semantics { contentDescription = description }) {
                     Text(stringResource(R.string.recipe_seasoning_change))
                 }

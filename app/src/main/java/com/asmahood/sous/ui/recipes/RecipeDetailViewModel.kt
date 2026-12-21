@@ -794,7 +794,7 @@ class RecipeDetailViewModel @Inject constructor(
         )
     }
 
-    /** The seasoning slot for [match]; null when the recipe isn't rubbed or marinated. */
+    /** The seasoning slot for [match]; null when the recipe isn't seasoned (a main's rub or marinade, a side's seasoning, glaze or dressing). */
     private fun seasoningSlot(match: RecipeMatch): SeasoningSlotView? {
         val base = match.recipe.recipe
         if (base.seasoning == Seasoning.NONE) return null
@@ -806,7 +806,8 @@ class RecipeDetailViewModel @Inject constructor(
             ?.let { min -> MarinateView(min, seasoning.marinateMaxHours?.takeIf { it.isFinite() && it >= min }) }
         return SeasoningSlotView(
             kind = base.seasoning,
-            protein = base.mainProtein?.takeIf { it != Protein.NONE },
+            // A side without a main protein is offered what suits vegetables (#364 AC2).
+            protein = base.mainProtein?.takeIf { it != Protein.NONE } ?: Protein.VEGETABLES.takeIf { base.type == RecipeType.SIDE },
             name = seasoning?.name,
             madeAhead = match.madeAhead?.level,
             marinate = marinate,

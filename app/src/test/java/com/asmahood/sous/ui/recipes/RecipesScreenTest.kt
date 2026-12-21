@@ -342,6 +342,17 @@ class RecipesScreenTest {
     }
 
     @Test
+    fun `the type sheet offers Glaze and Dressing, and a chosen one shows on its chip`() {
+        show(filtered(RecipeFilters(types = setOf(RecipeType.GLAZE)), rows = rows.take(2)))
+
+        chip(FilterField.TYPE).assertTextContains(text(R.string.recipe_type_glaze)).assertIsSelected()
+        chip(FilterField.TYPE).performScrollTo().performClick()
+        composeRule.onNodeWithText(text(R.string.recipe_type_dressing)).performClick()
+
+        assertEquals(listOf(RecipeFilters(types = setOf(RecipeType.GLAZE, RecipeType.DRESSING))), filterChanges)
+    }
+
+    @Test
     fun `the max time sheet picks one limit`() {
         show(filtered(RecipeFilters(maxMinutes = 30)))
 

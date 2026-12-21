@@ -61,11 +61,14 @@ internal fun NavController.openAddToPlan(recipeId: Long) {
 
 /**
  * Opens Add to plan for composed meal [meal] (#34 AC6) over Compose: its main, sides, portions and
- * rub or marinade ("None this time" included) go on to Add meal.
+ * the main's and sides' seasonings ("None this time" included) go on to Add meal.
  */
 internal fun NavController.openAddToPlan(meal: ComposedMeal) {
-    navigate(AddToPlan(meal.mainId, meal.sideIds, meal.portions, meal.seasoningId, seasoningChosen = true))
+    navigate(AddToPlan(meal.mainId, meal.sideIds, meal.portions, meal.seasoningId, seasoningChosen = true, meal.sideSeasoningList()))
 }
+
+/** [ComposedMeal.sideSeasoningIds] as the routes carry them: one per side, in order, 0 for none. */
+internal fun ComposedMeal.sideSeasoningList(): List<Long> = sideIds.map { sideSeasoningIds[it] ?: 0L }
 
 /** The Add to plan route (#36 AC1): picks a slot, then Add meal pre-filled replaces it. */
 fun NavGraphBuilder.addToPlanDestination(navController: NavController) {

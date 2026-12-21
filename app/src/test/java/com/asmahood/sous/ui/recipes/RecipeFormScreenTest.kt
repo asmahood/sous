@@ -283,12 +283,31 @@ class RecipeFormScreenTest {
     }
 
     @Test
-    fun `the rub segment is short but reads as Spice rub`() {
+    fun `every type is a chip, the chosen one selected`() {
         show(untouched)
 
-        composeRule.onNodeWithContentDescription(string(R.string.recipe_type_spice_rub)).performClick()
+        listOf(
+            R.string.recipe_type_main,
+            R.string.recipe_type_side,
+            R.string.recipe_type_spice_rub,
+            R.string.recipe_type_marinade,
+            R.string.recipe_type_glaze,
+            R.string.recipe_type_dressing,
+        ).forEach { composeRule.onNodeWithText(string(it)).assertExists() }
+        composeRule.onNodeWithText(string(R.string.recipe_type_main)).assertIsSelected()
+        composeRule.onNodeWithText(string(R.string.recipe_type_glaze)).assertIsNotSelected().performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_type_dressing)).performClick()
 
-        assertEquals(listOf(RecipeType.SPICE_RUB), typeChanges)
+        assertEquals(listOf(RecipeType.GLAZE, RecipeType.DRESSING), typeChanges)
+    }
+
+    @Test
+    fun `a glaze or dressing has Suits, and neither seasoning nor marinating time`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.GLAZE)))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_suits)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_seasoning), ignoreCase = true).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_form_marinate_min)).assertDoesNotExist()
     }
 
     @Test

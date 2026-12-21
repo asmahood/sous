@@ -616,7 +616,34 @@ class PlanViewModelTest {
 
         viewModel.onSlotClick(ref(1, DINNER))
 
-        assertEquals(PairingUi(Seasoning.RUBBED, 300, 310, "Cajun rub", null), cook.pairing)
+        assertEquals(listOf(PairingUi(Seasoning.RUBBED, 300, 310, "Cajun rub", null, dishId = cook.dishes.first().id)), cook.pairings)
+        assertNull(week.seasoningPicker)
+    }
+
+    @Test
+    fun `a glazed side's Change opens its own picker and saves to that side`() = runWithState {
+        fixture.meal(2, "Pork chops", "Carrots", portions = 2, mainRecipeId = 300, sideRecipeIds = listOf(400))
+        fixture.seasoning(2, 330, "Honey glaze", forDishId = 21, id = 28)
+        fixture.cook(2, 1, DINNER)
+        plan.entries.value = fixture.entries()
+        kitchen.state.value = fixture.kitchen(
+            recipes = listOf(
+                recipe(300, "Pork chops"),
+                recipe(400, "Carrots", RecipeType.SIDE).copy(seasoning = Seasoning.GLAZED),
+                recipe(330, "Honey glaze", RecipeType.GLAZE),
+                recipe(331, "Maple glaze", RecipeType.GLAZE),
+            ),
+        )
+        viewModel.onSlotClick(ref(1, DINNER))
+        assertEquals(listOf(21L), cook.pairings.map { it.dishId })
+
+        viewModel.onOpenSeasoningPicker(21)
+        val picker = week.seasoningPicker!!
+        assertEquals(Seasoning.GLAZED, picker.kind)
+        assertEquals(330L, picker.selected)
+
+        viewModel.onChooseSeasoning(331)
+        assertEquals(listOf("setSeasoning", 2L, 331L, "for 21"), plan.calls.last())
         assertNull(week.seasoningPicker)
     }
 
@@ -625,7 +652,7 @@ class PlanViewModelTest {
         planRubbed()
         viewModel.onSlotClick(ref(1, DINNER))
 
-        viewModel.onOpenSeasoningPicker()
+        viewModel.onOpenSeasoningPicker(cook.dishes.first().id)
 
         val picker = week.seasoningPicker!!
         assertEquals(listOf(310L, 311L), picker.options.map { it.recipeId })
@@ -644,7 +671,7 @@ class PlanViewModelTest {
     fun `choosing saves the seasoning to the meal and keeps the detail open`() = runWithState {
         planRubbed()
         viewModel.onSlotClick(ref(1, DINNER))
-        viewModel.onOpenSeasoningPicker()
+        viewModel.onOpenSeasoningPicker(cook.dishes.first().id)
 
         viewModel.onChooseSeasoning(311)
 
@@ -735,10 +762,10 @@ class PlanViewModelTest {
         planChili()
         viewModel.onSlotClick(ref(0, DINNER))
 
-        viewModel.onOpenSeasoningPicker()
+        viewModel.onOpenSeasoningPicker(cook.dishes.first().id)
         viewModel.onChooseSeasoning(311)
 
-        assertNull(cook.pairing)
+        assertTrue(cook.pairings.isEmpty())
         assertNull(week.seasoningPicker)
         assertTrue(plan.calls.none { it.first() == "setSeasoning" })
     }

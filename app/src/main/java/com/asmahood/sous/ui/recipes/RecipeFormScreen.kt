@@ -30,6 +30,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -96,6 +97,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -607,22 +609,23 @@ private fun HoursField(
     )
 }
 
-/** Main / Side / Rub / Marinade, in the order of [RecipeType]. */
+/**
+ * Main / Side / Spice rub / Marinade / Glaze / Dressing, in the order of [RecipeType]: one chip
+ * each, wrapping onto a second line on a phone, exactly one selected.
+ */
 @Composable
 private fun TypeChoice(selected: RecipeType, onSelect: (RecipeType) -> Unit) {
-    val types = RecipeType.entries
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        types.forEachIndexed { index, type ->
-            // "Spice rub" doesn't fit a quarter of the row; it shows as "Rub" but reads in full.
-            val fullLabel = stringResource(type.label)
-            val shortLabel = if (type == RecipeType.SPICE_RUB) stringResource(R.string.recipe_type_spice_rub_short) else fullLabel
-            SegmentedButton(
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+    ) {
+        RecipeType.entries.forEach { type ->
+            FilterChip(
                 selected = type == selected,
                 onClick = { onSelect(type) },
-                shape = SegmentedButtonDefaults.itemShape(index, types.size),
-                modifier = Modifier.semantics { contentDescription = fullLabel },
-                icon = {},
-            ) { Text(shortLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                label = { Text(stringResource(type.label), maxLines = 1) },
+                modifier = Modifier.semantics { role = Role.RadioButton },
+            )
         }
     }
 }

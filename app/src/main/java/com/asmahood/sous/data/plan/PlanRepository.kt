@@ -27,7 +27,8 @@ sealed interface AddMealResult {
      * [seasoningId] pre-selected (null if none was), and each side's seasoning, glaze or dressing
      * in [sideSeasoningIds] (side recipe id to seasoning recipe id; sides without one left out).
      * [tooLate] is the main's marinade's timing when it's already too late to marinate for its
-     * minimum time (#15 AC5); null otherwise.
+     * minimum time (#15 AC5); null otherwise. [sideDishIds] are the meal's side dishes (side recipe
+     * id to meal dish id), which [PlanRepository.setSeasoning] takes as `forDishId`.
      */
     data class Added(
         val mealId: Long,
@@ -35,6 +36,7 @@ sealed interface AddMealResult {
         val seasoningId: Long? = null,
         val tooLate: MarinadeTiming? = null,
         val sideSeasoningIds: Map<Long, Long> = emptyMap(),
+        val sideDishIds: Map<Long, Long> = emptyMap(),
     ) : AddMealResult
 
     /** The slot already holds [occupant] (a COOK, LEFTOVERS or SKIP slot). Nothing was saved. */

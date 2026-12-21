@@ -39,17 +39,30 @@ data class HistoryEntryView(
     /** The main and sides, each rated on its own. */
     val rateable: List<HistoryDishView> get() = dishes.filter { it.rateable }
 
-    /** Rubs and marinades: named, not rated here (the pairing rating is 1.1). */
+    /** Rubs, marinades, glazes and dressings: named, not rated here (the pairing rating is 1.1). */
     val seasonings: List<HistoryDishView> get() = dishes.filter { !it.rateable }
+
+    /**
+     * The seasonings that go with [dish] (#364): its [HistoryDishView.baseDishId]'s, or the main's
+     * for one without.
+     */
+    fun seasoningsOf(dish: HistoryDishView): List<HistoryDishView> {
+        val mainId = dishes.firstOrNull { it.role == DishRole.MAIN }?.dishId
+        return seasonings.filter { (it.baseDishId ?: mainId) == dish.dishId }
+    }
 }
 
-/** A dish of a cook, under the [name] it was cooked as; [recipeId] is null once the recipe is deleted. */
+/**
+ * A dish of a cook, under the [name] it was cooked as; [recipeId] is null once the recipe is
+ * deleted. A seasoning's [baseDishId] is the main or side it went with (null: the main).
+ */
 data class HistoryDishView(
     val dishId: Long,
     val recipeId: Long?,
     val name: String,
     val role: DishRole,
     val rating: Rating?,
+    val baseDishId: Long? = null,
 ) {
     val rateable: Boolean get() = role == DishRole.MAIN || role == DishRole.SIDE
 }

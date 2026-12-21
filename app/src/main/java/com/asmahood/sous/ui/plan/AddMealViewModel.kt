@@ -171,6 +171,7 @@ class AddMealViewModel internal constructor(
             when (val result = plan.addMeal(slot, main.id, sides.map { it.id }, portions)) {
                 is AddMealResult.Added -> {
                     val dishes = listOf(main.name) + sides.map { it.name }
+                    if (route.seasoningChosen) applyChosenSideSeasonings(result)
                     if (route.seasoningChosen && route.seasoningId != result.seasoningId) {
                         applyChosenSeasoning(result, main.id, dishes)
                     } else {
@@ -179,6 +180,27 @@ class AddMealViewModel internal constructor(
                 }
                 is AddMealResult.SlotTaken -> refuse(AddMealMessage.SlotTaken)
                 AddMealResult.RecipeNotFound -> refuse(AddMealMessage.RecipeGone)
+            }
+        }
+    }
+
+    /**
+     * Gives each side of meal [added] the route's chosen seasoning, glaze or dressing (a composed
+     * meal's, #364; "None this time" included) where it differs from the one
+     * [PlanRepository.addMeal] pre-selected. A side that can't take it keeps the pre-selected one;
+     * glazes and dressings have no lead time, so there is nothing to warn about.
+     */
+    private suspend fun applyChosenSideSeasonings(added: AddMealResult.Added) {
+        if (route.sideSeasoningIds.size != route.sideRecipeIds.size) return
+        route.sideRecipeIds.zip(route.sideSeasoningIds).forEach { (sideId, chosenId) ->
+            val dishId = added.sideDishIds[sideId] ?: return@forEach
+            val chosen = chosenId.takeIf { it > 0 }
+            if (chosen == added.sideSeasoningIds[sideId]) return@forEach
+            try {
+                plan.setSeasoning(added.mealId, chosen, forDishId = dishId)
+            } catch (e: SQLiteException) {
+                _events.send(AddMealEvent.Message(AddMealMessage.SaveFailed))
+                return
             }
         }
     }

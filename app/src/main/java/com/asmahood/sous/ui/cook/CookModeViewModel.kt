@@ -20,6 +20,7 @@ import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import com.asmahood.sous.notifications.timer.CookTimerScheduler
@@ -305,7 +306,8 @@ class CookModeViewModel @Inject constructor(
         val linesByTab = dishes.filter { it in matches }.groupBy { target.tabOf(it) }
             .mapValues { (_, onTab) -> onTab.flatMap { lines(matches.getValue(it)!!, snapshot) } }
         val seasonings = dishes.associate { dish ->
-            dish.recipeId to CookSeasoning(dish.name, marinade = snapshot.recipe(dish.recipeId)?.type == RecipeType.MARINADE)
+            val base = (dish.forRecipeId ?: main?.recipeId)?.let { snapshot.recipe(it) }
+            dish.recipeId to CookSeasoning(dish.name, seasoningKind(snapshot.recipe(dish.recipeId)?.type, base?.type))
         }
         val tabs = session.tabs.map { tab ->
             val notes = dishes.first { it.recipeId == tab.recipeId }.let { extras.getValue(it)!!.notes }
@@ -364,4 +366,16 @@ class CookModeViewModel @Inject constructor(
         private fun decodePages(encoded: LongArray?): Map<Long, Int> =
             encoded?.toList()?.chunked(2)?.filter { it.size == 2 }?.associate { (recipeId, page) -> recipeId to page.toInt() }.orEmpty()
     }
+}
+
+/**
+ * How a dish of [type] seasons a base of [baseType] (#364): a spice rub is a side's Seasoning and a
+ * main's Rub; a marinade, glaze or dressing is what it says. [Seasoning.NONE] for anything else.
+ */
+internal fun seasoningKind(type: RecipeType?, baseType: RecipeType?): Seasoning = when (type) {
+    RecipeType.SPICE_RUB -> if (baseType == RecipeType.SIDE) Seasoning.SEASONED else Seasoning.RUBBED
+    RecipeType.MARINADE -> Seasoning.MARINATED
+    RecipeType.GLAZE -> Seasoning.GLAZED
+    RecipeType.DRESSING -> Seasoning.DRESSED
+    RecipeType.MAIN, RecipeType.SIDE, null -> Seasoning.NONE
 }

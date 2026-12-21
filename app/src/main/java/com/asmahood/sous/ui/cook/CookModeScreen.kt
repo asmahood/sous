@@ -92,6 +92,7 @@ import com.asmahood.sous.engine.cook.CookStep
 import com.asmahood.sous.engine.cook.StepDuration
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.navigation.MarkCooked
 import com.asmahood.sous.ui.recipes.DetailLine
 import com.asmahood.sous.ui.recipes.CaveatView
@@ -101,6 +102,7 @@ import com.asmahood.sous.ui.recipes.SubstituteOptionView
 import com.asmahood.sous.ui.recipes.caveatText
 import com.asmahood.sous.ui.recipes.noteDateText
 import com.asmahood.sous.ui.recipes.rememberNoteDateFormat
+import com.asmahood.sous.ui.recipes.words
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.Clock
 import java.time.Duration
@@ -386,7 +388,7 @@ private fun substituteText(option: SubstituteOptionView): String {
 }
 
 /**
- * Step [number] of [tab]: "Rub: Cajun rub" or "Marinade: Lemon marinade" over a rub or marinade's
+ * Step [number] of [tab]: "Rub: Cajun rub", "Glaze: Honey butter glaze" and so on over a seasoning's
  * step, the warning when the marinade won't fit before dinner on its first, and [note] on top.
  */
 @Composable
@@ -401,7 +403,7 @@ private fun StepPage(number: Int, tab: CookModeTab, note: NoteView?, onStartTime
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             seasoning?.let {
                 Text(
-                    stringResource(if (it.marinade) R.string.cook_mode_marinade else R.string.cook_mode_rub, it.name),
+                    stringResource(it.kind.words.named, it.name),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.secondary,
                 )
@@ -640,7 +642,7 @@ private fun CookModeScreenPreview() {
                             CookStep.Text(2, "Whisk the lemon and oil.", emptyList(), TonightCaveat.MarinadeWontFit(4.0, 1.5)),
                             CookStep.Text(1, "Roast for 40 minutes.", emptyList()),
                         ),
-                        seasonings = mapOf(2L to CookSeasoning("Lemon marinade", marinade = true)),
+                        seasonings = mapOf(2L to CookSeasoning("Lemon marinade", Seasoning.MARINATED)),
                         latestNote = NoteView(1, "Less salt next time.", LocalDate.of(2026, 12, 1), cookedOn = LocalDate.of(2026, 11, 30)),
                         page = 1,
                     ),

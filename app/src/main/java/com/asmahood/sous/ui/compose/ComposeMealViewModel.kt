@@ -16,6 +16,7 @@ import com.asmahood.sous.engine.compose.MealComposer
 import com.asmahood.sous.engine.compose.SideSuggester
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SeasoningRules
@@ -57,9 +58,9 @@ import kotlinx.coroutines.plus
  * anything. A cuisine changed after the main was picked keeps the main (flagged when it isn't of
  * that cuisine) and the sides picked, and re-filters the suggestions.
  *
- * A rubbed or marinated main gets the rub or marinade
- * [KitchenStateRepository.observeDefaultSeasoning] pre-selects, until another (or "None this
- * time") is chosen in the seasoning picker (#14).
+ * A rubbed or marinated main, and each seasoned, glazed or dressed side picked (#364), gets the rub,
+ * marinade, seasoning, glaze or dressing [KitchenStateRepository.observeDefaultSeasoning]
+ * pre-selects, until another (or "None this time") is chosen in its seasoning picker (#14).
  *
  * The portions follow the main's default ([PlanRepository.defaultPortions]; the slot's before a
  * main is picked) until they're changed by hand. The combined bucket is [MealComposer.match] of the
@@ -100,39 +101,50 @@ class ComposeMealViewModel internal constructor(
         route.mainId?.let(::loadDefaultPortions)
     }
 
-    /** What the rub or marinade comes from, for a rubbed or marinated main; null otherwise. */
-    private val seasoningRequest: Flow<SeasoningRequest?> =
+    /**
+     * What each seasoning comes from: one request for a rubbed or marinated main, then one for each
+     * seasoned, glazed or dressed side picked, in order; empty without a main.
+     */
+    private val seasoningRequests: Flow<List<SeasoningRequest>> =
         combine(kitchenState.state.filterNotNull(), slot.filterNotNull(), input) { kitchen, slot, input ->
-            val mainId = input.mainId ?: return@combine null
-            val kind = kitchen.snapshot.recipe(mainId)?.seasoning?.takeIf { it != Seasoning.NONE } ?: return@combine null
-            val choice = when (val choice = input.seasoning) {
-                // A chosen rub or marinade that's gone (or no longer one) falls back to the default.
-                is SeasoningChoice.Fixed ->
-                    if (kitchen.snapshot.recipe(choice.recipeId)?.type == kind.seasoningType) choice else SeasoningChoice.Default
-                else -> choice
+            val snapshot = kitchen.snapshot
+            val main = input.mainId?.let { snapshot.recipe(it) }?.takeIf { it.type == RecipeType.MAIN } ?: return@combine emptyList()
+            val sides = input.sideIds.mapNotNull { id -> snapshot.recipe(id)?.takeIf { it.type == RecipeType.SIDE } }
+            val portions = portionsOf(input, kitchen, slot)
+            (listOf(main) + sides).mapNotNull { base ->
+                val kind = SeasoningRules.normalise(base.type, base.seasoning).takeIf { it != Seasoning.NONE } ?: return@mapNotNull null
+                val choice = when (val choice = input.seasonings[base.id] ?: SeasoningChoice.Default) {
+                    // A chosen one that's gone (or no longer of the kind) falls back to the default.
+                    is SeasoningChoice.Fixed ->
+                        if (snapshot.recipe(choice.recipeId)?.type == SeasoningRules.pairedType(kind)) choice else SeasoningChoice.Default
+                    else -> choice
+                }
+                SeasoningRequest(base.id, kind, portions, choice, input.pickerFor == base.id, input.suitsOnly)
             }
-            SeasoningRequest(mainId, kind, portionsOf(input, kitchen, slot), choice, input.pickerOpen, input.suitsOnly)
         }.distinctUntilChanged()
 
-    /** The rub or marinade selected and, while the picker is open, its options. */
-    private val seasoning: Flow<SeasoningResolved?> = seasoningRequest.flatMapLatest { request ->
-        if (request == null) return@flatMapLatest flowOf(null)
+    /** Each seasoning selected and, while its picker is open, its options; empty until resolved. */
+    private val seasonings: Flow<List<SeasoningResolved>> = seasoningRequests.flatMapLatest { requests ->
+        if (requests.isEmpty()) flowOf(emptyList()) else combine(requests.map(::resolve)) { it.toList() }
+    }.onStart { emit(emptyList()) }
+
+    private fun resolve(request: SeasoningRequest): Flow<SeasoningResolved> {
         val selected = when (val choice = request.choice) {
-            SeasoningChoice.Default -> kitchenState.observeDefaultSeasoning(request.mainId, request.portions)
+            SeasoningChoice.Default -> kitchenState.observeDefaultSeasoning(request.baseId, request.portions)
             SeasoningChoice.None -> flowOf(null)
             is SeasoningChoice.Fixed -> flowOf(choice.recipeId)
         }
         val options: Flow<PickerOptions?> = when {
             !request.pickerOpen -> flowOf(null)
-            !request.suitsOnly -> kitchenState.observeSeasoningOptions(request.mainId, request.portions, suitsOnly = false)
+            !request.suitsOnly -> kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false)
                 .map { PickerOptions(false, it, it) }
             else -> combine(
-                kitchenState.observeSeasoningOptions(request.mainId, request.portions, suitsOnly = true),
-                kitchenState.observeSeasoningOptions(request.mainId, request.portions, suitsOnly = false),
+                kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = true),
+                kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false),
             ) { suiting, all -> PickerOptions(true, suiting, all) }
         }
-        combine(selected, options) { id, opts -> SeasoningResolved(request, id, opts) }
-    }.onStart { emit(null) }
+        return combine(selected, options) { id, opts -> SeasoningResolved(request, id, opts) }
+    }
 
     val uiState: StateFlow<ComposeMealUiState> =
         combine(
@@ -140,9 +152,9 @@ class ComposeMealViewModel internal constructor(
             slot,
             tags.observeCuisines().onStart { emit(emptyList()) },
             input,
-            seasoning,
-        ) { kitchen, slot, cuisines, input, seasoning ->
-            if (kitchen == null || slot == null) ComposeMealUiState.Loading else readyState(kitchen, slot, cuisines, input, seasoning)
+            seasonings,
+        ) { kitchen, slot, cuisines, input, seasonings ->
+            if (kitchen == null || slot == null) ComposeMealUiState.Loading else readyState(kitchen, slot, cuisines, input, seasonings)
         }.stateIn(viewModelScope + dispatcher, startedNowWhileSubscribed(STOP_TIMEOUT_MILLIS), ComposeMealUiState.Loading)
 
     // ---- Actions ----
@@ -153,26 +165,30 @@ class ComposeMealViewModel internal constructor(
     fun onMainQueryChange(query: String) = input.update { it.copy(mainQuery = query) }
 
     /**
-     * Picks main [recipeId]. The sides and the rub or marinade start again, since those picked for
+     * Picks main [recipeId]. The sides and the seasonings start again, since those picked for
      * another main may not suit this one; the portions follow its default unless set by hand.
      */
     fun onPickMain(recipeId: Long) {
         input.update {
-            it.copy(mainId = recipeId, sideIds = emptyList(), seasoning = SeasoningChoice.Default, pickerOpen = false)
+            it.copy(mainId = recipeId, sideIds = emptyList(), seasonings = emptyMap(), pickerFor = null)
         }
         loadDefaultPortions(recipeId)
     }
 
     /** Back to the mains: drops the main and what was picked for it. */
     fun onClearMain() = input.update {
-        it.copy(mainId = null, sideIds = emptyList(), seasoning = SeasoningChoice.Default, pickerOpen = false)
+        it.copy(mainId = null, sideIds = emptyList(), seasonings = emptyMap(), pickerFor = null)
     }
 
-    /** Adds side [recipeId] to the meal, or takes it off if it's on. */
+    /** Adds side [recipeId] to the meal, or takes it (and its seasoning choice) off if it's on. */
     fun onToggleSide(recipeId: Long) = input.update {
         when {
             it.mainId == null -> it
-            recipeId in it.sideIds -> it.copy(sideIds = it.sideIds - recipeId)
+            recipeId in it.sideIds -> it.copy(
+                sideIds = it.sideIds - recipeId,
+                seasonings = it.seasonings - recipeId,
+                pickerFor = it.pickerFor.takeIf { open -> open != recipeId },
+            )
             else -> it.copy(sideIds = it.sideIds + recipeId)
         }
     }
@@ -180,19 +196,21 @@ class ComposeMealViewModel internal constructor(
     fun onPortionsChange(portions: Int) =
         input.update { it.copy(portions = portions.coerceIn(1, MAX_PORTIONS), portionsEdited = true) }
 
-    /** Opens the seasoning picker, for a rubbed or marinated main. */
-    fun onOpenSeasoningPicker() {
-        if ((uiState.value as? ComposeMealUiState.Ready)?.seasoning == null) return
-        input.update { it.copy(pickerOpen = true) }
+    /** Opens the seasoning picker for [baseId]: the rubbed or marinated main, or a seasoned, glazed or dressed side. */
+    fun onOpenSeasoningPicker(baseId: Long) {
+        val ready = uiState.value as? ComposeMealUiState.Ready ?: return
+        if (ready.seasoning?.baseId != baseId && baseId !in ready.sideSeasonings) return
+        input.update { it.copy(pickerFor = baseId) }
     }
 
-    fun onDismissSeasoningPicker() = input.update { it.copy(pickerOpen = false) }
+    fun onDismissSeasoningPicker() = input.update { it.copy(pickerFor = null) }
 
     fun onSuitsOnlyChange(only: Boolean) = input.update { it.copy(suitsOnly = only) }
 
-    /** The picker's choice: rub or marinade [recipeId], or "None this time" when null. Closes the picker. */
+    /** The open picker's choice for its dish: [recipeId], or "None this time" when null. Closes the picker. */
     fun onChooseSeasoning(recipeId: Long?) = input.update {
-        it.copy(seasoning = recipeId?.let(SeasoningChoice::Fixed) ?: SeasoningChoice.None, pickerOpen = false)
+        val baseId = it.pickerFor ?: return@update it
+        it.copy(seasonings = it.seasonings + (baseId to (recipeId?.let(SeasoningChoice::Fixed) ?: SeasoningChoice.None)), pickerFor = null)
     }
 
     private fun loadDefaultPortions(mainId: Long) {
@@ -216,7 +234,7 @@ class ComposeMealViewModel internal constructor(
         slot: SlotRef,
         cuisines: List<Cuisine>,
         input: Input,
-        seasoning: SeasoningResolved?,
+        seasonings: List<SeasoningResolved>,
     ): ComposeMealUiState.Ready {
         val snapshot = kitchen.snapshot
         val portions = portionsOf(input, kitchen, slot)
@@ -244,11 +262,18 @@ class ComposeMealViewModel internal constructor(
         }.orEmpty()
         val sides = if (main == null) emptyList() else input.sideIds.mapNotNull { id -> snapshot.recipe(id)?.takeIf { it.type == RecipeType.SIDE } }
 
-        // The rub or marinade resolved for this main; while it catches up with a new main, none.
-        val resolved = seasoning?.takeIf { main != null && it.request.mainId == main.id }
-        val seasoningId = resolved?.selectedId?.takeIf { snapshot.recipe(it) != null }
+        // Each seasoning resolved for the main and sides shown; while one catches up with a change, none.
+        val resolvedByBase = if (main == null) {
+            emptyMap()
+        } else {
+            seasonings.filter { it.request.baseId == main.id || sides.any { side -> side.id == it.request.baseId } }
+                .associateBy { it.request.baseId }
+        }
+        fun selectedFor(baseId: Long): Long? = resolvedByBase[baseId]?.selectedId?.takeIf { snapshot.recipe(it) != null }
+        val seasoningId = main?.let { selectedFor(it.id) }
+        val sideSeasoningIds = sides.mapNotNull { side -> selectedFor(side.id)?.let { side.id to it } }.toMap()
 
-        val composed = main?.let { ComposedMeal(it.id, sides.map { side -> side.id }, seasoningId, portions) }
+        val composed = main?.let { ComposedMeal(it.id, sides.map { side -> side.id }, seasoningId, portions, sideSeasoningIds) }
         // A slot that passed while composing can't be matched (the plan simulation skips it).
         val match = composed?.takeIf { !slot.date.isBefore(snapshot.today) }?.let { MealComposer.match(snapshot, it, slot.date, slot.mealType) }
         val dishBuckets = match?.dishes?.associate { it.recipe.recipe.id to it.bucket }.orEmpty()
@@ -269,17 +294,23 @@ class ComposeMealViewModel internal constructor(
             SideOptionUi(it.recipe.id, it.recipe.name, it.scored.match.bucket, it.sharesCuisine)
         }
 
-        val seasoningUi = main?.seasoning?.takeIf { it != Seasoning.NONE }?.let { kind ->
-            SeasoningUi(kind, seasoningId, seasoningId?.let { snapshot.recipe(it)?.name })
-        }
-        val picker = resolved?.options?.let { options ->
+        fun seasoningUiOf(base: Recipe): SeasoningUi? =
+            SeasoningRules.normalise(base.type, base.seasoning).takeIf { it != Seasoning.NONE }?.let { kind ->
+                val id = selectedFor(base.id)
+                SeasoningUi(kind, id, id?.let { snapshot.recipe(it)?.name }, base.id)
+            }
+        val seasoningUi = main?.let(::seasoningUiOf)
+        val sideSeasonings = sides.mapNotNull { side -> seasoningUiOf(side)?.let { side.id to it } }.toMap()
+        val picker = resolvedByBase.values.firstOrNull { it.options != null }?.let { resolved ->
+            val base = snapshot.recipe(resolved.request.baseId)
             seasoningPickerView(
                 resolved.request.kind,
-                main?.mainProtein?.takeIf { it != Protein.NONE },
-                options.suitsOnly,
-                options.suiting,
-                options.all,
-                seasoningId,
+                // A side without a main protein is offered what suits vegetables (#364 AC2).
+                base?.mainProtein?.takeIf { it != Protein.NONE } ?: Protein.VEGETABLES.takeIf { base?.type == RecipeType.SIDE },
+                resolved.options!!.suitsOnly,
+                resolved.options.suiting,
+                resolved.options.all,
+                selectedFor(resolved.request.baseId),
             )
         }
 
@@ -304,6 +335,7 @@ class ComposeMealViewModel internal constructor(
                 )
             },
             composed = composed,
+            sideSeasonings = sideSeasonings,
         )
     }
 
@@ -319,12 +351,14 @@ class ComposeMealViewModel internal constructor(
         val mainQuery: String = "",
         val portions: Int? = null,
         val portionsEdited: Boolean = false,
-        val seasoning: SeasoningChoice = SeasoningChoice.Default,
-        val pickerOpen: Boolean = false,
+        /** The seasoning chosen for each base (the main or a side) by recipe id; a base not in it has the default. */
+        val seasonings: Map<Long, SeasoningChoice> = emptyMap(),
+        /** The base whose seasoning picker is open; null while none is. */
+        val pickerFor: Long? = null,
         val suitsOnly: Boolean = true,
     )
 
-    /** The rub or marinade: the default pick, none ("None this time"), or one chosen in the picker. */
+    /** A base's seasoning: the default pick, none ("None this time"), or one chosen in the picker. */
     private sealed interface SeasoningChoice {
         data object Default : SeasoningChoice
 
@@ -334,7 +368,7 @@ class ComposeMealViewModel internal constructor(
     }
 
     private data class SeasoningRequest(
-        val mainId: Long,
+        val baseId: Long,
         val kind: Seasoning,
         val portions: Int,
         val choice: SeasoningChoice,
@@ -344,7 +378,7 @@ class ComposeMealViewModel internal constructor(
 
     private data class SeasoningResolved(val request: SeasoningRequest, val selectedId: Long?, val options: PickerOptions?)
 
-    /** The picker's options: [suiting] the main's protein when [suitsOnly], and [all] of them. */
+    /** The picker's options: [suiting] the base's protein when [suitsOnly], and [all] of them. */
     private data class PickerOptions(val suitsOnly: Boolean, val suiting: List<SeasoningOption>, val all: List<SeasoningOption>)
 
     internal companion object {
@@ -352,6 +386,3 @@ class ComposeMealViewModel internal constructor(
         private const val STOP_TIMEOUT_MILLIS = 5_000L
     }
 }
-
-private val Seasoning.seasoningType: RecipeType?
-    get() = SeasoningRules.pairedType(this)

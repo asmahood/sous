@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - New recipe types Glaze and Dressing. A side's Seasoning is now None, Seasoned, Glazed or Dressed: a seasoned side uses your rubs, a glazed side your glazes and a dressed side your dressings, picked by what suits vegetables (or the side's protein). When you plan a meal, each side gets its own pick, and its ingredients count in readiness, the plan, the grocery list and cooking, like a main's rub. A glaze or dressing made ahead keeps in the fridge for a week.
+- Season, glaze or dress your sides in the app: the recipe form has the Glaze and Dressing types and a side's Seasoning choice, and a side's slot is called Seasoning, Glaze or Dressing, with Change, None this time and how you rated each with it. Plan slots and Compose a meal show and change each side's seasoning, glaze or dressing under the side, cook mode labels its steps ("Glaze: Honey butter glaze"), and History shows what each main or side was cooked with.
 
 ### Changed
 - Marinades are for mains only: a side set to Marinated is now set to None, and a side set to Rubbed is now Seasoned. Its cook history and pairing ratings are kept.

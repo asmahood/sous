@@ -65,7 +65,7 @@ internal fun SeasoningPickerSheet(
     val choose: (Long?) -> Unit = { id ->
         scope.launch { sheetState.hide() }.invokeOnCompletion { onChoose(id) }
     }
-    val rub = picker.kind != Seasoning.MARINATED
+    val words = picker.kind.words
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -75,7 +75,7 @@ internal fun SeasoningPickerSheet(
                 .padding(bottom = 16.dp),
         ) {
             Text(
-                stringResource(if (rub) R.string.recipe_seasoning_picker_rub else R.string.recipe_seasoning_picker_marinade),
+                stringResource(words.pickerTitle),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(bottom = 8.dp).semantics { heading() },
             )
@@ -89,10 +89,7 @@ internal fun SeasoningPickerSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        stringResource(
-                            if (rub) R.string.recipe_seasoning_suits_only_rub else R.string.recipe_seasoning_suits_only_marinade,
-                            protein,
-                        ),
+                        stringResource(words.suitsOnly, protein),
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f),
                     )
@@ -103,8 +100,8 @@ internal fun SeasoningPickerSheet(
             if (picker.options.isEmpty()) {
                 val empty = when {
                     picker.suitsOnly && protein != null ->
-                        stringResource(if (rub) R.string.recipe_seasoning_none_suit_rub else R.string.recipe_seasoning_none_suit_marinade, protein)
-                    else -> stringResource(if (rub) R.string.recipe_seasoning_none_rub else R.string.recipe_seasoning_none_marinade)
+                        stringResource(words.noneSuit, protein)
+                    else -> stringResource(words.noneYet)
                 }
                 Text(
                     empty,
@@ -116,7 +113,7 @@ internal fun SeasoningPickerSheet(
                     FilledTonalButton(onClick = onSuggest, modifier = Modifier.padding(bottom = 8.dp)) {
                         Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(
-                            stringResource(if (rub) R.string.recipe_ai_rub_entry_rub else R.string.recipe_ai_rub_entry_marinade),
+                            stringResource(if (picker.kind == Seasoning.MARINATED) R.string.recipe_ai_rub_entry_marinade else R.string.recipe_ai_rub_entry_rub),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }

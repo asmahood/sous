@@ -906,6 +906,51 @@ class RecipeDetailScreenTest {
     }
 
     @Test
+    fun `a glazed side's slot is its Glaze, with Change`() {
+        show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.GLAZED, Protein.VEGETABLES, "Honey butter glaze")))
+
+        scrollTo(string(R.string.recipe_seasoning_slot_glaze))
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_slot_glaze)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_slot_rub)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_seasoning_change_glaze)).performClick()
+        assertEquals(listOf("openPicker"), calls)
+    }
+
+    @Test
+    fun `a seasoned side's slot is its Seasoning, and a dressed one's its Dressing`() {
+        show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.SEASONED, Protein.VEGETABLES, "Cajun rub")))
+        scrollTo(string(R.string.recipe_seasoning_slot_seasoning))
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_slot_seasoning)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.recipe_seasoning_change_seasoning)).assertExists()
+    }
+
+    @Test
+    fun `a dressed side's picker offers dressings that suit vegetables, rated as for mains`() {
+        val picker = SeasoningPickerView(
+            kind = Seasoning.DRESSED,
+            protein = Protein.VEGETABLES,
+            suitsOnly = true,
+            options = listOf(SeasoningOptionView(21, "Lemon vinaigrette", null, Bucket.READY, 0)),
+            selected = 21,
+        )
+        show(RecipeDetailUiState.Loaded(recipe.copy(seasoning = SeasoningSlotView(Seasoning.DRESSED, Protein.VEGETABLES, "Lemon vinaigrette")), picker = picker))
+
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_picker_dressing)).assertIsDisplayed()
+        composeRule.onNode(isToggleable() and hasText(string(R.string.recipe_seasoning_suits_only_dressing, "vegetables"))).assertIsOn()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_untried)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(string(R.string.recipe_seasoning_none_this_time)).onLast().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a glazed side's empty picker says there are no glazes yet`() {
+        val picker = SeasoningPickerView(Seasoning.GLAZED, null, false, emptyList(), selected = null)
+        show(RecipeDetailUiState.Loaded(recipe.copy(seasoning = SeasoningSlotView(Seasoning.GLAZED, null, null)), picker = picker))
+
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_picker_glaze)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_none_glaze)).assertIsDisplayed()
+    }
+
+    @Test
     fun `Cooked it passes the rub along`() {
         var cooked: Long? = null
         composeRule.setContent {

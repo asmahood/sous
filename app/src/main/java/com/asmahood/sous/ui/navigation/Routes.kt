@@ -207,7 +207,10 @@ data class RecipeDetail(
  * @param seasoningId the rub or marinade chosen for the main (a composed meal's, #34); null for
  *   "None this time". Only read when [seasoningChosen].
  * @param seasoningChosen true when the meal gets [seasoningId] in place of the one Add meal
- *   pre-selects; false keeps the pre-selected one.
+ *   pre-selects, and each side the one in [sideSeasoningIds]; false keeps the pre-selected ones.
+ * @param sideSeasoningIds each side's seasoning, glaze or dressing (#364), in the order of
+ *   [sideRecipeIds]; 0 for "None this time" (or a side that has none). Only read when
+ *   [seasoningChosen] and it has one per side.
  */
 @Serializable
 data class AddMeal(
@@ -218,6 +221,7 @@ data class AddMeal(
     val portions: Int? = null,
     val seasoningId: Long? = null,
     val seasoningChosen: Boolean = false,
+    val sideSeasoningIds: List<Long> = emptyList(),
 ) {
     val slot: SlotRef get() = SlotRef(LocalDate.parse(date), MealType.valueOf(mealType))
 
@@ -229,7 +233,8 @@ data class AddMeal(
             portions: Int? = null,
             seasoningId: Long? = null,
             seasoningChosen: Boolean = false,
-        ) = AddMeal(slot.date.toString(), slot.mealType.name, recipeId, sideRecipeIds, portions, seasoningId, seasoningChosen)
+            sideSeasoningIds: List<Long> = emptyList(),
+        ) = AddMeal(slot.date.toString(), slot.mealType.name, recipeId, sideRecipeIds, portions, seasoningId, seasoningChosen, sideSeasoningIds)
     }
 }
 
@@ -268,8 +273,9 @@ data class ComposeMeal(
  * pre-filled, in its place. Open it with [openAddToPlan].
  *
  * For a composed meal (#34), [recipeId] is its main and the rest goes on to [AddMeal] as they are:
- * [sideRecipeIds], [portions] (null: the default), and its rub or marinade [seasoningId] when
- * [seasoningChosen] (null: "None this time").
+ * [sideRecipeIds], [portions] (null: the default), and its rub or marinade [seasoningId] and its
+ * sides' seasonings [sideSeasoningIds] (as [AddMeal] reads them) when [seasoningChosen] (null: "None
+ * this time").
  */
 @Serializable
 data class AddToPlan(
@@ -278,6 +284,7 @@ data class AddToPlan(
     val portions: Int? = null,
     val seasoningId: Long? = null,
     val seasoningChosen: Boolean = false,
+    val sideSeasoningIds: List<Long> = emptyList(),
 )
 
 /** First-launch setup; the start destination until setup completes. */

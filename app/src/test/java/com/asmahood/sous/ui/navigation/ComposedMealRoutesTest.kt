@@ -37,4 +37,12 @@ class ComposedMealRoutesTest {
         assertEquals(CookMode(recipeId = 7, portions = 2), plain.toCookMode())
         assertEquals(MarkCooked(recipeId = 7, portions = 2), plain.toMarkCooked())
     }
+
+    @Test
+    fun `the plan routes carry each side's seasoning in side order, 0 for none`() {
+        val glazed = meal.copy(sideSeasoningIds = mapOf(21L to 40L))
+
+        assertEquals(listOf(0L, 40L), glazed.sideSeasoningList())
+        assertEquals(listOf(0L, 0L), meal.sideSeasoningList())
+    }
 }

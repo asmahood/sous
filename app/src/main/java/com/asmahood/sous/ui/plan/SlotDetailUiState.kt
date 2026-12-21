@@ -16,6 +16,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.model.mainSeasoningOf
 import com.asmahood.sous.engine.model.seasoningFor
 import com.asmahood.sous.engine.nutrition.NutritionBadge
@@ -40,8 +41,9 @@ sealed interface SlotDetailUi {
      * Meal [mealId] cooks (or cooked, if [cooked]) at [ref]: [dishes], main first, [portions] of
      * them, [eatsHere] as on the slot. A planned meal has a [bucket], its [missing] ingredients and
      * the [substitutes] the plan uses for it; [canCookNow] when the slot is today. [moveTargets]
-     * are the empty slots it can move to. [pairing] is the rub or marinade of a rubbed or
-     * marinated main (#38 AC2), null for any other. [slotPortions] are the portions eaten here,
+     * are the empty slots it can move to. [pairings] are the rub or marinade of a rubbed or
+     * marinated main (#38 AC2) and the seasoning, glaze or dressing of each seasoned side (#364),
+     * main first then in dish order. [slotPortions] are the portions eaten here,
      * which a planned meal can change (#39 AC1); null once cooked.
      */
     data class Cook(
@@ -58,7 +60,7 @@ sealed interface SlotDetailUi {
         val canCookNow: Boolean,
         val moveTargets: List<SlotRef>,
         val substitutes: List<SubstituteUi> = emptyList(),
-        val pairing: PairingUi? = null,
+        val pairings: List<PairingUi> = emptyList(),
         val slotPortions: SlotPortionsUi? = null,
     ) : SlotDetailUi
 
@@ -137,11 +139,21 @@ data class SuggestionUi(
 )
 
 /**
- * The rub or marinade of a meal whose main [baseId] is seasoned as [kind]: recipe [recipeId] named
- * [name] (both null: "None this time"; only [recipeId] once that recipe is deleted). [protein] is
- * the main's protein, which the picker can filter by.
+ * The rub, marinade, seasoning, glaze or dressing of meal dish [dishId], recipe [baseId] seasoned as
+ * [kind]: recipe [recipeId] named [name] (both null: "None this time"; only [recipeId] once that
+ * recipe is deleted). [protein] is the base's protein, which the picker can filter by (Vegetables
+ * for a side without one). [forDishId] is what [com.asmahood.sous.data.plan.PlanRepository.setSeasoning]
+ * takes: null for the main, else the side's [dishId].
  */
-data class PairingUi(val kind: Seasoning, val baseId: Long, val recipeId: Long?, val name: String?, val protein: Protein?)
+data class PairingUi(
+    val kind: Seasoning,
+    val baseId: Long,
+    val recipeId: Long?,
+    val name: String?,
+    val protein: Protein?,
+    val dishId: Long = 0,
+    val forDishId: Long? = null,
+)
 
 /** A dish of the meal: [recipeId] is null once its recipe is deleted. */
 data class DishUi(val id: Long, val recipeId: Long?, val name: String, val role: DishRole)
@@ -253,7 +265,7 @@ internal fun buildSlotDetail(
                         .filter { marinateFits(slot.mealId, it, kitchen.snapshot) }
                 },
                 substitutes = if (slot.cooked) emptyList() else substitutesOf(slot.mealId, kitchen),
-                pairing = pairingOf(entry, kitchen.snapshot),
+                pairings = pairingsOf(entry, kitchen.snapshot),
                 slotPortions = if (slot.cooked) {
                     null
                 } else {
@@ -275,21 +287,28 @@ private fun marinateFits(mealId: Long, target: SlotRef, snapshot: KitchenSnapsho
 }
 
 /**
- * The meal's rub or marinade when its main is rubbed or marinated, as it is now: the name of the
- * SEASONING dish that goes with the main ([mainSeasoningOf]), or null for "None this time". Null when the main isn't seasoned (or is gone).
+ * The meal's pairings as they are now: one for its main when it's rubbed or marinated, then one for
+ * each side that's seasoned, glazed or dressed (#364), each naming the SEASONING dish that goes with
+ * it ([seasoningFor]), or null for "None this time". Empty for a meal with neither (or gone).
  */
-internal fun pairingOf(entry: PlanEntry?, snapshot: KitchenSnapshot): PairingUi? {
-    val dishes = entry?.dishes ?: return null
-    val main = dishes.firstOrNull { it.role == DishRole.MAIN }?.recipeId?.let { snapshot.recipe(it) } ?: return null
-    if (main.seasoning == Seasoning.NONE) return null
-    val seasoning = mainSeasoningOf(dishes)
-    return PairingUi(
-        kind = main.seasoning,
-        baseId = main.id,
-        recipeId = seasoning?.recipeId,
-        name = seasoning?.recipeName,
-        protein = main.mainProtein?.takeIf { it != Protein.NONE },
-    )
+internal fun pairingsOf(entry: PlanEntry?, snapshot: KitchenSnapshot): List<PairingUi> {
+    val dishes = entry?.dishes ?: return emptyList()
+    return dishes.filter { it.role == DishRole.MAIN || it.role == DishRole.SIDE }.mapNotNull { dish ->
+        val base = dish.recipeId?.let { snapshot.recipe(it) } ?: return@mapNotNull null
+        val kind = SeasoningRules.normalise(base.type, base.seasoning)
+        if (kind == Seasoning.NONE) return@mapNotNull null
+        val side = dish.role == DishRole.SIDE
+        val seasoning = if (side) seasoningFor(dish, dishes) else mainSeasoningOf(dishes)
+        PairingUi(
+            kind = kind,
+            baseId = base.id,
+            recipeId = seasoning?.recipeId,
+            name = seasoning?.recipeName,
+            protein = base.mainProtein?.takeIf { it != Protein.NONE } ?: Protein.VEGETABLES.takeIf { side },
+            dishId = dish.id,
+            forDishId = dish.id.takeIf { side },
+        )
+    }.sortedBy { it.forDishId != null }
 }
 
 /**

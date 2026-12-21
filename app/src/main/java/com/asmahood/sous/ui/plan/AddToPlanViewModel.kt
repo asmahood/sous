@@ -92,6 +92,7 @@ class AddToPlanViewModel internal constructor(
                 portions = route.portions,
                 seasoningId = route.seasoningId,
                 seasoningChosen = route.seasoningChosen,
+                sideSeasoningIds = route.sideSeasoningIds,
             )
         }
     }
