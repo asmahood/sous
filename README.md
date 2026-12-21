@@ -1,59 +1,114 @@
 # Sous
 
-A personal Android app (Pixel 9 Pro) that combines a recipe library with a pantry, fridge, and freezer inventory. It knows what's in the kitchen and what's about to expire, suggests what to cook, plans the week around batch cooking and leftovers, and builds the grocery list for whatever's missing.
+Sous is an Android app for your recipes and your kitchen. It knows what's in your pantry,
+fridge and freezer and what's about to go off, suggests what to cook, plans the week around
+batch cooking and leftovers, and builds the grocery list for whatever's missing. AI is optional.
+Everything stays on your phone: no account, no server, no analytics.
 
-## Stack
+## Highlights
 
-Kotlin · Jetpack Compose (Material 3) · Room · Hilt · Coroutines + Flow · DataStore · WorkManager
+- **[Today](docs/features/today.md):** what you can make tonight from what you have, and what to
+  use soon.
+- **[Recipes](docs/features/recipes.md):** your library, import from a web page or photos, rubs
+  and marinades, substitutions and nutrition.
+- **[Kitchen](docs/features/kitchen.md):** pantry, fridge and freezer, and what needs using soon.
+- **[Plan](docs/features/plan.md):** plan the week, compose a meal, and use up leftovers.
+- **[Grocery](docs/features/grocery.md):** the list builds itself; put things away when you're
+  home.
+- **[Cooking and history](docs/features/cooking.md):** cook mode with timers, notes and ratings.
+- **[Stats](docs/features/stats.md):** what you waste and how varied your cooking is.
+- **[AI and Ask Sous](docs/features/ai.md):** substitutes, recipe ideas, and a cooking chat that
+  knows your kitchen.
 
-## Roadmap
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/today.png" width="200" alt="The Today tab"><br>Today</td>
+    <td align="center"><img src="docs/images/recipe.png" width="200" alt="A recipe"><br>Recipe</td>
+    <td align="center"><img src="docs/images/kitchen.png" width="200" alt="The Kitchen tab"><br>Kitchen</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/plan.png" width="200" alt="The Plan tab"><br>Plan</td>
+    <td align="center"><img src="docs/images/grocery.png" width="200" alt="The Grocery tab"><br>Grocery</td>
+    <td align="center"><img src="docs/images/ask-sous.png" width="200" alt="An Ask Sous chat"><br>Ask Sous</td>
+  </tr>
+</table>
 
-| Milestone | Theme |
-|---|---|
-| MVP 1.0 | Core loop: suggest → plan → shop → put away → cook → leftovers |
-| 1.1 | Pairings (rubs & marinades), substitutions, polish |
-| 1.2 | Nutrition: per-serving panels, High in / caution badges, nutrition preferences |
-| 1.3 | URL import, meal composition, cook mode |
-| 1.4 | Waste & variety stats, export/import |
-| 2.0 | AI assistant (Gemini) |
+## Install
 
-## Development
+Sous needs Android 14 or later. It isn't on Google Play.
 
-The debug build installs as **Sous Dev** (`com.asmahood.sous.debug`) next to the real app, with its own data.
+1. **Download** `sous-X.Y.Z.apk` from the
+   [latest release](https://github.com/asmahood/sous/releases/latest).
+2. **Verify it** (optional, on a computer with the Android SDK build-tools):
 
-For device checks of branch builds on a phone that already has Sous Dev, build with `-PsousCheck`:
+   ```sh
+   apksigner verify --print-certs sous-X.Y.Z.apk
+   ```
 
-```sh
-./gradlew installDebug -PsousCheck
-```
+   The certificate SHA-256 digest must be:
 
-This installs **Sous Check** (`com.asmahood.sous.check`): the same debug build with its own database and settings, so checking a branch never changes Sous Dev's data. Builds without the property (CI, normal debug and release) are unchanged.
+   ```text
+   51e01a983d9b05c94e78d74f8bc3fdd65d79e21646c47b6437c1088bac1cbaa8
+   ```
 
-Debug-only deep links (`sous://…`, listed in `SousNavHost`) exist in both debug installs, so with both present name the package to skip the app chooser:
+   (51:E0:1A:98:3D:9B:05:C9:4E:78:D7:4F:8B:C3:FD:D6:5D:79:E2:16:46:C4:7B:64:37:C1:08:8B:AC:1C:BA:A8).
+   Every release is signed with this key.
+3. **Install it.** Open the APK on your phone. The first time, Android asks you to allow
+   installing apps from that source (your browser or file manager); allow it, then tap
+   **Install**.
+4. **Set up.** On first launch, a short setup asks how many people you cook for, whether you
+   want the daily digest and weekly plan reminder, and helps you stock your kitchen. You can
+   skip it and change everything later in Settings
+   ([first launch](docs/features/settings-and-data.md#first-launch)).
 
-```sh
-adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags -p com.asmahood.sous.check
-```
+**Updating:** install the new APK over the old one and your data stays. Don't uninstall first:
+that deletes your data. Back it up first with **Settings > Your data > Export your data**.
 
-How tests are written (and why they never block the main thread) is in [docs/TESTING.md](docs/TESTING.md).
+## AI
 
-## Network use
-
-Sous goes online only when you share a web page to it, once you turn on Gemini, or once you sign in to ChatGPT. For a shared page it fetches that page, and the recipe's photo, over HTTPS. There's no background traffic, no analytics and no cookies, and the request carries a generic User-Agent with no device or app identifiers. The on-device AI model's Google library (ML Kit) would queue usage statistics for Google; Sous switches off the part that uploads them, so nothing is queued or sent.
-
-ChatGPT is optional. Nothing is sent to OpenAI until you sign in with ChatGPT in Settings > AI, and AI drafts try the on-device model first. Once you're signed in, Sous talks to `auth.openai.com` (sign-in, token refresh, sign-out) and `api.openai.com` (AI drafts), over HTTPS. It sends only what the draft needs: ingredient names and amounts, recipe text and your constraints, or the page photos you're importing. Requests are made with `store: false` and count toward your ChatGPT plan's usage limits; Plus shares a 5-hour limit with your other apps. Sign out revokes Sous's access. Sous stays in your ChatGPT connected apps until you remove it there.
-
-Gemini is the default cloud AI, and it's optional too. It runs through your own Firebase project's no-cost Gemini Developer API (Firebase AI Logic), so you set it up once in Settings > AI with the project's `google-services.json` or its values; no Firebase key ships with Sous. Nothing is sent to Google until you set it up and turn it on after a one-time notice, and AI drafts try the on-device model first. Once it's on, Sous talks to `firebasevertexai.googleapis.com` (AI drafts) and `firebaseappcheck.googleapis.com` (App Check), over HTTPS. It sends only what the draft needs: ingredient names and amounts, recipe text and your constraints, or the page photos you're importing. On the free tier Google may use these requests to improve its products, and people may review them, so don't send anything private; Google's terms also allow only paid use for people in the EEA, Switzerland and the UK. Requests carry no Firebase installation id or analytics, only the Firebase library versions (App Check's also carries Firebase's heartbeat: the days the library was used), and count toward your project's free limits.
+AI is optional and only drafts things you check: substitutes, rubs and marinades, new recipe
+ideas, recipes read from photos, and Ask Sous chats. Gemini Nano runs on supported phones and
+sends nothing. For the rest, use Gemini through your own free Firebase project, or sign in with
+ChatGPT to use your plan. Nothing is sent until you set one up and turn it on. Setup is in
+[AI-SETUP.md](docs/AI-SETUP.md).
 
 ## Privacy
 
-If you sign in with ChatGPT, you sign in on ChatGPT's own page in your browser, and Sous never sees your password. Its tokens are encrypted with an Android Keystore key, stored where Android backups don't reach, and never included in an export or written to the log. Signing out deletes them.
+- No account, server, analytics, ads or cookies, and no background traffic.
+- Sous goes online only when you share a web page to it, turn on Gemini, or sign in to ChatGPT.
+- Your AI sign-in and Gemini setup are encrypted, never backed up and never exported.
 
-Gemini's setup values (project id, app id and API key) and whether you accepted its notice are encrypted with an Android Keystore key and stored where Android backups don't reach; they're never exported or logged, and Remove Gemini setup deletes them. App Check's per-phone token is kept in Sous's own storage, which isn't backed up or exported either. Only phones whose token you register in your Firebase project's App Check can use it, so someone else with the Sous app can't spend your project's free quota.
+Every network destination and what's sent is in [PRIVACY.md](docs/PRIVACY.md).
 
-## Changelog
+## Docs
 
-What changed in each release is in [CHANGELOG.md](CHANGELOG.md). Each change adds a line under Unreleased. How to publish a release is in [RELEASING.md](RELEASING.md).
+- [Feature guides](docs/features/README.md): how each part of the app works.
+- [AI setup](docs/AI-SETUP.md): Gemini Nano, Gemini and ChatGPT, step by step.
+- [Privacy](docs/PRIVACY.md): network use, what's stored, backups and exports.
+- [Architecture](docs/ARCHITECTURE.md): modules and data flow. Built with Kotlin, Jetpack
+  Compose, Room, Hilt, Coroutines and WorkManager.
+- [Development](docs/DEVELOPMENT.md): setup, build variants and checks.
+- [Testing](docs/TESTING.md): how tests are written.
+- [Releasing](RELEASING.md): publishing a release.
+- [Changelog](CHANGELOG.md): what changed in each release.
+
+## Roadmap
+
+Shipped:
+
+| Release | What it added |
+| --- | --- |
+| 1.0.0 | The core loop: suggest, plan, shop, put away, cook, leftovers |
+| 1.1.0 | Pairings: rubs and marinades, substitutions, polish |
+| 1.2.0 | Nutrition: per-serving panels, badges and preferences |
+| 1.3.0 | Cook mode, compose a meal, import from a web page |
+| 1.4.0 | Stats for waste and variety; export and import |
+| 2.0.0 | AI assistant: Gemini Nano, Gemini and ChatGPT |
+| 2.0.1 | Gemini moves between free models through the day |
+| 2.1.0 | Ask Sous, a cooking chat that knows your kitchen |
+
+Nothing else is planned yet. Open work is in the
+[milestones](https://github.com/asmahood/sous/milestones).
 
 ## License
 
