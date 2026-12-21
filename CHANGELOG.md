@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Ask Sous: tap Ask Sous on Today to chat about what to cook. Sous knows what's in your kitchen and your recipes, answers follow-ups ("make it spicier"), and sticks to cooking. The chat isn't saved: closing it forgets it, and New chat starts over. When AI can't be used, Ask Sous says why instead of sending anything.
+
+### Changed
+- The Gemini and ChatGPT notices now say that your Ask Sous messages are sent too.
+
 ## [2.0.1] - 2026-12-20
 
 Cloud AI lasts the day: Sous moves between Gemini's free models when one reaches its daily limit.

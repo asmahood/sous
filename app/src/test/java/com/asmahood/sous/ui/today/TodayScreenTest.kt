@@ -62,6 +62,7 @@ class TodayScreenTest {
 
     private var historyTaps = 0
     private var settingsTaps = 0
+    private var askSousTaps = 0
     private var statsTaps = 0
 
     private val cookedIt = mutableListOf<Pair<Long, Int>>()
@@ -112,6 +113,7 @@ class TodayScreenTest {
                     onOpenHistory = { historyTaps++ },
                     onOpenStats = { statsTaps++ },
                     onOpenSettings = { settingsTaps++ },
+                    onOpenAskSous = { askSousTaps++ },
                     onCookedIt = { id, portions -> cookedIt += id to portions },
                     onAddToPlan = { addedToPlan += it },
                     onAddMissingToList = { addedMissing += it },
@@ -220,6 +222,14 @@ class TodayScreenTest {
 
         composeRule.onNodeWithContentDescription(context.getString(R.string.stats_title)).performClick()
         assertEquals(1, statsTaps)
+    }
+
+    @Test
+    fun `the Ask Sous button opens the chat (#353 AC1)`() {
+        show(TodayUiState.NoRecipes)
+
+        composeRule.onNodeWithText(context.getString(R.string.ask_sous_title), useUnmergedTree = true).performClick()
+        assertEquals(1, askSousTaps)
     }
 
     @Test
