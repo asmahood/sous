@@ -15,6 +15,7 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.search.CatalogEntry
 import com.asmahood.sous.engine.search.IngredientMatcher
@@ -149,8 +150,4 @@ class AiSubstitutes @Inject constructor(
 }
 
 private val RecipeType.role: DishRole
-    get() = when (this) {
-        RecipeType.MAIN -> DishRole.MAIN
-        RecipeType.SIDE -> DishRole.SIDE
-        RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING -> DishRole.SEASONING
-    }
+    get() = RecipeTypes.roleOf(this)

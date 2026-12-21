@@ -21,6 +21,7 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.model.SlotKind
@@ -90,7 +91,7 @@ class OfflinePlanRepository @Inject constructor(
             val main = recipes[mainRecipeId] ?: return@withTransaction AddMealResult.RecipeNotFound
             if (sides.any { it !in recipes }) return@withTransaction AddMealResult.RecipeNotFound
             recipes.values.forEach { recipe ->
-                require(recipe.type == RecipeType.MAIN || recipe.type == RecipeType.SIDE) {
+                require(RecipeTypes.isPlannable(recipe.type)) {
                     "recipe ${recipe.id} is a ${recipe.type}, which can't be planned as a dish"
                 }
             }
@@ -340,6 +341,8 @@ class OfflinePlanRepository @Inject constructor(
                 DishRole.MAIN -> RecipeType.MAIN
                 DishRole.SIDE -> RecipeType.SIDE
                 DishRole.SEASONING -> throw IllegalArgumentException("dish $dishId is a seasoning, which can't be swapped")
+                // Never in a planned meal: a snack or dessert is made on its own.
+                DishRole.SNACK, DishRole.DESSERT -> throw IllegalArgumentException("dish $dishId is a ${dish.role}, which can't be swapped")
             }
             require(recipe.type == type) { "recipe $recipeId is a ${recipe.type}, not a $type for a ${dish.role}" }
             require(dishes.none { it.recipeId == recipeId }) { "recipe $recipeId is already a dish of meal $mealId" }

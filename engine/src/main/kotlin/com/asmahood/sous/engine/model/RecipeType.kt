@@ -12,4 +12,10 @@ enum class RecipeType {
 
     /** A dressing for a side (#364). */
     DRESSING,
+
+    /** A snack, smoothies included: made on its own, never planned ([RecipeTypes.OFF_PLAN]; #368). */
+    SNACK,
+
+    /** A dessert: made on its own, never planned ([RecipeTypes.OFF_PLAN]; #368). */
+    DESSERT,
 }

@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SeasoningRules
 import java.time.Duration
@@ -140,8 +141,20 @@ object RecipeDefaults {
     /** Days a dressing made ahead keeps in the fridge: about a week for a homemade dressing. */
     const val DRESSING_KEEP_DAYS = 7
 
-    /** Whether recipes of [type] have a main protein: mains and sides do; rubs, marinades, glazes and dressings have Suits instead. */
-    fun hasMainProtein(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
+    /**
+     * Days a snack made ahead keeps in the fridge (#368): most homemade snacks (protein balls,
+     * energy bites, muffins) keep 3 to 5 days; a recipe can set its own (a smoothie, 1).
+     */
+    const val SNACK_KEEP_DAYS = 4
+
+    /** Days a dessert keeps in the fridge (#368): brownies, puddings and baked desserts keep 3 to 5 days. */
+    const val DESSERT_KEEP_DAYS = 4
+
+    /** Whether recipes of [type] have a main protein: mains and sides do. */
+    fun hasMainProtein(type: RecipeType): Boolean = RecipeTypes.isPlannable(type)
+
+    /** Whether recipes of [type] have Suits (the proteins they go with): rubs, marinades, glazes and dressings do. */
+    fun hasSuits(type: RecipeType): Boolean = SeasoningRules.isSeasoningType(type)
 
     /** Whether recipes of [type] have a seasoning choice ([SeasoningRules.choicesFor]): mains and sides do. */
     fun hasSeasoning(type: RecipeType): Boolean = SeasoningRules.choicesFor(type).size > 1
@@ -149,11 +162,19 @@ object RecipeDefaults {
     /** Whether recipes of [type] have a marinating time: only marinades do. */
     fun hasMarinateHours(type: RecipeType): Boolean = type == RecipeType.MARINADE
 
-    /** Whether recipes of [type] have leftovers: mains and sides do, seasonings don't. */
-    fun hasLeftovers(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
+    /**
+     * Whether recipes of [type] have leftovers: mains and sides do, and so do snacks and desserts
+     * (the servings not eaten when made, #368); seasonings don't.
+     */
+    fun hasLeftovers(type: RecipeType): Boolean = RecipeTypes.isPlannable(type) || RecipeTypes.isOffPlan(type)
 
     /** The default leftovers-keep days for [type]; null for types without leftovers. */
-    fun leftoversKeepDays(type: RecipeType): Int? = if (hasLeftovers(type)) LEFTOVERS_KEEP_DAYS else null
+    fun leftoversKeepDays(type: RecipeType): Int? = when {
+        type == RecipeType.SNACK -> SNACK_KEEP_DAYS
+        type == RecipeType.DESSERT -> DESSERT_KEEP_DAYS
+        hasLeftovers(type) -> LEFTOVERS_KEEP_DAYS
+        else -> null
+    }
 }
 
 /** The single entry point for recipe reads and writes. */

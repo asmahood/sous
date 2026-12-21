@@ -25,7 +25,9 @@ object SeasoningRules {
     fun choicesFor(type: RecipeType): List<Seasoning> = when (type) {
         RecipeType.MAIN -> MAIN_CHOICES
         RecipeType.SIDE -> SIDE_CHOICES
-        RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING -> NO_CHOICES
+        RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING,
+        RecipeType.SNACK, RecipeType.DESSERT,
+        -> NO_CHOICES
     }
 
     /** Whether a recipe of [type] can have [seasoning]. */

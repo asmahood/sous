@@ -15,8 +15,9 @@ import java.time.LocalDate
  * or recipe: the id becomes null and [name] keeps its label.
  *
  * Exactly one of [amount] and [level] is set: [amount] for exact-tracked
- * ingredients (in base units) and leftovers (in portions, always), [level] for
- * level-tracked ingredients and prepared items (always).
+ * ingredients (in base units), leftovers (in portions, always) and a batch of a
+ * snack or dessert (a prepared item in servings, #368); [level] for level-tracked
+ * ingredients and made-ahead rubs, marinades, glazes and dressings (prepared items).
  *
  * Serializable so an [InventoryEvent] can keep a JSON snapshot of the item for undo.
  */
@@ -66,8 +67,7 @@ data class InventoryItem(
         require((amount == null) != (level == null)) { "exactly one of amount and level must be set" }
         when (kind) {
             InventoryKind.LEFTOVER -> require(amount != null) { "a leftover is counted in portions" }
-            InventoryKind.PREPARED -> require(level != null) { "a prepared item is level-tracked" }
-            InventoryKind.INGREDIENT -> Unit
+            InventoryKind.PREPARED, InventoryKind.INGREDIENT -> Unit
         }
         require(amount == null || amount >= 0) { "amount must not be negative, was $amount" }
     }

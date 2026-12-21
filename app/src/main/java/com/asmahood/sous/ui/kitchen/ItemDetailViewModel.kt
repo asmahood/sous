@@ -667,7 +667,10 @@ class ItemDetailViewModel @Inject constructor(
 /** How the item's stock can be changed: exact ingredient batches, level items, leftovers and prepared items. */
 internal fun InventoryItemDetail.adjustOptions(units: List<IngredientUnit>): AdjustOptions? {
     if (item.kind == InventoryKind.LEFTOVER) return AdjustOptions.Leftover(item.amount ?: 0.0)
-    if (item.kind == InventoryKind.PREPARED) return item.level?.let { AdjustOptions.AtLevel(it, prepared = true) }
+    if (item.kind == InventoryKind.PREPARED) {
+        // A batch of a snack or dessert is counted in servings and eaten like a leftover (#368).
+        return item.level?.let { AdjustOptions.AtLevel(it, prepared = true) } ?: AdjustOptions.Leftover(item.amount ?: 0.0)
+    }
     val ingredient = ingredient ?: return null
     if (item.kind != InventoryKind.INGREDIENT) return null
     val level = item.level

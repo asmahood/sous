@@ -22,6 +22,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.shelflife.UseByStatus
@@ -97,6 +98,13 @@ class OfflineCookRepository @Inject constructor(
                 }
             }
             val madeAhead = plan.dishes.all { recipes.getValue(it.recipeId).type in MADE_AHEAD_TYPES }
+            // A snack or dessert is made on its own (#368): one dish, never a planned meal, no slot.
+            val offPlan = recipes.values.singleOrNull()?.takeIf { RecipeTypes.isOffPlan(it.type) }
+            require(offPlan != null || recipes.values.none { RecipeTypes.isOffPlan(it.type) }) {
+                "a snack or dessert is made on its own, not with other dishes"
+            }
+            require(offPlan == null || plannedMeal == null) { "a snack or dessert is never a planned meal" }
+            val takesSlot = !madeAhead && offPlan == null
 
             val mealId: Long
             val dishes: List<MealDishEntity>
@@ -119,14 +127,14 @@ class OfflineCookRepository @Inject constructor(
                         mealId = 0,
                         recipeId = recipe.id,
                         recipeName = recipe.name,
-                        role = roleOf(recipe.type),
+                        role = RecipeTypes.roleOf(recipe.type),
                         rating = null,
                         ratedAt = null,
                     )
                 }
                 requireLeftoversAllowed(request, newDishes)
                 val mealType = request.mealType ?: defaultCookMealType(LocalTime.now(clock), settings.dinnerTime)
-                if (!madeAhead) {
+                if (takesSlot) {
                     cookDao.getSlot(today, mealType)?.let { slot ->
                         return@withTransaction MarkCookedResult.SlotTaken(today, mealType, slot.kind, slot.mealId)
                     }
@@ -142,7 +150,7 @@ class OfflineCookRepository @Inject constructor(
                 mealId = cookDao.insertMeal(newMeal)
                 cookedMeal = newMeal.copy(id = mealId)
                 dishes = insertUnplannedDishes(newDishes.map { it.copy(mealId = mealId) }, request.sideSeasonings)
-                if (!madeAhead) {
+                if (takesSlot) {
                     cookDao.insertSlot(
                         PlanSlotEntity(
                             date = today,
@@ -192,7 +200,11 @@ class OfflineCookRepository @Inject constructor(
                 events.add(after, EventType.COOK, before = item)
             }
 
-            val leftoverIds = addLeftovers(request.leftovers, mealId, dishes, now, today, events)
+            val leftoverIds = if (offPlan != null) {
+                addServings(request.leftovers, offPlan, now, today, events)
+            } else {
+                addLeftovers(request.leftovers, mealId, dishes, now, today, events)
+            }
             val preparedIds = if (madeAhead) {
                 plan.dishes.map { recipes.getValue(it.recipeId) }.distinctBy { it.id }
                     .map { addPrepared(it, now, today, events) }
@@ -427,6 +439,56 @@ class OfflineCookRepository @Inject constructor(
         }
     }
 
+    /**
+     * The servings of snack or dessert [recipe] not eaten when made (#368): PREPARED items counted
+     * in servings, in the fridge for the recipe's "leftovers keep" days (else its type's default)
+     * and [Leftovers.toFreezer] of them in the freezer for
+     * [RecipeDefaults.LEFTOVERS_FREEZER_DAYS], frozen now.
+     */
+    private suspend fun addServings(
+        servings: Leftovers,
+        recipe: RecipeEntity,
+        now: Instant,
+        today: LocalDate,
+        events: Events,
+    ): List<Long> {
+        if (servings.portions == 0) return emptyList()
+        val fridgeDays = recipe.leftoversKeepDays ?: checkNotNull(RecipeDefaults.leftoversKeepDays(recipe.type))
+        val item = InventoryItemEntity(
+            kind = InventoryKind.PREPARED,
+            ingredientId = null,
+            mealId = null,
+            recipeId = recipe.id,
+            name = recipe.name,
+            location = Location.FRIDGE,
+            amount = null,
+            level = null,
+            useBy = null,
+            useByUserSet = false,
+            addedAt = now,
+            openedAt = null,
+            frozenAt = null,
+        )
+        val parts = listOfNotNull(
+            (servings.portions - servings.toFreezer).takeIf { it > 0 }?.let {
+                item.copy(amount = it.toDouble(), useBy = today.plusDays(fridgeDays.toLong()))
+            },
+            servings.toFreezer.takeIf { it > 0 }?.let {
+                item.copy(
+                    location = Location.FREEZER,
+                    amount = it.toDouble(),
+                    useBy = today.plusDays(RecipeDefaults.LEFTOVERS_FREEZER_DAYS.toLong()),
+                    frozenAt = now,
+                )
+            },
+        )
+        return parts.map { part ->
+            val added = part.copy(id = itemDao.insert(part))
+            events.add(added, EventType.ADD, before = null, amountDelta = added.amount)
+            added.id
+        }
+    }
+
     private suspend fun addPrepared(recipe: RecipeEntity, now: Instant, today: LocalDate, events: Events): Long {
         val rub = recipe.type == RecipeType.SPICE_RUB
         val keepDays = when (recipe.type) {
@@ -456,8 +518,8 @@ class OfflineCookRepository @Inject constructor(
     }
 
     private fun requireLeftoversAllowed(request: MarkCooked, dishes: List<MealDishEntity>) {
-        require(request.leftovers.portions == 0 || dishes.any { it.role == DishRole.MAIN || it.role == DishRole.SIDE }) {
-            "only a main or side has leftovers"
+        require(request.leftovers.portions == 0 || dishes.any { it.role != DishRole.SEASONING }) {
+            "only a main, side, snack or dessert has leftovers"
         }
     }
 
@@ -502,11 +564,5 @@ class OfflineCookRepository @Inject constructor(
 
         /** The event types a cook writes. */
         private val COOK_EVENT_TYPES = listOf(EventType.COOK, EventType.OPEN, EventType.ADD)
-
-        fun roleOf(type: RecipeType): DishRole = when (type) {
-            RecipeType.MAIN -> DishRole.MAIN
-            RecipeType.SIDE -> DishRole.SIDE
-            RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING -> DishRole.SEASONING
-        }
     }
 }

@@ -267,8 +267,11 @@ class OfflineInventoryRepository @Inject constructor(
 
     override suspend fun eatPortions(itemId: Long, portions: Double, actionId: String?): AdjustResult {
         require(portions.isFinite() && portions > 0) { "portions must be positive, was $portions" }
-        return adjust(itemId, EventType.EAT, allowLeftover = true, actionId = actionId) { item, _ ->
-            require(item.kind == InventoryKind.LEFTOVER) { "item ${item.id} is a ${item.kind}, not a leftover" }
+        return adjust(itemId, EventType.EAT, allowLeftover = true, allowPrepared = true, actionId = actionId) { item, _ ->
+            // A leftover, or a batch of a snack or dessert counted in servings (#368).
+            require(item.kind == InventoryKind.LEFTOVER || (item.kind == InventoryKind.PREPARED && item.amount != null)) {
+                "item ${item.id} is a ${item.kind}, not a leftover or servings"
+            }
             Change.To(item.copy(amount = (checkNotNull(item.amount) - portions).coerceAtLeast(0.0)))
         }
     }
@@ -387,7 +390,8 @@ class OfflineInventoryRepository @Inject constructor(
     private suspend fun moveUseBy(item: InventoryItemEntity, ingredient: Ingredient?, to: Location, today: LocalDate): MoveUseBy? {
         if (item.kind == InventoryKind.PREPARED) {
             val type = item.recipeId?.let { itemDao.getRecipeType(it) }
-            val days = PreparedShelfLife.days(type, to) ?: return null
+            val keepDays = item.recipeId?.let { itemDao.getRecipeKeepDays(it) }
+            val days = PreparedShelfLife.days(type, to, keepDays) ?: return null
             return MoveUseBy(today.plusDays(days.toLong()), userSet = false)
         }
         if (ingredient == null) {
@@ -700,7 +704,8 @@ class OfflineInventoryRepository @Inject constructor(
         recipeId = item.recipeId,
         name = checkNotNull(item.name) { "prepared item ${item.id} has no name" },
         location = item.location,
-        level = checkNotNull(item.level) { "prepared item ${item.id} has no level" },
+        level = item.level,
+        servings = item.amount,
         useBy = item.useBy,
         useByUserSet = item.useByUserSet,
         addedAt = item.addedAt,
@@ -711,7 +716,9 @@ class OfflineInventoryRepository @Inject constructor(
         val useBy = item.useBy ?: return null
         val quantity = when (item.kind) {
             InventoryKind.LEFTOVER -> UseSoonQuantity.Portions(checkNotNull(item.amount) { "leftover ${item.id} has no portions" })
-            InventoryKind.PREPARED -> when (val level = checkNotNull(item.level) { "prepared item ${item.id} has no level" }) {
+            InventoryKind.PREPARED -> when (val level = item.level) {
+                // A batch of a snack or dessert, counted in servings (#368).
+                null -> UseSoonQuantity.Portions(checkNotNull(item.amount) { "prepared item ${item.id} has neither level nor servings" })
                 Level.OUT -> return null
                 else -> UseSoonQuantity.AtLevel(level)
             }

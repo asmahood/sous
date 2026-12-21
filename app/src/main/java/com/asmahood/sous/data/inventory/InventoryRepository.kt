@@ -359,17 +359,19 @@ interface InventoryRepository {
      *   amount delta and a level after of Out. An item already Out saves nothing.
      * - Leftover: [amount] in portions ([unit] must be null); at zero it is removed. The delta is
      *   minus the portions thrown out. [AdjustResult.Updated.lowOnStock] is always false.
-     * - Prepared item: always whole; it is removed. The event has no amount delta and a level
-     *   after of Out. [AdjustResult.Updated.lowOnStock] is always false.
+     * - Prepared item at a level: always whole; it is removed. The event has no amount delta and a
+     *   level after of Out. [AdjustResult.Updated.lowOnStock] is always false.
+     * - Prepared item in servings (a snack or dessert, #368): like a leftover, in servings.
      *
      * @throws IllegalArgumentException if [amount] isn't positive and finite, an [amount] is given
-     *   for a level or prepared item, or a [unit] for a leftover
+     *   for a level item, or a [unit] for a leftover or servings
      */
     suspend fun throwOut(itemId: Long, reason: DiscardReason, amount: Double? = null, unit: String? = null): AdjustResult
 
     /**
-     * Eats [portions] of leftover [itemId] (fractions allowed). Eating at least the portions left
-     * empties it, and a leftover that reaches zero is removed. Writes an EAT event under a new
+     * Eats [portions] of leftover [itemId], or servings of a snack or dessert batch (a prepared item
+     * counted in servings, #368), fractions allowed. Eating at least the portions left empties it,
+     * and an item that reaches zero is removed. Writes an EAT event under a new
      * action id, so [undo] restores it: the delta is minus the portions actually eaten, with the
      * leftover as it was and whether it was in the use-soon window.
      * [AdjustResult.Updated.lowOnStock] is always false.
@@ -378,7 +380,7 @@ interface InventoryRepository {
      * day rollover eating one slot from more than one leftover) are undone together.
      *
      * @throws IllegalArgumentException if [portions] isn't positive and finite, or the item isn't a
-     *   leftover
+     *   leftover or counted in servings
      */
     suspend fun eatPortions(itemId: Long, portions: Double = 1.0, actionId: String? = null): AdjustResult
 
@@ -405,11 +407,12 @@ interface InventoryRepository {
      *   merge so there stays one per location: the existing item takes the moved item's level,
      *   the earlier use-by and the earlier opened time (ADJUST event), and the moved item is
      *   deleted (MOVE event).
-     * - Prepared item: always whole (a MOVE event); it never merges with another.
+     * - Prepared item: at a level, always whole (a MOVE event); in servings (a snack or dessert,
+     *   #368), split like a leftover. It never merges with another.
      *
      * @throws IllegalArgumentException if [to] is where the item already is, [amount] isn't
-     *   positive and finite, an [amount] is given for a level or prepared item, or a [unit] for a
-     *   leftover
+     *   positive and finite, an [amount] is given for a level item (a prepared one included), or a
+     *   [unit] for a leftover or servings
      */
     suspend fun move(
         itemId: Long,

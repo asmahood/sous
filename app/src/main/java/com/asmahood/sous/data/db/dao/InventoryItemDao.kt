@@ -131,6 +131,10 @@ interface InventoryItemDao {
     @Query("SELECT EXISTS(SELECT 1 FROM meal WHERE id = :mealId)")
     suspend fun mealExists(mealId: Long): Boolean
 
+    /** The "leftovers keep" days of recipe [recipeId]; null when it sets none or is deleted. */
+    @Query("SELECT leftovers_keep_days FROM recipe WHERE id = :recipeId")
+    suspend fun getRecipeKeepDays(recipeId: Long): Int?
+
     /** The type of recipe [recipeId]; null once it is deleted. */
     @Query("SELECT type FROM recipe WHERE id = :recipeId")
     suspend fun getRecipeType(recipeId: Long): RecipeType?

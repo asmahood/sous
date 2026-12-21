@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- New recipe types Snack and Dessert (smoothies are snacks). They're made on their own rather than planned: making one takes its ingredients from the kitchen like a cooked meal, with Undo, history and a rating, and the servings you don't eat right away go into the kitchen as a prepared item with a use-by (4 days unless the recipe says otherwise), eaten one serving at a time. They're never part of plan slots, Plan my week or Compose a meal, and variety stats still count only mains and sides.
+
 ## [2.2.0] - 2026-12-21
 
 Side seasonings: sides are seasoned, glazed or dressed, with Glaze and Dressing as new recipe types.

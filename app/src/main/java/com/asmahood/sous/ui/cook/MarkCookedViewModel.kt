@@ -30,6 +30,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.ui.navigation.MarkCooked as MarkCookedRoute
 import com.asmahood.sous.ui.navigation.sideSeasoningsOf
@@ -503,7 +504,7 @@ class MarkCookedViewModel @Inject constructor(
         private const val TAG = "MarkCooked"
         private const val STOP_TIMEOUT_MILLIS = 5_000L
         private const val AMOUNT_EPSILON = 1e-6
-        private val MEAL_TYPES = setOf(RecipeType.MAIN, RecipeType.SIDE)
+        private val MEAL_TYPES = RecipeTypes.PLANNABLE
         private val SEASONING_TYPES = SeasoningRules.SEASONING_TYPES
     }
 }

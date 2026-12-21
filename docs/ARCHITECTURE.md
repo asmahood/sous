@@ -128,6 +128,19 @@ the engine every time.
 What Auto Backup copies is listed in `res/xml/data_extraction_rules.xml` and `backup_rules.xml`;
 keep the two in sync.
 
+### Recipe types
+
+`RecipeTypes` (engine `model`) is the one rule for what each type is for: mains and sides are
+**plannable** (plan slots, Plan my week, Compose a meal, Today's dinner suggestions), rubs,
+marinades, glazes and dressings are **seasonings** (`SeasoningRules`, below), and snacks and
+desserts are **off-plan**: made on their own, never planned. Making a snack or dessert is an
+unplanned cook (`CookRepository.markCooked`) of one dish (role `SNACK` or `DESSERT`) that takes no
+plan slot, so deduction, Undo, history and ratings work as for a meal. The servings not eaten then
+become a PREPARED item counted in servings (`amount`, with the recipe id), kept for the recipe's
+"leftovers keep" days (`RecipeDefaults.SNACK_KEEP_DAYS` or `DESSERT_KEEP_DAYS` when unset) and eaten
+one at a time with `InventoryRepository.eatPortions`. A made-ahead rub, marinade, glaze or dressing
+is the other kind of PREPARED item, at a level. Variety stats count only mains and sides.
+
 ### Seasonings
 
 A main is seasoned None, Rubbed or Marinated; a side None, Seasoned, Glazed or Dressed.

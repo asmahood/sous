@@ -348,7 +348,32 @@ class CreateRecipeTest {
         assertEquals(3, RecipeDefaults.leftoversKeepDays(RecipeType.SIDE))
         assertNull(RecipeDefaults.leftoversKeepDays(RecipeType.SPICE_RUB))
         assertNull(RecipeDefaults.leftoversKeepDays(RecipeType.MARINADE))
+        assertEquals(RecipeDefaults.SNACK_KEEP_DAYS, RecipeDefaults.leftoversKeepDays(RecipeType.SNACK))
+        assertEquals(RecipeDefaults.DESSERT_KEEP_DAYS, RecipeDefaults.leftoversKeepDays(RecipeType.DESSERT))
     }
+
+    @Test
+    fun `a snack or dessert keeps its servings for its type's default unless set, with no protein, suits or seasoning (#368)`() =
+        runTest(dispatcher) {
+            for ((type, days) in listOf(RecipeType.SNACK to RecipeDefaults.SNACK_KEEP_DAYS, RecipeType.DESSERT to RecipeDefaults.DESSERT_KEEP_DAYS)) {
+                val id = saved(
+                    draft(type).copy(
+                        mainProtein = Protein.CHICKEN,
+                        suits = setOf(Protein.BEEF),
+                        seasoning = Seasoning.RUBBED,
+                        freezesWell = true,
+                    ),
+                )
+                val recipe = db.recipeDao().getById(id)!!
+                assertEquals(type, recipe.type)
+                assertEquals(days, recipe.leftoversKeepDays)
+                assertTrue(recipe.freezesWell)
+                assertNull(recipe.mainProtein)
+                assertEquals(Seasoning.NONE, recipe.seasoning)
+                assertTrue(db.recipeDao().getSuits(id).isEmpty())
+                assertEquals(1, db.recipeDao().getById(saved(draft(type).copy(leftoversKeepDays = 1)))!!.leftoversKeepDays)
+            }
+        }
 
     // --- Stale links and blank text ---
 

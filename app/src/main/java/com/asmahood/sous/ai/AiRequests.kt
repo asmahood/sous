@@ -56,13 +56,13 @@ enum class SeasoningKind(val type: RecipeType, val word: String, val plural: Str
             Seasoning.DRESSED -> DRESSING
         }
 
-        /** The kind for a recipe of [type] (a rub is a [RUB]); null for a main or side. */
+        /** The kind for a recipe of [type] (a rub is a [RUB]); null for a main, side, snack or dessert. */
         fun of(type: RecipeType): SeasoningKind? = when (type) {
             RecipeType.SPICE_RUB -> RUB
             RecipeType.MARINADE -> MARINADE
             RecipeType.GLAZE -> GLAZE
             RecipeType.DRESSING -> DRESSING
-            RecipeType.MAIN, RecipeType.SIDE -> null
+            RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT -> null
         }
 
         /** The kind AI wrote as [word] ("glaze", "dry rub", "Dressings"); null if it names none. */

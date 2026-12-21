@@ -137,6 +137,11 @@ class PlanRepositoryTest {
         assertThrows { repository.addMeal(dinner, f.garlicChicken, portions = 0) }
         assertThrows { repository.addMeal(dinner, f.cajunRub) }
         assertThrows { repository.addMeal(dinner, f.garlicChicken, listOf(f.cajunRub)) }
+        // Snacks and desserts are never planned (#368).
+        val snack = f.recipe("Protein balls", RecipeType.SNACK)
+        val dessert = f.recipe("Brownies", RecipeType.DESSERT)
+        assertThrows { repository.addMeal(dinner, snack) }
+        assertThrows { repository.addMeal(dinner, f.garlicChicken, listOf(dessert)) }
         assertEquals(0, f.inventory.count("meal"))
     }
 

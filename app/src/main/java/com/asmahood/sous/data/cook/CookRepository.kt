@@ -148,7 +148,9 @@ interface CookRepository {
      *   meal with one dish per cooked recipe (role from the recipe type, its name copied; a
      *   side's seasoning saved for that side's dish, per [MarkCooked.sideSeasonings]) and
      *   today's COOK slot for [MarkCooked.mealType]. A spice rub or marinade cooked on its own
-     *   (every dish is one) is a made-ahead batch: a meal for the history but no slot.
+     *   (every dish is one) is a made-ahead batch: a meal for the history but no slot. A snack
+     *   or dessert (#368) is made on its own: its only dish (role SNACK or DESSERT), never a
+     *   planned meal, and a meal for the history with no slot.
      * - Deductions: each [com.asmahood.sous.engine.cook.BatchDeduction] leaves its batch at the
      *   amount after (a COOK event with the delta and whether it was in the use-soon window),
      *   removed when used up. A batch to mark Opened becomes opened now with the estimate's
@@ -161,12 +163,18 @@ interface CookRepository {
      *   and [Leftovers.toFreezer] portions as a second item in the freezer for
      *   [com.asmahood.sous.data.recipe.RecipeDefaults.LEFTOVERS_FREEZER_DAYS], frozen now
      *   (ADD events).
+     * - A snack's or dessert's leftovers, the servings not eaten when made, are instead a PREPARED
+     *   item counted in servings, with the recipe's id and name: in the fridge for the recipe's
+     *   "leftovers keep" days ([com.asmahood.sous.data.recipe.RecipeDefaults.leftoversKeepDays]
+     *   of its type when unset), and [Leftovers.toFreezer] servings as a second item in the
+     *   freezer, as for leftovers (ADD events).
      * - Made-ahead: each rub becomes a PREPARED item at Full in the pantry and each marinade in
      *   the fridge, kept for [com.asmahood.sous.data.recipe.RecipeDefaults.RUB_KEEP_DAYS] or
      *   [com.asmahood.sous.data.recipe.RecipeDefaults.MARINADE_KEEP_DAYS] (ADD events).
      *
      * @throws IllegalArgumentException for input the screen never sends: leftovers when no dish
-     *   is a main or side, or a level for an item that isn't one of the plan's staples or
+     *   is a main, side, snack or dessert, a snack or dessert with other dishes or as a planned
+     *   meal, or a level for an item that isn't one of the plan's staples or
      *   made-ahead batches
      */
     suspend fun markCooked(request: MarkCooked): MarkCookedResult

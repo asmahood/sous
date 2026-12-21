@@ -11,6 +11,7 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.plan.planWindow
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.ui.navigation.AddMeal
 import com.asmahood.sous.ui.navigation.AddToPlan
 import com.asmahood.sous.ui.today.startedNowWhileSubscribed
@@ -99,7 +100,7 @@ class AddToPlanViewModel internal constructor(
     }
 
     internal companion object {
-        private val PLANNABLE = setOf(RecipeType.MAIN, RecipeType.SIDE)
+        private val PLANNABLE = RecipeTypes.PLANNABLE
         private const val STOP_TIMEOUT_MILLIS = 5_000L
     }
 }

@@ -328,6 +328,8 @@
     <string name="recipe_type_marinade">Marinade</string>
     <string name="recipe_type_glaze">Glaze</string>
     <string name="recipe_type_dressing">Dressing</string>
+    <string name="recipe_type_snack">Snack</string>
+    <string name="recipe_type_dessert">Dessert</string>
 
     <string name="recipe_form_add_photo">Add photo</string>
     <string name="recipe_form_photo">Recipe photo</string>

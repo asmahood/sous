@@ -186,6 +186,8 @@ internal val RecipeType.label: Int
         RecipeType.MARINADE -> R.string.recipe_type_marinade
         RecipeType.GLAZE -> R.string.recipe_type_glaze
         RecipeType.DRESSING -> R.string.recipe_type_dressing
+        RecipeType.SNACK -> R.string.recipe_type_snack
+        RecipeType.DESSERT -> R.string.recipe_type_dessert
     }
 
 /** The rating's display name ("Loved it"). */

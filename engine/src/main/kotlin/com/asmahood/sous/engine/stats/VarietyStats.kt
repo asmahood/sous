@@ -53,7 +53,8 @@ data class VarietySummary(
  *
  * - **Windows**: the same as [WasteStats] for [StatsPeriod.MONTH]: the 1st of the month to today,
  *   against the same days of the previous month clipped to its end.
- * - **Dishes**: mains and sides count; a rub or marinade ([DishRole.SEASONING]) adds nothing.
+ * - **Dishes**: mains and sides count; a rub or marinade ([DishRole.SEASONING]), snack or dessert
+ *   adds nothing.
  * - **Recipes**: distinct by recipe id. A deleted recipe (null id) is distinct by its name
  *   snapshot, ignoring case and surrounding spaces, and adds no cuisine or protein. A recipe
  *   is shown under the name it was last cooked with.
@@ -67,7 +68,7 @@ object VarietyStats {
     /** The variety summary for the month containing [today]. */
     fun summarize(dishes: List<CookedDish>, today: LocalDate, zone: ZoneId): VarietySummary {
         val counted = dishes
-            .filter { it.role != DishRole.SEASONING }
+            .filter { it.role == DishRole.MAIN || it.role == DishRole.SIDE }
             .map { it to it.cookedAt.atZone(zone).toLocalDate() }
         // The week start doesn't matter for a month.
         val currentSpan = WasteStats.currentSpan(today, StatsPeriod.MONTH, DayOfWeek.MONDAY)

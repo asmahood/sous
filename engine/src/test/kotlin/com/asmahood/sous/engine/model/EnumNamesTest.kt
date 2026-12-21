@@ -26,7 +26,7 @@ class EnumNamesTest {
 
     @Test
     fun `recipe enums`() {
-        RecipeType.entries.names() shouldContainExactly listOf("MAIN", "SIDE", "SPICE_RUB", "MARINADE", "GLAZE", "DRESSING")
+        RecipeType.entries.names() shouldContainExactly listOf("MAIN", "SIDE", "SPICE_RUB", "MARINADE", "GLAZE", "DRESSING", "SNACK", "DESSERT")
         Seasoning.entries.names() shouldContainExactly listOf("NONE", "RUBBED", "MARINATED", "SEASONED", "GLAZED", "DRESSED")
         RecipeSource.entries.names() shouldContainExactly listOf("MANUAL", "URL", "PHOTO", "AI")
         SubstitutionSource.entries.names() shouldContainExactly listOf("SEED", "USER", "AI")
@@ -46,7 +46,7 @@ class EnumNamesTest {
         MealStatus.entries.names() shouldContainExactly listOf("PLANNED", "COOKED")
         MealType.entries.names() shouldContainExactly listOf("LUNCH", "DINNER")
         SlotKind.entries.names() shouldContainExactly listOf("COOK", "LEFTOVERS", "SKIP")
-        DishRole.entries.names() shouldContainExactly listOf("MAIN", "SIDE", "SEASONING")
+        DishRole.entries.names() shouldContainExactly listOf("MAIN", "SIDE", "SEASONING", "SNACK", "DESSERT")
         Rating.entries.names() shouldContainExactly listOf("UP", "MEH", "DOWN")
     }
 
