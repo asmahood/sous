@@ -6,14 +6,30 @@ import com.asmahood.sous.ai.chatgpt.ChatGptPrompt
 enum class GeminiShape { RECIPES, SUBSTITUTES }
 
 /**
+ * The free-tier Gemini models Sous chains (#352): each has its own daily allowance, so when one
+ * reaches its limit the next is tried. All three take image input and JSON schema output
+ * (firebase.google.com/docs/ai-logic/models: stable, billing not required, no shutdown date).
+ */
+enum class GeminiModel(val id: String, val label: String) {
+    /** Free tier: 5 requests a minute, 20 a day; the best reader of printed pages. */
+    FLASH_3_8("gemini-3.8-flash", "Gemini 3.8 Flash"),
+
+    /** Free tier: 15 requests a minute, 500 a day. */
+    FLASH_LITE_3_5("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite"),
+
+    /** Free tier: 15 requests a minute, 500 a day. */
+    FLASH_LITE_3_1("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite"),
+}
+
+/**
  * Sends one request to Gemini. [FirebaseGeminiClient] is the real one (Firebase AI Logic); tests use
  * a fake. Every failure is a [GeminiException] with a [GeminiException.Kind] the provider maps onto
  * availability and failures.
  */
 interface GeminiClient {
 
-    /** The model's reply text for [prompt], asked for in [shape]. Throws [GeminiException]. */
-    suspend fun generate(config: GeminiConfig, prompt: ChatGptPrompt, shape: GeminiShape): String
+    /** [model]'s reply text for [prompt], asked for in [shape]. Throws [GeminiException]. */
+    suspend fun generate(config: GeminiConfig, model: GeminiModel, prompt: ChatGptPrompt, shape: GeminiShape): String
 
     /**
      * This install's App Check debug secret, which Adam registers in the Firebase console so that

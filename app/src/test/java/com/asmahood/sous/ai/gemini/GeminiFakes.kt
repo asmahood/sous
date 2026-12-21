@@ -16,7 +16,7 @@ val TEST_CONFIG = GeminiConfig(
 /** A [GeminiClient] that answers from a queue: each entry returns the reply text or throws. */
 class FakeGeminiClient : GeminiClient {
 
-    class Call(val config: GeminiConfig, val prompt: ChatGptPrompt, val shape: GeminiShape)
+    class Call(val config: GeminiConfig, val model: GeminiModel, val prompt: ChatGptPrompt, val shape: GeminiShape)
 
     val calls = mutableListOf<Call>()
     private val replies = ArrayDeque<suspend () -> String>()
@@ -38,8 +38,11 @@ class FakeGeminiClient : GeminiClient {
     /** Never answers, as a stuck request would; only the caller's timeout or cancellation ends it. */
     fun hang() = apply { replies += { awaitCancellation() } }
 
-    override suspend fun generate(config: GeminiConfig, prompt: ChatGptPrompt, shape: GeminiShape): String {
-        calls += Call(config, prompt, shape)
+    /** The models asked, in order. */
+    val models: List<GeminiModel> get() = calls.map { it.model }
+
+    override suspend fun generate(config: GeminiConfig, model: GeminiModel, prompt: ChatGptPrompt, shape: GeminiShape): String {
+        calls += Call(config, model, prompt, shape)
         val next = replies.removeFirstOrNull() ?: error("no reply queued")
         return next()
     }
@@ -54,6 +57,7 @@ class FakeGeminiClient : GeminiClient {
 /** A [GeminiAccount] for Settings tests. */
 class FakeGeminiAccount(initial: GeminiState = GeminiState.NotSetUp) : GeminiAccount {
     override val state = MutableStateFlow(initial)
+    override val usage = MutableStateFlow(GeminiUsage())
     val setUps = mutableListOf<GeminiConfig>()
     var removes = 0
     var tests = 0

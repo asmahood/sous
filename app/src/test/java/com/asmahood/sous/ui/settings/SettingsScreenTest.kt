@@ -40,7 +40,9 @@ import com.asmahood.sous.ai.chatgpt.ModelUse
 import com.asmahood.sous.ai.chatgpt.SignInFailure
 import com.asmahood.sous.ai.chatgpt.SignInState
 import com.asmahood.sous.ai.gemini.GeminiProblem
+import com.asmahood.sous.ai.gemini.GeminiModel
 import com.asmahood.sous.ai.gemini.GeminiState
+import com.asmahood.sous.ai.gemini.GeminiUsage
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.testing.SousTestRunner
@@ -960,6 +962,44 @@ class SettingsScreenTest {
         text(R.string.gemini_remove_confirm).performClick()
 
         assertEquals(listOf("geminiTurnOff", "geminiRemove"), calls)
+    }
+
+    private fun showGeminiUsage(usage: GeminiUsage, availability: AiAvailability = AiAvailability.Available) =
+        showGemini(GeminiState.SetUp(accepted = true), availability, GeminiUi(GeminiState.SetUp(true), usage = usage))
+
+    @Test
+    fun `ready, it shows the model that last answered`() {
+        showGeminiUsage(GeminiUsage(answeredBy = GeminiModel.FLASH_LITE_3_5))
+
+        text(R.string.gemini_status_free).performScrollTo().assertIsDisplayed()
+        text(R.string.gemini_last_model, "Gemini 3.5 Flash Lite").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a model out for the day names it and the model used instead`() {
+        showGeminiUsage(GeminiUsage(GeminiModel.FLASH_LITE_3_5, listOf(GeminiModel.FLASH_3_8)))
+
+        text(R.string.gemini_daily_limit_using, "Gemini 3.8 Flash", "Gemini 3.5 Flash Lite").performScrollTo().assertIsDisplayed()
+        text(R.string.gemini_last_model, "Gemini 3.5 Flash Lite").assertDoesNotExist()
+    }
+
+    @Test
+    fun `two models out, nothing answered since, names both`() {
+        showGeminiUsage(GeminiUsage(GeminiModel.FLASH_3_8, listOf(GeminiModel.FLASH_3_8, GeminiModel.FLASH_LITE_3_5)))
+
+        val both = string(R.string.gemini_models_and, "Gemini 3.8 Flash", "Gemini 3.5 Flash Lite")
+        text(R.string.gemini_daily_limit, both).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `every model out shows the limit status, no model line`() {
+        showGeminiUsage(
+            GeminiUsage(GeminiModel.FLASH_3_8, GeminiModel.entries),
+            AiAvailability.Unavailable(AiAvailability.Reason.Quota),
+        )
+
+        status(R.string.ai_kind_cloud, R.string.ai_status_quota).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Daily limit reached", substring = true).assertDoesNotExist()
     }
 
     @Test
