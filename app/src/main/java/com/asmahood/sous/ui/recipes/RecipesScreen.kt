@@ -19,6 +19,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -34,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +61,8 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.ui.components.RecipeThumbnail
+import com.asmahood.sous.ui.importer.PhotoImportHost
+import com.asmahood.sous.ui.importer.PhotoImportViewModel
 import com.asmahood.sous.ui.nutrition.NutritionBadgeRow
 import com.asmahood.sous.ui.suggest.SuggestRecipeButton
 import com.asmahood.sous.ui.suggest.SuggestRecipeHost
@@ -85,8 +90,11 @@ fun RecipesScreen(
     viewModel: RecipesViewModel = hiltViewModel(),
     suggestRubViewModel: SuggestRubViewModel = hiltViewModel(),
     suggestRecipeViewModel: SuggestRecipeViewModel = hiltViewModel(),
+    photoImportViewModel: PhotoImportViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val canImportPhotos by photoImportViewModel.available.collectAsStateWithLifecycle()
+    PhotoImportHost(photoImportViewModel, onOpenRecipeForm)
     val canSuggestRub by suggestRubViewModel.available.collectAsStateWithLifecycle()
     val canSuggestNew by suggestRecipeViewModel.available.collectAsStateWithLifecycle()
     SuggestRubHost(suggestRubViewModel, onOpenRecipeForm)
@@ -113,6 +121,8 @@ fun RecipesScreen(
         onSuggestRub = { type -> suggestRubViewModel.open(RubBase(type, fromLibrary = true)) },
         canSuggestNew = canSuggestNew,
         onSuggestNew = { mustUse -> suggestRecipeViewModel.open(SuggestStart(mustUse = mustUse)) },
+        canImportPhotos = canImportPhotos,
+        onImportPhotos = photoImportViewModel::open,
     )
 }
 
@@ -139,6 +149,10 @@ internal fun RecipesScreen(
     canSuggestNew: Boolean = false,
     /** Suggest something new that must use these ingredients. */
     onSuggestNew: (List<String>) -> Unit = {},
+    /** AI can read a recipe from photos now: New recipe opens a menu offering it (#17 AC1). */
+    canImportPhotos: Boolean = false,
+    /** Import a recipe from photos. */
+    onImportPhotos: () -> Unit = {},
 ) {
     var openField by rememberSaveable { mutableStateOf<FilterField?>(null) }
     val listState = rememberLazyListState()
@@ -189,11 +203,13 @@ internal fun RecipesScreen(
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onNewRecipe,
-                icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                text = { Text(stringResource(R.string.action_new_recipe)) },
-            )
+            NewRecipeMenu(canImportPhotos, onNewRecipe, onImportPhotos) { onClick ->
+                ExtendedFloatingActionButton(
+                    onClick = onClick,
+                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                    text = { Text(stringResource(R.string.action_new_recipe)) },
+                )
+            }
         },
     ) { innerPadding ->
         val contentModifier = Modifier.fillMaxSize().padding(innerPadding)
@@ -201,7 +217,14 @@ internal fun RecipesScreen(
             !state.isLoaded -> Box(contentModifier, contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            !state.hasRecipes -> EmptyRecipes(onNewRecipe, contentModifier)
+            !state.hasRecipes -> EmptyRecipes(contentModifier) {
+                NewRecipeMenu(canImportPhotos, onNewRecipe, onImportPhotos) { onClick ->
+                    Button(onClick = onClick) {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.recipes_add_first), modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
             else -> Column(contentModifier) {
                 SearchField(state.query, onQueryChange)
                 FilterChipRow(
@@ -382,7 +405,7 @@ private fun rowDetails(row: RecipeRow): String = buildList {
 }.joinToString(" · ")
 
 @Composable
-private fun EmptyRecipes(onNewRecipe: () -> Unit, modifier: Modifier = Modifier) {
+private fun EmptyRecipes(modifier: Modifier = Modifier, addButton: @Composable () -> Unit) {
     Column(
         modifier = modifier.padding(horizontal = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -405,9 +428,45 @@ private fun EmptyRecipes(onNewRecipe: () -> Unit, modifier: Modifier = Modifier)
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Button(onClick = onNewRecipe) {
-            Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(stringResource(R.string.recipes_add_first), modifier = Modifier.padding(start = 8.dp))
+        addButton()
+    }
+}
+
+/**
+ * [anchor], given what its click does: New recipe straight away, or, when AI can read photos
+ * ([canImportPhotos]), a menu dropping down from it with Type it in and From photos (#17 AC1).
+ */
+@Composable
+private fun NewRecipeMenu(
+    canImportPhotos: Boolean,
+    onNewRecipe: () -> Unit,
+    onImportPhotos: () -> Unit,
+    anchor: @Composable (onClick: () -> Unit) -> Unit,
+) {
+    if (!canImportPhotos) {
+        anchor(onNewRecipe)
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        anchor { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.recipes_add_type_in)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
+                onClick = {
+                    open = false
+                    onNewRecipe()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.recipes_add_from_photos)) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null) },
+                onClick = {
+                    open = false
+                    onImportPhotos()
+                },
+            )
         }
     }
 }

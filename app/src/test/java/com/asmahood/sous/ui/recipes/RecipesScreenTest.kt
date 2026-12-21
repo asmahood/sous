@@ -52,7 +52,14 @@ class RecipesScreenTest {
 
     private val suggested = mutableListOf<RecipeType>()
 
-    private fun show(state: RecipesUiState, composable: Boolean = true, canSuggestRub: Boolean = false) {
+    private var photoImports = 0
+
+    private fun show(
+        state: RecipesUiState,
+        composable: Boolean = true,
+        canSuggestRub: Boolean = false,
+        canImportPhotos: Boolean = false,
+    ) {
         composeRule.setContent {
             SousTheme {
                 RecipesScreen(
@@ -66,6 +73,8 @@ class RecipesScreenTest {
                     onComposeMeal = if (composable) ({ composeTaps++ }) else null,
                     canSuggestRub = canSuggestRub,
                     onSuggestRub = { suggested += it },
+                    canImportPhotos = canImportPhotos,
+                    onImportPhotos = { photoImports++ },
                 )
             }
         }
@@ -555,5 +564,39 @@ class RecipesScreenTest {
 
         ai = false
         composeRule.onNodeWithText(text(R.string.suggest_new_entry)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `with photo import available New recipe offers typing it in or photos`() {
+        show(library(rows), canImportPhotos = true)
+
+        composeRule.onNodeWithText(text(R.string.action_new_recipe), useUnmergedTree = true).performClick()
+        composeRule.onNodeWithText(text(R.string.recipes_add_from_photos)).performClick()
+        assertEquals(1, photoImports)
+        assertEquals(0, newRecipeTaps)
+
+        composeRule.onNodeWithText(text(R.string.action_new_recipe), useUnmergedTree = true).performClick()
+        composeRule.onNodeWithText(text(R.string.recipes_add_type_in)).performClick()
+        assertEquals(1, newRecipeTaps)
+    }
+
+    @Test
+    fun `the empty state's button offers photos too when it can`() {
+        show(RecipesUiState(isLoaded = true), canImportPhotos = true)
+
+        composeRule.onNodeWithText(text(R.string.recipes_add_first)).performClick()
+        composeRule.onNodeWithText(text(R.string.recipes_add_from_photos)).performClick()
+
+        assertEquals(1, photoImports)
+    }
+
+    @Test
+    fun `without photo import New recipe opens the form straight away`() {
+        show(library(rows))
+
+        composeRule.onNodeWithText(text(R.string.action_new_recipe), useUnmergedTree = true).performClick()
+
+        assertEquals(1, newRecipeTaps)
+        composeRule.onNodeWithText(text(R.string.recipes_add_from_photos)).assertDoesNotExist()
     }
 }

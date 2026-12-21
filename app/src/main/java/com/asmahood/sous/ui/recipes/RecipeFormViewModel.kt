@@ -13,6 +13,7 @@ import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.importer.ImportedRecipeEntry
 import com.asmahood.sous.data.importer.ImportedRecipeStore
+import com.asmahood.sous.data.importer.UnsureField
 import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
@@ -97,6 +98,12 @@ import kotlinx.coroutines.launch
  * sets the type, the proteins it suits and a cuisine, and saves with its own source,
  * [RecipeSource.AI]. An unknown token (the app was stopped since the import) shows the import has
  * expired.
+ *
+ * A recipe read from photos (#17) also brings the photos, shown for reference
+ * ([RecipeFormUiState.pages]); Use as recipe photo imports one like a picked photo. The fields AI
+ * wasn't sure of are highlighted ([RecipeFormUiState.unsureFields]) until edited, without holding up
+ * Save, and its unsure lines ([IngredientLineRow.unsureText]) stay flagged whatever their match until
+ * the user checks them.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
@@ -271,9 +278,11 @@ class RecipeFormViewModel @Inject constructor(
         val recipe = entry.recipe
         sourceUrl = recipe.sourceUrl.takeIf { it.isNotBlank() }
         importSource = entry.source
-        val lines = recipe.ingredientLines.filter { it.isNotBlank() }.map {
-            // Flagged until the lookup says the match is confident, so a quick Save can't skip it.
-            IngredientLineRow(id = nextLineId++, text = it.trim(), needsConfirm = true)
+        val lines = recipe.ingredientLines.mapIndexedNotNull { index, text ->
+            if (text.isBlank()) return@mapIndexedNotNull null
+            // Flagged until the lookup says the match is confident, so a quick Save can't skip it;
+            // a line AI wasn't sure it read stays flagged until the user checks it.
+            IngredientLineRow(id = nextLineId++, text = text.trim(), needsConfirm = true, unsureText = index in entry.unsureLines)
         }
         val form = RecipeFormFields(
             name = recipe.name,
@@ -292,7 +301,11 @@ class RecipeFormViewModel @Inject constructor(
                 cuisines = listOfNotNull(entry.cuisine),
             )
         }
-        uiState = uiState.copy(importedFrom = sourceUrl?.let(::hostOf))
+        uiState = uiState.copy(
+            importedFrom = sourceUrl?.let(::hostOf),
+            unsureFields = entry.unsure,
+            pages = entry.pages,
+        )
         updateForm(form)
         lines.forEach { suggest(it, immediate = true) }
     }
@@ -320,16 +333,32 @@ class RecipeFormViewModel @Inject constructor(
 
     // ---- Basics ------------------------------------------------------------------------------
 
-    fun onNameChange(name: String) = updateForm(uiState.form.copy(name = name), RecipeField.NAME)
+    fun onNameChange(name: String) {
+        checked(UnsureField.NAME)
+        updateForm(uiState.form.copy(name = name), RecipeField.NAME)
+    }
 
     fun onTypeChange(type: RecipeType) = updateForm(uiState.form.copy(type = type), RecipeField.TYPE)
 
-    fun onServingsChange(text: String) =
+    fun onServingsChange(text: String) {
+        checked(UnsureField.SERVINGS)
         updateForm(uiState.form.copy(servings = digitsOnly(text)), RecipeField.SERVINGS)
+    }
 
-    fun onPrepMinutesChange(text: String) = updateForm(uiState.form.copy(prepMinutes = digitsOnly(text)))
+    fun onPrepMinutesChange(text: String) {
+        checked(UnsureField.TIMES)
+        updateForm(uiState.form.copy(prepMinutes = digitsOnly(text)))
+    }
 
-    fun onCookMinutesChange(text: String) = updateForm(uiState.form.copy(cookMinutes = digitsOnly(text)))
+    fun onCookMinutesChange(text: String) {
+        checked(UnsureField.TIMES)
+        updateForm(uiState.form.copy(cookMinutes = digitsOnly(text)))
+    }
+
+    /** The user has edited [field], so its highlight from an import read from photos goes. */
+    private fun checked(field: UnsureField) {
+        if (field in uiState.unsureFields) uiState = uiState.copy(unsureFields = uiState.unsureFields - field)
+    }
 
     fun onLeftoversKeepDaysChange(text: String) =
         updateForm(uiState.form.copy(leftoversKeepDays = digitsOnly(text)))
@@ -372,6 +401,9 @@ class RecipeFormViewModel @Inject constructor(
             // Still the same saved line, now for another ingredient. A typed ingredient needs no check.
             row = IngredientLineRow(id = id, text = text, savedLineId = old.savedLineId)
             suggest(row)
+        } else if (old.unsureText) {
+            // The user has corrected the line AI wasn't sure of; only an unsure match still needs a check.
+            row = row.copy(unsureText = false, needsConfirm = old.needsConfirm && !old.matchConfident)
         }
         updateForm(uiState.form.copy(lines = lines.map { if (it.id == id) row else it }), RecipeField.INGREDIENTS)
         uiState = uiState.copy(
@@ -384,7 +416,7 @@ class RecipeFormViewModel @Inject constructor(
     fun onConfirmLine(id: Long) {
         val index = uiState.form.lines.indexOfFirst { it.id == id }
         if (index < 0) return
-        updateLine(id) { it.copy(needsConfirm = false) }
+        updateLine(id) { it.copy(needsConfirm = false, unsureText = false) }
         uiState = uiState.copy(unconfirmedLines = uiState.unconfirmedLines - index)
     }
 
@@ -407,7 +439,7 @@ class RecipeFormViewModel @Inject constructor(
     /**
      * Looks up [row]'s match, after a short pause unless [immediate], so typing doesn't run one
      * lookup per key. The answer is dropped if the row's ingredient text has changed by then. A
-     * flagged row stays flagged unless the match is confident.
+     * flagged row stays flagged unless the match is confident and AI was sure of the line.
      */
     private fun suggest(row: IngredientLineRow, immediate: Boolean = false) {
         suggestionJobs.remove(row.id)?.cancel()
@@ -424,7 +456,8 @@ class RecipeFormViewModel @Inject constructor(
                     matchedText = text,
                     suggestedId = best?.id,
                     candidates = suggestion.candidates,
-                    needsConfirm = current.needsConfirm && !(suggestion.confident && best != null),
+                    matchConfident = suggestion.confident && best != null,
+                    needsConfirm = current.needsConfirm && (current.unsureText || !(suggestion.confident && best != null)),
                 )
             }
             suggestionJobs.remove(row.id)
@@ -453,6 +486,7 @@ class RecipeFormViewModel @Inject constructor(
                 matchedText = row.matchedText ?: row.ingredientText,
                 userPicked = true,
                 needsConfirm = false,
+                unsureText = false,
             )
         }
         if (index >= 0) uiState = uiState.copy(unconfirmedLines = uiState.unconfirmedLines - index)
@@ -649,6 +683,7 @@ class RecipeFormViewModel @Inject constructor(
 
     /** Adds an empty step at the end and focuses it. */
     fun onAddStep() {
+        checked(UnsureField.STEPS)
         val step = StepRow(id = nextStepId++)
         updateForm(uiState.form.copy(steps = uiState.form.steps + step))
         uiState = uiState.copy(focusStepId = step.id)
@@ -659,12 +694,14 @@ class RecipeFormViewModel @Inject constructor(
         val steps = uiState.form.steps
         if (steps.none { it.id == id }) return
         val stepText = StepRow.stepText(text)
+        checked(UnsureField.STEPS)
         updateForm(uiState.form.copy(steps = steps.map { if (it.id == id) it.copy(text = stepText) else it }))
     }
 
     fun onRemoveStep(id: Long) {
         val steps = uiState.form.steps
         if (steps.none { it.id == id }) return
+        checked(UnsureField.STEPS)
         updateForm(uiState.form.copy(steps = steps.filterNot { it.id == id }))
     }
 
@@ -698,6 +735,7 @@ class RecipeFormViewModel @Inject constructor(
         val to = toIndex.coerceIn(0, steps.lastIndex)
         if (to == from) return
         val moved = steps.toMutableList().apply { add(to, removeAt(from)) }
+        checked(UnsureField.STEPS)
         updateForm(uiState.form.copy(steps = moved))
     }
 
@@ -717,6 +755,12 @@ class RecipeFormViewModel @Inject constructor(
         } else {
             viewModelScope.launch { photos.discardCapture() }
         }
+    }
+
+    /** Use as recipe photo on photo [index] of an import read from photos (#17 AC4): imported like a picked one. */
+    fun onUsePageAsPhoto(index: Int) {
+        val page = uiState.pages.getOrNull(index) ?: return
+        importPhoto { photos.importBytes(page) }
     }
 
     fun onRemovePhoto() {
