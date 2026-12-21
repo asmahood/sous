@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-21
+
+Ask Sous: a cooking-only chat that knows your kitchen, with cards you can open or save as recipes.
+
 ### Added
 - Ask Sous: tap Ask Sous on Today to chat about what to cook. Sous knows what's in your kitchen and your recipes, answers follow-ups ("make it spicier"), and sticks to cooking. The chat isn't saved: closing it forgets it, and New chat starts over. When AI can't be used, Ask Sous says why instead of sending anything.
 - Ask Sous answers come with cards: one of your recipes with how ready it is (tap to open it), a new recipe or a rub or marinade idea with what you have and what's missing (Save opens the recipe form, marked as from AI), or Compose a meal in a cuisine. Ask about meal plans, menus, shopping, techniques, leftovers or storing food too; seasoning questions come with a rub or marinade you can save.
@@ -239,7 +243,8 @@ The first release. Sous knows what's in your kitchen and what's about to go off,
 - Marinade start reminders in the daily digest.
 - Cook notes.
 
-[Unreleased]: https://github.com/asmahood/sous/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/asmahood/sous/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/asmahood/sous/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/asmahood/sous/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/asmahood/sous/compare/v1.4.0...v2.0.0
 [1.4.0]: https://github.com/asmahood/sous/compare/v1.3.0...v1.4.0
