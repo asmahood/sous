@@ -316,6 +316,23 @@ class SuggestRecipeViewModelTest {
     }
 
     @Test
+    fun `an idea with prep and cook times shows their total and saves them apart`() = runTest(main.dispatcher) {
+        provider.recipes = AiResult.Success(
+            listOf(AiRecipeDraft(name = "Slow beans", prepMinutes = 15, cookMinutes = 45, ingredientLines = listOf("1 tbsp paprika"))),
+        )
+        openAndSuggest()
+
+        assertEquals(60, (viewModel.sheet.value as SuggestRecipeSheet.Ideas).ideas.single().minutes)
+        viewModel.openForm.test {
+            viewModel.onSave(0)
+            val recipe = store.take(awaitItem())!!.recipe
+            assertEquals(15, recipe.prepMinutes)
+            assertEquals(45, recipe.cookMinutes)
+            assertNull(recipe.totalMinutes)
+        }
+    }
+
+    @Test
     fun `an idea in a cuisine the catalog doesn't have is saved with the cuisine picked`() = runTest(main.dispatcher) {
         provider.recipes = AiResult.Success(listOf(AiRecipeDraft(name = "Plain beans", ingredientLines = listOf("1 tbsp paprika"), cuisine = "Martian")))
         viewModel.open(SuggestStart(RecipeType.SIDE))

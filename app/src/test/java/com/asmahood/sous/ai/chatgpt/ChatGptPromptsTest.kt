@@ -46,6 +46,11 @@ class ChatGptPromptsTest {
         assertTrue(text.contains("Portions: 4"))
         assertTrue(text.contains("do not repeat them: Zucchini fritters"))
         assertTrue(text.contains("\"type\": \"side\""))
+        assertTrue(text.contains("\"prep_minutes\": 10, \"cook_minutes\": 20"))
+        assertTrue(text.contains("estimate rather than leave one out"))
+        // Placeholder names in the example, so none is copied into an idea.
+        assertTrue(text.contains("\"name\": \"Name\""))
+        assertTrue(text.contains("\"200 g A\""))
         assertTrue(prompt.images.isEmpty())
     }
 
@@ -58,5 +63,27 @@ class ChatGptPromptsTest {
         assertTrue(prompt.text.contains("\"confidence\""))
         assertFalse(prompt.text.contains("Zucchini"))
         assertEquals("data:image/jpeg;base64,AQ==", ChatGptPrompts.dataUrl(byteArrayOf(1)))
+    }
+
+    @Test
+    fun `photos ask for a best guess rated low rather than a field left out`() {
+        val text = ChatGptPrompts.photos(PhotoExtractRequest(listOf(byteArrayOf(1)))).text
+        assertFalse(text.contains("Leave out a field you can't read"))
+        assertTrue(text.contains("give your best guess"))
+        assertTrue(text.contains("rate it low"))
+        assertTrue(text.contains("only when the page has nothing at all to go on"))
+        assertTrue(text.contains("rate every field you give"))
+        assertTrue(text.contains("\"times\": 0.5"))
+    }
+
+    @Test
+    fun `photos keep prep and cook times apart, with a total only when that's all there is`() {
+        val text = ChatGptPrompts.photos(PhotoExtractRequest(listOf(byteArrayOf(1)))).text
+        assertTrue(text.contains("\"prep_minutes\": 10, \"cook_minutes\": 20"))
+        assertTrue(text.contains("give \"minutes\" only when it gives just a total time"))
+        // Placeholder names in the example, so none is copied into the recipe.
+        assertTrue(text.contains("\"name\": \"Name\""))
+        assertTrue(text.contains("\"200 g A\""))
+        assertTrue(text.contains("\"cuisine\": \"Cuisine\""))
     }
 }

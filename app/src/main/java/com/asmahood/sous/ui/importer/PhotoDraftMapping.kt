@@ -32,8 +32,8 @@ internal object PhotoDraftMapping {
         val recipe = ImportedRecipe(
             name = draft.name.trim(),
             servings = draft.portions?.takeIf { it > 0 },
-            prepMinutes = null,
-            cookMinutes = null,
+            prepMinutes = draft.prepMinutes?.takeIf { it > 0 },
+            cookMinutes = draft.cookMinutes?.takeIf { it > 0 },
             totalMinutes = draft.minutes?.takeIf { it > 0 },
             ingredientLines = kept.map { draft.ingredientLines[it].trim() },
             steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },

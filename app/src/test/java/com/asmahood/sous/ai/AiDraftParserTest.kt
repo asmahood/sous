@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -230,6 +231,42 @@ class AiDraftParserTest {
             ),
             result.value(),
         )
+    }
+
+    @Test
+    fun `prep and cook times are read apart from a total`() {
+        val apart = AiDraftParser.parseRecipe(
+            """{"name": "Stew", "prep_minutes": 20, "cook_minutes": "50 min", "ingredients": ["1 onion"]}""",
+        ).value()
+        assertEquals(20, apart.prepMinutes)
+        assertEquals(50, apart.cookMinutes)
+        assertNull(apart.minutes)
+        assertEquals(70, apart.totalMinutes())
+
+        val camel = AiDraftParser.parseRecipe("""{"name": "Stew", "prepMinutes": 5, "cookMinutes": 0, "ingredients": ["1 onion"]}""").value()
+        assertEquals(5, camel.prepMinutes)
+        assertNull(camel.cookMinutes)
+        assertEquals(5, camel.totalMinutes())
+
+        val total = AiDraftParser.parseRecipe("""{"name": "Stew", "total_minutes": 90, "ingredients": ["1 onion"]}""").value()
+        assertEquals(90, total.minutes)
+        assertNull(total.prepMinutes)
+        assertNull(total.cookMinutes)
+        assertEquals(90, total.totalMinutes())
+
+        assertNull(AiDraftParser.parseRecipe("""{"name": "Stew", "ingredients": ["1 onion"]}""").value().totalMinutes())
+    }
+
+    @Test
+    fun `the times' confidence is the lowest of the time keys rated`() {
+        fun times(confidence: String) = AiDraftParser.parseRecipe(
+            """{"name": "Stew", "ingredients": ["1 onion"], "confidence": $confidence}""",
+        ).value().confidence[DraftField.MINUTES]
+
+        assertEquals(0.4, times("""{"times": 0.4}"""))
+        assertEquals(0.3, times("""{"times": 0.9, "cook_minutes": 0.3}"""))
+        assertEquals(0.6, times("""{"minutes": 0.6, "prep_minutes": 0.8}"""))
+        assertNull(times("""{"name": 0.9}"""))
     }
 
     @Test

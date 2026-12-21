@@ -293,8 +293,8 @@ class SuggestRecipeViewModel @Inject constructor(
         val recipe = ImportedRecipe(
             name = draft.name,
             servings = draft.portions ?: ask.portions,
-            prepMinutes = null,
-            cookMinutes = null,
+            prepMinutes = draft.prepMinutes?.takeIf { it > 0 },
+            cookMinutes = draft.cookMinutes?.takeIf { it > 0 },
             totalMinutes = draft.minutes?.takeIf { it > 0 },
             ingredientLines = draft.ingredientLines,
             steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
@@ -311,7 +311,7 @@ class SuggestRecipeViewModel @Inject constructor(
     private fun RecipeIdea.toView(): RecipeIdeaView = RecipeIdeaView(
         name = draft.name,
         description = draft.description?.trim()?.takeIf { it.isNotEmpty() },
-        minutes = draft.minutes?.takeIf { it > 0 },
+        minutes = draft.totalMinutes()?.takeIf { it > 0 },
         portions = draft.portions ?: asked?.portions ?: 1,
         bucket = bucket,
         missing = missing,

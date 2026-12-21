@@ -132,7 +132,9 @@ object AiDraftParser {
             name = name,
             description = item.string("description"),
             type = item.string("type")?.let(::recipeType),
-            minutes = item["minutes"].positiveInt(),
+            minutes = (item["minutes"] ?: item["total_minutes"]).positiveInt(),
+            prepMinutes = (item["prep_minutes"] ?: item["prepMinutes"]).positiveInt(),
+            cookMinutes = (item["cook_minutes"] ?: item["cookMinutes"]).positiveInt(),
             portions = item["portions"].positiveInt(),
             ingredientLines = kept.map { rawLines[it].text()!! },
             steps = item["steps"].list().mapNotNull { it.text() },
@@ -143,12 +145,19 @@ object AiDraftParser {
         )
     }
 
-    /** Each rated field's confidence; `ingredients` given as one number counts for the field. */
+    /**
+     * Each rated field's confidence; `ingredients` given as one number counts for the field. The
+     * times are the lowest of whichever time keys were rated (`times`, `minutes`, `prep_minutes`,
+     * `cook_minutes`), so a low one is never hidden behind a sure one.
+     */
     private fun fieldConfidence(confidence: JsonObject): Map<DraftField, Double> =
         DraftField.entries.mapNotNull { field ->
-            val value = confidence[field.key] as? JsonPrimitive ?: return@mapNotNull null
-            value.number()?.let { field to unitInterval(it) }
+            val keys = if (field == DraftField.MINUTES) TIME_KEYS else listOf(field.key)
+            val rated = keys.mapNotNull { (confidence[it] as? JsonPrimitive)?.number() }
+            rated.minOrNull()?.let { field to unitInterval(it) }
         }.toMap()
+
+    private val TIME_KEYS = listOf("times", "minutes", "prep_minutes", "cook_minutes")
 
     private fun unitInterval(value: Double): Double = value.coerceIn(0.0, 1.0)
 

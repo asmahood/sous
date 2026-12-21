@@ -20,7 +20,9 @@ internal object GeminiSchemas {
             "name" to Schema.string(),
             "description" to Schema.string(description = "One sentence"),
             "type" to Schema.enumeration(listOf("main", "side", "rub", "marinade")),
-            "minutes" to Schema.integer(description = "Total time in minutes"),
+            "prep_minutes" to Schema.integer(description = "Prep time in minutes"),
+            "cook_minutes" to Schema.integer(description = "Cook time in minutes"),
+            "minutes" to Schema.integer(description = "Total time in minutes, only when prep and cook aren't given apart"),
             "portions" to Schema.integer(),
             "ingredients" to Schema.array(Schema.string(description = "One amount and one ingredient, e.g. 200 g rice")),
             "steps" to Schema.array(Schema.string()),
@@ -30,16 +32,17 @@ internal object GeminiSchemas {
                 properties = mapOf(
                     "name" to score,
                     "description" to score,
+                    "times" to score,
                     "minutes" to score,
                     "portions" to score,
                     "steps" to score,
                     "cuisine" to score,
                     "ingredients" to Schema.array(score, description = "One per ingredient line, in order"),
                 ),
-                optionalProperties = listOf("name", "description", "minutes", "portions", "steps", "cuisine", "ingredients"),
+                optionalProperties = listOf("name", "description", "times", "minutes", "portions", "steps", "cuisine", "ingredients"),
             ),
         ),
-        optionalProperties = listOf("description", "type", "minutes", "portions", "steps", "suits", "cuisine", "confidence"),
+        optionalProperties = listOf("description", "type", "prep_minutes", "cook_minutes", "minutes", "portions", "steps", "suits", "cuisine", "confidence"),
     )
 
     private val recipes = Schema.obj(mapOf("recipes" to Schema.array(recipe)))

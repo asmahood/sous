@@ -40,6 +40,7 @@ class PhotoDraftMappingTest {
         assertEquals(6, recipe.servings)
         assertEquals(90, recipe.totalMinutes)
         assertNull(recipe.prepMinutes)
+        assertNull(recipe.cookMinutes)
         assertEquals(listOf("500 g beef", "2 onions", "1 tsp salt"), recipe.ingredientLines)
         assertEquals(listOf("Brown the beef.", "Simmer."), recipe.steps)
         assertEquals("", recipe.sourceUrl)
@@ -48,6 +49,23 @@ class PhotoDraftMappingTest {
         assertEquals("Irish", entry.cuisine)
         assertEquals(pages, entry.pages)
         assertNull(entry.photoPath)
+    }
+
+    @Test
+    fun `prep and cook times read apart go to the form apart`() {
+        val entry = PhotoDraftMapping.toEntry(draft.copy(minutes = null, prepMinutes = 20, cookMinutes = 50), pages, emptyList())
+
+        assertEquals(20, entry.recipe.prepMinutes)
+        assertEquals(50, entry.recipe.cookMinutes)
+        assertNull(entry.recipe.totalMinutes)
+    }
+
+    @Test
+    fun `times AI guessed at are unsure`() {
+        val guessed = draft.copy(confidence = mapOf(DraftField.MINUTES to 0.3, DraftField.STEPS to 0.2))
+        val entry = PhotoDraftMapping.toEntry(guessed, pages, emptyList())
+
+        assertEquals(setOf(UnsureField.TIMES, UnsureField.STEPS), entry.unsure)
     }
 
     @Test
