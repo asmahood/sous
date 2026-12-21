@@ -80,7 +80,7 @@ object ChatGptModels {
 
     /**
      * The model for [task]: [chosen] when the list still offers it (and, for photo import, it doesn't
-     * say it can't read images), otherwise [automatic]. Substitutes and rubs ask for the chosen
+     * say it can't read images), otherwise [automatic]. Substitutes, rubs and chat ask for the chosen
      * model's lowest effort; the other tasks use its default.
      */
     fun choose(models: List<ChatGptModel>, task: AiTask, chosen: String?): ModelChoice? {
@@ -101,7 +101,7 @@ object ChatGptModels {
      * 3. Recipe ideas (a capable model): the top-ranked one, at its default reasoning effort.
      * 4. Photo import: the top-ranked one that reads images; when no model says what it reads, the
      *    top-ranked one; when they say and none reads images, none (the task fails).
-     * 5. Substitutes and rubs (a fast model): the list doesn't say how fast a model is, so fast means
+     * 5. Substitutes, rubs and chat (a fast model, for a quick reply): the list doesn't say how fast a model is, so fast means
      *    the least reasoning. Take the lowest effort any of them accepts ([EFFORTS] order), and the
      *    top-ranked model that accepts it, asking for that effort. When no model lists its efforts,
      *    the top-ranked one at its default.
@@ -117,7 +117,7 @@ object ChatGptModels {
                 val model = if (ranked.any { it.takesImages != null }) ranked.firstOrNull { it.takesImages == true } else ranked.firstOrNull()
                 model?.let { ModelChoice(it.slug, null) }
             }
-            AiTask.SUBSTITUTES, AiTask.RUBS -> {
+            AiTask.SUBSTITUTES, AiTask.RUBS, AiTask.CHAT -> {
                 val floor = ranked.mapNotNull { lowestEffort(it) }.minByOrNull { EFFORTS.indexOf(it) }
                 val model = floor?.let { effort -> ranked.first { it.reasoningLevels.orEmpty().contains(effort) } } ?: ranked.firstOrNull()
                 model?.let { ModelChoice(it.slug, floor) }
@@ -129,7 +129,7 @@ object ChatGptModels {
     fun lowestEffort(model: ChatGptModel): String? =
         model.reasoningLevels.orEmpty().filter { it in EFFORTS }.minByOrNull { EFFORTS.indexOf(it) }
 
-    private val AiTask.isShort: Boolean get() = this == AiTask.SUBSTITUTES || this == AiTask.RUBS
+    private val AiTask.isShort: Boolean get() = this == AiTask.SUBSTITUTES || this == AiTask.RUBS || this == AiTask.CHAT
 
     private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 }

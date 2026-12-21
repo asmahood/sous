@@ -24,6 +24,7 @@ class FakeAiProvider(
     var rubs: AiResult<List<AiRecipeDraft>> = AiResult.Success(emptyList())
     var recipes: AiResult<List<AiRecipeDraft>> = AiResult.Success(emptyList())
     var photoRecipe: AiResult<AiRecipeDraft> = AiResult.Failed(AiFailure.BadOutput)
+    var chatReply: AiResult<ChatReply> = AiResult.Success(ChatReply("Hello"))
 
     /** When set, every task throws this instead of answering. */
     var throwing: Exception? = null
@@ -57,6 +58,8 @@ class FakeAiProvider(
     override suspend fun generateRecipes(request: RecipeIdeasRequest) = answer(request, recipes)
 
     override suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest) = answer(request, photoRecipe)
+
+    override suspend fun chat(request: ChatRequest) = answer(request, chatReply)
 
     private suspend fun <T> answer(request: Any, result: T): T {
         requests += request

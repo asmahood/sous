@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.edit
 import com.asmahood.sous.BuildConfig
+import com.asmahood.sous.ai.ChatTurn
 import com.asmahood.sous.ai.chatgpt.ChatGptPrompt
 import com.asmahood.sous.di.IoDispatcher
 import com.google.android.gms.tasks.Task
@@ -52,7 +53,8 @@ import kotlinx.coroutines.withContext
  *   console, so someone else with the public APK can't use the project. Requests use limited-use
  *   tokens.
  * - **Requests:** the [GeminiModel] the provider picks, with a JSON response schema per [GeminiShape]; page photos go as inline
- *   JPEG. Nothing but the task, the error class and its kind is logged.
+ *   JPEG; a chat's earlier turns go first, as user and model turns. Nothing but the task, the
+ *   error class and its kind is logged.
  */
 @Singleton
 class FirebaseGeminiClient @Inject constructor(
@@ -76,13 +78,16 @@ class FirebaseGeminiClient @Inject constructor(
                 systemInstruction = content { text(prompt.instructions) },
                 requestOptions = RequestOptions(timeoutInMillis = TIMEOUT_MILLIS),
             )
+        val history = prompt.history.map { turn ->
+            content(role = if (turn.role == ChatTurn.Role.USER) "user" else "model") { text(turn.text) }
+        }
         val request = content {
             prompt.images.forEach { inlineData(it, "image/jpeg") }
             text(prompt.text)
         }
         val started = SystemClock.elapsedRealtime()
         try {
-            val reply = generative.generateContent(request)
+            val reply = generative.generateContent(history + request)
             if (BuildConfig.DEBUG) Log.d(TAG, "$shape on ${model.id}: answered in ${SystemClock.elapsedRealtime() - started} ms")
             reply.text?.takeIf { it.isNotBlank() } ?: throw GeminiException(GeminiException.Kind.BAD_REPLY)
         } catch (e: CancellationException) {

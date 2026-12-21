@@ -43,6 +43,10 @@ interface AiProvider {
 
     suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest): AiResult<AiRecipeDraft>
 
+    /** One chat reply (#354). Only providers with [AiTask.CHAT] in [tasks] answer; the rest aren't routed it. */
+    suspend fun chat(request: ChatRequest): AiResult<ChatReply> =
+        AiResult.Unavailable(AiAvailability.Unavailable(AiAvailability.Reason.NotSupported))
+
     /** Where the model runs. On-device providers are tried first: private and free. */
     enum class Kind { ON_DEVICE, CLOUD }
 }

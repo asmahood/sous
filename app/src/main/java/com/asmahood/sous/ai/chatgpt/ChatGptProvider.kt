@@ -3,6 +3,7 @@ package com.asmahood.sous.ai.chatgpt
 import android.util.Log
 import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.AiChatPrompts
 import com.asmahood.sous.ai.AiDraftParser
 import com.asmahood.sous.ai.AiFailure
 import com.asmahood.sous.ai.AiProgress
@@ -11,6 +12,9 @@ import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiSubstituteDraft
 import com.asmahood.sous.ai.AiTask
+import com.asmahood.sous.ai.ChatReply
+import com.asmahood.sous.ai.ChatRequest
+import com.asmahood.sous.ai.ChatTurn
 import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.ai.IngredientAmount
 import com.asmahood.sous.ai.PhotoExtractRequest
@@ -93,18 +97,18 @@ interface ChatGptAccount {
 
 /**
  * ChatGPT through the user's own ChatGPT plan (Sign in with ChatGPT), optional and used only once
- * signed in. All four tasks; a cloud provider, so the router tries it after the on-device model,
- * in the order of the preferred cloud AI setting.
+ * signed in. Every task, chat included; a cloud provider, so the router tries it after the
+ * on-device model, in the order of the preferred cloud AI setting.
  *
  * - **Availability:** not signed in is [AiAvailability.Reason.NotSignedIn]; no network is
  *   [AiAvailability.Reason.Offline]; a usage limit is [AiAvailability.Reason.Quota] until it resets.
  *   There's no separate data notice: signing in is the consent, and its notice is shown first.
  * - **Requests:** the Responses API with `store: false` and `stream: true`, `instructions` and an
- *   `input` array; plan usage refuses `temperature`, `max_output_tokens` and `previous_response_id`,
- *   so none are sent. Only `response.completed` is a success.
+ *   `input` array (a chat's earlier turns first, as user and assistant messages); plan usage
+ *   refuses `temperature`, `max_output_tokens` and `previous_response_id`, so none are sent. Only `response.completed` is a success.
  * - **Model:** the user's choice in Settings (`Settings.chatGptModel`) while `GET /v1/models` still
  *   lists it, otherwise Automatic; see [ChatGptModels.choose] and [ChatGptModels.automatic] for the
- *   rule. Substitutes and rubs ask for the model's lowest reasoning effort; if the plan refuses
+ *   rule. Substitutes, rubs and chat ask for the model's lowest reasoning effort; if the plan refuses
  *   `reasoning`, the request is sent once more without it and it isn't sent again until sign-out.
  *   The model that answered is read from the stream and kept in [lastModel].
  * - **Errors:** a usage limit (429, or `subscription_sharing_usage_limit_exceeded` mid-stream) is
@@ -189,6 +193,12 @@ class ChatGptProvider @Inject constructor(
 
     override suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest): AiResult<AiRecipeDraft> =
         run(AiTask.PHOTO_EXTRACT, ChatGptPrompts.photos(request), AiDraftParser::parseRecipe)
+
+    override suspend fun chat(request: ChatRequest): AiResult<ChatReply> =
+        when (val result = run(AiTask.CHAT, AiChatPrompts.prompt(request), AiDraftParser::parseChatReply)) {
+            is AiResult.Success -> AiResult.Success(result.value.fitTo(request.kitchen))
+            else -> result
+        }
 
     // ---- ChatGptAccount ----
 
@@ -330,6 +340,18 @@ class ChatGptProvider @Inject constructor(
         if (effort != null) putJsonObject("reasoning") { put("effort", effort) }
         put("instructions", prompt.instructions)
         putJsonArray("input") {
+            prompt.history.forEach { turn ->
+                addJsonObject {
+                    val user = turn.role == ChatTurn.Role.USER
+                    put("role", if (user) "user" else "assistant")
+                    putJsonArray("content") {
+                        addJsonObject {
+                            put("type", if (user) "input_text" else "output_text")
+                            put("text", turn.text)
+                        }
+                    }
+                }
+            }
             addJsonObject {
                 put("role", "user")
                 putJsonArray("content") {

@@ -1,6 +1,7 @@
 package com.asmahood.sous.ai.gemini
 
 import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.AiChatPrompts
 import com.asmahood.sous.ai.AiDraftParser
 import com.asmahood.sous.ai.AiFailure
 import com.asmahood.sous.ai.AiProgress
@@ -9,6 +10,8 @@ import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiSubstituteDraft
 import com.asmahood.sous.ai.AiTask
+import com.asmahood.sous.ai.ChatReply
+import com.asmahood.sous.ai.ChatRequest
 import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.ai.InventoryLine
 import com.asmahood.sous.ai.PhotoExtractRequest
@@ -111,9 +114,9 @@ interface GeminiAccount {
 }
 
 /**
- * Gemini through Firebase AI Logic on the no-cost tier (#341), the default cloud AI. All four tasks:
- * recipe ideas and photo import are its main work; substitutes and rubs reach it only when the
- * on-device model can't answer (the router tries on-device first).
+ * Gemini through Firebase AI Logic on the no-cost tier (#341), the default cloud AI. Every task:
+ * recipe ideas, photo import and chat are its main work; substitutes and rubs reach it only when
+ * the on-device model can't answer (the router tries on-device first).
  *
  * - **Availability:** not set up, or set up but refused by the project, is
  *   [AiAvailability.Reason.NotSetUp]; set up but the notice not accepted is
@@ -228,6 +231,12 @@ class GeminiProvider @Inject constructor(
 
     override suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest): AiResult<AiRecipeDraft> =
         run(AiTask.PHOTO_EXTRACT, ChatGptPrompts.photos(request), GeminiShape.RECIPES, AiDraftParser::parseRecipe)
+
+    override suspend fun chat(request: ChatRequest): AiResult<ChatReply> =
+        when (val result = run(AiTask.CHAT, AiChatPrompts.prompt(request), GeminiShape.CHAT, AiDraftParser::parseChatReply)) {
+            is AiResult.Success -> AiResult.Success(result.value.fitTo(request.kitchen))
+            else -> result
+        }
 
     // ---- GeminiAccount ----
 
@@ -381,8 +390,9 @@ class GeminiProvider @Inject constructor(
     internal companion object {
         /**
          * Which models each task tries, in order (#352). The Flash Lite models have 500 requests a
-         * day on the free tier, 3.8 Flash only 20, so the short tasks and recipe ideas start with
-         * Flash Lite; photo import starts with 3.8 Flash, the best at reading printed pages.
+         * day on the free tier, 3.8 Flash only 20, so the short tasks, recipe ideas and chat (many
+         * requests a conversation) start with Flash Lite; photo import starts with 3.8 Flash, the
+         * best at reading printed pages.
          */
         val CHAINS: Map<AiTask, List<GeminiModel>> = run {
             val lite = listOf(GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1, GeminiModel.FLASH_3_8)
@@ -391,6 +401,7 @@ class GeminiProvider @Inject constructor(
                 AiTask.SUBSTITUTES to lite,
                 AiTask.RUBS to lite,
                 AiTask.PHOTO_EXTRACT to listOf(GeminiModel.FLASH_3_8, GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1),
+                AiTask.CHAT to lite,
             )
         }
 

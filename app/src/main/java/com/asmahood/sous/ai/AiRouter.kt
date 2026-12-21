@@ -78,6 +78,10 @@ class AiRouter @Inject constructor(
     suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest): AiResult<AiRecipeDraft> =
         route(AiTask.PHOTO_EXTRACT) { it.extractRecipeFromPhotos(request) }
 
+    /** One chat reply, from the cloud providers in the usual order (the on-device model has no chat). */
+    suspend fun chat(request: ChatRequest): AiResult<ChatReply> =
+        route(AiTask.CHAT) { it.chat(request) }
+
     private suspend fun <T> route(task: AiTask, call: suspend (AiProvider) -> AiResult<T>): AiResult<T> {
         if (!enabled.first()) return AiResult.Unavailable(OFF)
         val outcomes = mutableListOf<AiResult<T>>()

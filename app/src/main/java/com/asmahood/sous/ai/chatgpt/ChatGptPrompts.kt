@@ -1,5 +1,6 @@
 package com.asmahood.sous.ai.chatgpt
 
+import com.asmahood.sous.ai.ChatTurn
 import com.asmahood.sous.ai.InventoryLine
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
@@ -9,8 +10,16 @@ import com.asmahood.sous.ai.nano.NanoPrompts
 import com.asmahood.sous.engine.model.RecipeType
 import java.util.Base64
 
-/** A Responses request's text: [instructions] and the user [text], with any page [images] (JPEG). */
-class ChatGptPrompt(val instructions: String, val text: String, val images: List<ByteArray> = emptyList())
+/**
+ * A request's text: [instructions] and the user [text], with any page [images] (JPEG). A chat also
+ * sends the earlier turns as [history], oldest first, before [text].
+ */
+class ChatGptPrompt(
+    val instructions: String,
+    val text: String,
+    val images: List<ByteArray> = emptyList(),
+    val history: List<ChatTurn> = emptyList(),
+)
 
 /**
  * The prompts [ChatGptProvider] sends. Each asks for the JSON shapes in AiDrafts.kt, read back by
@@ -98,7 +107,8 @@ object ChatGptPrompts {
     /** A page as a data URL for `input_image`. */
     fun dataUrl(jpeg: ByteArray): String = "data:image/jpeg;base64,${Base64.getEncoder().encodeToString(jpeg)}"
 
-    private fun line(item: InventoryLine): String {
+    /** A kitchen line: "Spinach (200 g), use soon". */
+    internal fun line(item: InventoryLine): String {
         val amount = item.amount?.let { value ->
             val number = if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
             listOfNotNull(number, item.unit).joinToString(" ")
