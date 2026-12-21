@@ -50,14 +50,15 @@ object ChatGptPrompts {
             appendLine()
             appendLine(
                 "Use mostly what is in the kitchen; a few common staples are fine. \"type\" is $type. " +
-                    "\"minutes\" is the total time. Each \"ingredients\" line is one amount and one ingredient " +
-                    "(\"200 g rice\"), amounts for the portions asked. \"steps\" are short. " +
-                    "\"description\" is one sentence.",
+                    "\"prep_minutes\" and \"cook_minutes\" are the prep and cook times; together they are the total " +
+                    "time. Each \"ingredients\" line is one amount and one ingredient (\"200 g rice\"), amounts for " +
+                    "the portions asked. \"steps\" are short. \"description\" is one sentence. Give every field: " +
+                    "estimate rather than leave one out.",
             )
             appendLine()
             appendLine("Answer with JSON only, in this shape:")
             append(
-                """{"recipes": [{"name": "Name", "description": "One sentence.", "type": "$type", "minutes": 30, """ +
+                """{"recipes": [{"name": "Name", "description": "One sentence.", "type": "$type", "prep_minutes": 10, "cook_minutes": 20, """ +
                     """"portions": ${request.portions}, "ingredients": ["200 g A", "1 tsp B"], "steps": ["Step."], """ +
                     """"cuisine": "Cuisine"}]}""",
             )
@@ -73,15 +74,22 @@ object ChatGptPrompts {
             )
             appendLine(
                 "\"type\" is one of main, side, rub, marinade. Each \"ingredients\" line is as printed. " +
-                    "\"confidence\" rates how clearly you could read each field, 0 to 1, and each ingredient line in " +
-                    "the same order. Leave out a field you can't read.",
+                    "\"prep_minutes\" and \"cook_minutes\" are the prep and cook times when the page gives them " +
+                    "apart; give \"minutes\" only when it gives just a total time.",
+            )
+            appendLine(
+                "When part of the page is hard to read (blurred, cut off, faded or handwritten), give your best guess " +
+                    "for it and rate it low, rather than leaving it out. Leave a field out only when the page has " +
+                    "nothing at all to go on for it. \"confidence\" rates how sure you are of each field you give, " +
+                    "0 to 1 (\"times\" for the times), and of each ingredient line in the same order; rate every " +
+                    "field you give.",
             )
             appendLine()
             appendLine("Answer with JSON only, in this shape:")
             append(
-                """{"recipes": [{"name": "Name", "type": "main", "minutes": 30, "portions": 4, """ +
+                """{"recipes": [{"name": "Name", "type": "main", "prep_minutes": 10, "cook_minutes": 20, "portions": 4, """ +
                     """"ingredients": ["200 g A"], "steps": ["Step."], "cuisine": "Cuisine", """ +
-                    """"confidence": {"name": 0.9, "minutes": 0.5, "portions": 0.8, "steps": 0.9, "ingredients": [0.9]}}]}""",
+                    """"confidence": {"name": 0.9, "times": 0.5, "portions": 0.8, "steps": 0.4, "ingredients": [0.9]}}]}""",
             )
         }
         return ChatGptPrompt(INSTRUCTIONS, text, request.pages)

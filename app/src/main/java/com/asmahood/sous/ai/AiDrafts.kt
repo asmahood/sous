@@ -13,15 +13,16 @@ import com.asmahood.sous.engine.model.RecipeType
  * ```
  * {"recipes": [{
  *   "name": "Smoky black bean tacos", "description": "…", "type": "main",
- *   "minutes": 30, "portions": 2,
+ *   "prep_minutes": 10, "cook_minutes": 20, "portions": 2,
  *   "ingredients": ["400 g black beans", "1 tsp smoked paprika"],
  *   "steps": ["Warm the beans…", "…"],
  *   "suits": ["chicken", "pork"], "cuisine": "Mexican",
- *   "confidence": {"name": 0.9, "portions": 0.4, "ingredients": [0.9, 0.3]}
+ *   "confidence": {"name": 0.9, "times": 0.5, "portions": 0.4, "ingredients": [0.9, 0.3]}
  * }]}
  * ```
- * `type` is one of main, side, rub, marinade. `confidence` is optional: 0..1 per field, and for
- * `ingredients` a list parallel to the lines.
+ * `type` is one of main, side, rub, marinade. Times come as `prep_minutes` and `cook_minutes`, or as
+ * `minutes` (the total) when a source gives only a total. `confidence` is optional: 0..1 per field,
+ * `times` for the times as a whole, and for `ingredients` a list parallel to the lines.
  *
  * Substitutes, each one or more in-stock ingredients together, with amounts for an amount of the
  * missing ingredient:
@@ -38,8 +39,12 @@ data class AiRecipeDraft(
     val name: String,
     val description: String? = null,
     val type: RecipeType? = null,
-    /** Total time in minutes. */
+    /** Total time in minutes, for a source that gives only a total; see [prepMinutes] and [cookMinutes]. */
     val minutes: Int? = null,
+    /** Prep time in minutes, when given apart from the cook time. */
+    val prepMinutes: Int? = null,
+    /** Cook time in minutes, when given apart from the prep time. */
+    val cookMinutes: Int? = null,
     val portions: Int? = null,
     val ingredientLines: List<String>,
     val steps: List<String> = emptyList(),
@@ -51,12 +56,17 @@ data class AiRecipeDraft(
     val confidence: Map<DraftField, Double> = emptyMap(),
     /** How sure the model is of each ingredient line, parallel to [ingredientLines]; null where not rated. */
     val lineConfidence: List<Double?> = ingredientLines.map { null },
-)
+) {
+    /** The total time: [minutes], else prep and cook added up; null when no time is given. */
+    fun totalMinutes(): Int? =
+        minutes ?: if (prepMinutes == null && cookMinutes == null) null else (prepMinutes ?: 0) + (cookMinutes ?: 0)
+}
 
 /** A field of an [AiRecipeDraft] the model can rate its confidence in. */
 enum class DraftField(val key: String) {
     NAME("name"),
     DESCRIPTION("description"),
+    /** The times as a whole (prep, cook, total): one highlight in the form. */
     MINUTES("minutes"),
     PORTIONS("portions"),
     INGREDIENTS("ingredients"),
