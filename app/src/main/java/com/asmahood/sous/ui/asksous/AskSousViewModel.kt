@@ -1,5 +1,8 @@
 package com.asmahood.sous.ui.asksous
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.R
@@ -55,15 +58,14 @@ sealed interface AskStatus {
 }
 
 /**
- * The Ask Sous screen: the [messages] so far, the [status] of the latest question, the text being
- * typed ([input]), and whether Gemini's data [notice] is showing. [blocked] is set when the chat
+ * The Ask Sous screen: the [messages] so far, the [status] of the latest question, and whether
+ * Gemini's data [notice] is showing. [blocked] is set when the chat
  * can't run at all (#353 AC7): the reason to show instead of the input (a string resource);
  * [settingsFix] says Settings can fix it.
  */
 data class AskSousUiState(
     val messages: List<ChatMessage> = emptyList(),
     val status: AskStatus = AskStatus.Idle,
-    val input: String = "",
     val notice: Boolean = false,
     val blocked: Int? = null,
     val settingsFix: Boolean = false,
@@ -104,12 +106,20 @@ class AskSousViewModel @Inject constructor(
 
     private var job: Job? = null
 
-    fun onInputChange(text: String) = chat.update { it.copy(input = text) }
+    /**
+     * The text being typed. Snapshot state, not part of [state], so the text field reads back each
+     * edit at once: going through the flow, fast typing could drop or reorder characters.
+     */
+    var input by mutableStateOf("")
+        private set
+
+    fun onInputChange(text: String) {
+        input = text
+    }
 
     /** Sends what's typed. */
     fun onSend() {
-        val text = chat.value.input
-        if (send(text)) chat.update { it.copy(input = "") }
+        if (send(input)) input = ""
     }
 
     /** Sends a starter chip's [text], leaving what's typed alone. */
@@ -199,15 +209,10 @@ class AskSousViewModel @Inject constructor(
 
     /** Removes the trailing unanswered messages; their text goes back to the input when it's empty. */
     private fun takeBackUnanswered() {
-        chat.update { now ->
-            val unanswered = now.messages.takeLastWhile { it is ChatMessage.User }.map { (it as ChatMessage.User).text }
-            if (unanswered.isEmpty()) return@update now.copy(status = AskStatus.Idle)
-            now.copy(
-                messages = now.messages.dropLast(unanswered.size),
-                status = AskStatus.Idle,
-                input = now.input.ifBlank { unanswered.joinToString("\n") },
-            )
-        }
+        val messages = chat.value.messages
+        val unanswered = messages.takeLastWhile { it is ChatMessage.User }.map { (it as ChatMessage.User).text }
+        chat.update { it.copy(messages = it.messages.dropLast(unanswered.size), status = AskStatus.Idle) }
+        if (unanswered.isNotEmpty() && input.isBlank()) input = unanswered.joinToString("\n")
     }
 
     /** The name of the model that answers chats now ("Gemini"); null when none can. */

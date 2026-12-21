@@ -87,6 +87,7 @@ fun AskSousScreen(
     }
     AskSousScreen(
         state = state,
+        input = viewModel.input,
         onClose = onClose,
         onNewChat = viewModel::onNewChat,
         onInputChange = viewModel::onInputChange,
@@ -103,6 +104,7 @@ fun AskSousScreen(
 @Composable
 internal fun AskSousScreen(
     state: AskSousUiState,
+    input: String,
     onClose: () -> Unit,
     onNewChat: () -> Unit,
     onInputChange: (String) -> Unit,
@@ -136,7 +138,7 @@ internal fun AskSousScreen(
                 if (state.blocked != null) {
                     Blocked(state.blocked, state.settingsFix, onOpenSettings)
                 } else {
-                    ChatInput(state.input, enabled = !state.asking, onInputChange, onSend)
+                    ChatInput(input, enabled = !state.asking, onInputChange, onSend)
                 }
             }
         },
@@ -353,6 +355,7 @@ private fun AskSousScreenPreview() {
                 ),
                 status = AskStatus.Asking("Gemini", AiWaitHint.CLOUD),
             ),
+            input = "",
             onClose = {},
             onNewChat = {},
             onInputChange = {},

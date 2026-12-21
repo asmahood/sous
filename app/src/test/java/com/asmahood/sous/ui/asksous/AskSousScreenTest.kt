@@ -46,17 +46,18 @@ class AskSousScreenTest {
     private var settingsTaps = 0
     private var closes = 0
 
-    private var state by mutableStateOf(AskSousUiState())
+    private var input by mutableStateOf("")
 
-    private fun show(initial: AskSousUiState) {
-        state = initial
+    private fun show(state: AskSousUiState, typed: String = "") {
+        input = typed
         composeRule.setContent {
             AskSousScreen(
                 state = state,
+                input = input,
                 onClose = { closes++ },
                 onNewChat = { newChats++ },
-                onInputChange = { state = state.copy(input = it) },
-                onSend = { sent += state.input },
+                onInputChange = { input = it },
+                onSend = { sent += input },
                 onStarter = { starters += it },
                 onCancel = { cancels++ },
                 onTryAgain = { tryAgains++ },
@@ -118,7 +119,7 @@ class AskSousScreenTest {
 
     @Test
     fun `asking shows the model, the wait text and Cancel, with Send off`() {
-        show(AskSousUiState(messages = listOf(ChatMessage.User("Hi")), status = AskStatus.Asking("Gemini", AiWaitHint.SLOW), input = "next"))
+        show(AskSousUiState(messages = listOf(ChatMessage.User("Hi")), status = AskStatus.Asking("Gemini", AiWaitHint.SLOW)), typed = "next")
 
         composeRule.onNodeWithText(string(R.string.ask_sous_asking, "Gemini")).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.ai_wait_slow)).assertIsDisplayed()

@@ -102,7 +102,7 @@ class AskSousViewModelTest {
             state.messages,
         )
         assertEquals(AskStatus.Idle, state.status)
-        assertEquals("", state.input)
+        assertEquals("", viewModel.input)
         val request = provider.requests.single() as ChatRequest
         assertEquals(listOf(ChatTurn.user("What can I make?")), request.turns)
         assertEquals(listOf("Old stew"), request.kitchen.recipes.map { it.name })
@@ -134,7 +134,7 @@ class AskSousViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(ChatTurn.user("Use up what's expiring")), (provider.requests.single() as ChatRequest).turns)
-        assertEquals("half typed", state.input)
+        assertEquals("half typed", viewModel.input)
     }
 
     @Test
@@ -147,7 +147,7 @@ class AskSousViewModelTest {
         send("First")
         send("Second")
         assertEquals(listOf(ChatMessage.User("First")), state.messages)
-        assertEquals("Second", state.input)
+        assertEquals("Second", viewModel.input)
         assertEquals(1, provider.requests.size)
     }
 
@@ -183,7 +183,7 @@ class AskSousViewModelTest {
         assertEquals(1, provider.cancelled)
         assertEquals(2, state.messages.size)
         assertEquals(AskStatus.Idle, state.status)
-        assertEquals("Something quicker", state.input)
+        assertEquals("Something quicker", viewModel.input)
     }
 
     @Test
@@ -292,7 +292,7 @@ class AskSousViewModelTest {
 
         assertFalse(state.notice)
         assertTrue(state.messages.isEmpty())
-        assertEquals("Hi", state.input)
+        assertEquals("Hi", viewModel.input)
         assertTrue(provider.requests.isEmpty())
     }
 
