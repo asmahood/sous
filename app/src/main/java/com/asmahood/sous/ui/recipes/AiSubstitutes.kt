@@ -6,13 +6,13 @@ import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.AiSubstituteDraft
 import com.asmahood.sous.ai.AiTask
 import com.asmahood.sous.ai.IngredientAmount
+import com.asmahood.sous.ai.KitchenInventory
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.substitution.SubstitutionAmount
 import com.asmahood.sous.data.substitution.SubstitutionDraft
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Ingredient
-import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
@@ -81,7 +81,7 @@ class AiSubstitutes @Inject constructor(
         amount: Double?,
         unit: String?,
     ): AiResult<List<AiSuggestion>> {
-        val inStock = inStock(snapshot).filter { it.id != missing.id }
+        val inStock = KitchenInventory.inStock(snapshot).filter { it.id != missing.id }
         val request = SubstituteRequest(
             missing = IngredientAmount(missing.name, amount, unit?.takeIf { it.isNotBlank() }),
             recipeName = recipe.name,
@@ -145,21 +145,6 @@ class AiSubstitutes @Inject constructor(
 
         /** The most in-stock names sent, to keep the request within the on-device model's window. */
         const val MAX_IN_STOCK = 150
-
-        /**
-         * The catalog ingredients in stock, by name: an unexpired batch with some left, or a
-         * level-tracked staple above out.
-         */
-        fun inStock(snapshot: KitchenSnapshot): List<Ingredient> =
-            snapshot.ingredients.filter { ingredient ->
-                snapshot.batchesOf(ingredient.id).any { batch ->
-                    val fresh = batch.useBy?.isBefore(snapshot.today) != true
-                    fresh && when (ingredient.trackingMode) {
-                        TrackingMode.LEVEL -> batch.level != null && batch.level != Level.OUT
-                        else -> (batch.amount ?: 0.0) > 0.0
-                    }
-                }
-            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
 }
 
