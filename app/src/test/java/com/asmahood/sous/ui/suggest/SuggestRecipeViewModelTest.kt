@@ -9,6 +9,8 @@ import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.AiTask
+import com.asmahood.sous.ai.AiWait
+import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.gemini.FakeGeminiAccount
@@ -30,13 +32,17 @@ import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.kitchenState
 import com.asmahood.sous.ui.today.recipe
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -149,8 +155,8 @@ class SuggestRecipeViewModelTest {
         viewModel.open(SuggestStart())
         advanceUntilIdle()
         viewModel.onSuggest()
-        advanceUntilIdle()
-        assertEquals(SuggestRecipeSheet.Asking("Gemini"), viewModel.sheet.value)
+        runCurrent()
+        assertEquals(SuggestRecipeSheet.Asking("Gemini", AiWaitHint.CLOUD), viewModel.sheet.value)
 
         provider.gate!!.complete(Unit)
         advanceUntilIdle()
@@ -169,6 +175,33 @@ class SuggestRecipeViewModelTest {
         assertEquals(SuggestRecipeSheet.Idea(0, idea), viewModel.sheet.value)
         viewModel.onBackToIdeas()
         assertTrue(viewModel.sheet.value is SuggestRecipeSheet.Ideas)
+    }
+
+    @Test
+    fun `a slow request says so at 30 seconds, then that it's trying again, with Cancel still working`() = runTest(main.dispatcher) {
+        provider.gate = CompletableDeferred()
+        provider.retryAfter = 45.seconds
+        viewModel.open(SuggestStart())
+        advanceUntilIdle()
+        viewModel.onSuggest()
+        runCurrent()
+        assertEquals(AiWaitHint.CLOUD, (viewModel.sheet.value as SuggestRecipeSheet.Asking).hint)
+
+        advanceTimeBy(AiWait.SLOW_AFTER - 1.milliseconds)
+        runCurrent()
+        assertEquals(AiWaitHint.CLOUD, (viewModel.sheet.value as SuggestRecipeSheet.Asking).hint)
+        advanceTimeBy(1.milliseconds)
+        runCurrent()
+        assertEquals(SuggestRecipeSheet.Asking("Gemini", AiWaitHint.SLOW), viewModel.sheet.value)
+
+        advanceTimeBy(15.seconds)
+        runCurrent()
+        assertEquals(SuggestRecipeSheet.Asking("Gemini", AiWaitHint.RETRYING), viewModel.sheet.value)
+
+        viewModel.onCancel()
+        advanceUntilIdle()
+        assertTrue(viewModel.sheet.value is SuggestRecipeSheet.Setup)
+        assertEquals(1, provider.cancelled)
     }
 
     @Test

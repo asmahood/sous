@@ -1,6 +1,9 @@
 package com.asmahood.sous.ai.gemini
 
 import com.asmahood.sous.ai.chatgpt.ChatGptPrompt
+import kotlin.time.Duration
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Values shaped like a real project's, none of them real. */
@@ -16,13 +19,24 @@ class FakeGeminiClient : GeminiClient {
     class Call(val config: GeminiConfig, val prompt: ChatGptPrompt, val shape: GeminiShape)
 
     val calls = mutableListOf<Call>()
-    private val replies = ArrayDeque<() -> String>()
+    private val replies = ArrayDeque<suspend () -> String>()
     var secret: String? = "debug-secret-1"
     var resets = 0
 
     fun reply(text: String) = apply { replies += { text } }
 
     fun fail(kind: GeminiException.Kind) = apply { replies += { throw GeminiException(kind) } }
+
+    /** Answers [text] after [after], as a slow service would (virtual time in tests). */
+    fun replyAfter(after: Duration, text: String) = apply {
+        replies += {
+            delay(after)
+            text
+        }
+    }
+
+    /** Never answers, as a stuck request would; only the caller's timeout or cancellation ends it. */
+    fun hang() = apply { replies += { awaitCancellation() } }
 
     override suspend fun generate(config: GeminiConfig, prompt: ChatGptPrompt, shape: GeminiShape): String {
         calls += Call(config, prompt, shape)

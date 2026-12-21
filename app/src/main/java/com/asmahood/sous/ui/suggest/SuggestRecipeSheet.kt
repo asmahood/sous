@@ -58,6 +58,7 @@ import com.asmahood.sous.R
 import com.asmahood.sous.ai.gemini.GeminiNoticeDialog
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.components.AiWaitHintText
 import com.asmahood.sous.ui.recipes.DraftLine
 import com.asmahood.sous.ui.recipes.DraftLineRow
 import com.asmahood.sous.ui.recipes.DraftLineStatus
@@ -179,11 +180,7 @@ private fun SuggestRecipeContent(sheet: SuggestRecipeSheet, actions: SuggestReci
                                 ?: stringResource(R.string.suggest_new_asking_ai),
                             style = MaterialTheme.typography.bodyLarge,
                         )
-                        Text(
-                            stringResource(R.string.recipe_ai_substitute_asking_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        AiWaitHintText(sheet.hint)
                     }
                 }
                 Buttons { TextButton(onClick = actions.onCancel) { Text(stringResource(R.string.action_cancel)) } }

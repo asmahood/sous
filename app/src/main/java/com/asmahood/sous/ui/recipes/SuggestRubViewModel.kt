@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiResult
+import com.asmahood.sous.ai.AiWait
+import com.asmahood.sous.ai.AiWaitHint
+import com.asmahood.sous.ai.trackWait
 import com.asmahood.sous.ai.unavailableMessage
 import com.asmahood.sous.data.importer.ImportedRecipeEntry
 import com.asmahood.sous.data.importer.ImportedRecipeStore
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -63,7 +67,12 @@ sealed interface SuggestRubSheet {
     ) : SuggestRubSheet
 
     /** The request is running (~20 s on the phone); [model] answers, null if unknown. Cancel goes back to [Setup]. */
-    data class Asking(override val type: RecipeType, val model: String?) : SuggestRubSheet
+    data class Asking(
+        override val type: RecipeType,
+        val model: String?,
+        /** How long to expect, or that it's slow or retrying after a fallback to the cloud (#349). */
+        val hint: AiWaitHint = AiWaitHint.ON_DEVICE,
+    ) : SuggestRubSheet
 
     /** Up to 3 ideas, each to save. */
     data class Ideas(override val type: RecipeType, val ideas: List<RubIdeaView>) : SuggestRubSheet
@@ -174,8 +183,7 @@ class SuggestRubViewModel @Inject constructor(
         ideas = emptyList()
         _sheet.value = SuggestRubSheet.Asking(base.type, model = null)
         askJob = viewModelScope.launch {
-            val model = aiRubs.answeringModel().first()
-            _sheet.value = SuggestRubSheet.Asking(base.type, model)
+            val start = AiWait(aiRubs.answeringModel().first(), cloud = false)
             val result = try {
                 portions = base.portions ?: settings.settings.first().dinnerPortions
                 val ask = RubAsk(
@@ -185,7 +193,7 @@ class SuggestRubViewModel @Inject constructor(
                     chosenCuisine = picked.cuisine,
                     portions = portions,
                 )
-                aiRubs.suggest(ask)
+                trackWait(start, ::showWait) { aiRubs.suggest(ask) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -200,6 +208,11 @@ class SuggestRubViewModel @Inject constructor(
                 is AiResult.Failed, null -> SuggestRubSheet.Failed(base.type)
             }
         }
+    }
+
+    /** Shows [wait] while the request is still showing as running. */
+    private fun showWait(wait: AiWait) {
+        _sheet.update { (it as? SuggestRubSheet.Asking)?.copy(model = wait.model ?: it.model, hint = wait.hint) ?: it }
     }
 
     /** The running request's Cancel: stops it and goes back to the setup. */

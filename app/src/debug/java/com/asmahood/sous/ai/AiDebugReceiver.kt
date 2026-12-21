@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import android.widget.Toast
+import com.asmahood.sous.ai.gemini.DelayingGeminiClient
 import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Protein
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -24,6 +26,9 @@ import kotlinx.coroutines.withContext
  *   --es missing buttermilk --es recipe Pancakes --es stock "milk,lemon,plain yogurt,white vinegar"
  * ```
  * `--ez rubs true` asks for rubs instead (`--es protein chicken`, `--es stock` for the spices).
+ *
+ * `--ei gemini_delay 75` sends nothing: it holds Gemini's next request for 75 seconds (once), so an
+ * AI sheet shows its slow wait text and, past the attempt timeout, the retry (#349).
  */
 @AndroidEntryPoint
 class AiDebugReceiver : BroadcastReceiver() {
@@ -35,8 +40,16 @@ class AiDebugReceiver : BroadcastReceiver() {
     @ApplicationScope
     lateinit var scope: CoroutineScope
 
+    @Inject
+    lateinit var gemini: DelayingGeminiClient
+
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
+        if (intent.hasExtra(GEMINI_DELAY)) {
+            gemini.nextDelay = intent.getIntExtra(GEMINI_DELAY, 0).coerceAtLeast(0).seconds
+            Log.i(TAG, "Gemini's next request waits ${gemini.nextDelay} first")
+            return
+        }
         val stock = intent.getStringExtra("stock").orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val rubs = intent.getBooleanExtra("rubs", false)
         // Not goAsync: a rubs answer can take longer than its limit. Sous is in the foreground, so
@@ -83,5 +96,6 @@ class AiDebugReceiver : BroadcastReceiver() {
 
     private companion object {
         const val TAG = "AiDebug"
+        const val GEMINI_DELAY = "gemini_delay"
     }
 }

@@ -53,6 +53,9 @@ import com.asmahood.sous.ui.suggest.suggestionReasons
 import com.asmahood.sous.ui.suggest.toReasonUi
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiResult
+import com.asmahood.sous.ai.AiWait
+import com.asmahood.sous.ai.AiWaitHint
+import com.asmahood.sous.ai.trackWait
 import com.asmahood.sous.ai.unavailableMessage
 import com.asmahood.sous.data.substitution.SubstitutionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -79,6 +82,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -397,11 +401,12 @@ class RecipeDetailViewModel @Inject constructor(
         suggestions = emptyList()
         _aiSheet.value = AiSubstituteSheet.Asking(lineId, missing, model = null)
         askJob = viewModelScope.launch {
-            val model = aiSubstitutes.answeringModel().first()
-            _aiSheet.value = AiSubstituteSheet.Asking(lineId, missing, model)
+            val start = AiWait(aiSubstitutes.answeringModel().first(), cloud = false)
             val result = try {
                 val recipe = line.dish.let { if (it == MatchedDish.SEASONING) match.seasoning?.recipe else null } ?: match.recipe.recipe
-                aiSubstitutes.suggest(snapshot, recipe, line.ingredient, line.line.amount, line.line.unit)
+                trackWait(start, ::showWait) {
+                    aiSubstitutes.suggest(snapshot, recipe, line.ingredient, line.line.amount, line.line.unit)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -420,6 +425,11 @@ class RecipeDetailViewModel @Inject constructor(
                 is AiResult.Failed, null -> AiSubstituteSheet.Failed(lineId, missing)
             }
         }
+    }
+
+    /** Shows [wait] while the substitute request is still showing as running. */
+    private fun showWait(wait: AiWait) {
+        _aiSheet.update { (it as? AiSubstituteSheet.Asking)?.copy(model = wait.model ?: it.model, hint = wait.hint) ?: it }
     }
 
     /** The sheet's Try again: asks once more for the same line. */

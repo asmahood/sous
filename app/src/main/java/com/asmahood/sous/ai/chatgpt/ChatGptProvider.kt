@@ -5,6 +5,7 @@ import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiDraftParser
 import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.ai.AiProgress
 import com.asmahood.sous.ai.AiProvider
 import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
@@ -294,6 +295,7 @@ class ChatGptProvider @Inject constructor(
                 ok.status == HTTP_TOO_MANY || ok.status >= HTTP_SERVER_ERROR -> {
                     if (busyRetried) return AiResult.Failed(AiFailure.Busy)
                     busyRetried = true
+                    AiProgress.retrying()
                     delay(BUSY_RETRY_DELAY)
                 }
                 ok.status == HTTP_NOT_FOUND || error.code?.contains("model") == true -> {

@@ -4,7 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiResult
+import com.asmahood.sous.ai.AiWait
+import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.gemini.GeminiAccount
+import com.asmahood.sous.ai.trackWait
 import com.asmahood.sous.ai.unavailableMessage
 import com.asmahood.sous.data.importer.ImportedRecipeEntry
 import com.asmahood.sous.data.importer.ImportedRecipeStore
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -63,8 +67,11 @@ sealed interface SuggestRecipeSheet {
         val canAdd: List<String> get() = inStock.filter { name -> mustUse.none { it.equals(name, ignoreCase = true) } }
     }
 
-    /** The request is running; [model] answers, null if unknown. Cancel goes back to [Setup]. */
-    data class Asking(val model: String?) : SuggestRecipeSheet
+    /**
+     * The request is running; [model] answers, null if unknown; [hint] says how long to expect or
+     * that it's slow or retrying (#349). Cancel goes back to [Setup].
+     */
+    data class Asking(val model: String?, val hint: AiWaitHint = AiWaitHint.CLOUD) : SuggestRecipeSheet
 
     /** Up to 3 ideas (#49 AC4); open one for its ingredients and steps. */
     data class Ideas(val ideas: List<RecipeIdeaView>) : SuggestRecipeSheet
@@ -220,7 +227,7 @@ class SuggestRecipeViewModel @Inject constructor(
     private suspend fun ask(picked: SuggestRecipeSheet.Setup) {
         found = emptyList()
         _sheet.value = SuggestRecipeSheet.Asking(model = null)
-        _sheet.value = SuggestRecipeSheet.Asking(orNull { ideas.answeringModel().first() })
+        val start = AiWait(orNull { ideas.answeringModel().first() }, cloud = true)
         val ask = IdeaAsk(
             type = picked.type,
             cuisine = picked.cuisine,
@@ -229,7 +236,7 @@ class SuggestRecipeViewModel @Inject constructor(
             mustUse = picked.mustUse,
         )
         asked = ask
-        val result = orNull { ideas.suggest(ask) }
+        val result = orNull { trackWait(start, ::showWait) { ideas.suggest(ask) } }
         _sheet.value = when (result) {
             is AiResult.Success -> {
                 found = result.value
@@ -243,6 +250,11 @@ class SuggestRecipeViewModel @Inject constructor(
             }
             is AiResult.Failed, null -> SuggestRecipeSheet.Failed
         }
+    }
+
+    /** Shows [wait] while the request is still showing as running. */
+    private fun showWait(wait: AiWait) {
+        _sheet.update { (it as? SuggestRecipeSheet.Asking)?.copy(model = wait.model ?: it.model, hint = wait.hint) ?: it }
     }
 
     /** The running request's Cancel, and Change on the ideas: back to the constraints. */

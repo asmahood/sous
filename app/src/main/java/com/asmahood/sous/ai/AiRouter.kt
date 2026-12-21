@@ -28,6 +28,8 @@ data class AiProviderStatus(val provider: AiProvider, val availability: AiAvaila
  *   unavailable, too short for the request, busy or erroring hands over to the next. Output that
  *   can't be read ([AiFailure.BadOutput]) is returned as it is: the feature offers Try again, and
  *   the request doesn't quietly go to another provider.
+ * - **Progress:** each provider called is reported to the caller's [AiProgress], if any, so a sheet
+ *   can say which model is answering after a fallback.
  * - **Reasons:** when nothing can run, the result is the most actionable state among the providers
  *   (see [rank]); with no provider for the task it's [AiAvailability.Reason.NotSupported].
  */
@@ -84,6 +86,7 @@ class AiRouter @Inject constructor(
             val outcome = if (availability != AiAvailability.Available) {
                 AiResult.Unavailable(availability)
             } else {
+                AiProgress.calling(provider)
                 try {
                     call(provider)
                 } catch (e: CancellationException) {

@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.recipes
 
+import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.MatchedDish
@@ -64,7 +65,13 @@ sealed interface AiSubstituteSheet {
     val missing: String
 
     /** The request is running (5-25 s on the phone); [model] answers ("Gemini Nano"), null if unknown. Cancel stops it. */
-    data class Asking(override val lineId: Long, override val missing: String, val model: String?) : AiSubstituteSheet
+    data class Asking(
+        override val lineId: Long,
+        override val missing: String,
+        val model: String?,
+        /** How long to expect, or that it's slow or retrying after a fallback to the cloud (#349). */
+        val hint: AiWaitHint = AiWaitHint.ON_DEVICE,
+    ) : AiSubstituteSheet
 
     /** Up to 3 suggestions, each to use this time or save. */
     data class Suggestions(

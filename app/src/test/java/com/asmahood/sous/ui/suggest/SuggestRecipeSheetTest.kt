@@ -1,6 +1,9 @@
 package com.asmahood.sous.ui.suggest
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -10,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousTestRunner
@@ -34,11 +38,15 @@ class SuggestRecipeSheetTest {
 
     private val calls = mutableListOf<String>()
 
+    /** The sheet on screen; a test can change it after [show]. */
+    private var shown by mutableStateOf<SuggestRecipeSheet?>(null)
+
     private fun show(sheet: SuggestRecipeSheet, notice: Boolean = false) {
+        shown = sheet
         composeRule.setContent {
             SousTheme {
                 SuggestRecipeSheetView(
-                    sheet,
+                    shown ?: sheet,
                     notice,
                     SuggestRecipeActions(
                         onTypeChange = { calls += "type($it)" },
@@ -111,6 +119,25 @@ class SuggestRecipeSheetTest {
         composeRule.onNodeWithText(string(R.string.suggest_new_asking, "Gemini")).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
         assertEquals(listOf("cancel"), calls)
+    }
+
+    @Test
+    fun `the wait text follows the request, never promising half a minute from the cloud, with Cancel throughout`() {
+        show(SuggestRecipeSheet.Asking("Gemini", AiWaitHint.CLOUD))
+        composeRule.onNodeWithText(string(R.string.ai_wait_cloud)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.ai_wait_on_device)).assertDoesNotExist()
+
+        shown = SuggestRecipeSheet.Asking("Gemini", AiWaitHint.SLOW)
+        composeRule.onNodeWithText(string(R.string.ai_wait_slow)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.ai_wait_cloud)).assertDoesNotExist()
+
+        shown = SuggestRecipeSheet.Asking("Gemini", AiWaitHint.RETRYING)
+        composeRule.onNodeWithText(string(R.string.ai_wait_retrying)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+        assertEquals(listOf("cancel"), calls)
+
+        shown = SuggestRecipeSheet.Asking("Gemini Nano", AiWaitHint.ON_DEVICE)
+        composeRule.onNodeWithText(string(R.string.ai_wait_on_device)).assertIsDisplayed()
     }
 
     @Test

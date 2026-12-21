@@ -610,7 +610,6 @@
     <string name="recipe_ai_substitute_title">Substitute for %1$s</string>
     <string name="recipe_ai_substitute_asking">Asking %1$s for substitutes from what you have…</string>
     <string name="recipe_ai_substitute_asking_ai">Asking AI for substitutes from what you have…</string>
-    <string name="recipe_ai_substitute_asking_hint">This can take up to half a minute.</string>
     <string name="recipe_ai_substitute_for">for %1$s</string>
     <string name="recipe_ai_substitute_use">Use it this time</string>
     <string name="recipe_ai_substitute_save">Save</string>
@@ -1936,4 +1935,9 @@
         <item quantity="one">%d meal</item>
         <item quantity="other">%d meals</item>
     </plurals>
+    <!-- AI sheets: the line under "Asking …" while a request runs (#349) -->
+    <string name="ai_wait_on_device">This can take up to half a minute.</string>
+    <string name="ai_wait_cloud">This can take up to a minute.</string>
+    <string name="ai_wait_slow">Taking longer than usual. Still trying…</string>
+    <string name="ai_wait_retrying">No answer yet. Trying again…</string>
 </resources>

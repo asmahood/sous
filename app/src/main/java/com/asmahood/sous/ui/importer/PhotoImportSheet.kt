@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.asmahood.sous.R
 import com.asmahood.sous.ai.gemini.GeminiNoticeDialog
+import com.asmahood.sous.ui.components.AiWaitHintText
 import com.asmahood.sous.ui.theme.SousTheme
 
 /** What the Import from photos sheet's controls do. */
@@ -172,11 +173,7 @@ private fun PhotoImportContent(sheet: PhotoImportSheet, canTakePhoto: Boolean, a
                                 ?: stringResource(R.string.photo_import_asking_ai),
                             style = MaterialTheme.typography.bodyLarge,
                         )
-                        Text(
-                            stringResource(R.string.recipe_ai_substitute_asking_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        AiWaitHintText(sheet.hint)
                     }
                 }
                 Buttons { TextButton(onClick = actions.onCancel) { Text(stringResource(R.string.action_cancel)) } }
