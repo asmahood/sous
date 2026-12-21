@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.plan
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -15,6 +16,7 @@ import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType.DINNER
 import com.asmahood.sous.engine.model.MealType.LUNCH
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.shelflife.UseByLabel
@@ -24,6 +26,7 @@ import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,7 +62,7 @@ class SlotDetailSheetTest {
         onAssignLeftovers = { calls += "assign" to it },
         onSuggest = { slot, recipe -> calls += "suggest" to (slot to recipe) },
         onSetBuyOriginal = { ingredient, buy -> calls += "buyOriginal" to (ingredient to buy) },
-        onOpenSeasoningPicker = { calls += "openSeasoning" },
+        onOpenSeasoningPicker = { calls += if (it == 11L) "openSeasoning(side)" else "openSeasoning" },
         onChooseSeasoning = { calls += "chooseSeasoning" to it },
         onDismissTooLate = { calls += "dismissTooLate" },
         onTooLateOtherMarinade = { calls += "otherMarinade" },
@@ -113,6 +116,7 @@ class SlotDetailSheetTest {
         substitutes: List<SubstituteUi> = emptyList(),
         pairing: PairingUi? = null,
         slotPortions: SlotPortionsUi? = null,
+        pairings: List<PairingUi> = listOfNotNull(pairing),
     ) = SlotDetailUi.Cook(
         ref = ref,
         mealId = 1,
@@ -127,7 +131,7 @@ class SlotDetailSheetTest {
         canCookNow = canCookNow,
         moveTargets = listOf(ref(3, DINNER)),
         substitutes = substitutes,
-        pairing = pairing,
+        pairings = pairings,
         slotPortions = slotPortions,
     )
 
@@ -173,6 +177,32 @@ class SlotDetailSheetTest {
         composeRule.onNodeWithContentDescription("Change the rub").performClick()
 
         assertEquals(listOf<Any>("openSeasoning"), calls)
+    }
+
+    @Test
+    fun `a side's glaze row sits under the side and its Change opens the side's picker`() {
+        show(
+            cook(
+                pairings = listOf(
+                    PairingUi(Seasoning.RUBBED, 100, 310, "Cajun rub", null, dishId = 10),
+                    PairingUi(Seasoning.GLAZED, 200, 330, "Honey glaze", Protein.VEGETABLES, dishId = 11, forDishId = 11),
+                ),
+            ),
+        )
+
+        val rice = composeRule.onNodeWithText("Rice").getUnclippedBoundsInRoot().top
+        val glaze = composeRule.onNodeWithText("Glaze: Honey glaze").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        assertTrue(glaze > rice)
+        composeRule.onNodeWithContentDescription("Change the glaze").performClick()
+
+        assertEquals(listOf<Any>("openSeasoning(side)"), calls)
+    }
+
+    @Test
+    fun `a dressed side without one says Dressing None this time`() {
+        show(cook(pairings = listOf(PairingUi(Seasoning.DRESSED, 200, null, null, null, dishId = 11, forDishId = 11))))
+
+        composeRule.onNodeWithText("Dressing: None this time").assertIsDisplayed()
     }
 
     @Test

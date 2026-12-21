@@ -65,6 +65,7 @@ import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.plan.dayLabel
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
+import com.asmahood.sous.ui.recipes.words
 import com.asmahood.sous.ui.suggest.ReasonChips
 import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.theme.SousTheme
@@ -118,7 +119,8 @@ internal data class ComposeMealActions(
     val onClearMain: () -> Unit = {},
     val onToggleSide: (recipeId: Long) -> Unit = {},
     val onPortionsChange: (Int) -> Unit = {},
-    val onOpenSeasoningPicker: () -> Unit = {},
+    /** Opens the seasoning picker for the main or a side, by recipe id. */
+    val onOpenSeasoningPicker: (baseId: Long) -> Unit = {},
     val onDismissSeasoningPicker: () -> Unit = {},
     val onSuitsOnlyChange: (Boolean) -> Unit = {},
     val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
@@ -285,14 +287,20 @@ private fun LazyListScope.mealItems(state: ComposeMealUiState.Ready, main: Compo
         )
     }
     state.seasoning?.let { seasoning ->
-        item(key = "seasoning") { SeasoningRow(seasoning, actions.onOpenSeasoningPicker) }
+        item(key = "seasoning") { SeasoningRow(seasoning) { actions.onOpenSeasoningPicker(seasoning.baseId) } }
     }
     item(key = "portions") { Portions(state.portions, actions.onPortionsChange) }
 
     if (state.chosenSides.isNotEmpty()) {
         item(key = "chosenLabel") { SectionLabel(stringResource(R.string.compose_meal_in_meal)) }
         // A chosen side kept across a cuisine change may not share it without being untagged: no label.
-        items(state.chosenSides, key = { "chosen-${it.id}" }) { SideRow(it, checked = true, goesWithAnything = false, onToggle = actions.onToggleSide) }
+        state.chosenSides.forEach { side ->
+            item(key = "chosen-${side.id}") { SideRow(side, checked = true, goesWithAnything = false, onToggle = actions.onToggleSide) }
+            // Its seasoning, glaze or dressing right under it (#364).
+            state.sideSeasonings[side.id]?.let { seasoning ->
+                item(key = "chosen-seasoning-${side.id}") { SeasoningRow(seasoning) { actions.onOpenSeasoningPicker(side.id) } }
+            }
+        }
     }
     item(key = "suggestedLabel") { SectionLabel(stringResource(R.string.compose_meal_suggested_sides)) }
     if (state.suggestedSides.isEmpty()) {
@@ -308,12 +316,14 @@ private fun LazyListScope.mealItems(state: ComposeMealUiState.Ready, main: Compo
 
 @Composable
 private fun SeasoningRow(seasoning: SeasoningUi, onOpen: () -> Unit) {
-    val label = stringResource(if (seasoning.kind == Seasoning.MARINATED) R.string.compose_meal_marinade else R.string.compose_meal_rub)
+    val words = seasoning.kind.words
+    val label = stringResource(words.title)
+    val change = stringResource(words.change)
     ListItem(
         overlineContent = { Text(label) },
         headlineContent = { Text(seasoning.selectedName ?: stringResource(R.string.recipe_seasoning_none_this_time)) },
         trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
-        modifier = Modifier.clickable(onClickLabel = label, role = Role.Button, onClick = onOpen),
+        modifier = Modifier.clickable(onClickLabel = change, role = Role.Button, onClick = onOpen),
     )
 }
 

@@ -477,11 +477,11 @@ class SlotDetailMappingTest {
 
         assertEquals(
             PairingUi(Seasoning.RUBBED, 100, 310, "Cajun rub", Protein.PORK),
-            (detail(ref(0, DINNER), kitchen) as SlotDetailUi.Cook).pairing,
+            (detail(ref(0, DINNER), kitchen) as SlotDetailUi.Cook).pairings.single().copy(dishId = 0),
         )
         assertEquals(
             PairingUi(Seasoning.MARINATED, 101, null, null, null),
-            (detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook).pairing,
+            (detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook).pairings.single().copy(dishId = 0),
         )
     }
 
@@ -496,9 +496,32 @@ class SlotDetailMappingTest {
         plan.cook(3, 0, LUNCH)
         val kitchen = plan.kitchen(recipes = pairingRecipes)
 
-        assertNull((detail(ref(0, DINNER), kitchen) as SlotDetailUi.Cook).pairing)
-        assertNull((detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook).pairing)
-        assertEquals("Cajun rub", (detail(ref(0, LUNCH), kitchen) as SlotDetailUi.Cook).pairing?.name)
+        assertTrue((detail(ref(0, DINNER), kitchen) as SlotDetailUi.Cook).pairings.isEmpty())
+        assertTrue((detail(ref(1, DINNER), kitchen) as SlotDetailUi.Cook).pairings.isEmpty())
+        assertEquals("Cajun rub", (detail(ref(0, LUNCH), kitchen) as SlotDetailUi.Cook).pairings.single().name)
+    }
+
+    @Test
+    fun `a glazed side and a seasoned one get their own pairing rows after the main's, by dish`() {
+        val recipes = pairingRecipes + listOf(
+            recipe(200, "Carrots", RecipeType.SIDE).copy(seasoning = Seasoning.GLAZED),
+            recipe(201, "Potatoes", RecipeType.SIDE).copy(seasoning = Seasoning.SEASONED, mainProtein = Protein.NONE),
+            recipe(202, "Rice", RecipeType.SIDE),
+            recipe(330, "Honey glaze", RecipeType.GLAZE),
+        )
+        plan.meal(1, "Pork chops", "Carrots", "Potatoes", "Rice", mainRecipeId = 100, sideRecipeIds = listOf(200, 201, 202))
+        plan.seasoning(1, 310, "Cajun rub")
+        plan.seasoning(1, 330, "Honey glaze", forDishId = 11, id = 18)
+        plan.cook(1, 0, DINNER)
+        val kitchen = plan.kitchen(recipes = recipes)
+
+        assertEquals(
+            listOf(
+                PairingUi(Seasoning.RUBBED, 100, 310, "Cajun rub", Protein.PORK, dishId = 10),
+                PairingUi(Seasoning.GLAZED, 200, 330, "Honey glaze", Protein.VEGETABLES, dishId = 11, forDishId = 11),
+                PairingUi(Seasoning.SEASONED, 201, null, null, Protein.VEGETABLES, dishId = 12, forDishId = 12),
+            ),
+            (detail(ref(0, DINNER), kitchen) as SlotDetailUi.Cook).pairings,
+        )
     }
 }
-

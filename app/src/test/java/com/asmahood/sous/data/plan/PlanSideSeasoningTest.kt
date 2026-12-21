@@ -77,6 +77,7 @@ class PlanSideSeasoningTest {
 
         assertEquals(f.cajunRub, added.seasoningId)
         assertEquals(mapOf(f.garlicBread to honeyGlaze), added.sideSeasoningIds)
+        assertEquals(mapOf(f.garlicBread to dishes(added.mealId).single { it.role == DishRole.SIDE }.id), added.sideDishIds)
         assertEquals(setOf(f.cajunRub to f.garlicChicken, honeyGlaze to f.garlicBread), pairs(added.mealId))
         assertEquals(
             listOf(DishRole.MAIN, DishRole.SIDE, DishRole.SEASONING, DishRole.SEASONING),

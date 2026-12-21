@@ -601,7 +601,15 @@ fun SousNavHost(
                                 ?.takeIf { entry.toRoute<ComposeMeal>().slot != null }
                             if (slot != null) {
                                 navController.navigate(
-                                    AddMeal(slot, meal.mainId, meal.sideIds, meal.portions, meal.seasoningId, seasoningChosen = true),
+                                    AddMeal(
+                                        slot,
+                                        meal.mainId,
+                                        meal.sideIds,
+                                        meal.portions,
+                                        meal.seasoningId,
+                                        seasoningChosen = true,
+                                        sideSeasoningIds = meal.sideSeasoningList(),
+                                    ),
                                 )
                             } else {
                                 navController.openAddToPlan(meal)

@@ -13,8 +13,6 @@
     <string name="compose_meal_main">Main</string>
     <string name="compose_meal_change_main">Change</string>
     <string name="compose_meal_off_cuisine">Not %1$s. Sides follow %1$s.</string>
-    <string name="compose_meal_rub">Rub</string>
-    <string name="compose_meal_marinade">Marinade</string>
     <string name="compose_meal_portions">Portions</string>
     <string name="compose_meal_portions_note">Every dish is scaled to these portions.</string>
     <string name="compose_meal_in_meal">Sides in the meal</string>
