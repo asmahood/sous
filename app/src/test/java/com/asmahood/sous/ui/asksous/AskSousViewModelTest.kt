@@ -4,6 +4,7 @@ import com.asmahood.sous.R
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiFailure
 import com.asmahood.sous.ai.AiProvider
+import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.AiTask
@@ -18,17 +19,24 @@ import com.asmahood.sous.ai.KitchenContextBuilder
 import com.asmahood.sous.ai.gemini.FakeGeminiAccount
 import com.asmahood.sous.ai.gemini.GeminiAccount
 import com.asmahood.sous.ai.gemini.GeminiState
+import com.asmahood.sous.data.importer.ImportedRecipeStore
+import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousJUnitRunner
+import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import com.asmahood.sous.ui.tags.FakeTagRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.kitchenState
 import com.asmahood.sous.ui.today.recipe
 import kotlin.time.Duration.Companion.milliseconds
+import app.cash.turbine.test
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -47,7 +55,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Ask Sous (#353 AC1, AC3, AC6, AC7): sending, follow-ups, waits, Cancel, the notice, errors and reasons. */
+/** Ask Sous (#353 AC1, AC3, AC4, AC6, AC7): sending, cards and saving them, follow-ups, waits, Cancel, the notice, errors and reasons. */
 @RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class AskSousViewModelTest {
@@ -59,6 +67,7 @@ class AskSousViewModelTest {
     private val kitchen = FakeKitchenStateRepository()
     private val tags = FakeTagRepository()
     private val fakeGemini = FakeGeminiAccount(GeminiState.SetUp(accepted = false))
+    private val store = ImportedRecipeStore()
 
     /** Accepting the notice makes the provider available, as Gemini does. */
     private val gemini = object : GeminiAccount by fakeGemini {
@@ -70,7 +79,13 @@ class AskSousViewModelTest {
 
     /** Created once Main is set (its scope reads Main when built). */
     private val viewModel by lazy {
-        AskSousViewModel(AiRouter(settings, setOf(provider)), KitchenContextBuilder(kitchen, tags), gemini)
+        AskSousViewModel(
+            AiRouter(settings, setOf(provider)),
+            KitchenContextBuilder(kitchen, tags),
+            gemini,
+            AskSousCards(kitchen, FakeCatalogRepository(), tags),
+            store,
+        )
     }
 
     @Before
@@ -97,8 +112,9 @@ class AskSousViewModelTest {
         collect()
         send("  What can I make?  ")
 
+        val stew = AskCard.MyRecipe(ChatCard.MyRecipe("Old stew"), recipeId = 9, name = "Old stew", type = RecipeType.MAIN, bucket = null, missing = emptyList())
         assertEquals(
-            listOf(ChatMessage.User("What can I make?"), ChatMessage.Sous(ChatReply("Try the **stew**.", listOf(ChatCard.MyRecipe("Old stew"))))),
+            listOf(ChatMessage.User("What can I make?"), ChatMessage.Sous(ChatReply("Try the **stew**.", listOf(ChatCard.MyRecipe("Old stew"))), listOf(stew))),
             state.messages,
         )
         assertEquals(AskStatus.Idle, state.status)
@@ -107,6 +123,103 @@ class AskSousViewModelTest {
         assertEquals(listOf(ChatTurn.user("What can I make?")), request.turns)
         assertEquals(listOf("Old stew"), request.kitchen.recipes.map { it.name })
         assertEquals(listOf("Korean"), request.kitchen.cuisines)
+    }
+
+    @Test
+    fun `cards that name nothing saved are dropped, from the conversation too`() = runTest(main.dispatcher) {
+        provider.chatReply = AiResult.Success(
+            ChatReply("Ideas.", listOf(ChatCard.MyRecipe("Old stew"), ChatCard.Compose("Thai"), ChatCard.Compose("Korean"))),
+        )
+        collect()
+        send("Ideas?")
+        send("More")
+
+        val answer = state.messages[1] as ChatMessage.Sous
+        assertEquals(listOf(ChatCard.MyRecipe("Old stew"), ChatCard.Compose("Korean")), answer.reply.cards)
+        assertEquals(AskCard.Compose(ChatCard.Compose("Korean"), cuisineId = 1, cuisine = "Korean"), answer.cards[1])
+        val request = provider.requests.last() as ChatRequest
+        assertEquals(ChatTurn.assistant("Ideas.\n[Card: my recipe Old stew]\n[Card: compose a meal: Korean]"), request.turns[1])
+    }
+
+    @Test
+    fun `when the cards can't be checked, the answer shows without them`() = runTest(main.dispatcher) {
+        val broken = object : KitchenStateRepository by kitchen {
+            override suspend fun computeNow(): KitchenState = throw IllegalStateException("no kitchen")
+        }
+        val viewModel = AskSousViewModel(
+            AiRouter(settings, setOf(provider)),
+            KitchenContextBuilder(kitchen, tags),
+            gemini,
+            AskSousCards(broken, FakeCatalogRepository(), tags),
+            store,
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+        viewModel.onInputChange("Hi")
+        viewModel.onSend()
+        advanceUntilIdle()
+
+        assertEquals(ChatMessage.Sous(ChatReply("Try the **stew**.")), viewModel.state.value.messages.last())
+        assertEquals(AskStatus.Idle, viewModel.state.value.status)
+    }
+
+    @Test
+    fun `Save on a new recipe opens the form with it as a source AI main (AC4)`() = runTest(main.dispatcher) {
+        val draft = AiRecipeDraft(
+            name = " Mapo tofu ",
+            description = "Spicy.",
+            type = RecipeType.SIDE,
+            prepMinutes = 10,
+            cookMinutes = 15,
+            portions = 3,
+            ingredientLines = listOf("400 g tofu", "1 tbsp doubanjiang"),
+            steps = listOf("Fry. ", " "),
+            cuisine = "korean",
+        )
+        provider.chatReply = AiResult.Success(ChatReply("Try this.", listOf(ChatCard.NewRecipe(draft))))
+        collect()
+        send("Chinese tonight")
+        val card = (state.messages.last() as ChatMessage.Sous).cards.single() as AskCard.NewRecipe
+
+        viewModel.openForm.test {
+            viewModel.onSave(card)
+            val entry = store.take(awaitItem())!!
+            assertEquals("Mapo tofu", entry.recipe.name)
+            assertEquals(3, entry.recipe.servings)
+            assertEquals(10, entry.recipe.prepMinutes)
+            assertEquals(15, entry.recipe.cookMinutes)
+            assertEquals(listOf("400 g tofu", "1 tbsp doubanjiang"), entry.recipe.ingredientLines)
+            assertEquals(listOf("Fry."), entry.recipe.steps)
+            assertEquals(RecipeType.SIDE, entry.type)
+            assertEquals("Korean", entry.cuisine)
+            assertEquals(RecipeSource.AI, entry.source)
+        }
+    }
+
+    @Test
+    fun `Save on a rub or marinade opens the form with it as a source AI seasoning (AC4)`() = runTest(main.dispatcher) {
+        val draft = AiRecipeDraft(
+            name = "Cumin carrot rub",
+            type = RecipeType.MARINADE,
+            minutes = 5,
+            ingredientLines = listOf("1 tsp cumin", "1 tbsp honey"),
+            steps = listOf("Mix."),
+            suits = setOf(Protein.CHICKEN),
+        )
+        provider.chatReply = AiResult.Success(ChatReply("Try this.", listOf(ChatCard.Seasoning(draft))))
+        collect()
+        send("What should I spice carrots with?")
+        val card = (state.messages.last() as ChatMessage.Sous).cards.single() as AskCard.Seasoning
+
+        viewModel.openForm.test {
+            viewModel.onSave(card)
+            val entry = store.take(awaitItem())!!
+            assertEquals("Cumin carrot rub", entry.recipe.name)
+            assertEquals(4, entry.recipe.servings)
+            assertNull(entry.recipe.totalMinutes)
+            assertEquals(RecipeType.MARINADE, entry.type)
+            assertEquals(setOf(Protein.CHICKEN), entry.suits)
+            assertEquals(RecipeSource.AI, entry.source)
+        }
     }
 
     @Test

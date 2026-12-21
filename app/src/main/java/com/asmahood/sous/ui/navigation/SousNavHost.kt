@@ -692,10 +692,15 @@ fun SousNavHost(
             }
             // Reached from Today's Ask Sous button; debug builds also open it by deep link for device checks.
             // The conversation lives in this entry's ViewModel, so closing the screen forgets it (#353 AC6).
-            composable<AskSous>(deepLinks = debugDeepLinks<AskSous>(ASK_SOUS_DEEP_LINK)) {
+            composable<AskSous>(deepLinks = debugDeepLinks<AskSous>(ASK_SOUS_DEEP_LINK)) { entry ->
                 AskSousScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },
                     onOpenSettings = dropUnlessResumed { navController.navigate(Settings) },
+                    onOpenRecipe = { id -> if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openRecipe(id) },
+                    onOpenRecipeForm = { token -> navController.navigate(RecipeForm(importToken = token)) },
+                    onComposeMeal = { cuisineId ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.navigate(ComposeMeal(cuisineId = cuisineId))
+                    },
                 )
             }
             // Reached from Settings; debug builds also open it by deep link for device checks.

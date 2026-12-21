@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Ask Sous: tap Ask Sous on Today to chat about what to cook. Sous knows what's in your kitchen and your recipes, answers follow-ups ("make it spicier"), and sticks to cooking. The chat isn't saved: closing it forgets it, and New chat starts over. When AI can't be used, Ask Sous says why instead of sending anything.
+- Ask Sous answers come with cards: one of your recipes with how ready it is (tap to open it), a new recipe or a rub or marinade idea with what you have and what's missing (Save opens the recipe form, marked as from AI), or Compose a meal in a cuisine. Ask about meal plans, menus, shopping, techniques, leftovers or storing food too; seasoning questions come with a rub or marinade you can save.
 
 ### Changed
 - The Gemini and ChatGPT notices now say that your Ask Sous messages are sent too.
