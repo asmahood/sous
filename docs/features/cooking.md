@@ -1,0 +1,59 @@
+# Cooking and history
+
+## Cook mode
+
+**Start cooking** (on a recipe, on Today's planned meal, or on a planned slot) opens cook mode, a
+full-screen view that keeps the screen on.
+
+- A meal with several dishes has a tab for each.
+- Each dish starts with its **Ingredients**: tick them off as you gather them, then tap **Start
+  steps**.
+- Go through the steps with **Next** and **Back**. A rub or marinade's steps come first. Your
+  latest cook note for the recipe is shown.
+- **Timers:** tap a time in a step ("simmer for 20 min") to start a timer. Timers keep running
+  when you leave cook mode or lock the phone, and ring with a notification you can **Cancel**.
+  The first time, Sous asks to let timers go off on time.
+- **Done** on the last step takes you to Mark as cooked.
+
+## Mark as cooked
+
+**Cooked it** (on a recipe, a suggestion or Today's meal), **Cook now**, or **Done** in cook mode
+opens **Mark as cooked**. It shows what will come out of your kitchen before anything changes:
+
+- **Portions**: how many you cooked, how many are eaten now, and how many are leftovers, and how
+  many of those go to the freezer.
+- **Ingredients used**: tap one to change how much you used.
+- **Optional** ingredients: tick the ones you used.
+- **Staples**: unchanged unless you tap **Low** or **Out**.
+- **Not deducted**: "to taste" lines.
+- **Note for next time**: saved to the recipe's cook notes.
+
+Tap **Mark cooked**. Sous takes the ingredients out of the kitchen (this meal's reserved stock
+first, then the rest, expired stock last), and adds the leftovers to the fridge or freezer as one
+item named after the meal. A rub or marinade made on its own goes into the kitchen as a made-ahead
+batch.
+
+If cooking takes stock another planned meal was counting on, Sous tells you; that meal will be
+short until you restock. A message offers **Undo**, as long as the kitchen and the meal haven't
+changed since.
+
+## Ratings and notes
+
+After you cook, Today asks "How was …?": **Good**, **OK** or **Not good**. You can rate the sides
+separately, **Add a note**, or **Dismiss, rate later** and rate it from History. Liked recipes
+rank higher in suggestions.
+
+**Cook notes** on a recipe hold what you'd change next time (**Add note**). The latest one shows
+on the recipe and in cook mode.
+
+## History
+
+**History** (in the top bar of Today) lists every meal you've cooked, newest first. Filter it by
+**Recipe**, **Cuisine** or **Main protein**.
+
+- **Rate** a dish: **Loved it**, **It was OK**, **Didn't like it** or **Clear rating**.
+- **Delete** a cook from its ⋮ menu. Within 24 hours you can tick **Restore inventory** to put the
+  ingredients back.
+
+A recipe's **Cook history** shows how often you've cooked it and, for rubs and marinades, what
+you've **Paired with** them.
