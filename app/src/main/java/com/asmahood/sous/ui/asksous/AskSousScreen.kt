@@ -78,6 +78,7 @@ import com.asmahood.sous.ui.recipes.DraftLineStatus
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
 import com.asmahood.sous.ui.recipes.inSentence
 import com.asmahood.sous.ui.recipes.proteinLabel
+import com.asmahood.sous.ui.recipes.suggestWords
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
 import com.asmahood.sous.ui.today.formatDuration
@@ -331,13 +332,13 @@ private fun NewRecipeCard(card: AskCard.NewRecipe, onSave: () -> Unit) {
     }
 }
 
-/** A rub or marinade idea: what it suits, each line's stock status and the steps; Save. */
+/** A rub, marinade, seasoning, glaze or dressing idea: its kind and what it suits, each line's stock status and the steps; Save. */
 @Composable
 private fun SeasoningCard(card: AskCard.Seasoning, onSave: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth(), colors = cardColors()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.draft.name, style = MaterialTheme.typography.titleMedium)
-            val kind = stringResource(if (card.marinade) R.string.recipe_type_marinade else R.string.recipe_type_spice_rub)
+            val kind = stringResource(card.kind.suggestWords.label)
             val suits = card.suits.map { stringResource(proteinLabel(it)).inSentence() }
             Text(
                 if (suits.isEmpty()) kind else stringResource(R.string.recipe_ai_rub_suits, kind, suits.joinToString(", ")),

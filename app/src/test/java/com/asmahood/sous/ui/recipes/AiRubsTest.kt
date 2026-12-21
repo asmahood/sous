@@ -7,6 +7,7 @@ import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.ai.RubRequest
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Level
@@ -35,7 +36,7 @@ class AiRubsTest {
     private val provider = FakeAiProvider(name = "Gemini Nano")
     private val subject = AiRubs(AiRouter(FakeSettingsRepository(Settings()), setOf(provider)), FakeCatalogRepository(), f.repository)
 
-    private val ask = RubAsk(RecipeType.SPICE_RUB, Protein.CHICKEN, baseCuisine = "Mexican", chosenCuisine = "Korean", portions = 4)
+    private val ask = RubAsk(SeasoningKind.RUB, Protein.CHICKEN, baseCuisine = "Mexican", chosenCuisine = "Korean", portions = 4)
 
     @Before
     fun setUp() = runTest(dispatcher) {
@@ -57,7 +58,7 @@ class AiRubsTest {
     private fun AiResult<List<RubIdea>>.value(): List<RubIdea> = (this as AiResult.Success).value
 
     @Test
-    fun `the request names the base, the spices and staples in stock, and the rubs and marinades to avoid`() = runTest(dispatcher) {
+    fun `the request names the base, the spices and staples in stock, and the rubs to avoid`() = runTest(dispatcher) {
         subject.suggest(ask)
 
         assertEquals(
@@ -68,8 +69,9 @@ class AiRubsTest {
                     chosenCuisine = "Korean",
                     // Staples first; not the chicken (a protein).
                     inStock = listOf("Olive oil", "Salt", "Garlic", "Salsa"),
-                    avoidNames = listOf("Cajun rub", "Lemon marinade"),
-                    type = RecipeType.SPICE_RUB,
+                    // Only names of the type asked for (#367): not the marinade.
+                    avoidNames = listOf("Cajun rub"),
+                    kind = SeasoningKind.RUB,
                     portions = 4,
                 ),
             ),
@@ -79,12 +81,44 @@ class AiRubsTest {
 
     @Test
     fun `a cuisine picked that is the base's own isn't sent twice, and no protein is none`() = runTest(dispatcher) {
-        subject.suggest(ask.copy(type = RecipeType.MARINADE, protein = Protein.NONE, chosenCuisine = "mexican"))
+        subject.suggest(ask.copy(kind = SeasoningKind.MARINADE, protein = Protein.NONE, chosenCuisine = "mexican"))
 
         val request = provider.requests.single() as RubRequest
         assertEquals(null, request.protein)
         assertEquals(null, request.chosenCuisine)
         assertEquals(RecipeType.MARINADE, request.type)
+        assertEquals(listOf("Lemon marinade"), request.avoidNames)
+    }
+
+    @Test
+    fun `a side's glaze asks for glazes, avoids the user's glazes and keeps glaze ideas only (#367)`() = runTest(dispatcher) {
+        f.recipe("Honey glaze", RecipeType.GLAZE)
+        f.awaitState { state -> state.snapshot.recipes.any { it.name == "Honey glaze" } }
+        provider.rubs = AiResult.Success(
+            listOf(
+                draft("honey glaze", "1 tsp salt", type = RecipeType.GLAZE),
+                draft("Salt glaze", "1 tsp salt", type = RecipeType.GLAZE),
+                draft("Untyped glaze", "2 tbsp olive oil", type = null),
+            ),
+        )
+
+        val ideas = subject.suggest(ask.copy(kind = SeasoningKind.GLAZE, protein = Protein.VEGETABLES)).value()
+
+        val request = provider.requests.single() as RubRequest
+        assertEquals(SeasoningKind.GLAZE, request.kind)
+        assertEquals(listOf("Honey glaze"), request.avoidNames)
+        assertEquals(listOf("Salt glaze", "Untyped glaze"), ideas.map { it.draft.name })
+        assertEquals(listOf(RecipeType.GLAZE, RecipeType.GLAZE), ideas.map { it.draft.type })
+    }
+
+    @Test
+    fun `a side's seasoning avoids the user's rubs, which it reuses (#364)`() = runTest(dispatcher) {
+        subject.suggest(ask.copy(kind = SeasoningKind.SEASONING, protein = Protein.VEGETABLES))
+
+        val request = provider.requests.single() as RubRequest
+        assertEquals(SeasoningKind.SEASONING, request.kind)
+        assertEquals(RecipeType.SPICE_RUB, request.type)
+        assertEquals(listOf("Cajun rub"), request.avoidNames)
     }
 
     @Test

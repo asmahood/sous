@@ -2,10 +2,10 @@ package com.asmahood.sous.ai.nano
 
 import com.asmahood.sous.ai.IngredientAmount
 import com.asmahood.sous.ai.RubRequest
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Protein
-import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,13 +74,31 @@ class NanoPromptsTest {
 
     @Test
     fun `the rubs prompt asks for the kind and portions, with placeholder names in its example`() {
-        val request = RubRequest(Protein.BEEF, null, null, listOf("Cumin", "Garlic powder"), emptyList(), type = RecipeType.MARINADE, portions = 4)
+        val request = RubRequest(Protein.BEEF, null, null, listOf("Cumin", "Garlic powder"), emptyList(), kind = SeasoningKind.MARINADE, portions = 4)
         val prompt = NanoPrompts.rubs(request)
         listOf("Suggest marinades.", "\"type\" is marinade", "Amounts for: 4 portions", "\"ingredients\": [\"1 tbsp A\", \"1 tsp B\"]")
             .forEach { assertTrue("missing $it in:\n${prompt.text}", prompt.text.contains(it)) }
         val example = prompt.text.substringAfter("Answer with JSON only")
         listOf("paprika", "garlic", "cumin", "chicken\", \"pork").forEach { assertFalse("real name $it in the example", example.contains(it, ignoreCase = true)) }
         assertEquals(NanoPrompts.RUBS_MAX_OUTPUT_TOKENS, prompt.maxOutputTokens)
-        assertTrue(NanoPrompts.rubs(request.copy(type = RecipeType.SPICE_RUB)).text.contains("Suggest spice rubs."))
+        assertTrue(NanoPrompts.rubs(request.copy(kind = SeasoningKind.RUB)).text.contains("Suggest spice rubs."))
+    }
+
+    @Test
+    fun `a side's prompt asks for seasonings, glazes or dressings for a side dish, by kind (#367)`() {
+        val request = RubRequest(Protein.VEGETABLES, "French", null, listOf("Honey", "Butter"), listOf("Maple glaze"), kind = SeasoningKind.GLAZE, portions = 2)
+        val glaze = NanoPrompts.rubs(request).text
+        listOf("Suggest glazes for a side dish.", "For: vegetables", "\"type\" is glaze", "\"type\": \"glaze\"", "do not repeat: Maple glaze")
+            .forEach { assertTrue("missing $it in:\n$glaze", glaze.contains(it)) }
+        assertFalse(glaze, "rub" in glaze.lowercase())
+
+        val seasoning = NanoPrompts.rubs(request.copy(kind = SeasoningKind.SEASONING)).text
+        assertTrue(seasoning, "Suggest seasonings for a side dish." in seasoning)
+        assertTrue(seasoning, "\"type\" is seasoning" in seasoning)
+        val dressing = NanoPrompts.rubs(request.copy(kind = SeasoningKind.DRESSING)).text
+        assertTrue(dressing, "Suggest dressings for a side dish." in dressing)
+        assertTrue(dressing, "\"type\": \"dressing\"" in dressing)
+        // A main's prompt says nothing of sides.
+        assertFalse("side dish" in NanoPrompts.rubs(request.copy(kind = SeasoningKind.MARINADE)).text)
     }
 }

@@ -13,7 +13,7 @@ To set it up, see [AI-SETUP.md](../AI-SETUP.md). What's sent where is in
 
 | Provider | Where it runs | What it can do |
 | --- | --- | --- |
-| **Gemini Nano** | On your phone. Private and free; needs a supported phone and a download. | Substitutes, rubs and marinades |
+| **Gemini Nano** | On your phone. Private and free; needs a supported phone and a download. | Substitutes; rubs, marinades, seasonings, glazes and dressings |
 | **Gemini** | Online, in your own Firebase project's free tier. The default cloud AI. | Everything |
 | **ChatGPT** | Online, with your own ChatGPT plan. | Everything |
 
@@ -35,7 +35,7 @@ Gemini uses several models and moves to the next when one reaches its free daily
 
 | Task | Gemini models, in order |
 | --- | --- |
-| Recipe ideas, substitutes, rubs and marinades, Ask Sous | Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite → Gemini 3.8 Flash |
+| Recipe ideas, substitutes, rubs, marinades, seasonings, glazes and dressings, Ask Sous | Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite → Gemini 3.8 Flash |
 | Recipe from photos | Gemini 3.8 Flash → Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite |
 
 Settings > AI shows which model answered last ("Last answered by Gemini 3.5 Flash Lite"). For
@@ -48,10 +48,13 @@ ChatGPT you choose the **Model**, or **Automatic**. Details and limits are in
 substitute**. AI suggests up to three things you have that could stand in. **Use it this time**
 uses one just for this cook; **Save** adds it to that ingredient's substitutions for good.
 
-**Rubs and marinades.** **Suggest a rub** or **Suggest a marinade** (on a main's rub or marinade
-slot, in the picker, or on the Recipes tab filtered to rubs or marinades) asks for ideas for a
-**Protein** and **Cuisine** from what you have. Each idea shows whether you have everything.
-**Save** opens it as a new recipe for you to check.
+**Rubs, marinades, seasonings, glazes and dressings.** **Suggest a rub** or **Suggest a
+marinade** on a main's rub or marinade slot, and **Suggest a seasoning**, **Suggest a glaze** or
+**Suggest a dressing** on a side's slot, ask for ideas for its **Protein** and **Cuisine** from
+what you have. They're in the picker too, and on the Recipes tab filtered to rubs, marinades,
+glazes or dressings. Each idea shows whether you have everything. **Save** opens it as a new
+recipe for you to check: a seasoning saves as a Spice rub (a side's seasoning uses your rubs),
+a glaze as a Glaze and a dressing as a Dressing, with what it suits.
 
 **Recipe ideas.** **Suggest something new** (on Today, and on the Recipes tab when you filter by
 ingredient) asks for new recipes from your kitchen. Choose the **Type**, **Max time**,
@@ -71,8 +74,9 @@ quick**, **A rub or marinade idea**) or ask your own question.
 Answers can come with cards:
 
 - **Your …**: one of your own recipes, with whether you can make it now. Tap it to open it.
-- A **new recipe**, **rub** or **marinade**: **Show recipe** to read it, **Save** to open it as a
-  new recipe to check and save.
+- A **new recipe**, **rub** or **marinade**, or a side's **seasoning**, **glaze** or **dressing**
+  ("What should I put on roasted carrots?"): **Show recipe** to read it, **Save** to open it as a
+  new recipe of that type, with what it suits, to check and save.
 - **Compose a … meal**: opens Compose a meal for that cuisine.
 
 Sous checks every card against your recipes and the catalog before showing it. It sends AI only a

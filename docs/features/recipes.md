@@ -78,7 +78,9 @@ A rub, glaze or dressing you made ahead and kept in the kitchen is used as a **M
 instead of its ingredients. Each one's **Cook history** lists the mains and sides you've **Paired
 with** it.
 
-With AI on, **Suggest a rub** or **Suggest a marinade** asks AI for ideas from what you have.
+With AI on, **Suggest a rub** or **Suggest a marinade** on a main, and **Suggest a seasoning**,
+**Suggest a glaze** or **Suggest a dressing** on a side, asks AI for ideas from what you have. See
+[ai.md](ai.md#what-ai-can-do).
 
 ## Substitutions
 

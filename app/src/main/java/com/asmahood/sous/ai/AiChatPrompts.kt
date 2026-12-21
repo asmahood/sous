@@ -35,9 +35,9 @@ object AiChatPrompts {
         You may add up to ${ChatReply.MAX_CARDS} cards:
         - "my_recipe": one of the user's recipes, named exactly as listed.
         - "new_recipe": a new main or side recipe.
-        - "seasoning": a new rub or marinade ("type" is rub or marinade).
+        - "seasoning": a new rub or marinade for a main, or a new seasoning, glaze or dressing for a side ("type" is rub, marinade, seasoning, glaze or dressing). Sides get seasonings, glazes or dressings, never rubs or marinades.
         - "compose": composing a meal in one of the listed cuisines.
-        When asked how to season or spice something, or for a rub or marinade, always add at least one "seasoning" card (or a "my_recipe" card for one of the user's rubs or marinades that fits).
+        When asked how to season, spice, glaze or dress something, or for a rub, marinade, seasoning, glaze or dressing, always add at least one "seasoning" card (or a "my_recipe" card for one of the user's rubs, marinades, glazes or dressings that fits).
         For a menu or a plan, list the dishes in the text and add cards for up to ${ChatReply.MAX_CARDS} of them.
         In a recipe, "prep_minutes" and "cook_minutes" are the prep and cook times, each "ingredients" line is one amount and one ingredient ("200 g Ingredient A"), "steps" are short and "description" is one sentence.
         Answer with JSON only, in this shape:
@@ -71,7 +71,7 @@ object AiChatPrompts {
         }
         val seasonings = kitchen.seasonings.take(MAX_SEASONINGS)
         if (seasonings.isNotEmpty()) {
-            appendLine("My rubs and marinades:")
+            appendLine("My rubs, marinades, glazes and dressings:")
             seasonings.forEach { appendLine("- ${it.name} (${typeName(it.type)})") }
         }
         val cuisines = kitchen.cuisines.take(MAX_CUISINES)

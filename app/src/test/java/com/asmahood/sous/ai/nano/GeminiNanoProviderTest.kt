@@ -12,6 +12,7 @@ import com.asmahood.sous.ai.IngredientAmount
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Protein
@@ -387,11 +388,19 @@ class GeminiNanoProviderTest {
     @Test
     fun `marinades keep marinades, an untyped idea counting as one`() = runTest {
         client.answers += ANSWER
-        val result = provider().suggestRubs(rubs.copy(type = RecipeType.MARINADE)) as AiResult.Success<List<AiRecipeDraft>>
+        val result = provider().suggestRubs(rubs.copy(kind = SeasoningKind.MARINADE)) as AiResult.Success<List<AiRecipeDraft>>
         assertEquals(
             listOf("Garlic oil marinade" to RecipeType.MARINADE, "Plain rub" to RecipeType.MARINADE),
             result.value.map { it.name to it.type },
         )
+    }
+
+    @Test
+    fun `a side's glazes keep glazes, an untyped idea counting as one (#367)`() = runTest {
+        client.answers += """{"recipes": [{"name": "Honey glaze", "type": "glaze", "ingredients": ["1 tbsp honey"]}, """ +
+            """{"name": "Smoky rub", "type": "rub", "ingredients": ["1 tbsp paprika"]}, {"name": "Plain", "ingredients": ["1 tsp butter"]}]}"""
+        val result = provider().suggestRubs(rubs.copy(kind = SeasoningKind.GLAZE)) as AiResult.Success<List<AiRecipeDraft>>
+        assertEquals(listOf("Honey glaze" to RecipeType.GLAZE, "Plain" to RecipeType.GLAZE), result.value.map { it.name to it.type })
     }
 
     @Test

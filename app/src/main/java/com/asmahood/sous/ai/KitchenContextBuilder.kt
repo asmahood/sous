@@ -5,6 +5,7 @@ import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.SeasoningRules
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 
@@ -20,7 +21,7 @@ class KitchenContextBuilder @Inject constructor(
         /**
          * The context for [state]: the in-stock lines ([KitchenInventory.lines]); the mains and
          * sides by name with their first cuisine (by name) and how many ingredients the app's
-         * matcher says they're missing; the rubs and marinades; every cuisine in [cuisines]. Each
+         * matcher says they're missing; the rubs, marinades, glazes and dressings; every cuisine in [cuisines]. Each
          * list by name.
          */
         fun of(state: KitchenState, cuisines: List<Cuisine>): KitchenContext {
@@ -35,7 +36,7 @@ class KitchenContextBuilder @Inject constructor(
                 .map { KitchenRecipe(it.name, it.type, cuisineOf[it.id], state.matches[it.id]?.missingCount) }
                 .sortedWith(byName)
             val seasonings = snapshot.recipes
-                .filter { it.type == RecipeType.SPICE_RUB || it.type == RecipeType.MARINADE }
+                .filter { SeasoningRules.isSeasoningType(it.type) }
                 .map { KitchenRecipe(it.name, it.type) }
                 .sortedWith(byName)
             return KitchenContext(

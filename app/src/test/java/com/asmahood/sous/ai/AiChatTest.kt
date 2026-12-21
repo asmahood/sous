@@ -90,6 +90,32 @@ class AiChatTest {
     }
 
     @Test
+    fun `a side's seasoning, glaze or dressing card keeps its kind and saves as its type (#367)`() {
+        val parsed = reply(
+            """{"text": "Three.", "cards": [
+                {"kind": "seasoning", "recipe": {"name": "A", "type": "seasoning", "ingredients": ["1 tsp X"], "suits": ["vegetables"]}},
+                {"kind": "seasoning", "recipe": {"name": "B", "type": "Glaze", "ingredients": ["2 tbsp Y"]}},
+                {"kind": "seasoning", "recipe": {"name": "C", "type": "dressings", "ingredients": ["2 tbsp Z"]}}
+            ]}""",
+        )
+        val cards = parsed.cards.map { it as ChatCard.Seasoning }
+        assertEquals(listOf(SeasoningKind.SEASONING, SeasoningKind.GLAZE, SeasoningKind.DRESSING), cards.map { it.kind })
+        assertEquals(listOf(RecipeType.SPICE_RUB, RecipeType.GLAZE, RecipeType.DRESSING), cards.map { it.draft.type })
+        assertEquals(setOf(Protein.VEGETABLES), cards.first().draft.suits)
+    }
+
+    @Test
+    fun `a seasoning card typed as a main or an unknown kind is dropped`() {
+        val parsed = reply(
+            """{"text": "x", "cards": [
+                {"kind": "seasoning", "recipe": {"name": "A", "type": "main", "ingredients": ["1 tsp X"]}},
+                {"kind": "seasoning", "recipe": {"name": "B", "type": "sauce", "ingredients": ["1 tsp X"]}}
+            ]}""",
+        )
+        assertEquals(emptyList<ChatCard>(), parsed.cards)
+    }
+
+    @Test
     fun `a decline is text with no cards`() {
         assertEquals(
             ChatReply("Sorry, I can only help with cooking. Want an idea for tonight?"),
@@ -195,6 +221,15 @@ class AiChatTest {
     }
 
     @Test
+    fun `a glaze or dressing sent as a new recipe is a seasoning card of that kind (#367)`() {
+        val fitted = ChatReply("x", listOf(ChatCard.NewRecipe(draft(RecipeType.GLAZE)), ChatCard.NewRecipe(draft(RecipeType.DRESSING)))).fitTo(kitchen)
+        assertEquals(
+            listOf(ChatCard.Seasoning(draft(RecipeType.GLAZE), SeasoningKind.GLAZE), ChatCard.Seasoning(draft(RecipeType.DRESSING), SeasoningKind.DRESSING)),
+            fitted.cards,
+        )
+    }
+
+    @Test
     fun `a seasoning card that isn't a rub or marinade is dropped, and at most three cards stay`() {
         val fitted = ChatReply("x", listOf(ChatCard.Seasoning(draft(RecipeType.MAIN))) + List(4) { ChatCard.Compose("Irish") }).fitTo(kitchen)
         assertEquals(List(3) { ChatCard.Compose("Irish") }, fitted.cards)
@@ -210,13 +245,14 @@ class AiChatTest {
                 ChatCard.MyRecipe("Fried Rice"),
                 ChatCard.NewRecipe(draft(RecipeType.MAIN).copy(steps = listOf("Cook it."))),
                 ChatCard.Seasoning(draft(RecipeType.MARINADE)),
+                ChatCard.Seasoning(draft(RecipeType.SPICE_RUB), SeasoningKind.SEASONING),
                 ChatCard.Compose("Irish"),
             ),
         ).asTurn()
         assertEquals(ChatTurn.Role.ASSISTANT, turn.role)
         assertEquals(
             "Here you go.\n[Card: my recipe Fried Rice]\n[Card: new recipe Idea: 1 A. Steps: Cook it.]\n" +
-                "[Card: marinade Idea: 1 A]\n[Card: compose a meal: Irish]",
+                "[Card: marinade Idea: 1 A]\n[Card: seasoning Idea: 1 A]\n[Card: compose a meal: Irish]",
             turn.text,
         )
     }

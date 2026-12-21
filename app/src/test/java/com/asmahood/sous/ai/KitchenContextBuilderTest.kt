@@ -35,7 +35,8 @@ class KitchenContextBuilderTest {
 
     @Test
     fun `the context lists the stock use-soon first, recipes with cuisine and missing count, and seasonings apart`() = runTest(dispatcher) {
-        val now = f.awaitState()
+        f.recipe("Honey glaze", RecipeType.GLAZE)
+        val now = f.awaitState { state -> state.snapshot.recipes.any { it.name == "Honey glaze" } }
         val state = now.copy(
             snapshot = now.snapshot.copy(
                 recipeCuisines = listOf(
@@ -62,7 +63,8 @@ class KitchenContextBuilderTest {
             ),
             context.recipes,
         )
-        assertEquals(listOf(KitchenRecipe("Cajun rub", RecipeType.SPICE_RUB)), context.seasonings)
+        // Glazes and dressings too (#367).
+        assertEquals(listOf(KitchenRecipe("Cajun rub", RecipeType.SPICE_RUB), KitchenRecipe("Honey glaze", RecipeType.GLAZE)), context.seasonings)
         assertEquals(listOf("american", "Cajun", "Italian"), context.cuisines)
     }
 

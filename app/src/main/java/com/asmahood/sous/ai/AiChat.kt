@@ -36,7 +36,7 @@ data class KitchenContext(
     val inStock: List<InventoryLine>,
     /** The user's mains and sides. */
     val recipes: List<KitchenRecipe>,
-    /** The user's rubs and marinades. */
+    /** The user's rubs, marinades, glazes and dressings. */
     val seasonings: List<KitchenRecipe>,
     /** The catalog's cuisine names, for a [ChatCard.Compose]. */
     val cuisines: List<String>,
@@ -67,7 +67,7 @@ data class ChatReply(val text: String, val cards: List<ChatCard> = emptyList()) 
                     when (card) {
                         is ChatCard.MyRecipe -> "[Card: my recipe ${card.name}]"
                         is ChatCard.NewRecipe -> "[Card: new recipe ${describe(card.draft)}]"
-                        is ChatCard.Seasoning -> "[Card: ${if (card.draft.type == RecipeType.MARINADE) "marinade" else "rub"} ${describe(card.draft)}]"
+                        is ChatCard.Seasoning -> "[Card: ${card.kind.word} ${describe(card.draft)}]"
                         is ChatCard.Compose -> "[Card: compose a meal: ${card.cuisine}]"
                     },
                 )
@@ -79,8 +79,8 @@ data class ChatReply(val text: String, val cards: List<ChatCard> = emptyList()) 
      * Cards checked against [kitchen]: a [ChatCard.MyRecipe] must name one of the user's recipes or
      * seasonings, exactly or confidently (the same words ignoring case, accents, punctuation and
      * plurals, and only one recipe so), and takes its spelling; a [ChatCard.Compose] must name a catalog cuisine and takes
-     * its spelling; an untyped new recipe is a main, and a rub or marinade sent as a new recipe is a
-     * [ChatCard.Seasoning]. Others are dropped; at most [MAX_CARDS] are kept.
+     * its spelling; an untyped new recipe is a main, and a rub, marinade, glaze or dressing sent as
+     * a new recipe is a [ChatCard.Seasoning]; a seasoning card must save as its kind's type. Others are dropped; at most [MAX_CARDS] are kept.
      */
     fun fitTo(kitchen: KitchenContext): ChatReply {
         val all = kitchen.recipes + kitchen.seasonings
@@ -95,10 +95,10 @@ data class ChatReply(val text: String, val cards: List<ChatCard> = emptyList()) 
                 is ChatCard.Compose -> cuisines[card.cuisine.key()]?.let { ChatCard.Compose(it) }
                 is ChatCard.NewRecipe -> when (card.draft.type) {
                     null -> ChatCard.NewRecipe(card.draft.copy(type = RecipeType.MAIN))
-                    RecipeType.SPICE_RUB, RecipeType.MARINADE -> ChatCard.Seasoning(card.draft)
-                    else -> card
+                    RecipeType.MAIN, RecipeType.SIDE -> card
+                    else -> ChatCard.Seasoning(card.draft)
                 }
-                is ChatCard.Seasoning -> card.takeIf { it.draft.type in SEASONING_TYPES }
+                is ChatCard.Seasoning -> card.takeIf { it.draft.type == it.kind.type }
             }
         }
         return copy(cards = kept.take(MAX_CARDS))
@@ -107,8 +107,6 @@ data class ChatReply(val text: String, val cards: List<ChatCard> = emptyList()) 
     companion object {
         /** At most this many cards per reply. */
         const val MAX_CARDS = 3
-
-        private val SEASONING_TYPES = setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE)
 
         private fun String.key() = trim().lowercase()
 
@@ -129,8 +127,14 @@ sealed interface ChatCard {
     /** A new main or side to save through the recipe form (source AI). */
     data class NewRecipe(val draft: AiRecipeDraft) : ChatCard
 
-    /** A new rub or marinade ([AiRecipeDraft.type] is [RecipeType.SPICE_RUB] or [RecipeType.MARINADE]). */
-    data class Seasoning(val draft: AiRecipeDraft) : ChatCard
+    /**
+     * A new rub, marinade, seasoning, glaze or dressing (#367): its [kind] as AI named it, which
+     * [AiRecipeDraft.type] saves as ([SeasoningKind.type]; a side's seasoning is a Spice rub).
+     */
+    data class Seasoning(
+        val draft: AiRecipeDraft,
+        val kind: SeasoningKind = draft.type?.let { SeasoningKind.of(it) } ?: SeasoningKind.RUB,
+    ) : ChatCard
 
     /** Compose a meal in [cuisine]. */
     data class Compose(val cuisine: String) : ChatCard

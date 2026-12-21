@@ -8,8 +8,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.engine.model.Protein
-import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
@@ -49,7 +49,7 @@ class SuggestRubSheetTest {
     }
 
     private fun setup(pickProtein: Boolean = false) = SuggestRubSheet.Setup(
-        type = RecipeType.SPICE_RUB,
+        kind = SeasoningKind.RUB,
         baseProtein = Protein.CHICKEN.takeUnless { pickProtein },
         baseCuisine = "Mexican".takeUnless { pickProtein },
         pickProtein = pickProtein,
@@ -74,7 +74,7 @@ class SuggestRubSheetTest {
 
     @Test
     fun `from the library the setup offers a protein too`() {
-        show(setup(pickProtein = true).copy(type = RecipeType.MARINADE))
+        show(setup(pickProtein = true).copy(kind = SeasoningKind.MARINADE))
 
         composeRule.onNodeWithText(string(R.string.recipe_ai_rub_title_marinade)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_ai_rub_protein)).assertIsDisplayed()
@@ -85,7 +85,7 @@ class SuggestRubSheetTest {
 
     @Test
     fun `asking shows the model and Cancel`() {
-        show(SuggestRubSheet.Asking(RecipeType.SPICE_RUB, "Gemini Nano"))
+        show(SuggestRubSheet.Asking(SeasoningKind.RUB, "Gemini Nano"))
 
         composeRule.onNodeWithText(string(R.string.recipe_ai_rub_asking, "Gemini Nano")).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
@@ -97,7 +97,7 @@ class SuggestRubSheetTest {
     fun `an idea shows what it suits, what's missing, each line's status and its steps, and saves`() {
         show(
             SuggestRubSheet.Ideas(
-                RecipeType.SPICE_RUB,
+                SeasoningKind.RUB,
                 listOf(
                     RubIdeaView(
                         name = "Smoky rub",
@@ -127,7 +127,7 @@ class SuggestRubSheetTest {
 
     @Test
     fun `nothing new and a failure offer Try again`() {
-        show(SuggestRubSheet.NoIdeas(RecipeType.SPICE_RUB))
+        show(SuggestRubSheet.NoIdeas(SeasoningKind.RUB))
         composeRule.onNodeWithText(string(R.string.recipe_ai_rub_none)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_try_again)).performClick()
         assertEquals(listOf("suggest"), calls)
@@ -135,15 +135,39 @@ class SuggestRubSheetTest {
 
     @Test
     fun `a failure says so`() {
-        show(SuggestRubSheet.Failed(RecipeType.MARINADE))
+        show(SuggestRubSheet.Failed(SeasoningKind.MARINADE))
         composeRule.onNodeWithText(string(R.string.recipe_ai_rub_failed)).assertIsDisplayed()
     }
 
     @Test
     fun `AI that can't run says why, or that it can't suggest`() {
-        show(SuggestRubSheet.Unavailable(RecipeType.MARINADE, null))
+        show(SuggestRubSheet.Unavailable(SeasoningKind.MARINADE, null))
         composeRule.onNodeWithText(string(R.string.recipe_ai_rub_unavailable_marinade)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_close)).performClick()
         assertEquals(listOf("dismiss"), calls)
+    }
+
+    @Test
+    fun `a side's glaze reads Suggest a glaze (#367)`() {
+        show(setup().copy(kind = SeasoningKind.GLAZE, baseProtein = Protein.VEGETABLES))
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_title_glaze)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a side's seasoning ideas read Seasoning (#367)`() {
+        show(
+            SuggestRubSheet.Ideas(
+                SeasoningKind.SEASONING,
+                listOf(RubIdeaView("Herb seasoning", listOf(Protein.VEGETABLES), listOf(DraftLine("1 tsp thyme", DraftLineStatus.InStock)), emptyList(), emptyList())),
+            ),
+        )
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_title_seasoning)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_suits, string(R.string.recipe_seasoning_slot_seasoning), "vegetables")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `AI that can't suggest dressings says so (#367)`() {
+        show(SuggestRubSheet.Unavailable(SeasoningKind.DRESSING, null))
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_unavailable_dressing)).assertIsDisplayed()
     }
 }

@@ -627,8 +627,14 @@
     <!-- Suggest a rub or marinade with AI (#51) -->
     <string name="recipe_ai_rub_entry_rub">Suggest a rub</string>
     <string name="recipe_ai_rub_entry_marinade">Suggest a marinade</string>
+    <string name="recipe_ai_rub_entry_seasoning">Suggest a seasoning</string>
+    <string name="recipe_ai_rub_entry_glaze">Suggest a glaze</string>
+    <string name="recipe_ai_rub_entry_dressing">Suggest a dressing</string>
     <string name="recipe_ai_rub_title_rub">Suggest a rub</string>
     <string name="recipe_ai_rub_title_marinade">Suggest a marinade</string>
+    <string name="recipe_ai_rub_title_seasoning">Suggest a seasoning</string>
+    <string name="recipe_ai_rub_title_glaze">Suggest a glaze</string>
+    <string name="recipe_ai_rub_title_dressing">Suggest a dressing</string>
     <!-- %s is the base: its protein and cuisine ("chicken · Mexican"). -->
     <string name="recipe_ai_rub_for">For %1$s</string>
     <string name="recipe_ai_rub_protein">Protein</string>
@@ -653,6 +659,9 @@
     <string name="recipe_ai_rub_failed">Couldn’t get ideas this time.</string>
     <string name="recipe_ai_rub_unavailable_rub">AI can’t suggest rubs right now.</string>
     <string name="recipe_ai_rub_unavailable_marinade">AI can’t suggest marinades right now.</string>
+    <string name="recipe_ai_rub_unavailable_seasoning">AI can’t suggest seasonings right now.</string>
+    <string name="recipe_ai_rub_unavailable_glaze">AI can’t suggest glazes right now.</string>
+    <string name="recipe_ai_rub_unavailable_dressing">AI can’t suggest dressings right now.</string>
     <string name="suggest_new_entry">Suggest something new</string>
     <string name="suggest_new_title">Suggest something new</string>
     <string name="suggest_new_type">Type</string>
