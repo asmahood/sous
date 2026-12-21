@@ -38,7 +38,9 @@ marks a slot you won't need (eating out, say).
 
 **Compose a meal** builds a meal around a main: pick a **Cuisine** (or **Any cuisine**) and a
 **Main**, then a **Rub** or **Marinade** if the main takes one, and sides from **Suggested
-sides**. Every dish is scaled to the meal's **Portions**. **This meal** shows what's missing, or
+sides**. A side that's seasoned, glazed or dressed shows its **Seasoning**, **Glaze** or
+**Dressing** under it; tap it to choose another. These go with the meal when you add it to the
+plan. Every dish is scaled to the meal's **Portions**. **This meal** shows what's missing, or
 "Everything's in the kitchen."
 
 Then **Add to plan**, or **Cook now** to go straight to cook mode.
@@ -70,7 +72,8 @@ aren't reserved.
 Tap a planned slot to:
 
 - **Start cooking** or **Cook now** (today's meals; see [cooking.md](cooking.md));
-- change its rub or marinade, or switch to a substitute;
+- change its main's rub or marinade, or a side's seasoning, glaze or dressing (each shows under its
+  dish, like "Glaze: Honey butter glaze"), or switch to a substitute;
 - change the portions cooked or eaten there;
 - **Move** it to another slot, **Skip** it or **Remove** it.
 
