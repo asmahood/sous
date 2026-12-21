@@ -7,8 +7,11 @@ import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.AiTask
+import com.asmahood.sous.ai.AiWait
+import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.gemini.GeminiAccount
+import com.asmahood.sous.ai.trackWait
 import com.asmahood.sous.ai.unavailableMessage
 import com.asmahood.sous.data.importer.ImportedRecipeEntry
 import com.asmahood.sous.data.importer.ImportedRecipeStore
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** The Import from photos sheet (#17 AC1, AC5). */
@@ -47,8 +51,11 @@ sealed interface PhotoImportSheet {
         val room: Int get() = (MAX_PAGES - pages.size).coerceAtLeast(0)
     }
 
-    /** AI is reading the pages; [model] answers, null if unknown. Cancel goes back to [Pages]. */
-    data class Asking(val model: String?) : PhotoImportSheet
+    /**
+     * AI is reading the pages; [model] answers, null if unknown; [hint] says how long to expect or
+     * that it's slow or retrying (#349). Cancel goes back to [Pages].
+     */
+    data class Asking(val model: String?, val hint: AiWaitHint = AiWaitHint.CLOUD) : PhotoImportSheet
 
     /** The read gave nothing usable: Try again, or enter the recipe by hand. */
     data object Failed : PhotoImportSheet
@@ -204,8 +211,9 @@ class PhotoImportViewModel @Inject constructor(
     private suspend fun read() {
         val sent = pages
         _sheet.value = PhotoImportSheet.Asking(model = null)
-        _sheet.value = PhotoImportSheet.Asking(orNull { answeringModel() })
-        when (val result = orNull { router.extractRecipeFromPhotos(PhotoExtractRequest(sent)) }) {
+        val start = AiWait(orNull { answeringModel() }, cloud = true)
+        val result = orNull { trackWait(start, ::showWait) { router.extractRecipeFromPhotos(PhotoExtractRequest(sent)) } }
+        when (result) {
             is AiResult.Success -> {
                 val cuisines = orNull { tags.observeCuisines().first().map { it.name } }.orEmpty()
                 toForm(PhotoDraftMapping.toEntry(result.value, sent, cuisines))
@@ -217,6 +225,11 @@ class PhotoImportViewModel @Inject constructor(
             }
             is AiResult.Failed, null -> _sheet.value = PhotoImportSheet.Failed
         }
+    }
+
+    /** Shows [wait] while the read is still showing as running. */
+    private fun showWait(wait: AiWait) {
+        _sheet.update { (it as? PhotoImportSheet.Asking)?.copy(model = wait.model ?: it.model, hint = wait.hint) ?: it }
     }
 
     /** The cloud model that reads photos now ("Gemini"); null when none can. */

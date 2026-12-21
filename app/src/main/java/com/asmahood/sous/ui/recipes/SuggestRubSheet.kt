@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.components.AiWaitHintText
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
 
@@ -126,11 +127,7 @@ private fun SuggestRubContent(sheet: SuggestRubSheet, actions: SuggestRubActions
                                 ?: stringResource(R.string.recipe_ai_rub_asking_ai),
                             style = MaterialTheme.typography.bodyLarge,
                         )
-                        Text(
-                            stringResource(R.string.recipe_ai_substitute_asking_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        AiWaitHintText(sheet.hint)
                     }
                 }
                 Buttons { TextButton(onClick = actions.onCancel) { Text(stringResource(R.string.action_cancel)) } }

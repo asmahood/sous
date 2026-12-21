@@ -3,6 +3,7 @@ package com.asmahood.sous.ai.gemini
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiDraftParser
 import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.ai.AiProgress
 import com.asmahood.sous.ai.AiProvider
 import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where Gemini's setup stands, for its availability and its Settings row. */
 sealed interface GeminiState {
@@ -105,7 +107,12 @@ interface GeminiAccount {
  *   [AiAvailability.Reason.Offline]; a usage limit is [AiAvailability.Reason.Quota] until it
  *   resets (a minute, or the next midnight Pacific for a daily limit).
  * - **Requests:** the same prompts as ChatGPT (so a draft reads the same whichever cloud model wrote
- *   it), with a JSON response schema, read by [AiDraftParser]. A busy service is retried once.
+ *   it), with a JSON response schema, read by [AiDraftParser].
+ * - **Waiting:** each attempt gets [ATTEMPT_TIMEOUT], covering everything the client does (the App
+ *   Check token exchange as well as the request, which the SDK's own timeout doesn't cover). A busy
+ *   service or an attempt that runs out of time is retried once, after [BUSY_RETRY_DELAY], and the
+ *   retry is reported to the caller's [AiProgress]. So a request never waits longer than
+ *   [MAX_WAIT], about 2 minutes, before it answers or fails as [AiFailure.Busy].
  */
 @Singleton
 class GeminiProvider @Inject constructor(
@@ -266,7 +273,8 @@ class GeminiProvider @Inject constructor(
         var busyRetried = false
         while (true) {
             val kind = try {
-                val text = client.generate(current.config, prompt, shape)
+                val text = withTimeoutOrNull(ATTEMPT_TIMEOUT) { client.generate(current.config, prompt, shape) }
+                    ?: throw GeminiException(GeminiException.Kind.BUSY)
                 return parse(text)
             } catch (e: CancellationException) {
                 throw e
@@ -282,6 +290,7 @@ class GeminiProvider @Inject constructor(
                 GeminiException.Kind.BUSY -> {
                     if (busyRetried) return AiResult.Failed(AiFailure.Busy)
                     busyRetried = true
+                    AiProgress.retrying()
                     delay(BUSY_RETRY_DELAY)
                 }
                 GeminiException.Kind.KEY_REFUSED -> return refused(GeminiProblem.KEY_REFUSED)
@@ -318,6 +327,16 @@ class GeminiProvider @Inject constructor(
         val QUOTA_WAIT = 1.minutes
 
         val BUSY_RETRY_DELAY = 1.seconds
+
+        /**
+         * How long one attempt may take. Long enough for a multi-page photo read (20-40 s), short
+         * enough that a stuck first attempt (#349: 90 s, then a retry) doesn't keep the sheet
+         * waiting for minutes. The client's own request timeout matches it.
+         */
+        val ATTEMPT_TIMEOUT = 60.seconds
+
+        /** The longest a request waits: two attempts and the pause between them. */
+        val MAX_WAIT = ATTEMPT_TIMEOUT * 2 + BUSY_RETRY_DELAY
 
         private val PACIFIC: ZoneId = ZoneId.of("America/Los_Angeles")
 

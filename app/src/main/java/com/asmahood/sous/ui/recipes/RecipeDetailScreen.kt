@@ -101,6 +101,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.ui.components.AiWaitHintText
 import com.asmahood.sous.ui.components.NoteDialog
 import com.asmahood.sous.ui.cook.shortDayText
 import com.asmahood.sous.ui.history.usedSubstituteText
@@ -1533,11 +1534,7 @@ internal fun AiSubstituteSheetView(sheet: AiSubstituteSheet, actions: RecipeDeta
                                     ?: stringResource(R.string.recipe_ai_substitute_asking_ai),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
-                            Text(
-                                stringResource(R.string.recipe_ai_substitute_asking_hint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            AiWaitHintText(sheet.hint)
                         }
                     }
                     SheetButtons { TextButton(onClick = actions.onCancelAsk) { Text(stringResource(R.string.action_cancel)) } }

@@ -17,9 +17,7 @@ import com.asmahood.sous.ai.chatgpt.LoopbackCallbackListener
 import com.asmahood.sous.ai.chatgpt.NetworkMonitor
 import com.asmahood.sous.ai.chatgpt.SignInHost
 import com.asmahood.sous.ai.chatgpt.Siwc
-import com.asmahood.sous.ai.gemini.FirebaseGeminiClient
 import com.asmahood.sous.ai.gemini.GeminiAccount
-import com.asmahood.sous.ai.gemini.GeminiClient
 import com.asmahood.sous.ai.gemini.GeminiProvider
 import com.asmahood.sous.ai.gemini.GeminiStore
 import com.asmahood.sous.ai.nano.GeminiNanoProvider
@@ -68,8 +66,8 @@ abstract class AiModule {
     @Binds
     abstract fun geminiAccount(provider: GeminiProvider): GeminiAccount
 
-    @Binds
-    abstract fun geminiClient(client: FirebaseGeminiClient): GeminiClient
+    // The GeminiClient binding is per build type (GeminiClientModule): debug builds wrap it with a
+    // delay hook for device checks that release builds don't contain.
 
     /** ChatGPT through the user's plan, once they sign in (optional). */
     @Binds

@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -138,6 +139,21 @@ class AiRouterTest {
         cloud.substitutes = AiResult.Success(listOf(yogurt))
 
         assertEquals(AiResult.Success(listOf(yogurt)), router(nano, cloud).suggestSubstitutes(request))
+    }
+
+    @Test
+    fun `each provider called is reported, so the sheet names the one answering after a fallback`() = runTest {
+        val offline = FakeAiProvider(name = "Offline", kind = AiProvider.Kind.CLOUD, initial = unavailable(Reason.Offline))
+        nano.substitutes = AiResult.Failed(AiFailure.Busy)
+        cloud.substitutes = AiResult.Success(listOf(yogurt))
+        val called = mutableListOf<String>()
+
+        val result = withContext(AiProgress(onCalling = { called += it.name }, onRetrying = {})) {
+            router(nano, offline, cloud).suggestSubstitutes(request)
+        }
+
+        assertEquals(AiResult.Success(listOf(yogurt)), result)
+        assertEquals(listOf("Nano", "Cloud"), called)
     }
 
     @Test

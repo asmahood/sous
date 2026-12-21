@@ -1,10 +1,13 @@
 package com.asmahood.sous.ai.gemini
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.edit
+import com.asmahood.sous.BuildConfig
 import com.asmahood.sous.ai.chatgpt.ChatGptPrompt
 import com.asmahood.sous.di.IoDispatcher
+import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.ai.FirebaseAI
@@ -34,6 +37,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /**
@@ -60,7 +64,9 @@ class FirebaseGeminiClient @Inject constructor(
     private var appConfig: GeminiConfig? = null
 
     override suspend fun generate(config: GeminiConfig, prompt: ChatGptPrompt, shape: GeminiShape): String = withContext(io) {
-        val model = FirebaseAI.getInstance(app(config), GenerativeBackend.googleAI(), useLimitedUseAppCheckTokens = true)
+        val app = app(config)
+        if (BuildConfig.DEBUG) logTokenExchange(app)
+        val model = FirebaseAI.getInstance(app, GenerativeBackend.googleAI(), useLimitedUseAppCheckTokens = true)
             .generativeModel(
                 modelName = MODEL,
                 generationConfig = generationConfig {
@@ -74,9 +80,13 @@ class FirebaseGeminiClient @Inject constructor(
             prompt.images.forEach { inlineData(it, "image/jpeg") }
             text(prompt.text)
         }
+        val started = SystemClock.elapsedRealtime()
         try {
-            model.generateContent(request).text?.takeIf { it.isNotBlank() } ?: throw GeminiException(GeminiException.Kind.BAD_REPLY)
+            val reply = model.generateContent(request)
+            if (BuildConfig.DEBUG) Log.d(TAG, "$shape: answered in ${SystemClock.elapsedRealtime() - started} ms")
+            reply.text?.takeIf { it.isNotBlank() } ?: throw GeminiException(GeminiException.Kind.BAD_REPLY)
         } catch (e: CancellationException) {
+            if (BuildConfig.DEBUG) Log.d(TAG, "$shape: stopped after ${SystemClock.elapsedRealtime() - started} ms")
             throw e
         } catch (e: GeminiException) {
             throw e
@@ -96,6 +106,32 @@ class FirebaseGeminiClient @Inject constructor(
         app?.delete()
         app = null
         appConfig = null
+        tokenTimed = null
+    }
+
+    /** The app whose App Check token exchange was timed (debug builds); once per Firebase app. */
+    private var tokenTimed: FirebaseApp? = null
+
+    /**
+     * Debug builds only (#349): times one limited-use App Check token exchange on [app]'s first
+     * request and logs how long it took, to see whether a slow first request is the exchange. The
+     * token itself is never logged. This costs one extra exchange per app start, in debug builds.
+     */
+    private suspend fun logTokenExchange(app: FirebaseApp) {
+        synchronized(this) {
+            if (tokenTimed === app) return
+            tokenTimed = app
+        }
+        val started = SystemClock.elapsedRealtime()
+        val outcome = try {
+            FirebaseAppCheck.getInstance(app).limitedUseAppCheckToken.awaitResult()
+            "took"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "failed (${e.javaClass.simpleName}) after"
+        }
+        Log.d(TAG, "App Check token exchange $outcome ${SystemClock.elapsedRealtime() - started} ms")
     }
 
     /** The named Firebase app for [config], built once and rebuilt when the values change. */
@@ -136,7 +172,8 @@ class FirebaseGeminiClient @Inject constructor(
         const val MODEL = "gemini-3.8-flash"
 
         private const val APP_NAME = "sous-gemini"
-        private const val TIMEOUT_MILLIS = 90_000L
+        /** The SDK's request timeout: the same as the provider's per-attempt limit. */
+        private val TIMEOUT_MILLIS = GeminiProvider.ATTEMPT_TIMEOUT.inWholeMilliseconds
 
         /** Where firebase-appcheck-debug keeps this install's secret (its StorageHelper). */
         private const val DEBUG_STORE = "com.google.firebase.appcheck.debug.store.%s"
@@ -181,6 +218,18 @@ class FirebaseGeminiClient @Inject constructor(
                 cause = cause.cause
             }
             return false
+        }
+    }
+}
+
+/** Waits for [this] Play services task; throws its exception if it failed. */
+private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->
+    addOnCompleteListener { task ->
+        val error = task.exception
+        when {
+            error != null -> cont.resumeWith(Result.failure(error))
+            task.isCanceled -> cont.resumeWith(Result.failure(IllegalStateException("cancelled")))
+            else -> cont.resumeWith(Result.success(task.result))
         }
     }
 }

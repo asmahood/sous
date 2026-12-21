@@ -4,9 +4,11 @@ import app.cash.turbine.test
 import com.asmahood.sous.R
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.ai.AiProvider
 import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiRouter
+import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.ai.RubRequest
 import com.asmahood.sous.data.importer.ImportedRecipeStore
@@ -24,12 +26,15 @@ import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.kitchenState
 import com.asmahood.sous.ui.today.recipe
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -124,13 +129,40 @@ class SuggestRubViewModelTest {
     }
 
     @Test
+    fun `when on-device falls back to the cloud, the sheet names the cloud model and its wait, then a retry`() = runTest(main.dispatcher) {
+        provider.rubs = AiResult.Failed(AiFailure.Busy)
+        val cloud = FakeAiProvider(name = "Gemini", kind = AiProvider.Kind.CLOUD)
+        cloud.gate = CompletableDeferred()
+        cloud.retryAfter = 40.seconds
+        val fallingBack = SuggestRubViewModel(
+            AiRubs(AiRouter(FakeSettingsRepository(Settings()), setOf(provider, cloud)), FakeCatalogRepository(), kitchen),
+            tags,
+            settings,
+            store,
+        )
+        fallingBack.open(chickenBase)
+        advanceUntilIdle()
+        fallingBack.onSuggest()
+        runCurrent()
+        assertEquals(SuggestRubSheet.Asking(RecipeType.SPICE_RUB, "Gemini", AiWaitHint.CLOUD), fallingBack.sheet.value)
+
+        advanceTimeBy(40.seconds)
+        runCurrent()
+        assertEquals(SuggestRubSheet.Asking(RecipeType.SPICE_RUB, "Gemini", AiWaitHint.RETRYING), fallingBack.sheet.value)
+
+        cloud.gate!!.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(fallingBack.sheet.value !is SuggestRubSheet.Asking)
+    }
+
+    @Test
     fun `Suggest shows the request running, then the ideas with their stock status`() = runTest(main.dispatcher) {
         provider.gate = CompletableDeferred()
         viewModel.open(chickenBase)
         advanceUntilIdle()
         viewModel.onSuggest()
-        advanceUntilIdle()
-        assertEquals(SuggestRubSheet.Asking(RecipeType.SPICE_RUB, "Gemini Nano"), viewModel.sheet.value)
+        runCurrent()
+        assertEquals(SuggestRubSheet.Asking(RecipeType.SPICE_RUB, "Gemini Nano", AiWaitHint.ON_DEVICE), viewModel.sheet.value)
 
         provider.gate!!.complete(Unit)
         advanceUntilIdle()

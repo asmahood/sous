@@ -3,6 +3,7 @@ package com.asmahood.sous.ai.gemini
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiAvailability.Reason
 import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.ai.AiProgress
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiTask
 import com.asmahood.sous.ai.CloudAi
@@ -32,7 +33,9 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.testTimeSource
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -226,10 +229,46 @@ class GeminiProviderTest {
     }
 
     @Test
-    fun `a busy service is tried once more`() = test { gemini ->
+    fun `a busy service is tried once more, and the retry is reported`() = test { gemini ->
         client.fail(GeminiException.Kind.BUSY).reply(recipesJson("A"))
-        assertTrue(gemini.generateRecipes(ideas) is AiResult.Success)
+        var retries = 0
+        val result = withContext(AiProgress(onCalling = {}, onRetrying = { retries++ })) { gemini.generateRecipes(ideas) }
+        assertTrue(result is AiResult.Success)
         assertEquals(2, client.calls.size)
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun `a stuck first attempt stops at the attempt timeout and the retry answers`() = test { gemini ->
+        client.hang().reply(recipesJson("A"))
+        var retries = 0
+        val started = currentTime
+
+        val result = withContext(AiProgress(onCalling = {}, onRetrying = { retries++ })) { gemini.generateRecipes(ideas) }
+
+        assertTrue(result is AiResult.Success)
+        assertEquals(2, client.calls.size)
+        assertEquals(1, retries)
+        assertEquals((GeminiProvider.ATTEMPT_TIMEOUT + GeminiProvider.BUSY_RETRY_DELAY).inWholeMilliseconds, currentTime - started)
+    }
+
+    @Test
+    fun `two stuck attempts are Busy after the bounded wait of about 2 minutes`() = test { gemini ->
+        client.hang().hang()
+        val started = currentTime
+
+        assertEquals(AiResult.Failed(AiFailure.Busy), gemini.generateRecipes(ideas))
+        assertEquals(GeminiProvider.MAX_WAIT.inWholeMilliseconds, currentTime - started)
+        assertTrue(GeminiProvider.MAX_WAIT <= 2.minutes + 1.seconds)
+        assertEquals(2, client.calls.size)
+    }
+
+    @Test
+    fun `a slow answer inside the attempt timeout isn't cut short`() = test { gemini ->
+        client.replyAfter(GeminiProvider.ATTEMPT_TIMEOUT - 1.seconds, recipesJson("A"))
+
+        assertTrue(gemini.generateRecipes(ideas) is AiResult.Success)
+        assertEquals(1, client.calls.size)
     }
 
     @Test

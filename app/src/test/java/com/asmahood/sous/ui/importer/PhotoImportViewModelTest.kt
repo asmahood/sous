@@ -10,6 +10,8 @@ import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.AiTask
+import com.asmahood.sous.ai.AiWait
+import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.DraftField
 import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.ai.PhotoExtractRequest
@@ -32,7 +34,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -188,8 +192,12 @@ class PhotoImportViewModelTest {
         provider.gate = CompletableDeferred()
 
         viewModel.onRead()
-        advanceUntilIdle()
-        assertEquals(PhotoImportSheet.Asking("Gemini"), viewModel.sheet.value)
+        runCurrent()
+        assertEquals(PhotoImportSheet.Asking("Gemini", AiWaitHint.CLOUD), viewModel.sheet.value)
+
+        advanceTimeBy(AiWait.SLOW_AFTER)
+        runCurrent()
+        assertEquals(PhotoImportSheet.Asking("Gemini", AiWaitHint.SLOW), viewModel.sheet.value)
 
         viewModel.onCancel()
         advanceUntilIdle()

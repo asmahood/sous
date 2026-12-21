@@ -1054,7 +1054,7 @@ class RecipeDetailScreenTest {
 
         composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_title, "salsa")).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_asking, "Gemini Nano")).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.recipe_ai_substitute_asking_hint)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.ai_wait_on_device)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("cancelAsk"), calls)

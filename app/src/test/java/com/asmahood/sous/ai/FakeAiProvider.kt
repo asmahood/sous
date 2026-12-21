@@ -1,7 +1,9 @@
 package com.asmahood.sous.ai
 
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -32,6 +34,9 @@ class FakeAiProvider(
     /** When set, every task waits for it before answering, as a slow model would. */
     var gate: CompletableDeferred<Unit>? = null
 
+    /** When set, every task waits this long and then reports a retry ([AiProgress.retrying]), as a cloud provider would, before [gate]. */
+    var retryAfter: Duration? = null
+
     /** How many requests were cancelled while waiting at [gate]. */
     var cancelled = 0
         private set
@@ -55,6 +60,10 @@ class FakeAiProvider(
 
     private suspend fun <T> answer(request: Any, result: T): T {
         requests += request
+        retryAfter?.let {
+            delay(it)
+            AiProgress.retrying()
+        }
         gate?.let { waiting ->
             try {
                 waiting.await()
