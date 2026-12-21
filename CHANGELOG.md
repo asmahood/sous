@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-20
+
+AI assistant: substitutes and rub or marinade ideas from Gemini Nano on your phone, new recipe ideas and recipe import from photos with cloud AI (your own free Gemini project, or your ChatGPT plan), all as drafts you review. AI is optional, and nothing is sent until you set up and turn on a cloud AI.
+
 ### Added
 
 #### AI
@@ -221,7 +225,8 @@ The first release. Sous knows what's in your kitchen and what's about to go off,
 - Marinade start reminders in the daily digest.
 - Cook notes.
 
-[Unreleased]: https://github.com/asmahood/sous/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/asmahood/sous/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/asmahood/sous/compare/v1.4.0...v2.0.0
 [1.4.0]: https://github.com/asmahood/sous/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/asmahood/sous/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/asmahood/sous/compare/v1.1.0...v1.2.0
