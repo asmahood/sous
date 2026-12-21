@@ -328,7 +328,6 @@
     <string name="recipe_type_marinade">Marinade</string>
     <string name="recipe_type_glaze">Glaze</string>
     <string name="recipe_type_dressing">Dressing</string>
-    <string name="recipe_type_spice_rub_short">Rub</string>
 
     <string name="recipe_form_add_photo">Add photo</string>
     <string name="recipe_form_photo">Recipe photo</string>
@@ -517,7 +516,7 @@
     <string name="history_no_matches">No cooks match these filters</string>
     <string name="history_clear_filters">Clear filters</string>
     <string name="history_side">Side</string>
-    <!-- %s lists the meal's rubs and marinades ("Cajun rub"). -->
+    <!-- %s lists the rubs, marinades, glazes or dressings a main or side was cooked with ("Cajun rub"). -->
     <string name="history_with_seasoning">With %s</string>
     <!-- A substitute a cook used: %1$s is the substitute ("onion", "milk + lemon juice"), %2$s the ingredient it replaced ("shallot"). -->
     <string name="history_used_substitute">Used %1$s for %2$s</string>
@@ -725,6 +724,25 @@
     <string name="recipe_seasoning_none_suit_marinade">No marinades suit %1$s. Turn off the filter to see them all.</string>
     <string name="recipe_seasoning_none_rub">No spice rubs yet. Add one as a recipe of type Spice rub.</string>
     <string name="recipe_seasoning_none_marinade">No marinades yet. Add one as a recipe of type Marinade.</string>
+    <!-- A side's seasoning, glaze or dressing (#364): the slot, the picker and its empty states. -->
+    <string name="recipe_seasoning_slot_seasoning">Seasoning</string>
+    <string name="recipe_seasoning_slot_glaze">Glaze</string>
+    <string name="recipe_seasoning_slot_dressing">Dressing</string>
+    <string name="recipe_seasoning_change_seasoning">Change the seasoning</string>
+    <string name="recipe_seasoning_change_glaze">Change the glaze</string>
+    <string name="recipe_seasoning_change_dressing">Change the dressing</string>
+    <string name="recipe_seasoning_picker_seasoning">Choose a seasoning</string>
+    <string name="recipe_seasoning_picker_glaze">Choose a glaze</string>
+    <string name="recipe_seasoning_picker_dressing">Choose a dressing</string>
+    <string name="recipe_seasoning_suits_only_seasoning">Only seasonings that suit %1$s</string>
+    <string name="recipe_seasoning_suits_only_glaze">Only glazes that suit %1$s</string>
+    <string name="recipe_seasoning_suits_only_dressing">Only dressings that suit %1$s</string>
+    <string name="recipe_seasoning_none_suit_seasoning">No seasonings suit %1$s. Turn off the filter to see them all.</string>
+    <string name="recipe_seasoning_none_suit_glaze">No glazes suit %1$s. Turn off the filter to see them all.</string>
+    <string name="recipe_seasoning_none_suit_dressing">No dressings suit %1$s. Turn off the filter to see them all.</string>
+    <string name="recipe_seasoning_none_seasoning">No spice rubs yet. A side’s seasoning is a recipe of type Spice rub.</string>
+    <string name="recipe_seasoning_none_glaze">No glazes yet. Add one as a recipe of type Glaze.</string>
+    <string name="recipe_seasoning_none_dressing">No dressings yet. Add one as a recipe of type Dressing.</string>
     <string name="recipe_seasoning_untried">Not tried with this</string>
     <string name="recipe_seasoning_rated_up">👍 Loved it</string>
     <string name="recipe_seasoning_rated_meh">😐 It was OK</string>
@@ -1454,6 +1472,9 @@
     <!-- Plan: a planned meal's rub or marinade (#38 AC2) and the too-late warning (#15 AC5) -->
     <string name="plan_detail_rub">Rub: %1$s</string>
     <string name="plan_detail_marinade">Marinade: %1$s</string>
+    <string name="plan_detail_seasoning">Seasoning: %1$s</string>
+    <string name="plan_detail_glaze">Glaze: %1$s</string>
+    <string name="plan_detail_dressing">Dressing: %1$s</string>
     <string name="plan_too_late_title">Too late to marinate</string>
     <string name="plan_too_late_message">%1$s needs %2$s h before %3$s, and there isn’t time now.</string>
     <string name="plan_too_late_move">Another day</string>

@@ -175,6 +175,14 @@ class RecipesFilterSortViewModelTest {
     }
 
     @Test
+    fun `filtering by Glaze or Dressing alone finds none here, and nothing else`() = runLoaded {
+        filter(RecipeFilters(types = setOf(RecipeType.GLAZE, RecipeType.DRESSING)))
+
+        assertEquals(emptyList<Long>(), ids)
+        assertTrue(state.hasRecipes)
+    }
+
+    @Test
     fun `protein filter leaves out rubs and recipes without a protein`() = runLoaded {
         filter(RecipeFilters(proteins = setOf(Protein.CHICKEN, Protein.LEGUMES)))
 

@@ -27,6 +27,7 @@ import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.units.ConversionResult
@@ -338,7 +339,11 @@ class RecipeFormViewModel @Inject constructor(
         updateForm(uiState.form.copy(name = name), RecipeField.NAME)
     }
 
-    fun onTypeChange(type: RecipeType) = updateForm(uiState.form.copy(type = type), RecipeField.TYPE)
+    /** Changes the type; a seasoning the new type can't have goes back to None (or Rubbed and Seasoned carry over, #364 AC1). */
+    fun onTypeChange(type: RecipeType) = updateForm(
+        uiState.form.copy(type = type, seasoning = SeasoningRules.normalise(type, uiState.form.seasoning)),
+        RecipeField.TYPE,
+    )
 
     fun onServingsChange(text: String) {
         checked(UnsureField.SERVINGS)

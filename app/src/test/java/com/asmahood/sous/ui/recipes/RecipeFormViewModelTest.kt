@@ -970,7 +970,7 @@ class RecipeFormViewModelTest {
     // ---- Seasoning and marinating time ------------------------------------------------------
 
     @Test
-    fun `a main or side sends its seasoning, other types send none but keep it`() = runTest(mainDispatcherRule.dispatcher) {
+    fun `a main or side sends its seasoning, and switching type resets one it can't have`() = runTest(mainDispatcherRule.dispatcher) {
         newForm()
         assertTrue(vm.uiState.form.hasSeasoning)
         assertEquals(Seasoning.NONE, vm.uiState.form.seasoning)
@@ -980,16 +980,27 @@ class RecipeFormViewModelTest {
         testScheduler.advanceUntilIdle()
         assertEquals(Seasoning.MARINATED, repository.createdDrafts.last().seasoning)
 
-        vm.onTypeChange(RecipeType.SPICE_RUB)
+        // A side can't be marinated (#364 AC1): switching resets it, and back to Main it stays None.
+        vm.onTypeChange(RecipeType.SIDE)
+        assertEquals(Seasoning.NONE, vm.uiState.form.seasoning)
+        vm.onTypeChange(RecipeType.MAIN)
+        assertEquals(Seasoning.NONE, vm.uiState.form.seasoning)
+
+        // A rub carries over: Rubbed main, Seasoned side, and back.
+        vm.onSeasoningChange(Seasoning.RUBBED)
+        vm.onTypeChange(RecipeType.SIDE)
+        assertEquals(Seasoning.SEASONED, vm.uiState.form.toDraft(Protein.NONE).seasoning)
+        vm.onTypeChange(RecipeType.MAIN)
+        assertEquals(Seasoning.RUBBED, vm.uiState.form.seasoning)
+
+        // A glazed side made a rub (or a glaze) has none.
+        vm.onTypeChange(RecipeType.SIDE)
+        vm.onSeasoningChange(Seasoning.GLAZED)
+        vm.onTypeChange(RecipeType.GLAZE)
         assertFalse(vm.uiState.form.hasSeasoning)
         assertEquals(Seasoning.NONE, vm.uiState.form.toDraft(Protein.NONE).seasoning)
-        vm.onTypeChange(RecipeType.MAIN)
-        assertEquals(Seasoning.MARINATED, vm.uiState.form.toDraft(Protein.NONE).seasoning)
-        // A side can't be marinated (#364): it sends None, and a rub carries over as Seasoned.
         vm.onTypeChange(RecipeType.SIDE)
-        assertEquals(Seasoning.NONE, vm.uiState.form.toDraft(Protein.NONE).seasoning)
-        vm.onSeasoningChange(Seasoning.RUBBED)
-        assertEquals(Seasoning.SEASONED, vm.uiState.form.toDraft(Protein.NONE).seasoning)
+        assertEquals(Seasoning.NONE, vm.uiState.form.seasoning)
     }
 
     @Test

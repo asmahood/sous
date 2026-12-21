@@ -1153,13 +1153,14 @@ internal fun caveatText(caveat: CaveatView): String = when (caveat) {
 private const val MINUTES_PER_HOUR = 60
 
 /**
- * The seasoning slot (#14 AC3): "Rub: Smoky paprika" or "Marinade: None this time" with Change,
+ * The seasoning slot (#14 AC3, #364 AC2): "Rub: Smoky paprika", "Glaze: None this time" and so on
+ * ([words]) with Change,
  * then the made-ahead batch standing in for its ingredients (#14 AC6) and, for a marinade, how long
  * to marinate it (#15 AC2).
  */
 @Composable
 private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit, onSuggest: (() -> Unit)? = null) {
-    val rub = slot.kind != Seasoning.MARINATED
+    val words = slot.kind.words
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(12.dp),
@@ -1169,7 +1170,7 @@ private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit, onSugge
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        stringResource(if (rub) R.string.recipe_seasoning_slot_rub else R.string.recipe_seasoning_slot_marinade),
+                        stringResource(words.title),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1178,7 +1179,7 @@ private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit, onSugge
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
-                val changeLabel = stringResource(if (rub) R.string.recipe_seasoning_change_rub else R.string.recipe_seasoning_change_marinade)
+                val changeLabel = stringResource(words.change)
                 TextButton(onClick = onChange, modifier = Modifier.semantics { contentDescription = changeLabel }) {
                     Text(stringResource(R.string.recipe_seasoning_change))
                 }
@@ -1203,7 +1204,7 @@ private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit, onSugge
                 TextButton(onClick = onSuggest, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(
-                        stringResource(if (rub) R.string.recipe_ai_rub_entry_rub else R.string.recipe_ai_rub_entry_marinade),
+                        stringResource(if (slot.kind == Seasoning.MARINATED) R.string.recipe_ai_rub_entry_marinade else R.string.recipe_ai_rub_entry_rub),
                         modifier = Modifier.padding(start = 8.dp),
                     )
                 }
