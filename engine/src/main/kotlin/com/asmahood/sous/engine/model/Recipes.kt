@@ -2,7 +2,7 @@ package com.asmahood.sous.engine.model
 
 import java.time.Instant
 
-/** A recipe. Mains, sides, rubs and marinades share this model. */
+/** A recipe. Mains, sides, rubs, marinades, glazes and dressings share this model. */
 data class Recipe(
     val id: Long = 0,
     val name: String,
@@ -15,7 +15,7 @@ data class Recipe(
     /** How long leftovers keep in the fridge; null to use the default. */
     val leftoversKeepDays: Int? = null,
     val freezesWell: Boolean = false,
-    /** How the main is seasoned ahead of cooking (1.1). */
+    /** How the main or side is seasoned ([SeasoningRules]; 1.1). */
     val seasoning: Seasoning = Seasoning.NONE,
     /** Marinating window in hours (1.1). */
     val marinateMinHours: Double? = null,
@@ -79,7 +79,7 @@ data class RecipeTag(
     val tagId: Long,
 )
 
-/** A protein a rub or marinade suits (1.1). */
+/** A protein a rub, marinade, glaze or dressing suits (1.1). */
 data class RecipeSuits(
     val recipeId: Long,
     val protein: Protein,

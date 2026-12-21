@@ -295,4 +295,96 @@ class SeasoningPickerTest {
         }
         defaultPick(k, base).shouldBeNull()
     }
+
+    // ---- Sides (#364) ----
+
+    private fun KitchenBuilder.glaze(name: String, vararg suits: Protein) =
+        recipe(name, type = RecipeType.GLAZE, suits = suits.toSet())
+
+    private fun KitchenBuilder.dressing(name: String, vararg suits: Protein) =
+        recipe(name, type = RecipeType.DRESSING, suits = suits.toSet())
+
+    private fun KitchenBuilder.side(name: String, seasoning: Seasoning, protein: Protein? = null) =
+        recipe(name, type = RecipeType.SIDE, protein = protein, seasoning = seasoning)
+
+    @Test
+    fun `a seasoned side gets rubs, a glazed side glazes and a dressed side dressings`() {
+        lateinit var seasoned: Recipe
+        lateinit var glazed: Recipe
+        lateinit var dressed: Recipe
+        val k = kitchen {
+            seasoned = side("Roast potatoes", Seasoning.SEASONED)
+            glazed = side("Roast carrots", Seasoning.GLAZED)
+            dressed = side("Green salad", Seasoning.DRESSED)
+            rub("Herb rub")
+            marinade("Lemon marinade")
+            glaze("Honey butter glaze")
+            dressing("Lemon vinaigrette")
+        }
+        names(k, seasoned) shouldBe listOf("Herb rub")
+        names(k, glazed) shouldBe listOf("Honey butter glaze")
+        names(k, dressed) shouldBe listOf("Lemon vinaigrette")
+    }
+
+    @Test
+    fun `a side without a main protein is offered what suits vegetables, and what sets no suits`() {
+        lateinit var unset: Recipe
+        lateinit var none: Recipe
+        val k = kitchen {
+            unset = side("Roast carrots", Seasoning.GLAZED)
+            none = side("Mash", Seasoning.GLAZED, protein = Protein.NONE)
+            glaze("Honey butter glaze", Protein.VEGETABLES)
+            glaze("Maple glaze")
+            glaze("Teriyaki glaze", Protein.CHICKEN)
+        }
+        names(k, unset) shouldBe listOf("Honey butter glaze", "Maple glaze")
+        names(k, none) shouldBe listOf("Honey butter glaze", "Maple glaze")
+        names(k, unset, suitsOnly = false) shouldBe listOf("Honey butter glaze", "Maple glaze", "Teriyaki glaze")
+    }
+
+    @Test
+    fun `a side with a main protein is filtered by it, like a main`() {
+        lateinit var beans: Recipe
+        val k = kitchen {
+            beans = side("Bean salad", Seasoning.DRESSED, protein = Protein.LEGUMES)
+            dressing("Cumin dressing", Protein.LEGUMES)
+            dressing("Green dressing", Protein.VEGETABLES)
+        }
+        names(k, beans) shouldBe listOf("Cumin dressing")
+    }
+
+    @Test
+    fun `one rub serves a rubbed main and a seasoned side`() {
+        lateinit var chicken: Recipe
+        lateinit var potatoes: Recipe
+        val k = kitchen {
+            chicken = chicken()
+            potatoes = side("Roast potatoes", Seasoning.SEASONED)
+            rub("Herb rub", Protein.CHICKEN, Protein.VEGETABLES)
+        }
+        names(k, chicken) shouldBe listOf("Herb rub")
+        names(k, potatoes) shouldBe listOf("Herb rub")
+    }
+
+    @Test
+    fun `a side's options rank by how they went with that side, and the default skips its last one`() {
+        lateinit var carrots: Recipe
+        val k = kitchen {
+            carrots = side("Roast carrots", Seasoning.GLAZED)
+            val steak = recipe("Steak")
+            val honey = glaze("Honey glaze")
+            val maple = glaze("Maple glaze")
+            val orange = glaze("Orange glaze")
+            cooked(steak, on = today.minusDays(9), sides = listOf(carrots), sideSeasonings = mapOf(carrots to maple), seasoningRating = Rating.UP)
+            cooked(steak, on = today.minusDays(2), sides = listOf(carrots), sideSeasonings = mapOf(carrots to orange), seasoningRating = Rating.DOWN)
+            cooked(carrots, on = today.minusDays(1), seasonings = listOf(honey))
+        }
+        options(k, carrots).map { it.recipe.name to it.pairingRating } shouldBe listOf(
+            "Maple glaze" to Rating.UP,
+            "Honey glaze" to null,
+            "Orange glaze" to Rating.DOWN,
+        )
+        // Honey glaze went with the carrots last; Maple is next best.
+        defaultPick(k, carrots)!!.recipe.name shouldBe "Maple glaze"
+    }
 }

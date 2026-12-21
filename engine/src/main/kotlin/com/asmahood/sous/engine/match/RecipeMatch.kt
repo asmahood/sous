@@ -131,7 +131,7 @@ enum class MatchedDish {
     /** The main or side matched. */
     BASE,
 
-    /** The rub or marinade chosen for it (#14 AC5). */
+    /** A rub, marinade, glaze or dressing chosen for a dish (#14 AC5, #364); see [LineMatch.seasoningId]. */
     SEASONING,
 }
 
@@ -147,6 +147,8 @@ data class LineMatch(
     val reserved: List<LineReservation>,
     /** The dish the line comes from. */
     val dish: MatchedDish = MatchedDish.BASE,
+    /** For a [MatchedDish.SEASONING] line, the recipe id of the seasoning it comes from; else null. */
+    val seasoningId: Long? = null,
 ) {
     val ingredient: Ingredient get() = line.source.ingredient
 
@@ -159,30 +161,44 @@ sealed interface TonightCaveat {
     /**
      * [ingredients] are needed from the freezer and have to be thawed first, and so does
      * [madeAhead], the rub or marinade's made-ahead batch, when the only one is frozen (#253).
+     * [madeAheads] is every such frozen batch when the meal has more than one seasoning (#364),
+     * [madeAhead] first.
      */
-    data class Thaw(val ingredients: List<Ingredient>, val madeAhead: InventoryItem? = null) : TonightCaveat
+    data class Thaw(
+        val ingredients: List<Ingredient>,
+        val madeAhead: InventoryItem? = null,
+        val madeAheads: List<InventoryItem> = listOfNotNull(madeAhead),
+    ) : TonightCaveat
 
     /** The marinade needs [marinateMinHours], but only [hoursUntilDinner] are left. */
     data class MarinadeWontFit(val marinateMinHours: Double, val hoursUntilDinner: Double) : TonightCaveat
 }
 
 /**
- * A recipe at some portions, with the rub or marinade chosen for it if any, matched against what's
- * available now.
+ * A recipe at some portions, with the rub, marinade, glaze or dressing chosen for it if any (and,
+ * for a whole meal, each side's), matched against what's available now.
  */
 data class RecipeMatch(
     /** The base: the main or side matched. */
     val recipe: ScaledRecipe,
-    /** The base's lines in recipe order, then the [seasoning]'s. */
+    /** The base's lines in recipe order, then each of [seasonings]' in order. */
     val lines: List<LineMatch>,
     /** The distinct ingredients that count as missing, in line order. */
     val missing: List<Ingredient>,
     val bucket: Bucket,
     val caveats: List<TonightCaveat>,
-    /** The rub or marinade at the base's portions; null without one. */
+    /** The base's rub, marinade, glaze or dressing at the base's portions; null without one. */
     val seasoning: ScaledRecipe? = null,
     /** The [seasoning]'s made-ahead batch standing in for its lines ([LineStatus.MadeAhead]); null if none. */
     val madeAhead: InventoryItem? = null,
+    /**
+     * Every seasoning matched, [seasoning] first, then those of a meal's sides (#364), each at the
+     * base's portions.
+     */
+    val seasonings: List<ScaledRecipe> = listOfNotNull(seasoning),
+    /** The made-ahead batch standing in for each of [seasonings] that has one, by seasoning recipe id. */
+    val madeAheads: Map<Long, InventoryItem> =
+        if (seasoning != null && madeAhead != null) mapOf(seasoning.recipe.id to madeAhead) else emptyMap(),
 ) {
     val missingCount: Int get() = missing.size
 }

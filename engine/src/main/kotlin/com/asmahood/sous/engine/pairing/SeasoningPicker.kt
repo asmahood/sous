@@ -7,12 +7,13 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 
-/** A rub or marinade offered for a base, matched with it. */
+/** A rub, marinade, glaze or dressing offered for a base, matched with it. */
 data class SeasoningOption(
-    /** The rub or marinade. */
+    /** The rub, marinade, glaze or dressing. */
     val recipe: Recipe,
     /** The base and this seasoning matched as one ([Matcher.match] with its seasoning). */
     val match: RecipeMatch,
@@ -21,14 +22,19 @@ data class SeasoningOption(
 )
 
 /**
- * Offers the rubs or marinades for a base and pre-selects one (#14 AC2, AC4; #38 AC1).
+ * Offers the rubs, marinades, glazes or dressings for a base and pre-selects one (#14 AC2, AC4;
+ * #38 AC1; #364 AC2, AC3).
  *
  * Which options:
- * - A [Seasoning.RUBBED] base gets [RecipeType.SPICE_RUB] recipes, a [Seasoning.MARINATED] one
- *   [RecipeType.MARINADE] recipes. A base with [Seasoning.NONE] gets none.
+ * - Recipes of the type the base's seasoning pairs with ([SeasoningRules.pairedType]): a
+ *   [Seasoning.RUBBED] main or [Seasoning.SEASONED] side gets [RecipeType.SPICE_RUB] recipes, a
+ *   [Seasoning.MARINATED] main [RecipeType.MARINADE] recipes, a [Seasoning.GLAZED] side
+ *   [RecipeType.GLAZE] and a [Seasoning.DRESSED] side [RecipeType.DRESSING] recipes. A base with
+ *   [Seasoning.NONE] gets none.
  * - With `suitsOnly`, only those whose Suits include the base's main protein, plus those with no
- *   Suits set ("goes with anything"). A base without a main protein (unset or [Protein.NONE]) has
- *   nothing to filter by, so all are offered.
+ *   Suits set ("goes with anything"). A side without a main protein (unset or [Protein.NONE]) is
+ *   filtered by [Protein.VEGETABLES]; a main without one has nothing to filter by, so all are
+ *   offered.
  *
  * How they rank:
  * 1. By the pairing rating with this base ([KitchenSnapshot.pairingsOf], the latest rated cook):
@@ -43,8 +49,8 @@ data class SeasoningOption(
 object SeasoningPicker {
 
     /**
-     * The rubs or marinades for base [baseId] at [portions], best first; empty for an unknown base
-     * or one that isn't rubbed or marinated.
+     * The options for base [baseId] at [portions], best first; empty for an unknown base or one
+     * with [Seasoning.NONE].
      */
     fun options(
         kitchen: KitchenSnapshot,
@@ -56,12 +62,9 @@ object SeasoningPicker {
     ): List<SeasoningOption> {
         require(portions > 0) { "portions must be positive, was $portions" }
         val base = kitchen.recipe(baseId) ?: return emptyList()
-        val type = when (base.seasoning) {
-            Seasoning.RUBBED -> RecipeType.SPICE_RUB
-            Seasoning.MARINATED -> RecipeType.MARINADE
-            Seasoning.NONE -> return emptyList()
-        }
+        val type = SeasoningRules.pairedType(base.seasoning) ?: return emptyList()
         val protein = base.mainProtein?.takeIf { it != Protein.NONE }
+            ?: Protein.VEGETABLES.takeIf { base.type == RecipeType.SIDE }
         val ratings = latestRatings(kitchen, baseId)
         return kitchen.recipes
             .filter { it.type == type && it.id != baseId }
@@ -80,9 +83,8 @@ object SeasoningPicker {
     }
 
     /**
-     * The option to pre-select for base [baseId]: the first of [options], skipping the rub or
-     * marinade used the last time the base was cooked when another is offered; null if there are
-     * no options.
+     * The option to pre-select for base [baseId]: the first of [options], skipping the one used
+     * the last time the base was cooked when another is offered; null if there are no options.
      */
     fun defaultPick(
         kitchen: KitchenSnapshot,

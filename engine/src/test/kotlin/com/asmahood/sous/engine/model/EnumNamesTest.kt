@@ -26,8 +26,8 @@ class EnumNamesTest {
 
     @Test
     fun `recipe enums`() {
-        RecipeType.entries.names() shouldContainExactly listOf("MAIN", "SIDE", "SPICE_RUB", "MARINADE")
-        Seasoning.entries.names() shouldContainExactly listOf("NONE", "RUBBED", "MARINATED")
+        RecipeType.entries.names() shouldContainExactly listOf("MAIN", "SIDE", "SPICE_RUB", "MARINADE", "GLAZE", "DRESSING")
+        Seasoning.entries.names() shouldContainExactly listOf("NONE", "RUBBED", "MARINATED", "SEASONED", "GLAZED", "DRESSED")
         RecipeSource.entries.names() shouldContainExactly listOf("MANUAL", "URL", "PHOTO", "AI")
         SubstitutionSource.entries.names() shouldContainExactly listOf("SEED", "USER", "AI")
     }

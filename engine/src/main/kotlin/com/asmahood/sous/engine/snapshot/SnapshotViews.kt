@@ -148,9 +148,9 @@ data class CookSubstitution(
 )
 
 /**
- * One cook of a base as a meal's main: meal [mealId] on [date], paired with rub or marinade
- * [seasoningId] (null when it had none, or that recipe was since deleted), whose SEASONING dish
- * was rated [rating] (the pairing rating; null if not rated).
+ * One cook of a base as a meal's main or side: meal [mealId] on [date], paired with rub, marinade,
+ * glaze or dressing [seasoningId] (null when it had none, or that recipe was since deleted), whose
+ * SEASONING dish was rated [rating] (the pairing rating; null if not rated).
  */
 data class BasePairing(
     val mealId: Long,
@@ -160,8 +160,8 @@ data class BasePairing(
 )
 
 /**
- * The base a rub or marinade was paired with, for its history (#242): [baseName] (the main, else
- * the first side, by the name it was last cooked under), recipe [baseId] (null once deleted),
+ * The base a rub, marinade, glaze or dressing was paired with, for its history (#242): [baseName]
+ * (the dish it went with, by the name it was last cooked under), recipe [baseId] (null once deleted),
  * [timesPaired] cooked meals together, the last on [lastPairedOn], and the pairing rating of the
  * newest rated one, [latestRating] (null if never rated).
  */

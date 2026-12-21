@@ -22,6 +22,7 @@ import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.SlotPortions
 import com.asmahood.sous.engine.model.Substitution
 import com.asmahood.sous.engine.model.SubstitutionPart
+import com.asmahood.sous.engine.model.baseOf
 import com.asmahood.sous.engine.nutrition.RecipeNutrition
 import com.asmahood.sous.engine.nutrition.RecipeNutritionCalculator
 import com.asmahood.sous.engine.substitution.SubstituteChoice
@@ -383,22 +384,31 @@ data class KitchenSnapshot(
     }
 
     private val pairingsByBase: Map<Long, List<BasePairing>> by lazy {
-        cookSessions.mapNotNull { session ->
-            val baseId = session.dishes.firstOrNull { it.role == DishRole.MAIN }?.recipeId ?: return@mapNotNull null
-            val seasoning = session.dishes.firstOrNull { it.role == DishRole.SEASONING }
-            baseId to BasePairing(
-                mealId = session.mealId,
-                date = session.date,
-                seasoningId = seasoning?.recipeId,
-                rating = seasoning?.rating,
-            )
+        cookSessions.flatMap { session ->
+            val seasonings = session.dishes.filter { it.role == DishRole.SEASONING }
+            session.dishes
+                .filter { it.role == DishRole.MAIN || it.role == DishRole.SIDE }
+                .filter { it.recipeId != null }
+                .distinctBy { it.recipeId }
+                .map { base ->
+                    val seasoning = seasonings.firstOrNull { baseOf(it, session.dishes)?.id == base.id }
+                    base.recipeId!! to BasePairing(
+                        mealId = session.mealId,
+                        date = session.date,
+                        seasoningId = seasoning?.recipeId,
+                        rating = seasoning?.rating,
+                    )
+                }
         }.groupBy({ it.first }, { it.second })
     }
 
+    /** The dish of its meal that seasoning dish [dish] goes with ([baseOf]); null if the meal has no main or side. */
+    fun baseOf(dish: MealDish): MealDish? = baseOf(dish, dishesOf(dish.mealId))
+
     /**
-     * Each cook of base [baseId] as a meal's main, newest first (as [cookSessions]), with the rub
-     * or marinade it was paired with: the meal's first SEASONING dish, by dish id. Empty if the
-     * base was never cooked as a main.
+     * Each cook of base [baseId] as a meal's main or side, newest first (as [cookSessions]), with
+     * the rub, marinade, glaze or dressing it was paired with: the meal's first SEASONING dish, by
+     * dish id, that goes with it ([baseOf]). Empty if the base was never cooked.
      */
     fun pairingsOf(baseId: Long): List<BasePairing> = pairingsByBase[baseId].orEmpty()
 
@@ -407,19 +417,16 @@ data class KitchenSnapshot(
 
     private val pairingsBySeasoning: Map<Long, List<SeasoningPairing>> by lazy {
         cookSessions.flatMap { session ->
-            val base = session.dishes.firstOrNull { it.role == DishRole.MAIN }
-                ?: session.dishes.firstOrNull { it.role == DishRole.SIDE }
-                ?: return@flatMap emptyList()
             session.dishes.filter { it.role == DishRole.SEASONING && it.recipeId != null }
-                .distinctBy { it.recipeId }
-                .map { SeasoningCook(it.recipeId!!, base, session.date, it.rating) }
+                .mapNotNull { dish -> baseOf(dish, session.dishes)?.let { SeasoningCook(dish.recipeId!!, it, session.date, dish.rating) } }
+                .distinctBy { it.seasoningId to it.base.id }
         }.groupBy { it.seasoningId }.mapValues { (_, cooks) ->
             // Newest first, as cookSessions. A deleted base is told apart by the name it was cooked under.
             cooks.groupBy { it.base.recipeId?.toString() ?: "deleted:${it.base.recipeName}" }.values.map { pair ->
                 SeasoningPairing(
                     baseId = pair.first().base.recipeId,
                     baseName = pair.first().base.recipeName,
-                    timesPaired = pair.size,
+                    timesPaired = pair.distinctBy { it.date to it.base.mealId }.size,
                     lastPairedOn = pair.first().date,
                     latestRating = pair.firstNotNullOfOrNull { it.rating },
                 )
@@ -428,9 +435,10 @@ data class KitchenSnapshot(
     }
 
     /**
-     * The bases rub or marinade [seasoningId] was cooked with (#242), most recently paired first:
-     * per cooked meal with it as a SEASONING dish, its base is the main, else the first side. Each
-     * base once, with how often, when last and its latest pairing rating. Empty if never cooked.
+     * The bases rub, marinade, glaze or dressing [seasoningId] was cooked with (#242), most
+     * recently paired first: per cooked meal with it as a SEASONING dish, the dish it goes with
+     * ([baseOf]). Each base once, with how often, when last and its latest pairing rating. Empty
+     * if never cooked.
      */
     fun pairingsWith(seasoningId: Long): List<SeasoningPairing> = pairingsBySeasoning[seasoningId].orEmpty()
 

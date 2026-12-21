@@ -49,11 +49,12 @@ import java.time.LocalDate
  * [CookEdits.substitutions], else the meal's saved choice, else the in-stock
  * one with the earliest use-by.
  *
- * A rub or marinade cooked with a main or side, whose made-ahead batch is in
+ * A rub, marinade, glaze or dressing cooked with a main or side, whose made-ahead batch is in
  * date today ([MadeAhead], #14 AC6), doesn't deduct its lines: the batch stands
  * in for them, as on the recipe view, and is listed in [DeductionPlan.madeAhead]
- * with the level to set it to by default (Out for a marinade, unchanged for a
- * rub). A rub or marinade cooked on its own is a new batch: its lines deduct.
+ * with the level to set it to by default (Out for a marinade, glaze or
+ * dressing, which are used up; unchanged for a rub). A seasoning cooked on its
+ * own is a new batch: its lines deduct.
  *
  * Level-tracked staples (and substitute parts) are listed with their level, never deducted. Optional
  * lines deduct only when the user says they used them; until then they carry
@@ -109,9 +110,9 @@ object CookDeductionPlanner {
         if (recipes.none { (_, recipe) -> recipe.type in BASE_TYPES }) return emptyList()
         return recipes.mapNotNull { (dish, recipe) ->
             val defaultLevel = when (recipe.type) {
-                RecipeType.MARINADE -> Level.OUT
+                RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING -> Level.OUT
                 RecipeType.SPICE_RUB -> null
-                else -> return@mapNotNull null
+                RecipeType.MAIN, RecipeType.SIDE -> return@mapNotNull null
             }
             val batch = MadeAhead.batchFor(kitchen, recipe.id, kitchen.today) ?: return@mapNotNull null
             MadeAheadUse(dish = dish, recipe = recipe, batch = batch, defaultLevel = defaultLevel)

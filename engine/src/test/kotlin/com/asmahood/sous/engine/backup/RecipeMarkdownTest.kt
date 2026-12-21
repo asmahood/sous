@@ -156,6 +156,14 @@ class RecipeMarkdownTest {
     }
 
     @Test
+    fun `glazes and dressings are labelled by type`() {
+        for ((type, label) in listOf(RecipeType.GLAZE to "Glaze", RecipeType.DRESSING to "Dressing")) {
+            val markdown = RecipeMarkdown.format(MarkdownRecipe(recipe(type = type), emptyList(), emptyList()), zone)
+            markdown.contains("- **Type:** $label\n") shouldBe true
+        }
+    }
+
+    @Test
     fun `durations read as minutes and hours`() {
         RecipeMarkdown.duration(0) shouldBe "0 min"
         RecipeMarkdown.duration(45) shouldBe "45 min"

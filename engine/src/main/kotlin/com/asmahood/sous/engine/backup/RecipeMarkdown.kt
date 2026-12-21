@@ -76,6 +76,8 @@ object RecipeMarkdown {
         RecipeType.SIDE -> "Side"
         RecipeType.SPICE_RUB -> "Spice rub"
         RecipeType.MARINADE -> "Marinade"
+        RecipeType.GLAZE -> "Glaze"
+        RecipeType.DRESSING -> "Dressing"
     }
 
     /** "45 min", "1 h", "1 h 10 min". */

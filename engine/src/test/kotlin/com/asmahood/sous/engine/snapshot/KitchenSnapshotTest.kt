@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotPortions
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.nutrition.NutritionBadge
@@ -396,7 +397,7 @@ class KitchenSnapshotTest {
     }
 
     @Test
-    fun `pairings of a base are its cooks as a main, newest first, with the seasoning and its rating`() {
+    fun `pairings of a base are its cooks as a main or side, newest first, with its own seasoning and rating`() {
         lateinit var chicken: Recipe
         lateinit var cajun: Recipe
         lateinit var jerk: Recipe
@@ -412,6 +413,8 @@ class KitchenSnapshotTest {
             planned(chicken, on = today.plusDays(1), seasonings = listOf(cajun))
         }
         k.pairingsOf(chicken.id) shouldBe listOf(
+            // As a side of the steak: the steak's rub isn't the chicken's.
+            BasePairing(mealId = 4, date = today.minusDays(1), seasoningId = null, rating = null),
             BasePairing(mealId = 3, date = today.minusDays(2), seasoningId = jerk.id, rating = Rating.DOWN),
             BasePairing(mealId = 2, date = today.minusDays(5), seasoningId = null, rating = null),
             BasePairing(mealId = 1, date = today.minusDays(9), seasoningId = cajun.id, rating = Rating.UP),
@@ -468,6 +471,44 @@ class KitchenSnapshotTest {
         // A deleted rub has no history to show.
         k.copy(mealDishes = k.mealDishes.map { if (it.recipeId == cajun.id) it.copy(recipeId = null) else it })
             .pairingsWith(cajun.id).shouldBeEmpty()
+    }
+
+    @Test
+    fun `a side's own seasoning pairs with that side, and the main's with the main (#364)`() {
+        lateinit var steak: Recipe
+        lateinit var carrots: Recipe
+        lateinit var herb: Recipe
+        lateinit var honey: Recipe
+        val k = kitchen {
+            steak = recipe("Steak")
+            carrots = recipe("Roast carrots", type = RecipeType.SIDE, seasoning = Seasoning.GLAZED)
+            herb = recipe("Herb rub", type = RecipeType.SPICE_RUB)
+            honey = recipe("Honey glaze", type = RecipeType.GLAZE)
+            cooked(
+                steak,
+                on = today.minusDays(3),
+                sides = listOf(carrots),
+                seasonings = listOf(herb),
+                sideSeasonings = mapOf(carrots to honey),
+                seasoningRating = Rating.UP,
+            )
+            // One rub on both the steak and (as a seasoning) the carrots.
+            cooked(steak, on = today.minusDays(1), sides = listOf(carrots), seasonings = listOf(herb), sideSeasonings = mapOf(carrots to herb))
+        }
+        k.pairingsOf(steak.id) shouldBe listOf(
+            BasePairing(mealId = 2, date = today.minusDays(1), seasoningId = herb.id, rating = null),
+            BasePairing(mealId = 1, date = today.minusDays(3), seasoningId = herb.id, rating = Rating.UP),
+        )
+        k.pairingsOf(carrots.id) shouldBe listOf(
+            BasePairing(mealId = 2, date = today.minusDays(1), seasoningId = herb.id, rating = null),
+            BasePairing(mealId = 1, date = today.minusDays(3), seasoningId = honey.id, rating = Rating.UP),
+        )
+        k.pairingsWith(honey.id) shouldBe listOf(
+            SeasoningPairing(carrots.id, "Roast carrots", timesPaired = 1, lastPairedOn = today.minusDays(3), latestRating = Rating.UP),
+        )
+        k.pairingsWith(herb.id).map { it.baseName to it.timesPaired } shouldBe listOf("Steak" to 2, "Roast carrots" to 1)
+        val glaze = k.dishesOf(1).single { it.recipeId == honey.id }
+        k.baseOf(glaze)?.recipeId shouldBe carrots.id
     }
 
     @Test
