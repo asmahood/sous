@@ -6,9 +6,15 @@ import com.asmahood.sous.ai.AiFailure
 import com.asmahood.sous.ai.AiProgress
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiTask
+import com.asmahood.sous.ai.ChatCard
+import com.asmahood.sous.ai.ChatReply
+import com.asmahood.sous.ai.ChatRequest
+import com.asmahood.sous.ai.ChatTurn
 import com.asmahood.sous.ai.CloudAi
 import com.asmahood.sous.ai.IngredientAmount
 import com.asmahood.sous.ai.InventoryLine
+import com.asmahood.sous.ai.KitchenContext
+import com.asmahood.sous.ai.KitchenRecipe
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
@@ -426,5 +432,50 @@ class GeminiProviderTest {
         assertEquals(AiResult.Unavailable(AiAvailability.Unavailable(Reason.NotSupported)), gemini.generateRecipes(ideas))
         assertEquals(AiResult.Failed(AiFailure.Error), gemini.generateRecipes(ideas))
         assertEquals(AiResult.Failed(AiFailure.BadOutput), gemini.generateRecipes(ideas))
+    }
+
+    // ---- Chat (#354) ----
+
+    private val kitchen = KitchenContext(
+        inStock = listOf(InventoryLine("Spinach", 200.0, "g", useSoon = true)),
+        recipes = listOf(KitchenRecipe("Fried Rice", RecipeType.MAIN, missing = 0)),
+        seasonings = emptyList(),
+        cuisines = listOf("Chinese"),
+    )
+
+    private val chat = ChatRequest(
+        listOf(ChatTurn.user("Something Chinese?"), ChatTurn.assistant("Fried rice?"), ChatTurn.user("Quicker?")),
+        kitchen,
+    )
+
+    @Test
+    fun `chat sends the conversation with the kitchen in the instructions and fits the cards`() = test { gemini ->
+        client.reply("""{"text": "Yes.", "cards": [{"kind": "my_recipe", "name": "fried rice"}, {"kind": "my_recipe", "name": "Unknown"}]}""")
+
+        assertEquals(AiResult.Success(ChatReply("Yes.", listOf(ChatCard.MyRecipe("Fried Rice")))), gemini.chat(chat))
+
+        val call = client.calls.single()
+        assertEquals(GeminiShape.CHAT, call.shape)
+        assertEquals(GeminiModel.FLASH_LITE_3_5, call.model)
+        assertEquals("Quicker?", call.prompt.text)
+        assertEquals(chat.turns.dropLast(1), call.prompt.history)
+        assertTrue(call.prompt.instructions.contains("- Spinach (200 g), use soon"))
+    }
+
+    @Test
+    fun `chat runs the Flash Lite chain and moves on at a usage limit`() = test { gemini ->
+        assertEquals(listOf(GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1, GeminiModel.FLASH_3_8), GeminiProvider.CHAINS[AiTask.CHAT])
+        client.fail(GeminiException.Kind.QUOTA_DAILY).fail(GeminiException.Kind.QUOTA).reply("""{"text": "Hi."}""")
+
+        assertEquals(AiResult.Success(ChatReply("Hi.")), gemini.chat(chat))
+        assertEquals(GeminiProvider.CHAINS[AiTask.CHAT], client.models)
+    }
+
+    @Test
+    fun `a declined question comes back as text with no cards, and unreadable output is bad output`() = test { gemini ->
+        client.reply("""{"text": "I can only help with cooking. Fancy a quick dinner idea?", "cards": []}""").reply("{}")
+
+        assertEquals(AiResult.Success(ChatReply("I can only help with cooking. Fancy a quick dinner idea?")), gemini.chat(chat))
+        assertEquals(AiResult.Failed(AiFailure.BadOutput), gemini.chat(chat))
     }
 }

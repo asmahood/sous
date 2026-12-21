@@ -5,6 +5,7 @@ import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.AiTask
+import com.asmahood.sous.ai.KitchenInventory
 import com.asmahood.sous.ai.RubRequest
 import com.asmahood.sous.ai.nano.NanoPrompts
 import com.asmahood.sous.data.catalog.CatalogRepository
@@ -116,7 +117,7 @@ class AiRubs @Inject constructor(
          * oils, condiments) first, then the rest, each by name.
          */
         fun inStock(snapshot: KitchenSnapshot): List<String> =
-            AiSubstitutes.inStock(snapshot)
+            KitchenInventory.inStock(snapshot)
                 .filter { it.protein == null || it.protein == Protein.NONE }
                 .sortedBy { if (it.trackingMode == TrackingMode.LEVEL) 0 else 1 }
                 .take(MAX_IN_STOCK)

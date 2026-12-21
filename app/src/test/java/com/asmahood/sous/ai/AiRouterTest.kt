@@ -106,6 +106,32 @@ class AiRouterTest {
     }
 
     @Test
+    fun `chat skips the on-device model and follows the preferred cloud AI`() = runTest {
+        val gemini = FakeAiProvider(name = "Gemini", kind = AiProvider.Kind.CLOUD, cloud = CloudAi.GEMINI)
+        val chatGpt = FakeAiProvider(name = "ChatGPT", kind = AiProvider.Kind.CLOUD, cloud = CloudAi.CHATGPT)
+        val router = router(nano, chatGpt, gemini)
+        val chat = ChatRequest(listOf(ChatTurn.user("What can I cook?")), KitchenContext(emptyList(), emptyList(), emptyList(), emptyList()))
+
+        assertEquals(AiResult.Success(ChatReply("Hello")), router.chat(chat))
+        assertTrue(nano.requests.isEmpty())
+        assertEquals(listOf<Any>(chat), gemini.requests)
+
+        settings.setPreferredCloudAi(CloudAi.CHATGPT)
+        router.chat(chat)
+        assertEquals(listOf<Any>(chat), chatGpt.requests)
+    }
+
+    @Test
+    fun `chat with only the on-device model is not supported`() = runTest {
+        val router = router(nano)
+        val chat = ChatRequest(listOf(ChatTurn.user("Hi")), KitchenContext(emptyList(), emptyList(), emptyList(), emptyList()))
+
+        assertEquals(unavailable(Reason.NotSupported), router.availability(AiTask.CHAT).first())
+        assertEquals(AiResult.Unavailable(unavailable(Reason.NotSupported)), router.chat(chat))
+        assertTrue(nano.requests.isEmpty())
+    }
+
+    @Test
     fun `a provider that isn't ready is skipped without being called`() = runTest {
         listOf(AiAvailability.NeedsDownload, AiAvailability.Downloading(0.5f), AiAvailability.NeedsConsent, unavailable(Reason.Quota))
             .forEach { state ->

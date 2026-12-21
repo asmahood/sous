@@ -32,6 +32,12 @@ import com.asmahood.sous.engine.model.RecipeType
  * ```
  * A single ingredient may also come as `{"ingredient": "Greek yogurt", "ratio": 1.0, "note": "…"}`,
  * where `ratio` is substitute per unit of the original, in the original's unit.
+ *
+ * A chat reply (#354, see AiChat.kt), its recipes in the recipe shape above:
+ * ```
+ * {"text": "…", "cards": [{"kind": "my_recipe", "name": "…"}, {"kind": "new_recipe", "recipe": {…}},
+ *   {"kind": "seasoning", "recipe": {…, "type": "rub"}}, {"kind": "compose", "cuisine": "…"}]}
+ * ```
  */
 
 /** A recipe drafted by AI. Ingredient lines are text; the app's linker matches them to the catalog. */

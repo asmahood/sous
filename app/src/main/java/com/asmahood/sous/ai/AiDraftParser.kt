@@ -41,6 +41,49 @@ object AiDraftParser {
         is AiResult.Unavailable -> result
     }
 
+    /**
+     * A chat reply (#354): `text` and up to [ChatReply.MAX_CARDS] cards. A card of an unknown kind or
+     * without its essentials is dropped (a seasoning that isn't a rub or marinade too; an untyped
+     * one is a rub). Prose with no JSON at all is the text with no cards. Blank output, or JSON with
+     * no readable `text` and no cards, is [AiFailure.BadOutput].
+     */
+    fun parseChatReply(text: String): AiResult<ChatReply> = try {
+        val trimmed = text.trim()
+        val hasJson = trimmed.any { it == '{' }
+        val root = parse(trimmed) as? JsonObject
+        when {
+            trimmed.isEmpty() -> BAD_OUTPUT
+            root == null && !hasJson -> AiResult.Success(ChatReply(trimmed))
+            root == null -> BAD_OUTPUT
+            else -> {
+                val cards = root["cards"].list().mapNotNull { (it as? JsonObject)?.let(::readCard) }.take(ChatReply.MAX_CARDS)
+                val reply = root.string("text") ?: root.string("message") ?: root.string("answer")
+                if (reply == null && cards.isEmpty()) BAD_OUTPUT else AiResult.Success(ChatReply(reply.orEmpty(), cards))
+            }
+        }
+    } catch (e: Exception) {
+        // Parsing must never throw: whatever went wrong, the output wasn't usable.
+        BAD_OUTPUT
+    }
+
+    private fun readCard(card: JsonObject): ChatCard? {
+        val kind = card.string("kind") ?: card.string("type") ?: return null
+        val recipe = { (card["recipe"] as? JsonObject)?.let(::readRecipe) }
+        return when (kind.lowercase().replace('-', '_').replace(' ', '_')) {
+            "my_recipe" -> card.string("name")?.let { ChatCard.MyRecipe(it) }
+            "new_recipe" -> recipe()?.let { ChatCard.NewRecipe(it) }
+            "seasoning" -> recipe()?.let { draft ->
+                when (draft.type) {
+                    null -> ChatCard.Seasoning(draft.copy(type = RecipeType.SPICE_RUB))
+                    RecipeType.SPICE_RUB, RecipeType.MARINADE -> ChatCard.Seasoning(draft)
+                    else -> null
+                }
+            }
+            "compose" -> card.string("cuisine")?.let { ChatCard.Compose(it) }
+            else -> null
+        }
+    }
+
     private fun <T> parseList(
         text: String,
         listKey: String,

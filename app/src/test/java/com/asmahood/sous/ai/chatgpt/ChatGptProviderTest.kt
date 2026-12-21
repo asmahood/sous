@@ -3,8 +3,13 @@ package com.asmahood.sous.ai.chatgpt
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiFailure
 import com.asmahood.sous.ai.AiResult
+import com.asmahood.sous.ai.ChatCard
+import com.asmahood.sous.ai.ChatReply
+import com.asmahood.sous.ai.ChatRequest
+import com.asmahood.sous.ai.ChatTurn
 import com.asmahood.sous.ai.IngredientAmount
 import com.asmahood.sous.ai.InventoryLine
+import com.asmahood.sous.ai.KitchenContext
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
@@ -401,5 +406,47 @@ class ChatGptProviderTest {
 
         assertFalse(provider.refreshModels())
         assertNull(provider.models.value)
+    }
+
+    // ---- Chat (#354) ----
+
+    private val chat = ChatRequest(
+        listOf(ChatTurn.user("Something Chinese?"), ChatTurn.assistant("Fried rice?"), ChatTurn.user("Quicker?")),
+        KitchenContext(
+            inStock = listOf(InventoryLine("Spinach", 200.0, "g", useSoon = true)),
+            recipes = emptyList(),
+            seasonings = emptyList(),
+            cuisines = listOf("Chinese"),
+        ),
+    )
+
+    @Test
+    fun `chat sends the earlier turns as user and assistant messages, at the least reasoning`() = test { provider ->
+        listModels(rankedModels)
+        answer("""{"text": "Try this.", "cards": [{"kind": "compose", "cuisine": "chinese"}]}""")
+
+        val result = provider.chat(chat)
+
+        assertEquals(AiResult.Success(ChatReply("Try this.", listOf(ChatCard.Compose("Chinese")))), result)
+        val body = sentBody()
+        assertEquals("gpt-quick", body["model"]!!.jsonPrimitive.content)
+        assertEquals("minimal", body.effort())
+        assertFalse(body["store"]!!.jsonPrimitive.boolean)
+        assertTrue(body["instructions"]!!.jsonPrimitive.content.contains("- Spinach (200 g), use soon"))
+        val input = body["input"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("user", "assistant", "user"), input.map { it["role"]!!.jsonPrimitive.content })
+        val contents = input.map { it["content"]!!.jsonArray.single().jsonObject }
+        assertEquals(listOf("input_text", "output_text", "input_text"), contents.map { it["type"]!!.jsonPrimitive.content })
+        assertEquals(listOf("Something Chinese?", "Fried rice?", "Quicker?"), contents.map { it["text"]!!.jsonPrimitive.content })
+    }
+
+    @Test
+    fun `a chat reply in prose is the text, and a blank one is bad output`() = test { provider ->
+        listModels(rankedModels)
+        answer("I can only help with cooking. Fancy a quick dinner idea?", times = 1)
+        answer(" ")
+
+        assertEquals(AiResult.Success(ChatReply("I can only help with cooking. Fancy a quick dinner idea?")), provider.chat(chat))
+        assertEquals(AiResult.Failed(AiFailure.BadOutput), provider.chat(chat))
     }
 }

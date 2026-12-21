@@ -62,6 +62,12 @@ class ChatGptModelsTest {
     }
 
     @Test
+    fun `chat is quick, at the least reasoning, also for a chosen model`() {
+        assertEquals(ModelChoice("gpt-mini", "minimal"), ChatGptModels.automatic(models, AiTask.CHAT))
+        assertEquals(ModelChoice("gpt-new", "low"), ChatGptModels.choose(models, AiTask.CHAT, "gpt-new"))
+    }
+
+    @Test
     fun `the same list always gives the same choice`() {
         val again = ChatGptModels.parse(plan)
         AiTask.entries.forEach { task -> assertEquals(ChatGptModels.automatic(models, task), ChatGptModels.automatic(again, task)) }

@@ -1,0 +1,141 @@
+package com.asmahood.sous.ai
+
+import com.asmahood.sous.ai.ChatTurn.Role
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.testing.SousJUnitRunner
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The chat prompt (#354): cooking-only rules, a compact kitchen and turns trimmed oldest first. */
+@RunWith(SousJUnitRunner::class)
+class AiChatPromptsTest {
+
+    private val kitchen = KitchenContext(
+        inStock = listOf(InventoryLine("Spinach", 200.0, "g", useSoon = true), InventoryLine("Rice", 1.5, "kg"), InventoryLine("Salt")),
+        recipes = listOf(
+            KitchenRecipe("Stew", RecipeType.MAIN, "Irish", missing = 2),
+            KitchenRecipe("Fried rice", RecipeType.MAIN, "Chinese", missing = 0),
+            KitchenRecipe("Slaw", RecipeType.SIDE),
+        ),
+        seasonings = listOf(KitchenRecipe("Smoky rub", RecipeType.SPICE_RUB), KitchenRecipe("Lime marinade", RecipeType.MARINADE)),
+        cuisines = listOf("Chinese", "Irish"),
+    )
+
+    private fun request(vararg turns: ChatTurn) = ChatRequest(turns.toList(), kitchen)
+
+    @Test
+    fun `the kitchen block lists stock use-soon first, recipes ready first with readiness, seasonings and cuisines`() {
+        assertEquals(
+            """
+            The kitchen:
+            In stock (items marked "use soon" first):
+            - Spinach (200 g), use soon
+            - Rice (1.5 kg)
+            - Salt
+            My recipes:
+            - Fried rice (main, Chinese, ready)
+            - Stew (main, Irish, missing 2)
+            - Slaw (side)
+            My rubs and marinades:
+            - Smoky rub (rub)
+            - Lime marinade (marinade)
+            Cuisines: Chinese, Irish
+            """.trimIndent(),
+            AiChatPrompts.kitchen(kitchen),
+        )
+    }
+
+    @Test
+    fun `an empty kitchen says so and leaves the empty lists out`() {
+        assertEquals(
+            "The kitchen:\nIn stock (items marked \"use soon\" first):\n- nothing recorded",
+            AiChatPrompts.kitchen(KitchenContext(emptyList(), emptyList(), emptyList(), emptyList())),
+        )
+    }
+
+    @Test
+    fun `long lists are capped`() {
+        val big = KitchenContext(
+            inStock = List(200) { InventoryLine("Item $it") },
+            recipes = List(150) { KitchenRecipe("Recipe $it", RecipeType.MAIN) },
+            seasonings = List(80) { KitchenRecipe("Rub $it", RecipeType.SPICE_RUB) },
+            cuisines = List(90) { "Cuisine $it" },
+        )
+        val text = AiChatPrompts.kitchen(big)
+        assertEquals(KitchenInventory.MAX_LINES, Regex("- Item ").findAll(text).count())
+        assertEquals(AiChatPrompts.MAX_RECIPES, Regex("- Recipe ").findAll(text).count())
+        assertEquals(AiChatPrompts.MAX_SEASONINGS, Regex("- Rub ").findAll(text).count())
+        assertEquals(AiChatPrompts.MAX_CUISINES, Regex("Cuisine \\d+").findAll(text).count())
+    }
+
+    @Test
+    fun `the prompt puts the rules and kitchen in the instructions, earlier turns in history and the new message last`() {
+        val prompt = AiChatPrompts.prompt(
+            request(ChatTurn.user("Something Chinese?"), ChatTurn.assistant("Try fried rice."), ChatTurn.user("Make it spicier")),
+        )
+        assertEquals(AiChatPrompts.RULES + "\n\n" + AiChatPrompts.kitchen(kitchen), prompt.instructions)
+        assertEquals("Make it spicier", prompt.text)
+        assertEquals(listOf(ChatTurn.user("Something Chinese?"), ChatTurn.assistant("Try fried rice.")), prompt.history)
+        assertTrue(prompt.images.isEmpty())
+    }
+
+    @Test
+    fun `the rules keep to cooking, decline the rest politely and use placeholder names`() {
+        val rules = AiChatPrompts.RULES
+        assertTrue(rules.contains("only with cooking"))
+        assertTrue(rules.contains("politely decline"))
+        assertTrue(rules.contains("use soon"))
+        assertTrue(rules.contains("up to ${ChatReply.MAX_CARDS} cards"))
+        listOf("my_recipe", "new_recipe", "seasoning", "compose").forEach { assertTrue(it, rules.contains("\"kind\": \"$it\"")) }
+        // Placeholders only: no real dish or ingredient names in the examples.
+        listOf("Recipe Name", "Ingredient A", "Cuisine").forEach { assertTrue(it, rules.contains(it)) }
+        listOf("Spinach", "Chicken", "Tacos", "Italian").forEach { assertFalse(it, rules.contains(it)) }
+    }
+
+    @Test
+    fun `turns within the budget are kept whole, trimmed of spaces`() {
+        val turns = listOf(ChatTurn.user(" Hi "), ChatTurn.assistant("Hello"), ChatTurn.user("Rice?"))
+        assertEquals(listOf(ChatTurn.user("Hi"), ChatTurn.assistant("Hello"), ChatTurn.user("Rice?")), AiChatPrompts.trim(turns))
+    }
+
+    @Test
+    fun `each turn is cut to its cap`() {
+        val trimmed = AiChatPrompts.trim(listOf(ChatTurn.user("a".repeat(5_000))))
+        assertEquals(AiChatPrompts.MAX_TURN_CHARS, trimmed.single().text.length)
+    }
+
+    @Test
+    fun `over the budget the oldest turns go first, the new message stays and history starts with the user`() {
+        val long = "x".repeat(AiChatPrompts.MAX_TURN_CHARS)
+        // 16 turns of 2,000 chars = 32,000 > the 24,000 budget: 12 fit.
+        val turns = (0 until 16).map { i -> ChatTurn(if (i % 2 == 0) Role.USER else Role.ASSISTANT, "$i$long") }
+        val trimmed = AiChatPrompts.trim(turns)
+
+        assertEquals(Role.USER, trimmed.first().role)
+        assertEquals(turns.last().text.take(AiChatPrompts.MAX_TURN_CHARS), trimmed.last().text)
+        assertTrue(trimmed.sumOf { it.text.length } <= AiChatPrompts.TURN_BUDGET_TOKENS * AiChatPrompts.CHARS_PER_TOKEN)
+        // The 12 newest are turns 4..15.
+        assertEquals(listOf("4", "5"), trimmed.take(2).map { it.text.take(1) })
+        assertEquals(12, trimmed.size)
+    }
+
+    @Test
+    fun `an assistant turn left at the front after trimming is dropped`() {
+        val long = "x".repeat(AiChatPrompts.MAX_TURN_CHARS)
+        // 13 turns: user, assistant, … , user. 12 fit: indexes 1..12, starting with an assistant turn.
+        val turns = (0 until 13).map { i -> ChatTurn(if (i % 2 == 0) Role.USER else Role.ASSISTANT, long) }
+        val trimmed = AiChatPrompts.trim(turns)
+
+        assertEquals(11, trimmed.size)
+        assertEquals(Role.USER, trimmed.first().role)
+    }
+
+    @Test
+    fun `the new message is always kept, even alone over the budget`() {
+        val trimmed = AiChatPrompts.trim(listOf(ChatTurn.assistant("Hello"), ChatTurn.user("y".repeat(30_000))))
+        assertEquals(listOf(ChatTurn.user("y".repeat(AiChatPrompts.MAX_TURN_CHARS))), trimmed)
+    }
+}

@@ -11,6 +11,7 @@ internal object GeminiSchemas {
     fun of(shape: GeminiShape): Schema = when (shape) {
         GeminiShape.RECIPES -> recipes
         GeminiShape.SUBSTITUTES -> substitutes
+        GeminiShape.CHAT -> chat
     }
 
     private val score = Schema.double(description = "How clearly this was read, 0 to 1", minimum = 0.0, maximum = 1.0)
@@ -64,4 +65,22 @@ internal object GeminiSchemas {
     )
 
     private val substitutes = Schema.obj(mapOf("substitutes" to Schema.array(substitute)))
+
+    private val card = Schema.obj(
+        properties = mapOf(
+            "kind" to Schema.enumeration(listOf("my_recipe", "new_recipe", "seasoning", "compose")),
+            "name" to Schema.string(description = "For my_recipe: one of the user's recipes, named exactly as listed"),
+            "recipe" to recipe,
+            "cuisine" to Schema.string(description = "For compose: one of the listed cuisines"),
+        ),
+        optionalProperties = listOf("name", "recipe", "cuisine"),
+    )
+
+    private val chat = Schema.obj(
+        properties = mapOf(
+            "text" to Schema.string(),
+            "cards" to Schema.array(card, description = "At most 3; may be empty"),
+        ),
+        optionalProperties = listOf("cards"),
+    )
 }
