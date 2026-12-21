@@ -10,22 +10,42 @@ publishes a GitHub release named "Sous X.Y.Z" with:
   (Android Studio's Analyze Stack Trace or `retrace`).
 - The version's CHANGELOG.md section as the release notes.
 
-Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). This is the flow used
+for every release since 1.3.0.
 
 ## Steps
 
-1. **Update the changelog.** In `CHANGELOG.md`, rename the items under `## [Unreleased]` to a
-   new section `## [X.Y.Z] - YYYY-MM-DD` (today's date), leaving an empty `## [Unreleased]`
-   above it. At the end of the file, point `[Unreleased]` at `vX.Y.Z...HEAD` and add
-   `[X.Y.Z]: https://github.com/asmahood/sous/compare/vPREVIOUS...vX.Y.Z`.
+1. **Open a release issue** ("Release X.Y.Z") and branch from an up-to-date main:
+
+   ```sh
+   git fetch origin
+   git switch -c release-X.Y.Z origin/main
+   ```
+
 2. **Bump the version.** Set `val sousVersion = "X.Y.Z"` in `app/build.gradle.kts`. versionName
    comes from it and versionCode is derived from it (major * 10000 + minor * 100 + patch), so
    there's nothing else to change. Minor and patch must stay below 100.
-3. **Check locally.** `.github/scripts/release-check.sh vX.Y.Z` prints `X.Y.Z` when the version
+3. **Update the changelog.** In `CHANGELOG.md`, rename the items under `## [Unreleased]` to a
+   new section `## [X.Y.Z] - YYYY-MM-DD` (today's date), leaving an empty `## [Unreleased]`
+   above it. At the end of the file, point `[Unreleased]` at `vX.Y.Z...HEAD` and add
+   `[X.Y.Z]: https://github.com/asmahood/sous/compare/vPREVIOUS...vX.Y.Z`.
+4. **Check locally.** `.github/scripts/release-check.sh vX.Y.Z` prints `X.Y.Z` when the version
    and changelog are ready; `.github/scripts/changelog-notes.sh X.Y.Z` prints the release notes.
-4. **Merge to main** with a commit like `chore(release): X.Y.Z` and wait for CI to pass on that
-   commit. The Release workflow refuses a commit without a successful CI run.
-5. **Tag and push** the merge commit on main:
+5. **Commit and push the branch.** One commit, `Release X.Y.Z`, with the version and the changelog
+   section in its body and `Closes #<release issue>`. Push it (`git push -u origin release-X.Y.Z`)
+   and wait for CI to pass on the branch.
+6. **Merge to main** with a merge commit, push, and wait for CI to pass on that merge commit. The
+   Release workflow refuses a commit without a successful CI run of its own, and a run on the
+   release branch doesn't count: it was for a different commit.
+
+   ```sh
+   git switch main && git pull --ff-only
+   git merge --no-ff release-X.Y.Z -m "Merge branch 'release-X.Y.Z'" -m "Closes #<release issue>"
+   git push origin main
+   gh run list --branch main --limit 1   # wait for success
+   ```
+
+7. **Tag and push** the merge commit on main:
 
    ```sh
    git fetch origin
@@ -33,10 +53,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
    git push origin vX.Y.Z
    ```
 
-6. **Watch the run** in the Actions tab (Release). When it's done, the release is on the
-   [Releases page](https://github.com/asmahood/sous/releases). The run log prints the signing
-   certificate's SHA-256 digest; it should be the same for every release, since Android only
-   installs an update signed with the same key.
+8. **Watch the run** in the Actions tab (Release), or with `gh run watch`. When it's done, the
+   release is on the [Releases page](https://github.com/asmahood/sous/releases). The run log
+   prints the signing certificate's SHA-256 digest; it must be the same for every release, since
+   Android only installs an update signed with the same key.
+9. **Verify the published APK.** Download it and check its signature and version:
+
+   ```sh
+   gh release download vX.Y.Z --pattern 'sous-X.Y.Z.apk' --dir /tmp/sous-release
+   .github/scripts/verify-release-apk.sh /tmp/sous-release/sous-X.Y.Z.apk X.Y.Z
+   ```
+
+   The script needs `ANDROID_HOME`; it runs `apksigner verify --print-certs`, checks there is one
+   signer and that versionName and versionCode match, and prints the certificate digest. Compare
+   the digest with the previous release's.
+10. **Install it over the previous release** on the phone and check the data is still there:
+    `adb install -r /tmp/sous-release/sous-X.Y.Z.apk`. An update that fails to install with a
+    signature error means the APK was signed with another key: don't uninstall the old app, which
+    would delete its data.
 
 ## When the workflow fails
 
@@ -60,15 +94,20 @@ Nothing is published unless every step passes.
 ## Signing secrets
 
 The workflow signs with the release key from these repository secrets (Settings → Secrets and
-variables → Actions). They're never in the repository.
+variables → Actions). Their values are never in the repository, in an issue or in a log.
 
 | Secret | Contents |
 | --- | --- |
-| `SOUS_KEYSTORE_BASE64` | The release keystore (.jks), base64-encoded (`base64 -w0 sous.jks`) |
+| `SOUS_KEYSTORE_BASE64` | The release keystore (.jks), base64-encoded (`base64 -w0 <keystore>.jks`) |
 | `SOUS_KEYSTORE_PASSWORD` | The keystore password |
 | `SOUS_KEY_ALIAS` | The key's alias |
 | `SOUS_KEY_PASSWORD` | The key's password |
 
 The workflow writes the keystore and a properties file for `SOUS_RELEASE_KEYSTORE_PROPERTIES` to
-the runner's temp directory and deletes them right after the build. To build a signed release
-locally instead, see the comment above `releaseSigning` in `app/build.gradle.kts`.
+the runner's temp directory and deletes them right after the build.
+
+The keystore itself lives outside the repository, with a backup: losing it means no future update
+can install over the existing app. To build a signed release locally, set the user-level Gradle
+property `SOUS_RELEASE_KEYSTORE_PROPERTIES` (in `~/.gradle/gradle.properties`) to a properties file
+outside the repository holding `storeFile`, `storePassword`, `keyAlias` and `keyPassword`; see the
+comment above `releaseSigning` in `app/build.gradle.kts`. Without it the release build is unsigned.

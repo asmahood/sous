@@ -2,7 +2,7 @@
 
 How tests in this repo are written. The aim is fast, deterministic tests that fail with a clear message instead of hanging. Most app tests run on the JVM under Robolectric, where **the test thread is the main thread**. Most of the rules below follow from that.
 
-New and changed tests must follow this guide. #281 and #282 bring existing tests in line.
+New and changed tests must follow this guide.
 
 ## The rules
 
@@ -71,8 +71,8 @@ New and changed tests must follow this guide. #281 and #282 bring existing tests
   - Robolectric tests: `@RunWith(SousTestRunner::class)`, which applies Robolectric's `org.robolectric.junit.rules.TimeoutRule`. **Not JUnit's `Timeout` rule, which spawns a thread that Robolectric doesn't support.**
   - Every other test: `@RunWith(SousJUnitRunner::class)`, which applies JUnit's `Timeout` (fine off Robolectric). It also fails a busy loop, which Robolectric's rule can't interrupt.
   - Engine tests (JUnit 5): no annotation. `engine/src/test/resources/junit-platform.properties` sets Jupiter's default timeout to 60 s in `SEPARATE_THREAD` mode, so a busy loop fails too, not just a blocked wait (#321). kotest is only used for assertions and property checks there, with no kotest specs, so the Jupiter timeout covers `checkAll` as well. Override one test with `@Timeout` if it ever needs to.
-- `runTest` has its own timeout (60 s by default; set `kotlinx.coroutines.test.default_timeout` lower for the whole suite).
-- The app's Gradle `Test` task has a `timeout` backstop, and every CI job (the engine job included) has `timeout-minutes`, so a hang fails in minutes and names the test (#281).
+- `runTest` has its own timeout: 60 s by default, set to 30 s for the app's tests (`kotlinx.coroutines.test.default_timeout` in `app/build.gradle.kts`).
+- The app's Gradle `Test` task has a 20-minute `timeout` backstop, and every CI job (the engine job included) has `timeout-minutes`, so a hang fails in minutes and names the test (#281).
 - **Test durations are wall-clock; the timeouts aren't.** Reports and the slowest-tests list count time the machine was asleep, but `runTest`'s timeout and the Gradle timeout don't count it, so a laptop suspended mid-run shows a test that "took" hours yet failed at its normal limit (#292). Before treating a huge duration as a hang, check for a suspend: `journalctl --since <start> | grep -i suspend`.
 
 ## Conventions
@@ -81,7 +81,7 @@ New and changed tests must follow this guide. #281 and #282 bring existing tests
 - Tests live next to the code they cover, mirroring the package.
 
 ## Running locally
-- Run the tests for the code you changed: `./gradlew :app:testDebugUnitTest --tests '*RecipeDetail*'`, plus `assembleDebug` and `lintDebug`. CI runs the full suite. Wrap every `./gradlew` in `flock /tmp/sous-gradle.lock`.
+- Run the tests for the code you changed: `./gradlew :app:testDebugUnitTest --tests '*RecipeDetail*'` (or `:engine:test --tests …`), plus `assembleDebug` and `lintDebug`. CI runs the full suite. The other checks (engine coverage, seed tools, release scripts) are listed in [DEVELOPMENT.md](DEVELOPMENT.md#tests-and-checks). Wrap every `./gradlew` in `flock /tmp/sous-gradle.lock`.
 
 ## Sources
 - Coroutines testing: https://developer.android.com/kotlin/coroutines/test
