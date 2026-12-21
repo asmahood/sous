@@ -4,11 +4,17 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +32,7 @@ import com.asmahood.sous.ui.recipes.DraftLine
 import com.asmahood.sous.ui.recipes.DraftLineStatus
 import com.asmahood.sous.testing.SousTestRunner
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -148,6 +155,41 @@ class AskSousScreenTest {
             ChatMessage.Sous(ChatReply("Here are a few ideas.", cards.map { it.card }), cards.toList()),
         ),
     )
+
+    /** Every clickable node TalkBack can land on must carry a name: its text or a content description. */
+    private fun assertEveryClickableIsLabelled() {
+        val clickables = composeRule.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        assertTrue(clickables.isNotEmpty())
+        val unnamed = clickables.filter { node ->
+            val config = node.config
+            val text = config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString("") { it.text }
+            val description = config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }.joinToString("")
+            text.isBlank() && description.isBlank()
+        }
+        assertTrue("Unlabelled clickable nodes: ${unnamed.map { it.config }}", unnamed.isEmpty())
+    }
+
+    @Test
+    fun `an empty chat's controls are all labelled for TalkBack (#358)`() {
+        show(AskSousUiState())
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).assertHasClickAction()
+        composeRule.onNodeWithContentDescription(string(R.string.ask_sous_send)).assertHasClickAction()
+        composeRule.onNodeWithText(string(R.string.ask_sous_starter_expiring)).assertHasClickAction()
+        assertEveryClickableIsLabelled()
+    }
+
+    @Test
+    fun `a chat with cards has every control labelled for TalkBack (#358)`() {
+        show(answer(mine, newRecipe, rub, compose))
+
+        composeRule.onNodeWithText(string(R.string.ask_sous_new_chat)).assertHasClickAction()
+        composeRule.onNodeWithText(string(R.string.ask_sous_card_show_recipe)).assertHasClickAction()
+        composeRule.onAllNodesWithText(string(R.string.recipe_ai_rub_save)).assertCountEquals(2)
+        composeRule.onNode(hasText("Garlic chicken", substring = true) and hasClickAction()).assertExists()
+        composeRule.onNode(hasText(string(R.string.ask_sous_card_compose, "Korean")) and hasClickAction()).assertExists()
+        assertEveryClickableIsLabelled()
+    }
 
     @Test
     fun `messages show with their cards, and New chat clears`() {

@@ -53,6 +53,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -406,10 +408,14 @@ internal fun TodayScreen(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
+            val askSous = stringResource(R.string.ask_sous_title)
+            // The label lives on the clickable node itself so TalkBack and uiautomator see a named button;
+            // the visible Text is hidden from semantics so it isn't announced twice.
             ExtendedFloatingActionButton(
                 onClick = onOpenAskSous,
+                modifier = Modifier.semantics { contentDescription = askSous },
                 icon = { Icon(painterResource(R.drawable.ic_chat), contentDescription = null) },
-                text = { Text(stringResource(R.string.ask_sous_title)) },
+                text = { Text(askSous, modifier = Modifier.clearAndSetSemantics {}) },
             )
         },
         topBar = {
