@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-20
+
+Cloud AI lasts the day: Sous moves between Gemini's free models when one reaches its daily limit.
+
 ### Fixed
 - Gemini lasts the day on the free tier: when one Gemini model reaches its daily limit, Sous moves on to the next at once (Gemini 3.5 Flash Lite, then 3.1 Flash Lite, then 3.8 Flash; photo import starts with 3.8 Flash, the best at reading printed pages) and skips it until the limit resets at midnight Pacific. Settings > AI shows which Gemini model last answered, or which one reached its daily limit and which is used instead.
 
@@ -228,7 +232,8 @@ The first release. Sous knows what's in your kitchen and what's about to go off,
 - Marinade start reminders in the daily digest.
 - Cook notes.
 
-[Unreleased]: https://github.com/asmahood/sous/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/asmahood/sous/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/asmahood/sous/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/asmahood/sous/compare/v1.4.0...v2.0.0
 [1.4.0]: https://github.com/asmahood/sous/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/asmahood/sous/compare/v1.2.0...v1.3.0
