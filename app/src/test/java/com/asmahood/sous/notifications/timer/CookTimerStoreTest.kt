@@ -75,12 +75,30 @@ class CookTimerStoreTest {
     @Test
     fun `a timer's cook-mode target is stored with it`() = runTest {
         val store = testCookTimerStore(backgroundScope, file)
-        val target = CookTimerTarget(recipeId = 3, portions = 4, substitutes = listOf(9L), seasoningId = 5, sideRecipeIds = listOf(6L))
+        val target = CookTimerTarget(
+            recipeId = 3,
+            portions = 4,
+            substitutes = listOf(9L),
+            seasoningId = 5,
+            sideRecipeIds = listOf(6L, 7L),
+            sideSeasoningIds = listOf(8L, 0L),
+        )
 
         val added = store.add("Rice · 20 minutes", 1200, t0.plusSeconds(1200), target)
 
         assertEquals(target, added.target)
         assertEquals(listOf(added), store.all())
+    }
+
+    @Test
+    fun `a target stored before sides had their own seasonings reads back without them`() = runTest {
+        val dataStore = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { file })
+        val endsAt = t0.plusSeconds(600).toEpochMilli()
+        val stored = """[{"id":4,"label":"Rice","endsAtMillis":$endsAt,"seconds":600,"target":{"recipeId":3,"sideRecipeIds":[6]}}]"""
+        dataStore.edit { it[stringPreferencesKey("timers")] = stored }
+        val store = DataStoreCookTimerStore(dataStore)
+
+        assertEquals(CookTimerTarget(recipeId = 3, sideRecipeIds = listOf(6L)), store.all().single().target)
     }
 
     @Test

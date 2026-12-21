@@ -853,12 +853,16 @@ private fun NavHostController.popMarkCooked() {
     }
 }
 
-/** Cook mode for a composed meal (#34 AC6, #47 AC5): its main, sides and rub or marinade at its portions, off-plan. */
+/**
+ * Cook mode for a composed meal (#34 AC6, #47 AC5): its main, sides, rub or marinade and each
+ * side's seasoning, glaze or dressing (#364) at its portions, off-plan.
+ */
 internal fun ComposedMeal.toCookMode() = CookMode(
     recipeId = mainId,
     portions = portions,
     seasoningId = seasoningId,
     sideRecipeIds = sideIds,
+    sideSeasoningIds = sideSeasoningList(),
 )
 
 /** The Mark as cooked review of a composed meal, as [toCookMode]'s Done opens it. */
@@ -867,6 +871,7 @@ internal fun ComposedMeal.toMarkCooked() = MarkCooked(
     portions = portions,
     seasoningId = seasoningId,
     sideRecipeIds = sideIds,
+    sideSeasoningIds = sideSeasoningList(),
 )
 
 /** The cook mode a timer started from this route opens again. */
@@ -877,6 +882,7 @@ fun CookMode.toTimerTarget() = CookTimerTarget(
     substitutes = substitutes?.toList(),
     seasoningId = seasoningId,
     sideRecipeIds = sideRecipeIds,
+    sideSeasoningIds = sideSeasoningIds,
 )
 
 internal fun CookTimerTarget.toCookMode() = CookMode(
@@ -886,6 +892,7 @@ internal fun CookTimerTarget.toCookMode() = CookMode(
     substitutes = substitutes?.toLongArray(),
     seasoningId = seasoningId,
     sideRecipeIds = sideRecipeIds,
+    sideSeasoningIds = sideSeasoningIds,
 )
 
 /**

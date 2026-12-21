@@ -45,6 +45,13 @@ data class MarkCooked(
      */
     val stapleLevels: Map<Long, Level> = emptyMap(),
     val leftovers: Leftovers = Leftovers.NONE,
+    /**
+     * For an unplanned cook, each side cooked with its own seasoning, glaze or dressing (#364), as
+     * (side recipe id, seasoning recipe id) pairs: that seasoning's dish is saved for that side's.
+     * A seasoning dish not paired here goes with the main. Ignored for a planned meal, whose dishes
+     * already say.
+     */
+    val sideSeasonings: List<Pair<Long, Long>> = emptyList(),
 ) {
     init {
         require(portions > 0) { "portions must be positive, was $portions" }
@@ -138,7 +145,8 @@ interface CookRepository {
      * - Meal: a planned meal ([DeductionPlan.mealId]) becomes COOKED with cooked-at now, the
      *   portions and leftover portions; its dishes and slot stay as they are, and its
      *   reservations are released with its planned status. An unplanned cook creates a COOKED
-     *   meal with one dish per cooked recipe (role from the recipe type, its name copied) and
+     *   meal with one dish per cooked recipe (role from the recipe type, its name copied; a
+     *   side's seasoning saved for that side's dish, per [MarkCooked.sideSeasonings]) and
      *   today's COOK slot for [MarkCooked.mealType]. A spice rub or marinade cooked on its own
      *   (every dish is one) is a made-ahead batch: a meal for the history but no slot.
      * - Deductions: each [com.asmahood.sous.engine.cook.BatchDeduction] leaves its batch at the

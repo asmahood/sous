@@ -32,6 +32,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.ui.navigation.MarkCooked as MarkCookedRoute
+import com.asmahood.sous.ui.navigation.sideSeasoningsOf
 import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -100,7 +101,8 @@ private data class Transient(
  * substitute in stock. The review starts with the meal's saved choices, or for a recipe off the plan
  * those made on its recipe view ([MarkCookedRoute.substitutes]). A recipe off the plan is cooked with
  * the rub or marinade chosen on its view ([MarkCookedRoute.seasoningId]), when it still is one, and
- * with any sides it was cooked with ([MarkCookedRoute.sideRecipeIds]). A stale plan is planned again from the current kitchen for the
+ * with any sides it was cooked with ([MarkCookedRoute.sideRecipeIds]) and their own seasonings, glazes or
+ * dressings ([MarkCookedRoute.sideSeasoningIds]). A stale plan is planned again from the current kitchen for the
  * user to check; a taken slot offers the other meal type.
  *
  * An optional note for next time (#45 AC1, AC2) is saved once the cook is, to the recipe cooked
@@ -332,6 +334,7 @@ class MarkCookedViewModel @Inject constructor(
             mealType = choices.mealType,
             stapleLevels = stapleLevels,
             leftovers = leftovers,
+            sideSeasonings = target.sideSeasonings,
         )
     }
 
@@ -351,6 +354,8 @@ class MarkCookedViewModel @Inject constructor(
         /** The recipe the note for next time goes to, and its name. */
         val noteRecipeId: Long,
         val noteRecipeName: String,
+        /** Off-plan: each side cooked with its own seasoning, glaze or dressing, as (side, seasoning) recipe ids (#364). */
+        val sideSeasonings: List<Pair<Long, Long>> = emptyList(),
     )
 
     /** Null when the recipe or meal is gone, or the meal is already cooked. */
@@ -388,9 +393,14 @@ class MarkCookedViewModel @Inject constructor(
         val seasoning = route.seasoningId
             ?.let { snapshot.recipe(it) }
             ?.takeIf { it.id != recipe.id && it.type in SEASONING_TYPES && meal.any { dish -> dish.type in MEAL_TYPES } }
-        val dishes = meal + listOfNotNull(seasoning)
+        // Each side's own seasoning, glaze or dressing (#364), when it still is one.
+        val chosen = sideSeasoningsOf(route.sideRecipeIds, route.sideSeasoningIds)
+        val sideSeasonings = sides.mapNotNull { side ->
+            chosen[side.id]?.let { snapshot.recipe(it) }?.takeIf { it.type in SEASONING_TYPES }?.let { side to it }
+        }
+        val dishes = meal + listOfNotNull(seasoning) + sideSeasonings.map { it.second }
         return CookTarget(
-            title = dishes.joinToString(" & ") { it.name },
+            title = dishes.distinctBy { it.id }.joinToString(" & ") { it.name },
             recipeIds = dishes.map { it.id },
             mealId = null,
             portions = recipe.servings,
@@ -398,6 +408,7 @@ class MarkCookedViewModel @Inject constructor(
             leftoversAllowed = meal.any { it.type in MEAL_TYPES },
             noteRecipeId = recipe.id,
             noteRecipeName = recipe.name,
+            sideSeasonings = sideSeasonings.map { (side, seasoning) -> side.id to seasoning.id },
         )
     }
 

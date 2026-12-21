@@ -70,6 +70,15 @@ internal fun NavController.openAddToPlan(meal: ComposedMeal) {
 /** [ComposedMeal.sideSeasoningIds] as the routes carry them: one per side, in order, 0 for none. */
 internal fun ComposedMeal.sideSeasoningList(): List<Long> = sideIds.map { sideSeasoningIds[it] ?: 0L }
 
+/**
+ * [sideSeasoningIds] as the routes carry them, read back: side recipe id to its seasoning, glaze or
+ * dressing, for each of [sideRecipeIds] that has one (not 0). Empty unless there is one per side.
+ */
+internal fun sideSeasoningsOf(sideRecipeIds: List<Long>, sideSeasoningIds: List<Long>): Map<Long, Long> {
+    if (sideSeasoningIds.size != sideRecipeIds.size) return emptyMap()
+    return sideRecipeIds.zip(sideSeasoningIds).filter { (_, seasoningId) -> seasoningId != 0L }.distinctBy { it.first }.toMap()
+}
+
 /** The Add to plan route (#36 AC1): picks a slot, then Add meal pre-filled replaces it. */
 fun NavGraphBuilder.addToPlanDestination(navController: NavController) {
     composable<AddToPlan> { entry ->

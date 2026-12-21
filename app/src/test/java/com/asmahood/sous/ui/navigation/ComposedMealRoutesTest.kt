@@ -16,7 +16,7 @@ class ComposedMealRoutesTest {
     @Test
     fun `cook mode cooks the main off-plan with its sides and rub at the meal's portions`() {
         assertEquals(
-            CookMode(recipeId = 7, portions = 3, seasoningId = 30, sideRecipeIds = listOf(20, 21)),
+            CookMode(recipeId = 7, portions = 3, seasoningId = 30, sideRecipeIds = listOf(20, 21), sideSeasoningIds = listOf(0, 0)),
             meal.toCookMode(),
         )
     }
@@ -25,7 +25,10 @@ class ComposedMealRoutesTest {
     fun `straight to review opens the review cook mode would finish on`() {
         val review = meal.toMarkCooked()
 
-        assertEquals(MarkCooked(recipeId = 7, portions = 3, seasoningId = 30, sideRecipeIds = listOf(20, 21)), review)
+        assertEquals(
+            MarkCooked(recipeId = 7, portions = 3, seasoningId = 30, sideRecipeIds = listOf(20, 21), sideSeasoningIds = listOf(0, 0)),
+            review,
+        )
         assertNull(review.mealId)
         assertNull(review.substitutes)
     }
@@ -44,5 +47,28 @@ class ComposedMealRoutesTest {
 
         assertEquals(listOf(0L, 40L), glazed.sideSeasoningList())
         assertEquals(listOf(0L, 0L), meal.sideSeasoningList())
+    }
+
+    @Test
+    fun `cook now and straight to review carry each side's seasoning, glaze or dressing (#364)`() {
+        val glazed = meal.copy(sideSeasoningIds = mapOf(21L to 40L))
+
+        assertEquals(listOf(0L, 40L), glazed.toCookMode().sideSeasoningIds)
+        assertEquals(listOf(0L, 40L), glazed.toMarkCooked().sideSeasoningIds)
+    }
+
+    @Test
+    fun `a cook timer opens the same cook mode again, side seasonings included`() {
+        val route = meal.copy(sideSeasoningIds = mapOf(21L to 40L)).toCookMode()
+
+        assertEquals(listOf(0L, 40L), route.toTimerTarget().sideSeasoningIds)
+        assertEquals(route, route.toTimerTarget().toCookMode())
+    }
+
+    @Test
+    fun `the routes' side seasonings read back as side to seasoning, only with one per side`() {
+        assertEquals(mapOf(21L to 40L), sideSeasoningsOf(listOf(20, 21), listOf(0, 40)))
+        assertEquals(emptyMap<Long, Long>(), sideSeasoningsOf(listOf(20, 21), listOf(40)))
+        assertEquals(emptyMap<Long, Long>(), sideSeasoningsOf(listOf(20, 21), emptyList()))
     }
 }

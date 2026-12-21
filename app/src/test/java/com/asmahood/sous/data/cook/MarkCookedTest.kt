@@ -96,6 +96,57 @@ class MarkCookedTest {
         assertEquals(2, slot.portions)
     }
 
+    /** A glaze of 50 g chicken (a stand-in ingredient with exact stock) per 2 servings. */
+    private suspend fun glaze(): Long {
+        val id = f.recipe("Honey butter glaze", RecipeType.GLAZE)
+        f.lines(id, KitchenFixture.Line(inv.chicken, 50.0, "g"))
+        return id
+    }
+
+    @Test
+    fun `an unplanned cook saves a side's glaze for the side, deducts it and pairs it with the side`() = runTest(dispatcher) {
+        val glaze = glaze()
+        val plan = plan(CookDish(f.garlicChicken, 2), CookDish(f.garlicBread, 2), CookDish(glaze, 2))
+
+        val result = cook(MarkCooked(plan, portions = 2, sideSeasonings = listOf(f.garlicBread to glaze)))
+
+        val dishes = cookDao.getDishes(result.mealId).sortedBy { it.id }
+        assertEquals(listOf(f.garlicChicken, f.garlicBread, glaze), dishes.map { it.recipeId })
+        assertEquals(listOf(DishRole.MAIN, DishRole.SIDE, DishRole.SEASONING), dishes.map { it.role })
+        assertEquals(listOf(null, null, dishes[1].id), dishes.map { it.forDishId })
+        // 500 g for the chicken and 50 g for the glaze.
+        assertEquals(50.0, item(chickenBatch)?.amount)
+        val snapshot = f.awaitState { state -> state.snapshot.meals.any { it.id == result.mealId } }.snapshot
+        assertEquals(glaze, snapshot.pairingsOf(f.garlicBread).single().seasoningId)
+        assertNull(snapshot.pairingsOf(f.garlicChicken).single().seasoningId)
+        assertEquals(listOf(f.garlicBread), snapshot.pairingsWith(glaze).map { it.baseId })
+    }
+
+    @Test
+    fun `the same rub on an unplanned cook's main and side is saved once for each`() = runTest(dispatcher) {
+        val plan = plan(CookDish(f.garlicChicken, 2), CookDish(f.garlicBread, 2), CookDish(f.cajunRub, 2), CookDish(f.cajunRub, 2))
+
+        val result = cook(MarkCooked(plan, portions = 2, sideSeasonings = listOf(f.garlicBread to f.cajunRub)))
+
+        val dishes = cookDao.getDishes(result.mealId).sortedBy { it.id }
+        val bread = dishes.single { it.role == DishRole.SIDE }
+        assertEquals(listOf(null, bread.id), dishes.filter { it.role == DishRole.SEASONING }.map { it.forDishId })
+        val snapshot = f.awaitState { state -> state.snapshot.meals.any { it.id == result.mealId } }.snapshot
+        assertEquals(f.cajunRub, snapshot.pairingsOf(f.garlicChicken).single().seasoningId)
+        assertEquals(f.cajunRub, snapshot.pairingsOf(f.garlicBread).single().seasoningId)
+        assertEquals(setOf(f.garlicChicken, f.garlicBread), snapshot.pairingsWith(f.cajunRub).map { it.baseId }.toSet())
+    }
+
+    @Test
+    fun `an unplanned cook's seasoning paired with no side cooked goes with the main`() = runTest(dispatcher) {
+        val glaze = glaze()
+        val plan = plan(CookDish(f.garlicChicken, 2), CookDish(glaze, 2))
+
+        val result = cook(MarkCooked(plan, portions = 2, sideSeasonings = listOf(f.garlicBread to glaze)))
+
+        assertEquals(listOf(null, null), cookDao.getDishes(result.mealId).map { it.forDishId })
+    }
+
     @Test
     fun `an unplanned cook from 3 hours before dinner time fills dinner, and a given meal type wins`() = runTest(dispatcher) {
         f.clock.now = Instant.parse("2026-12-02T15:00:00Z")
