@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.plan
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.plan.LeftoverOption
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.plan.planWindow
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
@@ -95,12 +96,13 @@ data class MealAdded(val dishes: List<String>, val slot: SlotRef, val leftoverSl
 
 /**
  * The slots leftovers of a meal cooked at [cook] can be picked from: lunch and dinner from the cook
- * day through max leftover days after it, the cook slot itself left out.
+ * day through max leftover days after it, but not past next week (#372 AC3), the cook slot itself
+ * left out.
  */
 internal fun leftoverWindow(cook: SlotRef, kitchen: KitchenState): List<SlotRef> {
     val days = kitchen.snapshot.settings.maxLeftoverDays.toLong()
-    return (0..days).flatMap { offset ->
-        val date = cook.date.plusDays(offset)
+    val end = planWindow(kitchen.today).end
+    return (0..days).map { cook.date.plusDays(it) }.filter { !it.isAfter(end) }.flatMap { date ->
         MealType.entries.map { SlotRef(date, it) }
     }.filter { it != cook }
 }

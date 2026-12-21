@@ -32,10 +32,10 @@ sealed interface Occupant {
 }
 
 /**
- * [days] days of slots from [today] on with the plan's [entries] in them: empty slots open, the
- * rest taken with what's there.
+ * The slots of [days] with the plan's [entries] in them: empty slots open, the rest taken with
+ * what's there.
  */
-internal fun buildSlotChoices(today: LocalDate, days: Int, entries: List<PlanEntry>): List<SlotChoiceDay> {
+internal fun buildSlotChoices(days: List<LocalDate>, entries: List<PlanEntry>): List<SlotChoiceDay> {
     val byRef = entries.associateBy { SlotRef(it.slot.date, it.slot.mealType) }
     fun choice(ref: SlotRef): SlotChoice {
         val entry = byRef[ref] ?: return SlotChoice.Open(ref)
@@ -46,8 +46,7 @@ internal fun buildSlotChoices(today: LocalDate, days: Int, entries: List<PlanEnt
         }
         return SlotChoice.Taken(ref, occupant)
     }
-    return (0 until days).map { offset ->
-        val date = today.plusDays(offset.toLong())
+    return days.map { date ->
         SlotChoiceDay(choice(SlotRef(date, MealType.LUNCH)), choice(SlotRef(date, MealType.DINNER)))
     }
 }

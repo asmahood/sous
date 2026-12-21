@@ -13,6 +13,8 @@ import com.asmahood.sous.data.plan.MoveMealResult
 import com.asmahood.sous.data.plan.PlanChangeResult
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.PlanWindow
+import com.asmahood.sous.data.plan.planWindow
 import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.plan.SetSlotPortionsResult
@@ -50,10 +52,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 
 /**
- * The Plan tab (#35): weeks of lunch and dinner slots from today, following the date from
- * [DayTicker] so the first week moves on at midnight. Slots come from the plan as it changes;
- * the shared kitchen state links sessions to their leftovers and finds the prep. More weeks load
- * as the list reaches its end.
+ * The Plan tab (#35): this week and next week of lunch and dinner slots (#372), weeks starting on
+ * the locale's first day ([planWindow]), following the date from [DayTicker] so today and the weeks
+ * move on at midnight. This week's past days are collapsed behind a row that expands them, read
+ * only; meals planned beyond next week are listed under Later. Slots come from the plan as it
+ * changes; the shared kitchen state links sessions to their leftovers and finds the prep.
  *
  * A tapped slot opens its detail (#35 AC7), which follows the plan as it changes. Its actions
  * close it, change the plan and report what they did, cleared leftover slots included, in
@@ -75,7 +78,7 @@ class PlanViewModel @Inject constructor(
     @DefaultDispatcher dispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
-    private val weeks = MutableStateFlow(INITIAL_WEEKS)
+    private val earlierExpanded = MutableStateFlow(false)
     private val selected = MutableStateFlow<SlotRef?>(null)
     private val picking = MutableStateFlow<Picking?>(null)
     /** The meal dish whose seasoning picker is open (a main or side); null while it's closed. */
@@ -94,10 +97,9 @@ class PlanViewModel @Inject constructor(
     /** What each plan change did, once each, for a snackbar. */
     val messages: Flow<PlanMessage> = _messages.receiveAsFlow()
 
-    private val slots = combine(dayTicker.days(), weeks) { today, weeks -> today to weeks }
-        .flatMapLatest { (today, weeks) ->
-            plan.observeSlots(today, today.plusDays(weeks * DAYS_PER_WEEK - 1L)).map { Slots(today, weeks, it) }
-        }
+    private val slots = dayTicker.days()
+        .map { planWindow(it) }
+        .flatMapLatest { window -> plan.observeSlots(window.thisWeek, FAR_FUTURE).map { Slots(window, it) } }
 
     /**
      * The leftovers that can fill the open slot while it is empty (#36 AC4), asked again whenever
@@ -153,19 +155,20 @@ class PlanViewModel @Inject constructor(
 
     /**
      * What opens over the sheet: the swap picker, the seasoning picker's options, the too-late
-     * warning and what a portions change asks.
+     * warning and what a portions change asks; and whether this week's past days are expanded.
      */
-    private val overlays: Flow<Overlays> = combine(picking, pickerOptions, tooLate, slotPortionsPrompt, ::Overlays)
+    private val overlays: Flow<Overlays> =
+        combine(picking, pickerOptions, tooLate, slotPortionsPrompt, earlierExpanded, ::Overlays)
 
     val uiState: StateFlow<PlanUiState> =
         combine(slots, kitchenState.state, selected, overlays, leftoverOptions) { slots, kitchen, selected, overlays, leftovers ->
             if (kitchen == null) {
                 PlanUiState.Loading
             } else {
-                val weeks = buildWeeks(slots.today, slots.weeks, slots.entries, kitchen)
+                val days = buildPlanDays(slots.window, slots.entries, kitchen)
                 val detail = selected?.let { ref ->
                     val options = leftovers?.takeIf { it.slot == ref }?.options.orEmpty()
-                    buildSlotDetail(ref, weeks, slots.entries, kitchen, options)
+                    buildSlotDetail(ref, days, slots.entries, kitchen, options)
                 }
                 val picking = overlays.picking
                 val planned = (detail as? SlotDetailUi.Cook)?.takeIf { !it.cooked }
@@ -179,9 +182,11 @@ class PlanViewModel @Inject constructor(
                     }
                 }
                 PlanUiState.Week(
-                    today = slots.today,
-                    weeks = weeks,
-                    canLoadMore = slots.weeks < MAX_WEEKS,
+                    today = slots.window.today,
+                    weeks = days.weeks,
+                    earlier = days.earlier,
+                    earlierExpanded = overlays.earlierExpanded,
+                    later = days.later,
                     detail = detail,
                     picker = picker,
                     seasoningPicker = seasoningPicker,
@@ -191,10 +196,9 @@ class PlanViewModel @Inject constructor(
             }
         }.stateIn(viewModelScope + dispatcher, startedNowWhileSubscribed(STOP_TIMEOUT_MILLIS), PlanUiState.Loading)
 
-    /** Loads more weeks once the ones shown have all loaded, up to [MAX_WEEKS]. */
-    fun onLoadMore() {
-        val shown = (uiState.value as? PlanUiState.Week)?.weeks?.size ?: return
-        weeks.update { if (shown == it && it < MAX_WEEKS) minOf(it + MORE_WEEKS, MAX_WEEKS) else it }
+    /** Expands or collapses this week's past days (#372 AC2). */
+    fun onToggleEarlier() {
+        earlierExpanded.update { !it }
     }
 
     /** Opens [slot]'s detail. */
@@ -535,18 +539,17 @@ class PlanViewModel @Inject constructor(
         val options: PickerOptions?,
         val tooLate: TooLateUi?,
         val slotPortionsPrompt: SlotPortionsPrompt?,
+        val earlierExpanded: Boolean,
     )
 
     /** The leftover [options] for empty [slot]. */
     private data class LeftoverOptions(val slot: SlotRef, val options: List<LeftoverOption>)
 
-    private data class Slots(val today: LocalDate, val weeks: Int, val entries: List<PlanEntry>)
+    private data class Slots(val window: PlanWindow, val entries: List<PlanEntry>)
 
     internal companion object {
-        const val INITIAL_WEEKS = 4
-        const val MORE_WEEKS = 4
-        const val MAX_WEEKS = 52
-        private const val DAYS_PER_WEEK = 7
+        /** Past any date a meal is planned for: the Later list reads the plan up to it. */
+        private val FAR_FUTURE: LocalDate = LocalDate.of(9999, 12, 31)
         private const val STOP_TIMEOUT_MILLIS = 5_000L
     }
 }

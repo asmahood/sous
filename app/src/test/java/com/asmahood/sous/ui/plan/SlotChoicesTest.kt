@@ -14,7 +14,7 @@ class SlotChoicesTest {
 
     private val fixture = PlanFixture()
 
-    private fun choices(days: Int = 3) = buildSlotChoices(TODAY, days, fixture.entries())
+    private fun choices(days: Int = 3) = buildSlotChoices((0L until days).map(TODAY::plusDays), fixture.entries())
 
     @Test
     fun `days from today, lunch then dinner, all open on an empty plan`() {
@@ -56,7 +56,7 @@ class SlotChoicesTest {
     fun `slots past the last day are left out`() {
         fixture.skip(5, LUNCH)
 
-        assertEquals(21, buildSlotChoices(TODAY, 21, fixture.entries()).size)
+        assertEquals(21, buildSlotChoices((0L until 21L).map(TODAY::plusDays), fixture.entries()).size)
         assertEquals(true, choices(3).flatMap { listOf(it.lunch, it.dinner) }.all { it is SlotChoice.Open })
     }
 }

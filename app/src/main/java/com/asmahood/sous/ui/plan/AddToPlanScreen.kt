@@ -126,7 +126,7 @@ private fun AddToPlanScreenPreview() {
     )
     SousTheme {
         AddToPlanScreen(
-            state = AddToPlanUiState.Loaded("Chili", RecipeType.MAIN, today, buildSlotChoices(today, 7, entries)),
+            state = AddToPlanUiState.Loaded("Chili", RecipeType.MAIN, today, buildSlotChoices((0L until 7L).map(today::plusDays), entries)),
             onBack = {},
             onPick = {},
         )

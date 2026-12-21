@@ -91,7 +91,6 @@ class SlotDetailSheetTest {
                     state = PlanUiState.Week(
                         TODAY,
                         listOf(week),
-                        canLoadMore = false,
                         detail = detail,
                         picker = picker,
                         seasoningPicker = seasoningPicker,
@@ -99,7 +98,7 @@ class SlotDetailSheetTest {
                         slotPortionsPrompt = slotPortionsPrompt,
                     ),
                     onSlotClick = {},
-                    onLoadMore = {},
+                    onToggleEarlier = {},
                     actions = actions,
                     message = message,
                 )

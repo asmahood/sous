@@ -1323,6 +1323,15 @@
     <string name="plan_week_this">This week</string>
     <string name="plan_week_next">Next week</string>
     <string name="plan_week_range">%1$s – %2$s</string>
+    <string name="plan_later">Later</string>
+    <string name="plan_earlier_this_week">Earlier this week</string>
+    <string name="plan_earlier_show">Show earlier days</string>
+    <string name="plan_earlier_hide">Hide earlier days</string>
+    <string name="plan_earlier_none">Nothing planned</string>
+    <plurals name="plan_earlier_meals">
+        <item quantity="one">%d meal</item>
+        <item quantity="other">%d meals</item>
+    </plurals>
     <string name="plan_day_today">Today</string>
     <string name="plan_day_tomorrow">Tomorrow</string>
     <string name="plan_dishes_with">%1$s with %2$s</string>

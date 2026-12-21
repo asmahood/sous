@@ -17,12 +17,19 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.asmahood.sous.testing.LocaleRule
+import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
 class AddToPlanViewModelTest {
+
+    /** Weeks start on Monday: next week ends on Sun 20 Dec, 12 days after TODAY. */
+    @get:Rule
+    val localeRule = LocaleRule(Locale.UK)
+
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
@@ -82,14 +89,15 @@ class AddToPlanViewModelTest {
     }
 
     @Test
-    fun `three weeks of slots from today for the recipe`() {
+    fun `slots from today through the end of next week for the recipe`() {
         fixture.meal(1, "Beef stew")
         fixture.cook(1, 1, DINNER)
         runWithState {
             assertEquals("Chili", loaded.recipeName)
             assertEquals(TODAY, loaded.today)
-            assertEquals(21, loaded.days.size)
-            assertEquals(listOf(TODAY to TODAY.plusDays(20)), plan.ranges)
+            assertEquals(13, loaded.days.size)
+            assertEquals(TODAY.plusDays(12), loaded.days.last().date)
+            assertEquals(listOf(TODAY to TODAY.plusDays(12)), plan.ranges)
             assertEquals(SlotChoice.Taken(ref(1, DINNER), Occupant.Cook(listOf("Beef stew"))), loaded.days[1].dinner)
         }
     }
@@ -113,7 +121,17 @@ class AddToPlanViewModelTest {
 
             assertEquals(TODAY.plusDays(1), loaded.today)
             assertEquals(TODAY.plusDays(1), loaded.days.first().date)
-            assertEquals(TODAY.plusDays(21), loaded.days.last().date)
+            assertEquals(TODAY.plusDays(12), loaded.days.last().date)
+        }
+    }
+
+    @Test
+    fun `a new week brings a new next week`() {
+        runWithState {
+            days.value = TODAY.plusDays(6) // Mon 14 Dec
+
+            assertEquals(14, loaded.days.size)
+            assertEquals(TODAY.plusDays(19), loaded.days.last().date)
         }
     }
 

@@ -22,12 +22,19 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import com.asmahood.sous.testing.LocaleRule
+import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
 class PlanWeekSetupViewModelTest {
+
+    /** Weeks start on Monday: next week ends on Sun 20 Dec, 12 days after TODAY. */
+    @get:Rule
+    val localeRule = LocaleRule(Locale.UK)
+
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
@@ -172,11 +179,32 @@ class PlanWeekSetupViewModelTest {
     }
 
     @Test
-    fun `length stays between 1 and 14`() = runWithState {
+    fun `length stays between 1 and the end of next week`() = runWithState {
         viewModel.setLength(0)
         assertEquals(1, ready.length)
 
         viewModel.setLength(30)
+        assertEquals(13, ready.length) // today through Sun 20 Dec
+        assertEquals(13, ready.maxLength)
+        assertEquals(day(12), ready.last)
+        assertEquals(day(12), ready.days.last().date)
+    }
+
+    @Test
+    fun `a start after next week starts on its last day, for one day`() = runWithState {
+        viewModel.setStart(day(30))
+
+        assertEquals(day(12), ready.start)
+        assertEquals(1, ready.length)
+        assertEquals(1, ready.maxLength)
+        assertEquals(day(12) to day(12), plan.ranges.last())
+    }
+
+    @Test
+    fun `on the week's first day, the two weeks allow the full 14 days`() = runWithState {
+        days.value = day(6) // Mon 14 Dec
+        viewModel.setLength(30)
+
         assertEquals(MAX_SETUP_DAYS, ready.length)
     }
 

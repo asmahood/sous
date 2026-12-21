@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.plan
 
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.plan.PlanEntry
+import com.asmahood.sous.data.plan.PlanWindow
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.week.SkippedSession
 import com.asmahood.sous.engine.model.DishRole
@@ -18,8 +19,9 @@ sealed interface PlanUiState {
     data object Loading : PlanUiState
 
     /**
-     * [weeks] from [today] on; [canLoadMore] while more weeks can be loaded below them. [detail] is
-     * the tapped slot's sheet, and [picker] the recipe picker open over it for a swap.
+     * [weeks] are this week from [today] and next week (#372 AC1); [earlier] the days of this week
+     * before today, collapsed unless [earlierExpanded] (AC2); [later] the days beyond next week with
+     * a meal planned (AC4). [detail] is the tapped slot's sheet, and [picker] the recipe picker open over it for a swap.
      * [seasoningPicker] is the rub or marinade picker open over a planned meal's sheet (#38 AC2),
      * and [tooLate] the warning that the marinade just chosen can't marinate long enough (#15 AC5).
      * [slotPortionsPrompt] follows a change to the open slot's portions (#39 AC2, AC3).
@@ -27,7 +29,9 @@ sealed interface PlanUiState {
     data class Week(
         val today: LocalDate,
         val weeks: List<WeekUi>,
-        val canLoadMore: Boolean,
+        val earlier: List<DayUi> = emptyList(),
+        val earlierExpanded: Boolean = false,
+        val later: List<DayUi> = emptyList(),
         val detail: SlotDetailUi? = null,
         val picker: RecipePickerUi? = null,
         val seasoningPicker: SeasoningPickerView? = null,
@@ -115,8 +119,18 @@ data class WeekAccepted(
     val tooLate: List<TooLateUi> = emptyList(),
 )
 
-/** Seven days from [start]; [index] 0 is the week starting today. */
+/** A week's days from [start]: [index] 0 is this week (from today on), 1 next week. */
 data class WeekUi(val index: Int, val start: LocalDate, val days: List<DayUi>)
+
+/**
+ * The Plan tab's days (#372): [earlier] this week's days before today, [weeks] this week from today
+ * and next week, and [later] the days beyond next week that have a meal planned (the Plan tab
+ * lists only their meals, not their skips or empty slots).
+ */
+data class PlanDays(val earlier: List<DayUi>, val weeks: List<WeekUi>, val later: List<DayUi>) {
+    /** The days a slot sheet can open on: this week from today, next week and later. */
+    val openable: List<DayUi> get() = weeks.flatMap { it.days } + later
+}
 
 /** A day: its prep for later meals (#35 AC4), then its lunch and dinner. */
 data class DayUi(val date: LocalDate, val prep: List<PrepUi>, val lunch: SlotUi, val dinner: SlotUi)
@@ -181,13 +195,13 @@ sealed interface SlotUi {
     data class Empty(override val ref: SlotRef) : SlotUi
 }
 
-private const val DAYS_PER_WEEK = 7
-
 /**
- * [weeks] weeks of days from [today] with the plan's [entries] in them. [kitchen] links each
- * session to its leftovers, counts unassigned portions and finds the prep.
+ * The days of [window] with the plan's [entries] in them: this week's past days, this week from
+ * today, next week, then the later days with a meal. [kitchen] links each session to its
+ * leftovers, counts unassigned portions and finds the prep; past days have no prep.
  */
-internal fun buildWeeks(today: LocalDate, weeks: Int, entries: List<PlanEntry>, kitchen: KitchenState): List<WeekUi> {
+internal fun buildPlanDays(window: PlanWindow, entries: List<PlanEntry>, kitchen: KitchenState): PlanDays {
+    val today = window.today
     val snapshot = kitchen.snapshot
     val byRef = entries.associateBy { SlotRef(it.slot.date, it.slot.mealType) }
     val leftoverSlotsByMeal = snapshot.planSlots
@@ -248,17 +262,21 @@ internal fun buildWeeks(today: LocalDate, weeks: Int, entries: List<PlanEntry>, 
         }
     }
 
-    return (0 until weeks).map { week ->
-        val start = today.plusDays(week.toLong() * DAYS_PER_WEEK)
-        WeekUi(
-            index = week,
-            start = start,
-            days = (0 until DAYS_PER_WEEK).map { offset ->
-                val date = start.plusDays(offset.toLong())
-                DayUi(date, prep[date].orEmpty(), slot(date, MealType.LUNCH), slot(date, MealType.DINNER))
-            },
-        )
-    }
+    fun day(date: LocalDate) = DayUi(date, prep[date].orEmpty(), slot(date, MealType.LUNCH), slot(date, MealType.DINNER))
+    fun days(from: LocalDate, until: LocalDate) =
+        generateSequence(from) { it.plusDays(1) }.takeWhile { it.isBefore(until) }.map(::day).toList()
+
+    val later = entries.filter { it.slot.date.isAfter(window.end) && it.slot.kind != SlotKind.SKIP }
+        .map { it.slot.date }.distinct().sorted()
+        .map(::day)
+    return PlanDays(
+        earlier = days(window.thisWeek, today),
+        weeks = listOf(
+            WeekUi(0, window.thisWeek, days(today, window.nextWeek)),
+            WeekUi(1, window.nextWeek, days(window.nextWeek, window.end.plusDays(1))),
+        ),
+        later = later,
+    )
 }
 
 /** The dishes' names, main first; seasonings aren't named. */

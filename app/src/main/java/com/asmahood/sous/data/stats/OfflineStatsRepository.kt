@@ -4,6 +4,7 @@ import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.db.mapper.toCookedDishes
 import com.asmahood.sous.data.db.mapper.toWasteEvent
 import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.data.plan.localeFirstDayOfWeek
 import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.stats.StatsPeriod
 import com.asmahood.sous.engine.stats.VarietyStats
@@ -11,10 +12,7 @@ import com.asmahood.sous.engine.stats.VarietySummary
 import com.asmahood.sous.engine.stats.WasteStats
 import com.asmahood.sous.engine.stats.WasteSummary
 import java.time.Clock
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.WeekFields
-import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -43,7 +41,7 @@ class OfflineStatsRepository @Inject constructor(
                     today = today,
                     zone = clock.zone,
                     period = period,
-                    weekStart = weekStart(),
+                    weekStart = localeFirstDayOfWeek(),
                 )
             }
         }
@@ -66,8 +64,6 @@ class OfflineStatsRepository @Inject constructor(
     }
 
     private fun startOf(date: LocalDate) = date.atStartOfDay(clock.zone).toInstant()
-
-    private fun weekStart(): DayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
 
     private companion object {
         val WASTE_TYPES = listOf(EventType.DISCARD, EventType.USE, EventType.COOK, EventType.EAT)

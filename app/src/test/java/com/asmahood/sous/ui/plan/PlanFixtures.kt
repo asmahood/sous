@@ -11,6 +11,7 @@ import com.asmahood.sous.data.plan.MoveMealResult
 import com.asmahood.sous.data.plan.PlanChangeResult
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.PlanWindow
 import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.plan.SetSlotPortionsResult
@@ -18,6 +19,7 @@ import com.asmahood.sous.data.plan.SetSubstitutionResult
 import com.asmahood.sous.data.plan.SkipResult
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.plan.SwapDishResult
+import com.asmahood.sous.data.plan.planWindow
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.grocery.BuyOriginal
 import com.asmahood.sous.engine.grocery.SubstituteCover
@@ -53,6 +55,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
 val TODAY: LocalDate = LocalDate.of(2026, 12, 8)
+
+/** A plan window whose weeks start on [TODAY] (a Tuesday): this week is TODAY to +6, next week +7 to +13. */
+val WINDOW: PlanWindow = planWindow(TODAY, TODAY.dayOfWeek)
 private val NOW: Instant = TODAY.atTime(9, 0).toInstant(ZoneOffset.UTC)
 
 /** Dinner: 2 portions at 18:00; lunch: 1 portion. */

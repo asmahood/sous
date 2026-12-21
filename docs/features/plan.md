@@ -2,13 +2,20 @@
 
 ![The Plan tab](../images/plan.png)
 
-The **Plan** tab is your week: a lunch and a dinner for each day, from today on. Planning lets
+The **Plan** tab is this week and next week: a lunch and a dinner for each day. Planning lets
 Sous set aside what each meal needs, tell you what to thaw or marinate and when, and put what's
 missing on the grocery list.
 
 ## The week
 
-- Days are grouped as **This week**, **Next week** and so on; scroll for more.
+- Days are grouped as **This week** and **Next week**, and nothing further. Weeks start on your
+  phone's first day of the week (Monday or Sunday, as in Stats). On the first day of a week, next
+  week becomes this week and a new next week appears.
+- This week starts at today. The days already gone are folded into **Earlier this week** (with how
+  many meals they held); tap it to see them, read only, and again to hide them.
+- Meals planned further ahead than next week (from before the Plan tab had two weeks) aren't lost:
+  they're listed under **Later**, still set aside what they need, and move up into Next week when
+  their week comes. Tap one to open it, to move it into the two weeks or remove it.
 - Each slot shows its meal, **Empty**, **Skipped** or **Leftovers**.
 - A cook slot says how many portions it cooks ("Cooks 4 portions"), how many are eaten there, and
   where the leftovers go.
@@ -31,6 +38,10 @@ There are several ways in:
 - From Today: the calendar button on a suggestion.
 - **Compose a meal**, below.
 
+Every way in offers only days from today through the end of next week: Add to plan's slots,
+Add meal's **Another day**, **Move**, the leftover slots you pick, and Plan my week's start and
+number of days.
+
 Portions start from **Dinner portions** and **Lunch portions** in Settings. **Skip this slot**
 marks a slot you won't need (eating out, say).
 
@@ -51,7 +62,8 @@ Open it from the Recipes tab's top bar, a main recipe's ⋮ menu, or an empty pl
 
 When a meal cooks more than you'll eat, Sous asks where the leftovers should go: **Accept** its
 suggested slots, **Pick slots** yourself, or **Not now**. Leftovers can be planned up to **Max
-leftover days** after cooking (2 unless you change it in Settings), and never past their use-by.
+leftover days** after cooking (2 unless you change it in Settings), never past their use-by, and
+not past the end of next week.
 
 When a day ends, its planned leftovers are marked eaten and taken out of the kitchen. If you
 didn't eat them, tap **Didn't eat** on the card on Today to put them back.

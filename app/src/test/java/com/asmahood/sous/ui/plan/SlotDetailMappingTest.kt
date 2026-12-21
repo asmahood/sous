@@ -41,7 +41,7 @@ class SlotDetailMappingTest {
     private val plan = PlanFixture()
 
     private fun detail(ref: com.asmahood.sous.data.plan.SlotRef, kitchen: KitchenState = plan.kitchen()): SlotDetailUi? {
-        val weeks = buildWeeks(TODAY, 1, plan.entries(), kitchen)
+        val weeks = buildPlanDays(WINDOW, plan.entries(), kitchen)
         return buildSlotDetail(ref, weeks, plan.entries(), kitchen)
     }
 
@@ -67,7 +67,7 @@ class SlotDetailMappingTest {
         assertTrue(cook.missing.isEmpty())
         assertTrue(cook.canCookNow)
         // Every empty slot of the week: not its own, its leftovers' or the skip.
-        assertEquals(14 - 3, cook.moveTargets.size)
+        assertEquals(28 - 3, cook.moveTargets.size) // this week and next week
         assertFalse(ref(0, DINNER) in cook.moveTargets)
         assertFalse(ref(1, LUNCH) in cook.moveTargets)
         assertFalse(ref(2, DINNER) in cook.moveTargets)
@@ -367,7 +367,7 @@ class SlotDetailMappingTest {
         val kitchen = plan.kitchen(
             recipes = listOf(
                 recipe(100, "Bulgogi").copy(seasoning = Seasoning.MARINATED),
-                recipe(300, "Soy-pear marinade", RecipeType.MARINADE).copy(marinateMinHours = 24.0 * 8),
+                recipe(300, "Soy-pear marinade", RecipeType.MARINADE).copy(marinateMinHours = 24.0 * 15), // longer than the two weeks
             ),
         )
 
@@ -412,13 +412,13 @@ class SlotDetailMappingTest {
         assertEquals(SlotDetailUi.Skip(ref(2, DINNER)), detail(ref(2, DINNER)))
         assertEquals(SlotDetailUi.Empty(ref(2, LUNCH), portions = 1), detail(ref(2, LUNCH)))
         assertEquals(2, (detail(ref(3, DINNER)) as SlotDetailUi.Empty).portions)
-        assertNull(detail(ref(9, LUNCH)))
+        assertNull(detail(ref(20, LUNCH))) // beyond next week, nothing planned
     }
 
     @Test
     fun `an empty slot lists the leftover options it was given`() {
         val kitchen = plan.kitchen()
-        val weeks = buildWeeks(TODAY, 1, plan.entries(), kitchen)
+        val weeks = buildPlanDays(WINDOW, plan.entries(), kitchen)
         val options = listOf(
             LeftoverOption(1, "Chili & Rice", MealStatus.COOKED, portions = 2, lastDate = TODAY.plusDays(3), frozen = true),
             LeftoverOption(2, "Lasagne", MealStatus.PLANNED, portions = 1, lastDate = null, frozen = false),

@@ -20,6 +20,7 @@ import com.asmahood.sous.data.plan.NotEatenResult
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.RemoveMealResult
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.plan.planWindow
 import com.asmahood.sous.data.rating.RateResult
 import com.asmahood.sous.data.rating.RatingRepository
 import com.asmahood.sous.data.settings.SettingsRepository
@@ -327,16 +328,20 @@ class TodayViewModel @Inject constructor(
         }
     }
 
-    /** Opens the Move dialog for missed meal [mealId], with the empty slots of the next [MOVE_DAYS] days. */
+    /**
+     * Opens the Move dialog for missed meal [mealId], with the empty slots from today through the
+     * end of next week (#372 AC3).
+     */
     fun onMoveMissed(mealId: Long) {
         if (planBusy) return
         planBusy = true
         viewModelScope.launch {
             try {
                 val today = LocalDate.ofInstant(clock.instant(), clock.zone)
-                val taken = plan.observeSlots(today, today.plusDays(MOVE_DAYS - 1)).first().map { it.slot.ref() }.toSet()
-                val targets = (0 until MOVE_DAYS).flatMap { day ->
-                    MealType.entries.map { SlotRef(today.plusDays(day), it) }
+                val window = planWindow(today)
+                val taken = plan.observeSlots(today, window.end).first().map { it.slot.ref() }.toSet()
+                val targets = window.pickableDays().flatMap { date ->
+                    MealType.entries.map { SlotRef(date, it) }
                 }.filter { it !in taken }
                 moveRequest = MoveRequest(mealId, targets)
             } catch (e: SQLiteException) {
@@ -520,7 +525,6 @@ class TodayViewModel @Inject constructor(
         private const val ROLLED_DAYS = 2L
 
         /** How many days, from today, a missed meal can move to. */
-        private const val MOVE_DAYS = 14L
         private val MAX_CLOCK_WAIT = 1.minutes
 
         /** Past dinner time by a little, so the next read is surely after it. */
