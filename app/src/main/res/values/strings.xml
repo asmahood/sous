@@ -1813,7 +1813,7 @@
     <string name="gemini_problem_app_check">Online · Register this phone’s App Check token in the Firebase console</string>
     <string name="gemini_problem_not_enabled">Online · Turn on Firebase AI Logic for the project</string>
     <string name="gemini_notice_title">Use Gemini?</string>
-    <string name="gemini_notice_body">Sous sends only what each draft needs: ingredient names and amounts, recipe text and your constraints, or the page photos you import.\n\nGemini’s free tier may use these requests to improve Google’s products, and people may review them. Don’t send anything private.</string>
+    <string name="gemini_notice_body">Sous sends only what each request needs: ingredient names and amounts, recipe names and text, your constraints, the page photos you import, and your Ask Sous chat messages.\n\nGemini’s free tier may use these requests to improve Google’s products, and people may review them. Don’t send anything private.</string>
     <string name="gemini_notice_turn_on">Turn on</string>
     <string name="gemini_notice_not_now">Not now</string>
     <string name="gemini_setup_title">Set up Gemini</string>
@@ -1875,8 +1875,8 @@
     <string name="chatgpt_models_failed">Couldn’t load ChatGPT’s models. Automatic still works.</string>
     <string name="chatgpt_notice_title">Sign in with ChatGPT</string>
     <plurals name="chatgpt_notice_body">
-        <item quantity="one">Sous will use your ChatGPT plan for AI drafts. Requests count toward your plan’s usage limits, which Plus shares with your other apps over 5 hours.\n\nOnly ingredient names, recipe text and page photos are sent, and nothing is sent until you sign in. You sign in on ChatGPT’s own page; Sous never sees your password.\n\nSign-in has to finish within %1$d minute.</item>
-        <item quantity="other">Sous will use your ChatGPT plan for AI drafts. Requests count toward your plan’s usage limits, which Plus shares with your other apps over 5 hours.\n\nOnly ingredient names, recipe text and page photos are sent, and nothing is sent until you sign in. You sign in on ChatGPT’s own page; Sous never sees your password.\n\nSign-in has to finish within %1$d minutes.</item>
+        <item quantity="one">Sous will use your ChatGPT plan for AI drafts and Ask Sous chats. Requests count toward your plan’s usage limits, which Plus shares with your other apps over 5 hours.\n\nOnly ingredient names, recipe names and text, page photos and your Ask Sous chat messages are sent, and nothing is sent until you sign in. You sign in on ChatGPT’s own page; Sous never sees your password.\n\nSign-in has to finish within %1$d minute.</item>
+        <item quantity="other">Sous will use your ChatGPT plan for AI drafts and Ask Sous chats. Requests count toward your plan’s usage limits, which Plus shares with your other apps over 5 hours.\n\nOnly ingredient names, recipe names and text, page photos and your Ask Sous chat messages are sent, and nothing is sent until you sign in. You sign in on ChatGPT’s own page; Sous never sees your password.\n\nSign-in has to finish within %1$d minutes.</item>
     </plurals>
     <string name="chatgpt_notice_continue">Continue with ChatGPT</string>
     <string name="chatgpt_sign_out_title">Sign out of ChatGPT?</string>
@@ -1948,4 +1948,22 @@
     <string name="ai_wait_cloud">This can take up to a minute.</string>
     <string name="ai_wait_slow">Taking longer than usual. Still trying…</string>
     <string name="ai_wait_retrying">No answer yet. Trying again…</string>
+    <!-- Ask Sous: the cooking chat (#353) -->
+    <string name="ask_sous_title">Ask Sous</string>
+    <string name="ask_sous_new_chat">New chat</string>
+    <string name="ask_sous_intro">Ask about what to cook with what you have. Sous forgets the chat when you close it.</string>
+    <string name="ask_sous_starter_tonight">What can I make tonight?</string>
+    <string name="ask_sous_starter_expiring">Use up what’s expiring</string>
+    <string name="ask_sous_starter_quick">Something quick</string>
+    <string name="ask_sous_starter_seasoning">A rub or marinade idea</string>
+    <string name="ask_sous_input_label">Ask about what to cook</string>
+    <string name="ask_sous_send">Send</string>
+    <string name="ask_sous_asking">Asking %1$s…</string>
+    <string name="ask_sous_asking_ai">Asking AI…</string>
+    <string name="ask_sous_cancel">Cancel</string>
+    <string name="ask_sous_failed">Couldn’t get an answer.</string>
+    <string name="ask_sous_try_again">Try again</string>
+    <string name="ask_sous_unavailable">Ask Sous can’t answer right now.</string>
+    <string name="ask_sous_open_settings">Open Settings</string>
+    <string name="ask_sous_card_compose">Compose a meal: %1$s</string>
 </resources>

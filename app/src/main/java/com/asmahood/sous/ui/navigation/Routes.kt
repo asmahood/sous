@@ -180,6 +180,9 @@ data class RecipeDetail(
 /** Waste and cooking variety over time (#48); reached from Today's top bar. */
 @Serializable data object Stats
 
+/** Ask Sous (#353): a short cooking chat, kept in memory only; reached from Today's Ask Sous button. */
+@Serializable data object AskSous
+
 /** Renames and deletes custom cuisines and free-form tags; reached from Settings. */
 @Serializable data object CuisinesAndTags
 

@@ -86,6 +86,7 @@ import com.asmahood.sous.ui.stats.StatsScreen
 import com.asmahood.sous.ui.tags.CuisinesAndTagsScreen
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.TodayScreen
+import com.asmahood.sous.ui.asksous.AskSousScreen
 import com.asmahood.sous.ui.today.TodayViewModel
 import com.asmahood.sous.ui.usesoon.UseSoonScreen
 import com.asmahood.sous.ui.usesoon.UseSoonViewModel
@@ -218,6 +219,7 @@ fun SousNavHost(
                         onOpenDigest = dropUnlessResumed { navController.navigate(Digest) { launchSingleTop = true } },
                         onOpenStats = dropUnlessResumed { navController.navigate(Stats) },
                         onOpenSettings = dropUnlessResumed { navController.navigate(Settings) },
+                        onOpenAskSous = dropUnlessResumed { navController.navigate(AskSous) },
                         onCookedIt = { id, portions ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 navController.openMarkCooked(id, portions)
@@ -688,6 +690,14 @@ fun SousNavHost(
             composable<Stats>(deepLinks = debugDeepLinks<Stats>(STATS_DEEP_LINK)) {
                 StatsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
             }
+            // Reached from Today's Ask Sous button; debug builds also open it by deep link for device checks.
+            // The conversation lives in this entry's ViewModel, so closing the screen forgets it (#353 AC6).
+            composable<AskSous>(deepLinks = debugDeepLinks<AskSous>(ASK_SOUS_DEEP_LINK)) {
+                AskSousScreen(
+                    onClose = dropUnlessResumed { navController.popBackStack() },
+                    onOpenSettings = dropUnlessResumed { navController.navigate(Settings) },
+                )
+            }
             // Reached from Settings; debug builds also open it by deep link for device checks.
             composable<CuisinesAndTags>(deepLinks = debugDeepLinks<CuisinesAndTags>(CUISINES_AND_TAGS_DEEP_LINK)) {
                 CuisinesAndTagsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
@@ -716,6 +726,9 @@ internal const val SETTINGS_DEEP_LINK = "sous://settings"
 
 /** Opens Stats in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://stats`. */
 internal const val STATS_DEEP_LINK = "sous://stats"
+
+/** Opens Ask Sous in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://ask-sous`. */
+internal const val ASK_SOUS_DEEP_LINK = "sous://ask-sous"
 
 /** Opens Cuisines & tags in debug builds: `adb shell am start -a android.intent.action.VIEW -d sous://cuisines-tags`. */
 internal const val CUISINES_AND_TAGS_DEEP_LINK = "sous://cuisines-tags"

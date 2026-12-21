@@ -23,6 +23,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -107,6 +108,8 @@ fun TodayScreen(
     onOpenHistory: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    /** The Ask Sous button: the cooking chat (#353 AC1). */
+    onOpenAskSous: () -> Unit = {},
     /** A suggestion's Cooked it: the Mark as cooked review of recipe [Long] at dinner portions [Int]. */
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     /** The Tonight card's Cooked it: the Mark as cooked review of planned meal [Long]. */
@@ -243,6 +246,7 @@ fun TodayScreen(
         onOpenHistory = onOpenHistory,
         onOpenStats = onOpenStats,
         onOpenSettings = onOpenSettings,
+        onOpenAskSous = onOpenAskSous,
         onCookedIt = onCookedIt,
         onAddToPlan = onAddToPlan,
         onAddMissingToList = viewModel::onAddMissingToList,
@@ -328,6 +332,8 @@ internal fun TodayScreen(
     onOpenStats: () -> Unit = {},
     /** The top bar's Settings action (#54). */
     onOpenSettings: () -> Unit = {},
+    /** The Ask Sous button (#353 AC1): a labelled FAB, always shown; the chat says why when AI can't run. */
+    onOpenAskSous: () -> Unit = {},
     /** A suggestion's Cooked it: recipe id and the portions it was matched at. */
     onCookedIt: (Long, Int) -> Unit = { _, _ -> },
     /** A suggestion's Add to plan: the recipe's id. */
@@ -399,6 +405,13 @@ internal fun TodayScreen(
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onOpenAskSous,
+                icon = { Icon(painterResource(R.drawable.ic_chat), contentDescription = null) },
+                text = { Text(stringResource(R.string.ask_sous_title)) },
+            )
+        },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.tab_today), modifier = Modifier.semantics { heading() }) },
@@ -449,7 +462,8 @@ internal fun TodayScreen(
             }
             is TodayUiState.Loaded -> LazyColumn(
                 modifier = contentModifier,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                // Room under the last card for the Ask Sous button.
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Cards above What can I make: the digest, meals the plan missed, tonight's meal, then the time-sensitive rating.

@@ -22,6 +22,7 @@
                 <data android:host="digest" />
                 <data android:host="compose-meal" />
                 <data android:host="stats" />
+                <data android:host="ask-sous" />
             </intent-filter>
         </activity>
 
