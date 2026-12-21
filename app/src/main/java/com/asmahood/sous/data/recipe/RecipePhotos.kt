@@ -7,8 +7,10 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.asmahood.sous.di.IoDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.util.UUID
@@ -58,6 +60,18 @@ interface RecipePhotos {
     /** Deletes the camera's capture file, after a cancelled capture; nothing happens if there's none. */
     suspend fun discardCapture()
 
+    /**
+     * Reads the image at [uri] as a page to send to AI (#17): rotated upright, scaled down to
+     * [PAGE_MAX_EDGE_PX] and encoded as a JPEG, in memory only. Null if it can't be read as an image.
+     */
+    suspend fun readPage(uri: Uri): ByteArray?
+
+    /**
+     * Reads the camera's capture like [readPage] and deletes the capture file, whether or not it
+     * reads. Null if there's no capture or it can't be read.
+     */
+    suspend fun readCapture(): ByteArray?
+
     /** Copies the photo at [path] to a new file beside it; returns its path, or null if there's no file. */
     suspend fun copy(path: String): String?
 
@@ -80,8 +94,14 @@ interface RecipePhotos {
         /** The longest edge, in pixels, an imported photo is scaled down to. */
         const val MAX_EDGE_PX = 2048
 
-        /** JPEG quality imported photos are saved at. */
+        /** JPEG quality imported photos are saved at, and pages are sent at. */
         const val JPEG_QUALITY = 85
+
+        /**
+         * The longest edge, in pixels, a page sent to AI is scaled down to: legible print at a few
+         * hundred KB a page.
+         */
+        const val PAGE_MAX_EDGE_PX = 1600
     }
 }
 
@@ -99,14 +119,7 @@ class FileRecipePhotos @Inject constructor(
 
     private val captureFile: File get() = File(File(context.cacheDir, CAPTURE_DIRECTORY), CAPTURE_NAME)
 
-    override suspend fun import(uri: Uri): String? {
-        val source = if (uri.scheme == "file") {
-            ImageDecoder.createSource(File(requireNotNull(uri.path)))
-        } else {
-            ImageDecoder.createSource(context.contentResolver, uri)
-        }
-        return importFrom(source)
-    }
+    override suspend fun import(uri: Uri): String? = importFrom(sourceOf(uri))
 
     override suspend fun importBytes(bytes: ByteArray): String? =
         importFrom(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
@@ -131,38 +144,71 @@ class FileRecipePhotos @Inject constructor(
         withContext(ioDispatcher) { captureFile.delete() }
     }
 
+    override suspend fun readPage(uri: Uri): ByteArray? = readFrom(sourceOf(uri))
+
+    override suspend fun readCapture(): ByteArray? {
+        val file = captureFile
+        return try {
+            if (file.isFile && file.length() > 0) readFrom(ImageDecoder.createSource(file)) else null
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun sourceOf(uri: Uri): ImageDecoder.Source = if (uri.scheme == "file") {
+        ImageDecoder.createSource(File(requireNotNull(uri.path)))
+    } else {
+        ImageDecoder.createSource(context.contentResolver, uri)
+    }
+
+    /** Decodes [source] like [importFrom], scaled to [RecipePhotos.PAGE_MAX_EDGE_PX], into JPEG bytes. */
+    private suspend fun readFrom(source: ImageDecoder.Source): ByteArray? = try {
+        withContext(ioDispatcher) {
+            val out = ByteArrayOutputStream()
+            encodeScaled(source, RecipePhotos.PAGE_MAX_EDGE_PX, out)
+            out.toByteArray()
+        }
+    } catch (e: IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
+    }
+
     /**
-     * Decodes [source] (applying its EXIF rotation), scales it down to [RecipePhotos.MAX_EDGE_PX]
-     * and saves it as a JPEG, which also drops its metadata.
+     * Decodes [source] (applying its EXIF rotation), scales it down to [maxEdge] and writes it to
+     * [out] as a JPEG, which also drops its metadata. Throws [IOException] if it can't.
      */
+    private fun encodeScaled(source: ImageDecoder.Source, maxEdge: Int, out: OutputStream) {
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val width = info.size.width
+            val height = info.size.height
+            val longest = max(width, height)
+            if (longest > maxEdge) {
+                val scale = maxEdge.toDouble() / longest
+                decoder.setTargetSize(
+                    (width * scale).roundToInt().coerceAtLeast(1),
+                    (height * scale).roundToInt().coerceAtLeast(1),
+                )
+            }
+        }
+        try {
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, RecipePhotos.JPEG_QUALITY, out)) {
+                throw IOException("Couldn't encode the photo")
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /** Saves [source] scaled to [RecipePhotos.MAX_EDGE_PX] as a new photo file (see [encodeScaled]). */
     private suspend fun importFrom(source: ImageDecoder.Source): String? {
         val target = File(photosDir, "${UUID.randomUUID()}.jpg")
         var imported = false
         try {
             withContext(ioDispatcher) {
-                val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    val width = info.size.width
-                    val height = info.size.height
-                    val longest = max(width, height)
-                    if (longest > RecipePhotos.MAX_EDGE_PX) {
-                        val scale = RecipePhotos.MAX_EDGE_PX.toDouble() / longest
-                        decoder.setTargetSize(
-                            (width * scale).roundToInt().coerceAtLeast(1),
-                            (height * scale).roundToInt().coerceAtLeast(1),
-                        )
-                    }
-                }
-                try {
-                    target.parentFile?.mkdirs()
-                    target.outputStream().use { out ->
-                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, RecipePhotos.JPEG_QUALITY, out)) {
-                            throw IOException("Couldn't encode the photo")
-                        }
-                    }
-                } finally {
-                    bitmap.recycle()
-                }
+                target.parentFile?.mkdirs()
+                target.outputStream().use { out -> encodeScaled(source, RecipePhotos.MAX_EDGE_PX, out) }
             }
             imported = true
             return target.path

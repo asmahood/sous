@@ -55,6 +55,26 @@ class FakeRecipePhotos : RecipePhotos {
         captureDiscards++
     }
 
+    /** The bytes the next [readPage] or [readCapture] returns; null makes it fail. */
+    var nextPage: () -> ByteArray? = { byteArrayOf((++pages).toByte()) }
+
+    private var pages = 0
+
+    /** The uris passed to [readPage], in order. */
+    val readPages = mutableListOf<Uri>()
+
+    var captureReads = 0
+
+    override suspend fun readPage(uri: Uri): ByteArray? {
+        readPages += uri
+        return nextPage()
+    }
+
+    override suspend fun readCapture(): ByteArray? {
+        captureReads++
+        return nextPage()
+    }
+
     override suspend fun copy(path: String): String? = error("not used by these tests")
 
     override suspend fun delete(path: String) {

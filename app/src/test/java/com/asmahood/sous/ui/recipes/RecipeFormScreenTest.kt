@@ -13,8 +13,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -25,6 +27,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.data.importer.UnsureField
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.model.BaseUnit
@@ -86,6 +89,7 @@ class RecipeFormScreenTest {
     private var linesScrolled = 0
     private var saveAnyways = 0
     private var duplicateDismissals = 0
+    private val pagesUsed = mutableListOf<Int>()
 
     private fun show(state: RecipeFormUiState, canTakePhoto: Boolean = true) {
         composeRule.setContent {
@@ -129,6 +133,7 @@ class RecipeFormScreenTest {
                         onChooseFromGallery = { galleryOpens++ },
                         onTakePhoto = { cameraOpens++ },
                         onRemovePhoto = { photoRemovals++ },
+                        onUsePageAsPhoto = { pagesUsed += it },
                     ),
                     canTakePhoto = canTakePhoto,
                 )
@@ -883,6 +888,57 @@ class RecipeFormScreenTest {
         composeRule.onNodeWithText(string(R.string.recipe_line_looks_right)).performScrollTo().performClick()
 
         composeRule.runOnIdle { assertEquals(listOf(0L), confirmedLines) }
+    }
+
+    // ---- Read from photos (#17) -----------------------------------------------------------------
+
+    @Test
+    fun `fields AI was unsure of are highlighted for a check against the photo`() {
+        show(
+            RecipeFormUiState(
+                form = RecipeFormFields(name = "Stew", servings = "4", steps = listOf(StepRow(0, "Simmer."))),
+                unsureFields = setOf(UnsureField.NAME, UnsureField.TIMES, UnsureField.STEPS),
+            ),
+        )
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_unsure)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_unsure_numbers)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_unsure_steps)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `nothing is highlighted when AI was sure`() {
+        show(RecipeFormUiState(form = RecipeFormFields(name = "Stew")))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_unsure)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_form_unsure_numbers)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_form_photos_hint)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a line AI was unsure of asks for a check against the photo`() {
+        val state = imported()
+        show(state.copy(form = state.form.copy(lines = listOf(state.form.lines[0].copy(unsureText = true), state.form.lines[1]))))
+
+        composeRule.onNodeWithText(string(R.string.recipe_line_unsure)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_line_check)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_line_looks_right)).performScrollTo().performClick()
+
+        composeRule.runOnIdle { assertEquals(listOf(0L), confirmedLines) }
+    }
+
+    @Test
+    fun `the photos open full screen and one can be used as the recipe photo`() {
+        show(RecipeFormUiState(pages = listOf(byteArrayOf(1), byteArrayOf(2))))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_photos_hint)).performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithTag(IMPORT_PHOTO_TAG).assertCountEquals(2)
+        composeRule.onAllNodesWithTag(IMPORT_PHOTO_TAG)[1].performClick()
+        composeRule.onNodeWithTag(IMPORT_PHOTO_VIEWER_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_photos_use)).performClick()
+
+        composeRule.onNodeWithTag(IMPORT_PHOTO_VIEWER_TAG).assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(listOf(1), pagesUsed) }
     }
 
     @Test

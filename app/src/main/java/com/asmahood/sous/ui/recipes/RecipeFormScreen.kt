@@ -30,9 +30,11 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -41,17 +43,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -107,6 +109,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
+import com.asmahood.sous.data.importer.UnsureField
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Protein
@@ -235,6 +238,7 @@ fun RecipeFormScreen(
                 }
             },
             onRemovePhoto = viewModel::onRemovePhoto,
+            onUsePageAsPhoto = viewModel::onUsePageAsPhoto,
             onConfirmLine = viewModel::onConfirmLine,
             onLineScrolled = viewModel::onLineScrolled,
             onSaveAnyway = viewModel::onSaveAnyway,
@@ -305,6 +309,8 @@ internal data class RecipeFormActions(
     /** Opens the camera app. */
     val onTakePhoto: () -> Unit = {},
     val onRemovePhoto: () -> Unit = {},
+    /** Use as recipe photo on one of an import's photos (#17 AC4), by index. */
+    val onUsePageAsPhoto: (Int) -> Unit = {},
     /** "Looks right" on an imported row flagged for a check. */
     val onConfirmLine: (id: Long) -> Unit = {},
     val onLineScrolled: () -> Unit = {},
@@ -419,6 +425,7 @@ internal fun RecipeFormScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (state.pages.isNotEmpty()) ImportPhotosSection(state.pages, actions.onUsePageAsPhoto)
             // One section per part of the recipe.
             PhotoSection(state, actions, canTakePhoto)
             BasicsSection(state, actions)
@@ -441,7 +448,9 @@ private fun BasicsSection(state: RecipeFormUiState, actions: RecipeFormActions) 
             label = { Text(stringResource(R.string.recipe_form_name)) },
             singleLine = true,
             isError = RecipeField.NAME in state.missing,
-            supportingText = requiredText(RecipeField.NAME in state.missing),
+            supportingText = requiredText(RecipeField.NAME in state.missing)
+                ?: unsureText(UnsureField.NAME in state.unsureFields),
+            colors = unsureColors(UnsureField.NAME in state.unsureFields),
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,
                 imeAction = ImeAction.Next,
@@ -452,26 +461,34 @@ private fun BasicsSection(state: RecipeFormUiState, actions: RecipeFormActions) 
             TypeChoice(selected = form.type, onSelect = actions.onTypeChange)
             if (RecipeField.TYPE in state.missing) ErrorText(stringResource(R.string.recipe_form_required))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            NumberField(
-                value = form.servings,
-                onValueChange = actions.onServingsChange,
-                label = stringResource(R.string.recipe_form_servings),
-                missing = RecipeField.SERVINGS in state.missing,
-                modifier = Modifier.weight(1f),
-            )
-            NumberField(
-                value = form.prepMinutes,
-                onValueChange = actions.onPrepMinutesChange,
-                label = stringResource(R.string.recipe_form_prep),
-                modifier = Modifier.weight(1f),
-            )
-            NumberField(
-                value = form.cookMinutes,
-                onValueChange = actions.onCookMinutesChange,
-                label = stringResource(R.string.recipe_form_cook),
-                modifier = Modifier.weight(1f),
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                NumberField(
+                    value = form.servings,
+                    onValueChange = actions.onServingsChange,
+                    label = stringResource(R.string.recipe_form_servings),
+                    missing = RecipeField.SERVINGS in state.missing,
+                    unsure = UnsureField.SERVINGS in state.unsureFields,
+                    modifier = Modifier.weight(1f),
+                )
+                NumberField(
+                    value = form.prepMinutes,
+                    onValueChange = actions.onPrepMinutesChange,
+                    label = stringResource(R.string.recipe_form_prep),
+                    unsure = UnsureField.TIMES in state.unsureFields,
+                    modifier = Modifier.weight(1f),
+                )
+                NumberField(
+                    value = form.cookMinutes,
+                    onValueChange = actions.onCookMinutesChange,
+                    label = stringResource(R.string.recipe_form_cook),
+                    unsure = UnsureField.TIMES in state.unsureFields,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (UnsureField.SERVINGS in state.unsureFields || UnsureField.TIMES in state.unsureFields) {
+                UnsureNote(stringResource(R.string.recipe_form_unsure_numbers), Modifier.padding(start = 16.dp))
+            }
         }
         if (form.hasLeftovers) {
             Row(
@@ -615,6 +632,8 @@ private fun NumberField(
     label: String,
     modifier: Modifier = Modifier,
     missing: Boolean = false,
+    /** AI wasn't sure of it (#17 AC3): outlined in the tertiary colour, with a note under the row. */
+    unsure: Boolean = false,
 ) {
     OutlinedTextField(
         value = value,
@@ -623,6 +642,7 @@ private fun NumberField(
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
         isError = missing,
+        colors = unsureColors(unsure),
         supportingText = requiredText(missing),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
     )
@@ -766,8 +786,8 @@ private fun IngredientLine(
                         )
                     }
                 }
-                if (row.needsConfirm && row.link != null) {
-                    CheckMatchRow(onConfirm = { actions.onConfirmLine(row.id) })
+                if (row.needsConfirm && (row.link != null || row.unsureText)) {
+                    CheckMatchRow(unsureText = row.unsureText, onConfirm = { actions.onConfirmLine(row.id) })
                 }
                 if (unconfirmed) {
                     ErrorText(stringResource(R.string.recipe_line_unconfirmed))
@@ -830,6 +850,7 @@ private fun StepsSection(state: RecipeFormUiState, actions: RecipeFormActions) {
 
     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         SectionLabel(stringResource(R.string.recipe_form_steps))
+        if (UnsureField.STEPS in state.unsureFields) UnsureBanner(stringResource(R.string.recipe_form_unsure_steps))
         steps.forEachIndexed { index, step ->
             key(step.id) {
                 val dragging = step.id == draggingId
@@ -1094,9 +1115,12 @@ private fun OptionalChip(optional: Boolean, lineText: String, onOptionalChange: 
     )
 }
 
-/** Under an imported row whose match Sous isn't sure of: asks the user to check it, with "Looks right". */
+/**
+ * Under an imported row whose match Sous isn't sure of, or whose text AI wasn't sure it read
+ * ([unsureText]): asks the user to check it, with "Looks right".
+ */
 @Composable
-private fun CheckMatchRow(onConfirm: () -> Unit) {
+private fun CheckMatchRow(unsureText: Boolean, onConfirm: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1106,7 +1130,7 @@ private fun CheckMatchRow(onConfirm: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = stringResource(R.string.recipe_line_check),
+            text = stringResource(if (unsureText) R.string.recipe_line_unsure else R.string.recipe_line_check),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onTertiaryContainer,
             modifier = Modifier.weight(1f),
@@ -1205,6 +1229,54 @@ private fun LinePickerSheet(picker: LinePickerState, lineText: String, actions: 
             )
         }
     }
+}
+
+/** "Check this against the photo" under a field AI wasn't sure of (#17 AC3); null when it was. */
+private fun unsureText(unsure: Boolean): (@Composable () -> Unit)? =
+    if (unsure) {
+        { UnsureNote(stringResource(R.string.recipe_form_unsure)) }
+    } else {
+        null
+    }
+
+/** A field's colours: outlined and labelled in the tertiary colour while AI wasn't sure of it. */
+@Composable
+private fun unsureColors(unsure: Boolean): TextFieldColors =
+    if (unsure) {
+        val tertiary = MaterialTheme.colorScheme.tertiary
+        OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = tertiary,
+            unfocusedBorderColor = tertiary,
+            focusedLabelColor = tertiary,
+            unfocusedLabelColor = tertiary,
+        )
+    } else {
+        OutlinedTextFieldDefaults.colors()
+    }
+
+/** A review hint for what AI wasn't sure of, in the tertiary colour: not an error. */
+@Composable
+private fun UnsureNote(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.tertiary,
+        modifier = modifier,
+    )
+}
+
+/** A section-wide review hint for what AI wasn't sure of, on the tertiary container. */
+@Composable
+private fun UnsureBanner(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.shapes.small)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
 }
 
 /** "Required" under a field the last Save found empty; null when it isn't. */

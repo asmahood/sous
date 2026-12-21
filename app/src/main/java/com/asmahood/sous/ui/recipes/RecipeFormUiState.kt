@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.recipes
 
+import com.asmahood.sous.data.importer.UnsureField
 import com.asmahood.sous.data.recipe.IngredientLineDraft
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
@@ -110,6 +111,13 @@ data class IngredientLineRow(
      * best match. Cleared by "Looks right", by picking an ingredient, or by typing another ingredient.
      */
     val needsConfirm: Boolean = false,
+    /**
+     * Whether AI wasn't sure it read this imported line right (#17 AC3): it stays [needsConfirm]
+     * whatever the match, until "Looks right", picking an ingredient or editing the line.
+     */
+    val unsureText: Boolean = false,
+    /** Whether the catalog's match for [matchedText] was confident, so editing an unsure line needs no other check. */
+    val matchConfident: Boolean = false,
 ) {
     /** The typed line split into amount, unit, ingredient and prep note; null while blank. */
     val parsed: ParsedIngredientLine? = if (text.isBlank()) null else IngredientLineParser.parse(text)
@@ -323,6 +331,13 @@ data class RecipeFormUiState(
     val importedFrom: String? = null,
     /** True when the import this form was opened for is gone (the app was stopped); the page must be shared again. */
     val importExpired: Boolean = false,
+    /**
+     * Fields AI wasn't sure it read right, from an import read from photos (#17 AC3), highlighted
+     * for review; each clears once that field is edited. They don't hold up Save.
+     */
+    val unsureFields: Set<UnsureField> = emptySet(),
+    /** The photos an import was read from (JPEG bytes, in page order), shown for reference; not saved. */
+    val pages: List<ByteArray> = emptyList(),
     /** A saved recipe with the same source URL as this import, while Save asks whether to save another. */
     val duplicateOf: RecipeSummary? = null,
     /** Fields the last Save found holding a value that isn't allowed; each clears once edited. */

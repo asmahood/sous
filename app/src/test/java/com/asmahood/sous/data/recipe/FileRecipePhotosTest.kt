@@ -190,4 +190,32 @@ class FileRecipePhotosTest {
 
         assertFalse(photosDir.exists())
     }
+
+    @Test
+    fun `a page is read as a JPEG scaled to the page edge, and nothing is saved`() = runTest(dispatcher) {
+        val bytes = photos.readPage(Uri.fromFile(image(1000, 4000)))!!
+
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        assertEquals(RecipePhotos.PAGE_MAX_EDGE_PX / 4 to RecipePhotos.PAGE_MAX_EDGE_PX, options.outWidth to options.outHeight)
+        assertEquals(listOf(0xFF.toByte(), 0xD8.toByte()), bytes.take(2))
+        assertTrue(photoFiles().isEmpty())
+    }
+
+    @Test
+    fun `a page that isn't an image reads as null`() = runTest(dispatcher) {
+        val file = File(context.cacheDir, "not-an-image.txt").apply { writeText("hello") }
+
+        assertNull(photos.readPage(Uri.fromFile(file)))
+    }
+
+    @Test
+    fun `a captured page is read and the capture deleted`() = runTest(dispatcher) {
+        captureFile.parentFile?.mkdirs()
+        image(800, 600).copyTo(captureFile, overwrite = true)
+
+        assertNotNull(photos.readCapture())
+        assertFalse(captureFile.exists())
+        assertNull(photos.readCapture())
+    }
 }

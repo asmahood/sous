@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelStore
 import com.asmahood.sous.data.catalog.CategoryWithIngredients
 import com.asmahood.sous.data.importer.ImportedRecipeEntry
 import com.asmahood.sous.data.importer.ImportedRecipeStore
+import com.asmahood.sous.data.importer.UnsureField
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.importer.ImportedRecipe
 import com.asmahood.sous.engine.model.BaseUnit
@@ -379,5 +380,114 @@ class RecipeFormImportTest {
         settle()
 
         assertEquals(listOf("photos/imported.jpg"), fakePhotos.deleted)
+    }
+
+    // ---- Read from photos (#17) ---------------------------------------------------------------
+
+    private val page1 = byteArrayOf(1)
+    private val page2 = byteArrayOf(2)
+
+    /** Opens a recipe AI read from photos: lines 0 (a confident match) and 1 unsure, and [unsure] fields. */
+    private fun importFromPhotos(unsure: Set<UnsureField> = UnsureField.entries.toSet(), unsureLines: Set<Int> = setOf(0, 1)) {
+        val read = recipe.copy(prepMinutes = null, cookMinutes = null, imageUrl = null, sourceUrl = "")
+        open(
+            importStore.put(
+                ImportedRecipeEntry(
+                    read,
+                    photoPath = null,
+                    source = RecipeSource.AI,
+                    pages = listOf(page1, page2),
+                    unsure = unsure,
+                    unsureLines = unsureLines,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `fields AI was unsure of are highlighted until edited, and don't hold up Save`() {
+        importFromPhotos()
+        assertEquals(UnsureField.entries.toSet(), vm.uiState.unsureFields)
+
+        vm.onNameChange("Garlic pasta!")
+        vm.onCookMinutesChange("25")
+        assertEquals(setOf(UnsureField.SERVINGS, UnsureField.STEPS), vm.uiState.unsureFields)
+        vm.onStepChange(vm.uiState.form.steps.first().id, "Boil the pasta well.")
+        assertEquals(setOf(UnsureField.SERVINGS), vm.uiState.unsureFields)
+
+        vm.confirmAll()
+        vm.save()
+
+        val draft = repository.createdDrafts.single()
+        assertEquals(RecipeSource.AI, draft.source)
+        assertNull(draft.sourceUrl)
+    }
+
+    @Test
+    fun `a line AI was unsure of stays flagged even with a confident match, until Looks right`() {
+        importFromPhotos()
+        val garlicLine = lines[0]
+        assertEquals(garlic.id, garlicLine.link?.ingredientId)
+        assertTrue(garlicLine.unsureText)
+        assertTrue(garlicLine.needsConfirm)
+        assertFalse(lines[2].unsureText)
+
+        vm.save()
+        assertTrue(repository.createdDrafts.isEmpty())
+        assertTrue(0 in vm.uiState.unconfirmedLines)
+
+        vm.onConfirmLine(garlicLine.id)
+        assertFalse(lines[0].needsConfirm)
+        assertFalse(lines[0].unsureText)
+    }
+
+    @Test
+    fun `correcting an unsure line with a confident match clears it, an unconfident one still asks`() {
+        importFromPhotos()
+
+        vm.onLineChange(lines[0].id, "3 cloves garlic, minced")
+        vm.onLineChange(lines[1].id, "3 tbsp extra virgin olive oil")
+
+        assertFalse(lines[0].unsureText)
+        assertFalse(lines[0].needsConfirm)
+        assertFalse(lines[1].unsureText)
+        assertTrue(lines[1].needsConfirm)
+    }
+
+    @Test
+    fun `the photos show, and one can be kept as the recipe photo`() {
+        importFromPhotos()
+        assertEquals(listOf(page1, page2), vm.uiState.pages)
+        assertNull(vm.uiState.form.photoPath)
+
+        vm.onUsePageAsPhoto(1)
+
+        assertEquals("photo-1.jpg", vm.uiState.form.photoPath)
+        assertEquals(listOf(page2), fakePhotos.importedBytes)
+        vm.confirmAll()
+        vm.save()
+        assertEquals("photo-1.jpg", repository.createdDrafts.single().photoPath)
+    }
+
+    @Test
+    fun `entering a recipe by hand after a failed read shows the photos and saves as typed in`() {
+        val empty = ImportedRecipe("", null, null, null, null, emptyList(), emptyList(), null, "")
+        open(importStore.put(ImportedRecipeEntry(empty, photoPath = null, pages = listOf(page1))))
+
+        assertEquals(listOf(page1), vm.uiState.pages)
+        assertEquals("", vm.uiState.form.name)
+        assertTrue(vm.uiState.unsureFields.isEmpty())
+        vm.onNameChange("Grandma's stew")
+        vm.onServingsChange("4")
+        vm.onAddLine()
+        vm.onLineChange(lines.single().id, "2 cloves garlic")
+        mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(garlic.id, lines.single().link?.ingredientId)
+
+        vm.save()
+
+        val draft = repository.createdDrafts.single()
+        assertEquals(RecipeSource.MANUAL, draft.source)
+        assertNull(draft.sourceUrl)
     }
 }

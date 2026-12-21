@@ -25,7 +25,16 @@ data class ImportedRecipeEntry(
     val cuisine: String? = null,
     /** How it was added, as saved; null to go by [ImportedRecipe.sourceUrl] (a page, or pasted text). */
     val source: RecipeSource? = null,
+    /** The photos it was read from (#17), JPEG bytes in page order, for the form to show; not saved. */
+    val pages: List<ByteArray> = emptyList(),
+    /** Fields AI wasn't sure it read right, for the form to highlight. */
+    val unsure: Set<UnsureField> = emptySet(),
+    /** Indexes into [ImportedRecipe.ingredientLines] of lines AI wasn't sure it read right. */
+    val unsureLines: Set<Int> = emptySet(),
 )
+
+/** A recipe form field AI can be unsure of when reading a recipe from photos (#17 AC3). */
+enum class UnsureField { NAME, SERVINGS, TIMES, STEPS }
 
 /**
  * Hands an import from the import screen to the recipe form, which is opened with a token rather
