@@ -32,8 +32,8 @@ interface GeminiClient {
     suspend fun generate(config: GeminiConfig, model: GeminiModel, prompt: ChatGptPrompt, shape: GeminiShape): String
 
     /**
-     * This install's App Check debug secret, which Adam registers in the Firebase console so that
-     * this phone (and only phones he registers) can use the project. Null when it can't be read.
+     * This install's App Check debug secret, to register in the project's Firebase console so that
+     * this phone (and only phones registered there) can use the project. Null when it can't be read.
      */
     suspend fun appCheckSecret(config: GeminiConfig): String?
 

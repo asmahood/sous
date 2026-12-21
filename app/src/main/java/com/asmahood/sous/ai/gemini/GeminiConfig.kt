@@ -15,7 +15,7 @@ import kotlinx.serialization.json.jsonObject
  */
 @Serializable
 data class GeminiConfig(
-    /** The Firebase project id ("sous-1315f"). */
+    /** The Firebase project id ("your-project-id"). */
     val projectId: String,
     /** The Firebase Android app id for this build's package ("1:123:android:abc"). */
     val appId: String,
