@@ -9,7 +9,9 @@ import com.asmahood.sous.ai.chatgpt.ChatGptModel
 import com.asmahood.sous.ai.chatgpt.FakeChatGptAccount
 import com.asmahood.sous.ai.chatgpt.SignInState
 import com.asmahood.sous.ai.gemini.FakeGeminiAccount
+import com.asmahood.sous.ai.gemini.GeminiModel
 import com.asmahood.sous.ai.gemini.GeminiState
+import com.asmahood.sous.ai.gemini.GeminiUsage
 import com.asmahood.sous.ai.gemini.TEST_CONFIG
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Nutrient
@@ -628,6 +630,15 @@ class SettingsViewModelTest {
         viewModel.onGeminiTurnOff()
         settle()
         assertEquals(GeminiState.SetUp(accepted = false), loaded.gemini.state)
+    }
+
+    @Test
+    fun `Gemini's model use reaches its row`() = runWithState {
+        val usage = GeminiUsage(GeminiModel.FLASH_LITE_3_5, listOf(GeminiModel.FLASH_3_8))
+        gemini.usage.value = usage
+        settle()
+
+        assertEquals(usage, loaded.gemini.usage)
     }
 
     @Test

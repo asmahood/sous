@@ -41,6 +41,26 @@ import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.gemini.GeminiNoticeDialog
 import com.asmahood.sous.ai.gemini.GeminiProblem
 import com.asmahood.sous.ai.gemini.GeminiState
+import com.asmahood.sous.ai.gemini.GeminiUsage
+
+/**
+ * Which model answers (#352): "Last answered by …", or "Daily limit reached on …, using …" while a
+ * model is out for the day. Null before anything answered and nothing is out.
+ */
+@Composable
+private fun usageLine(usage: GeminiUsage): String? {
+    val limited = usage.dailyLimited.map { it.label }
+    val answered = usage.answeredBy?.takeIf { it !in usage.dailyLimited }?.label
+    if (limited.isEmpty()) return answered?.let { stringResource(R.string.gemini_last_model, it) }
+    val names = limited.dropLast(1).takeIf { it.isNotEmpty() }
+        ?.let { stringResource(R.string.gemini_models_and, it.joinToString(", "), limited.last()) }
+        ?: limited.single()
+    return if (answered != null) {
+        stringResource(R.string.gemini_daily_limit_using, names, answered)
+    } else {
+        stringResource(R.string.gemini_daily_limit, names)
+    }
+}
 
 /** What Gemini's rows can do; the screen wires each to [SettingsViewModel]. */
 internal data class GeminiActions(
@@ -101,9 +121,23 @@ internal fun GeminiRows(
             else -> R.string.gemini_turn_on to actions.onTurnOn
         }
     }
+    val usage = if (state is GeminiState.SetUp && state.problem == null && state.accepted &&
+        availability == AiAvailability.Available
+    ) {
+        usageLine(ui.usage)
+    } else {
+        null
+    }
     ListItem(
         headlineContent = { Text(name) },
-        supportingContent = status?.let { { Text(it) } },
+        supportingContent = status?.let {
+            {
+                Column {
+                    Text(it)
+                    usage?.let { line -> Text(line) }
+                }
+            }
+        },
         trailingContent = action?.takeIf { enabled }?.let { (label, onClick) ->
             { TextButton(onClick = onClick) { Text(stringResource(label)) } }
         },

@@ -1801,6 +1801,14 @@
     <string name="gemini_turn_on">Turn on</string>
     <string name="gemini_turn_off">Turn off</string>
     <string name="gemini_status_free">Online · Free tier, uses your Firebase project</string>
+    <!-- The Gemini model that answered the last request (#352): "Last answered by Gemini 3.5 Flash Lite" -->
+    <string name="gemini_last_model">Last answered by %1$s</string>
+    <!-- A model reached its free-tier daily limit and the next one answered: "Daily limit reached on Gemini 3.8 Flash, using Gemini 3.5 Flash Lite" -->
+    <string name="gemini_daily_limit_using">Daily limit reached on %1$s, using %2$s</string>
+    <!-- A model reached its free-tier daily limit, nothing answered since -->
+    <string name="gemini_daily_limit">Daily limit reached on %1$s</string>
+    <!-- Two model names: "Gemini 3.8 Flash and Gemini 3.5 Flash Lite" -->
+    <string name="gemini_models_and">%1$s and %2$s</string>
     <string name="gemini_problem_key_refused">Online · The API key was refused. Check its restrictions, or set up again.</string>
     <string name="gemini_problem_app_check">Online · Register this phone’s App Check token in the Firebase console</string>
     <string name="gemini_problem_not_enabled">Online · Turn on Firebase AI Logic for the project</string>

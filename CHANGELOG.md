@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Gemini lasts the day on the free tier: when one Gemini model reaches its daily limit, Sous moves on to the next at once (Gemini 3.5 Flash Lite, then 3.1 Flash Lite, then 3.8 Flash; photo import starts with 3.8 Flash, the best at reading printed pages) and skips it until the limit resets at midnight Pacific. Settings > AI shows which Gemini model last answered, or which one reached its daily limit and which is used instead.
+
 ## [2.0.0] - 2026-12-20
 
 AI assistant: substitutes and rub or marinade ideas from Gemini Nano on your phone, new recipe ideas and recipe import from photos with cloud AI (your own free Gemini project, or your ChatGPT plan), all as drafts you review. AI is optional, and nothing is sent until you set up and turn on a cloud AI.

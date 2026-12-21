@@ -19,13 +19,13 @@ class DelayingGeminiClient @Inject constructor(private val client: FirebaseGemin
     @Volatile
     var nextDelay: Duration = Duration.ZERO
 
-    override suspend fun generate(config: GeminiConfig, prompt: ChatGptPrompt, shape: GeminiShape): String {
+    override suspend fun generate(config: GeminiConfig, model: GeminiModel, prompt: ChatGptPrompt, shape: GeminiShape): String {
         val wait = nextDelay
         if (wait.isPositive()) {
             nextDelay = Duration.ZERO
             Log.d(FirebaseGeminiClient.TAG, "$shape: debug delay of $wait")
             delay(wait)
         }
-        return client.generate(config, prompt, shape)
+        return client.generate(config, model, prompt, shape)
     }
 }

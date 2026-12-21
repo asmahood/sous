@@ -51,7 +51,7 @@ import kotlinx.coroutines.withContext
  *   generates its own secret; App Check gives tokens only to secrets registered in the Firebase
  *   console, so someone else with the public APK can't use the project. Requests use limited-use
  *   tokens.
- * - **Requests:** [MODEL] with a JSON response schema per [GeminiShape]; page photos go as inline
+ * - **Requests:** the [GeminiModel] the provider picks, with a JSON response schema per [GeminiShape]; page photos go as inline
  *   JPEG. Nothing but the task, the error class and its kind is logged.
  */
 @Singleton
@@ -63,12 +63,12 @@ class FirebaseGeminiClient @Inject constructor(
     private var app: FirebaseApp? = null
     private var appConfig: GeminiConfig? = null
 
-    override suspend fun generate(config: GeminiConfig, prompt: ChatGptPrompt, shape: GeminiShape): String = withContext(io) {
+    override suspend fun generate(config: GeminiConfig, model: GeminiModel, prompt: ChatGptPrompt, shape: GeminiShape): String = withContext(io) {
         val app = app(config)
         if (BuildConfig.DEBUG) logTokenExchange(app)
-        val model = FirebaseAI.getInstance(app, GenerativeBackend.googleAI(), useLimitedUseAppCheckTokens = true)
+        val generative = FirebaseAI.getInstance(app, GenerativeBackend.googleAI(), useLimitedUseAppCheckTokens = true)
             .generativeModel(
-                modelName = MODEL,
+                modelName = model.id,
                 generationConfig = generationConfig {
                     responseMimeType = "application/json"
                     responseSchema = GeminiSchemas.of(shape)
@@ -82,17 +82,17 @@ class FirebaseGeminiClient @Inject constructor(
         }
         val started = SystemClock.elapsedRealtime()
         try {
-            val reply = model.generateContent(request)
-            if (BuildConfig.DEBUG) Log.d(TAG, "$shape: answered in ${SystemClock.elapsedRealtime() - started} ms")
+            val reply = generative.generateContent(request)
+            if (BuildConfig.DEBUG) Log.d(TAG, "$shape on ${model.id}: answered in ${SystemClock.elapsedRealtime() - started} ms")
             reply.text?.takeIf { it.isNotBlank() } ?: throw GeminiException(GeminiException.Kind.BAD_REPLY)
         } catch (e: CancellationException) {
-            if (BuildConfig.DEBUG) Log.d(TAG, "$shape: stopped after ${SystemClock.elapsedRealtime() - started} ms")
+            if (BuildConfig.DEBUG) Log.d(TAG, "$shape on ${model.id}: stopped after ${SystemClock.elapsedRealtime() - started} ms")
             throw e
         } catch (e: GeminiException) {
             throw e
         } catch (e: Exception) {
             val kind = kindOf(e)
-            Log.w(TAG, "$shape: ${e.javaClass.simpleName} -> $kind")
+            Log.w(TAG, "$shape on ${model.id}: ${e.javaClass.simpleName} -> $kind")
             throw GeminiException(kind, e)
         }
     }
@@ -164,12 +164,6 @@ class FirebaseGeminiClient @Inject constructor(
 
     internal companion object {
         const val TAG = "Gemini"
-
-        /**
-         * The fast Gemini model: Flash tier, image input and structured JSON output, free on the
-         * Gemini Developer API without billing, no shutdown date (firebase.google.com/docs/ai-logic/models).
-         */
-        const val MODEL = "gemini-3.8-flash"
 
         private const val APP_NAME = "sous-gemini"
         /** The SDK's request timeout: the same as the provider's per-attempt limit. */

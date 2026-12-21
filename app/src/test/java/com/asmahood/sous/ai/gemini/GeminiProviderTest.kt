@@ -208,24 +208,131 @@ class GeminiProviderTest {
     }
 
     @Test
-    fun `a per-minute limit holds for a minute`() = test { gemini ->
-        client.fail(GeminiException.Kind.QUOTA)
+    fun `recipe ideas, substitutes and rubs start with 3_5 Flash Lite, photos with 3_8 Flash`() = test { gemini ->
+        client.reply(recipesJson("A"))
+            .reply("""{"substitutes": [{"for": "1 cup", "parts": [{"ingredient": "Milk", "amount": "1 cup"}]}]}""")
+            .reply(recipesJson("Herb rub", type = "rub"))
+            .reply(recipesJson("Pancakes"))
 
-        assertEquals(AiResult.Unavailable(AiAvailability.Unavailable(Reason.Quota)), gemini.generateRecipes(ideas))
-        assertEquals(AiAvailability.Unavailable(Reason.Quota), gemini.now())
-        advanceTimeBy(GeminiProvider.QUOTA_WAIT + 1.seconds)
-        assertEquals(AiAvailability.Available, gemini.now())
+        gemini.generateRecipes(ideas)
+        gemini.suggestSubstitutes(substitutes)
+        gemini.suggestRubs(RubRequest(Protein.CHICKEN, null, null, listOf("Thyme"), avoidNames = emptyList()))
+        gemini.extractRecipeFromPhotos(PhotoExtractRequest(listOf(byteArrayOf(1))))
+
+        assertEquals(
+            listOf(GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_3_8),
+            client.models,
+        )
+        assertEquals(GeminiUsage(answeredBy = GeminiModel.FLASH_3_8), gemini.usage.first())
     }
 
     @Test
-    fun `a daily limit holds until midnight Pacific`() = test { gemini ->
-        client.fail(GeminiException.Kind.QUOTA_DAILY)
+    fun `each chain holds every model, Flash Lite first except for photos`() {
+        val lite = listOf(GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1, GeminiModel.FLASH_3_8)
+        assertEquals(lite, GeminiProvider.CHAINS[AiTask.RECIPES])
+        assertEquals(lite, GeminiProvider.CHAINS[AiTask.SUBSTITUTES])
+        assertEquals(lite, GeminiProvider.CHAINS[AiTask.RUBS])
+        assertEquals(
+            listOf(GeminiModel.FLASH_3_8, GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1),
+            GeminiProvider.CHAINS[AiTask.PHOTO_EXTRACT],
+        )
+    }
+
+    @Test
+    fun `a daily limit moves the same request on to the next model at once`() = test { gemini ->
+        client.fail(GeminiException.Kind.QUOTA_DAILY).reply(recipesJson("Pancakes"))
+        val started = currentTime
+
+        val result = gemini.extractRecipeFromPhotos(PhotoExtractRequest(listOf(byteArrayOf(1))))
+
+        assertEquals("Pancakes", (result as AiResult.Success).value.name)
+        assertEquals(listOf(GeminiModel.FLASH_3_8, GeminiModel.FLASH_LITE_3_5), client.models)
+        assertEquals(0L, currentTime - started)
+        assertEquals(AiAvailability.Available, gemini.now())
+        assertEquals(GeminiUsage(GeminiModel.FLASH_LITE_3_5, listOf(GeminiModel.FLASH_3_8)), gemini.usage.first())
+    }
+
+    @Test
+    fun `a model out for the day is skipped until midnight Pacific`() = test { gemini ->
+        client.fail(GeminiException.Kind.QUOTA_DAILY).reply(recipesJson("A"))
+        gemini.extractRecipeFromPhotos(PhotoExtractRequest(listOf(byteArrayOf(1))))
+
+        advanceTimeBy(11.hours + 59.minutes)
+        client.reply(recipesJson("B"))
+        gemini.extractRecipeFromPhotos(PhotoExtractRequest(listOf(byteArrayOf(1))))
+        assertEquals(GeminiModel.FLASH_LITE_3_5, client.models.last())
+        assertEquals(listOf(GeminiModel.FLASH_3_8), gemini.usage.first().dailyLimited)
+
+        advanceTimeBy(2.minutes)
+        assertEquals(emptyList<GeminiModel>(), gemini.usage.first().dailyLimited)
+        client.reply(recipesJson("C"))
+        gemini.extractRecipeFromPhotos(PhotoExtractRequest(listOf(byteArrayOf(1))))
+        assertEquals(GeminiModel.FLASH_3_8, client.models.last())
+        assertEquals(4, client.calls.size)
+    }
+
+    @Test
+    fun `a per-minute limit moves on and skips that model for a minute`() = test { gemini ->
+        client.fail(GeminiException.Kind.QUOTA).reply(recipesJson("A"))
+        assertTrue(gemini.generateRecipes(ideas) is AiResult.Success)
+        assertEquals(listOf(GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1), client.models)
+        assertEquals(GeminiUsage(answeredBy = GeminiModel.FLASH_LITE_3_1), gemini.usage.first())
+
+        client.reply(recipesJson("B"))
+        gemini.generateRecipes(ideas)
+        assertEquals(GeminiModel.FLASH_LITE_3_1, client.models.last())
+
+        advanceTimeBy(GeminiProvider.QUOTA_WAIT + 1.seconds)
+        client.reply(recipesJson("C"))
+        gemini.generateRecipes(ideas)
+        assertEquals(GeminiModel.FLASH_LITE_3_5, client.models.last())
+    }
+
+    @Test
+    fun `with every model out it is Quota until the first one resets`() = test { gemini ->
+        client.fail(GeminiException.Kind.QUOTA_DAILY).fail(GeminiException.Kind.QUOTA_DAILY).fail(GeminiException.Kind.QUOTA)
+
+        assertEquals(AiResult.Unavailable(AiAvailability.Unavailable(Reason.Quota)), gemini.generateRecipes(ideas))
+        assertEquals(GeminiProvider.CHAINS[AiTask.RECIPES], client.models)
+        assertEquals(AiAvailability.Unavailable(Reason.Quota), gemini.now())
+
+        // Nothing is asked while every model is held.
+        assertEquals(AiResult.Unavailable(AiAvailability.Unavailable(Reason.Quota)), gemini.suggestSubstitutes(substitutes))
+        assertEquals(3, client.calls.size)
+
+        // 3.8 Flash's per-minute limit ends first; the Flash Lite models stay out for the day.
+        advanceTimeBy(GeminiProvider.QUOTA_WAIT + 1.seconds)
+        assertEquals(AiAvailability.Available, gemini.now())
+        client.reply(recipesJson("A"))
+        assertTrue(gemini.generateRecipes(ideas) is AiResult.Success)
+        assertEquals(GeminiModel.FLASH_3_8, client.models.last())
+        assertEquals(
+            GeminiUsage(GeminiModel.FLASH_3_8, listOf(GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1)),
+            gemini.usage.first(),
+        )
+    }
+
+    @Test
+    fun `every model out for the day holds until midnight Pacific`() = test { gemini ->
+        repeat(3) { client.fail(GeminiException.Kind.QUOTA_DAILY) }
 
         gemini.generateRecipes(ideas)
         advanceTimeBy(11.hours + 59.minutes)
         assertEquals(AiAvailability.Unavailable(Reason.Quota), gemini.now())
         advanceTimeBy(2.minutes)
         assertEquals(AiAvailability.Available, gemini.now())
+        assertEquals(GeminiUsage(), gemini.usage.first())
+    }
+
+    @Test
+    fun `setting up again forgets the limits and the last model`() = test { gemini ->
+        repeat(3) { client.fail(GeminiException.Kind.QUOTA_DAILY) }
+        gemini.generateRecipes(ideas)
+
+        gemini.setUp(TEST_CONFIG.copy(projectId = "sous-other"))
+
+        assertEquals(AiAvailability.Available, gemini.now())
+        assertEquals(GeminiUsage(), gemini.usage.first())
     }
 
     @Test
@@ -234,7 +341,7 @@ class GeminiProviderTest {
         var retries = 0
         val result = withContext(AiProgress(onCalling = {}, onRetrying = { retries++ })) { gemini.generateRecipes(ideas) }
         assertTrue(result is AiResult.Success)
-        assertEquals(2, client.calls.size)
+        assertEquals(listOf(GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_5), client.models)
         assertEquals(1, retries)
     }
 
@@ -275,6 +382,14 @@ class GeminiProviderTest {
     fun `busy twice is Busy`() = test { gemini ->
         client.fail(GeminiException.Kind.BUSY).fail(GeminiException.Kind.BUSY)
         assertEquals(AiResult.Failed(AiFailure.Busy), gemini.generateRecipes(ideas))
+    }
+
+    @Test
+    fun `a busy model after a limit still gets only one retry in the request`() = test { gemini ->
+        client.fail(GeminiException.Kind.QUOTA_DAILY).fail(GeminiException.Kind.BUSY).fail(GeminiException.Kind.BUSY)
+
+        assertEquals(AiResult.Failed(AiFailure.Busy), gemini.generateRecipes(ideas))
+        assertEquals(listOf(GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1, GeminiModel.FLASH_LITE_3_1), client.models)
     }
 
     @Test

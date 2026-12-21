@@ -16,6 +16,7 @@ import com.asmahood.sous.ai.gemini.ConfigResult
 import com.asmahood.sous.ai.gemini.GeminiAccount
 import com.asmahood.sous.ai.gemini.GeminiConfig
 import com.asmahood.sous.ai.gemini.GeminiState
+import com.asmahood.sous.ai.gemini.GeminiUsage
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.Nutrient
@@ -75,6 +76,8 @@ data class GeminiUi(
     val setupError: GeminiSetupError? = null,
     /** Debug builds: the last Test Gemini outcome, or null. */
     val test: String? = null,
+    /** The model that last answered and the models out for the day (#352). */
+    val usage: GeminiUsage = GeminiUsage(),
 )
 
 /** Why Gemini's values couldn't be used. */
@@ -201,7 +204,7 @@ class SettingsViewModel @Inject constructor(
     private val geminiUi: Flow<GeminiUi> =
         combine(gemini.state, geminiSecret, geminiAsking, geminiSetupError, geminiTest) { state, secret, asking, error, test ->
             GeminiUi(state, secret, asking, error, test)
-        }
+        }.combine(gemini.usage) { ui, usage -> ui.copy(usage = usage) }
 
     val uiState: StateFlow<SettingsUiState> =
         combine(
