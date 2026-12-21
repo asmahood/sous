@@ -287,6 +287,16 @@ class AddMealViewModelTest {
     }
 
     @Test
+    fun `a suggested slot after next week isn't offered, its portions left unassigned`() = runWithState {
+        // Next week ends on Sun 20 Dec, 12 days after TODAY.
+        saveWithLeftovers(LeftoverFill(listOf(LeftoverSlot(TODAY.plusDays(12), LUNCH, 1), LeftoverSlot(TODAY.plusDays(13), LUNCH, 2)), 1))
+
+        assertEquals(4, leftovers.total)
+        assertEquals(listOf(LeftoverSlotUi(ref(12, LUNCH), 1)), leftovers.suggestion)
+        assertEquals(3, leftovers.suggestionUnassigned)
+    }
+
+    @Test
     fun `accepting assigns the suggested slots and finishes`() = runWithState {
         saveWithLeftovers()
         plan.assignResult = { slots ->

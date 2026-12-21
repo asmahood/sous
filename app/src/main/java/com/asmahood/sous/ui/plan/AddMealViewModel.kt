@@ -359,7 +359,8 @@ class AddMealViewModel internal constructor(
     }
 
     private suspend fun added(mealId: Long, dishes: List<String>) {
-        val fill = plan.suggestLeftoverFill(mealId) ?: LeftoverFill(emptyList(), 0)
+        val today = kitchenState.state.filterNotNull().first().today
+        val fill = (plan.suggestLeftoverFill(mealId) ?: LeftoverFill(emptyList(), 0)).within(planWindow(today).end)
         val total = fill.slots.sumOf { it.portions } + fill.unassigned
         if (total <= 0) {
             finish(MealAdded(dishes, slot, emptyList()))

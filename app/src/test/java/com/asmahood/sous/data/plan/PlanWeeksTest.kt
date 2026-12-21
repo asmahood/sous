@@ -1,6 +1,7 @@
 package com.asmahood.sous.data.plan
 
 import com.asmahood.sous.testing.LocaleRule
+import com.asmahood.sous.testing.SousJUnitRunner
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.Locale
@@ -9,8 +10,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** This week and next week (#372), around Tuesday 8 December 2026. */
+@RunWith(SousJUnitRunner::class)
 class PlanWeeksTest {
 
     @get:Rule

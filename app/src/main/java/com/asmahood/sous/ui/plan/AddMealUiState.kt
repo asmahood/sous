@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.ui.recipes.SeasoningPickerView
+import com.asmahood.sous.engine.plan.LeftoverFill
 import java.time.LocalDate
 
 /** Add meal (#36 AC1-AC3): the meal for an empty slot, then where its leftovers go. */
@@ -105,6 +106,15 @@ internal fun leftoverWindow(cook: SlotRef, kitchen: KitchenState): List<SlotRef>
     return (0..days).map { cook.date.plusDays(it) }.filter { !it.isAfter(end) }.flatMap { date ->
         MealType.entries.map { SlotRef(date, it) }
     }.filter { it != cook }
+}
+
+/**
+ * The suggested fill without the slots after [last] (the end of next week, #372 AC3): their
+ * portions are left unassigned.
+ */
+internal fun LeftoverFill.within(last: LocalDate): LeftoverFill {
+    val (kept, dropped) = slots.partition { !it.date.isAfter(last) }
+    return LeftoverFill(kept, unassigned + dropped.sumOf { it.portions })
 }
 
 /**
