@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.today
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -228,8 +230,19 @@ class TodayScreenTest {
     fun `the Ask Sous button opens the chat (#353 AC1)`() {
         show(TodayUiState.NoRecipes)
 
-        composeRule.onNodeWithText(context.getString(R.string.ask_sous_title), useUnmergedTree = true).performClick()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.ask_sous_title)).performClick()
         assertEquals(1, askSousTaps)
+    }
+
+    @Test
+    fun `the Ask Sous button is one named, clickable node for TalkBack (#358)`() {
+        show(TodayUiState.NoRecipes)
+        val label = context.getString(R.string.ask_sous_title)
+
+        composeRule.onAllNodesWithContentDescription(label).assertCountEquals(1)
+        composeRule.onNodeWithContentDescription(label).assertIsDisplayed().assertHasClickAction()
+        // The visible text is hidden from semantics, so TalkBack reads the label once.
+        composeRule.onAllNodesWithText(label, useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
