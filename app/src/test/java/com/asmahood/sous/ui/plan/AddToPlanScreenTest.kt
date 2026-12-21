@@ -42,7 +42,7 @@ class AddToPlanScreenTest {
     }
 
     private fun loaded(days: Int = 3) =
-        AddToPlanUiState.Loaded("Chili", RecipeType.MAIN, TODAY, buildSlotChoices(TODAY, days, fixture.entries()))
+        AddToPlanUiState.Loaded("Chili", RecipeType.MAIN, TODAY, buildSlotChoices((0L until days).map(TODAY::plusDays), fixture.entries()))
 
     @Test
     fun `the title names the recipe, and each day is headed`() {

@@ -8,6 +8,7 @@ import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.plan.planWindow
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.navigation.AddMeal
@@ -31,14 +32,14 @@ sealed interface AddToPlanUiState {
     /** The recipe doesn't exist, or can't be planned (a rub or marinade); the screen leaves. */
     data object Gone : AddToPlanUiState
 
-    /** [recipeName] to plan; [days] of slots from [today], [DAYS] of them. */
+    /** [recipeName] to plan; [days] of slots from [today] through the end of next week. */
     data class Loaded(val recipeName: String, val type: RecipeType, val today: LocalDate, val days: List<SlotChoiceDay>) :
         AddToPlanUiState
 }
 
 /**
  * Add to plan (#36 AC1): the day and slot for recipe [route]'s recipe, picked from the lunches and
- * dinners of the next [DAYS] days. Empty slots are offered; taken ones show what's there. The list
+ * dinners from today through the end of next week (#372 AC3, [planWindow]). Empty slots are offered; taken ones show what's there. The list
  * follows the plan as it changes and the date from [DayTicker].
  *
  * Picking a slot gives the Add meal route pre-filled with the recipe: as the main, or as a side
@@ -62,16 +63,16 @@ class AddToPlanViewModel internal constructor(
         @DefaultDispatcher dispatcher: CoroutineDispatcher,
     ) : this(savedStateHandle.toRoute<AddToPlan>(), plan, kitchenState, dayTicker, dispatcher)
 
-    private val slots = dayTicker.days().flatMapLatest { today ->
-        plan.observeSlots(today, today.plusDays(DAYS - 1L)).map { today to it }
+    private val slots = dayTicker.days().map { planWindow(it) }.flatMapLatest { window ->
+        plan.observeSlots(window.today, window.end).map { window to it }
     }
 
     val uiState: StateFlow<AddToPlanUiState> =
-        combine(slots, kitchenState.state) { (today, entries), kitchen ->
+        combine(slots, kitchenState.state) { (window, entries), kitchen ->
             if (kitchen == null) return@combine AddToPlanUiState.Loading
             val recipe = kitchen.snapshot.recipe(route.recipeId)
             if (recipe == null || recipe.type !in PLANNABLE) return@combine AddToPlanUiState.Gone
-            AddToPlanUiState.Loaded(recipe.name, recipe.type, today, buildSlotChoices(today, DAYS, entries))
+            AddToPlanUiState.Loaded(recipe.name, recipe.type, window.today, buildSlotChoices(window.pickableDays(), entries))
         }.stateIn(viewModelScope + dispatcher, startedNowWhileSubscribed(STOP_TIMEOUT_MILLIS), AddToPlanUiState.Loading)
 
     /**
@@ -98,8 +99,6 @@ class AddToPlanViewModel internal constructor(
     }
 
     internal companion object {
-        /** Three weeks from today. */
-        const val DAYS = 21
         private val PLANNABLE = setOf(RecipeType.MAIN, RecipeType.SIDE)
         private const val STOP_TIMEOUT_MILLIS = 5_000L
     }

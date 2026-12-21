@@ -18,6 +18,7 @@ Side seasonings: sides are seasoned, glazed or dressed, with Glaze and Dressing 
 - With AI on, a side can Suggest a seasoning, Suggest a glaze or Suggest a dressing, and the Recipes tab filtered to glazes or dressings can suggest them too. Ask Sous suggests seasonings, glazes and dressings for sides ("What should I put on roasted carrots?") as cards you save as the right type, and knows your own glazes and dressings.
 
 ### Changed
+- The Plan tab shows just this week and next week, starting on your phone's first day of the week. This week opens on today, with the days already gone folded into Earlier this week, and meals planned further ahead are listed under Later until their week comes. Add to plan, Move, Another day, leftover slots and Plan my week only offer days in these two weeks.
 - Marinades are for mains only: a side set to Marinated is now set to None, and a side set to Rubbed is now Seasoned. Its cook history and pairing ratings are kept.
 
 ## [2.1.0] - 2026-12-21

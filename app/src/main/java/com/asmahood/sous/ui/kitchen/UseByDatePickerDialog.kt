@@ -17,6 +17,7 @@ import java.time.ZoneOffset
 /**
  * Picks a use-by date, starting at [initial]. With [allowPast] false only [today] and later can be
  * picked (a new item); true allows earlier dates too (correcting an item bought a while ago).
+ * [last], when set, is the latest date that can be picked (Plan my week's start, #372 AC3).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,17 +27,18 @@ internal fun UseByDatePickerDialog(
     allowPast: Boolean,
     onPick: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
+    last: LocalDate? = null,
 ) {
     val todayMillis = today.toUtcMillis()
+    val lastMillis = last?.toUtcMillis() ?: Long.MAX_VALUE
     val pickerState = rememberDatePickerState(
         initialSelectedDateMillis = initial.toUtcMillis(),
-        selectableDates = if (allowPast) {
-            object : SelectableDates {}
-        } else {
-            object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= todayMillis
-                override fun isSelectableYear(year: Int) = year >= today.year
-            }
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) =
+                (allowPast || utcTimeMillis >= todayMillis) && utcTimeMillis <= lastMillis
+
+            override fun isSelectableYear(year: Int) =
+                (allowPast || year >= today.year) && (last == null || year <= last.year)
         },
     )
     DatePickerDialog(

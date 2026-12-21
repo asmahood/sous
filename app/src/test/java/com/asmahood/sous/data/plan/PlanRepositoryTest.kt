@@ -389,6 +389,18 @@ class PlanRepositoryTest {
         assertEquals(600.0, released.simulation.availableNow(f.inventory.chicken).amount, 1e-9)
     }
 
+    @Test
+    fun `a meal planned beyond next week is still in the kitchen state that reserves stock`() = runTest(dispatcher) {
+        // Four weeks out: past the Plan tab's two weeks (#372 AC4), listed under Later. The
+        // simulation plans it like any other meal (the fixture's chicken is gone by then).
+        val far = SlotRef(dinner.date.plusWeeks(4), dinner.mealType)
+        val stew = add(slot = far, main = f.chickenStew, portions = 4)
+
+        val state = f.awaitState { state -> state.snapshot.planSlots.any { it.mealId == stew.mealId } }
+        assertEquals(far.date, state.snapshot.planSlots.single { it.mealId == stew.mealId }.date)
+        assertTrue(state.snapshot.meals.any { it.id == stew.mealId && it.status == MealStatus.PLANNED })
+    }
+
     private fun KitchenState.bucketOf(recipeId: Long) = matches.getValue(recipeId).bucket
 
     private suspend fun assertThrows(block: suspend () -> Unit) {

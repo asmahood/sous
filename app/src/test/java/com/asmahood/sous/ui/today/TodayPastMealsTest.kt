@@ -16,6 +16,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.testing.LocaleRule
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.kitchen.FakeInventoryRepository
@@ -28,6 +29,7 @@ import com.asmahood.sous.ui.plan.TODAY
 import com.asmahood.sous.ui.plan.ref
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -51,6 +53,10 @@ class TodayPastMealsTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    /** Weeks start on Monday: next week ends on Sun 20 Dec, 12 days after TODAY. */
+    @get:Rule
+    val localeRule = LocaleRule(Locale.UK)
 
     private val kitchenState = FakeKitchenStateRepository()
     private val days = MutableStateFlow(TODAY)
@@ -146,7 +152,7 @@ class TodayPastMealsTest {
     }
 
     @Test
-    fun `move offers the empty slots of the next two weeks and moves the meal there`() = runWithState {
+    fun `move offers the empty slots through the end of next week and moves the meal there`() = runWithState {
         rollover.missed.value = missedMeals()
         fixture.cook(4, 0, MealType.DINNER)
         fixture.skip(1, MealType.LUNCH)
@@ -156,9 +162,9 @@ class TodayPastMealsTest {
 
         val request = viewModel.moveRequest!!
         assertEquals(1L, request.mealId)
-        assertEquals(26, request.targets.size)
+        assertEquals(24, request.targets.size)
         assertEquals(listOf(ref(0, MealType.LUNCH), ref(1, MealType.DINNER), ref(2, MealType.LUNCH)), request.targets.take(3))
-        assertEquals(ref(13, MealType.DINNER), request.targets.last())
+        assertEquals(ref(12, MealType.DINNER), request.targets.last())
 
         plan.moveResult = MoveMealResult.Moved(listOf(ref(3, MealType.LUNCH)))
         viewModel.onMove(ref(2, MealType.LUNCH))

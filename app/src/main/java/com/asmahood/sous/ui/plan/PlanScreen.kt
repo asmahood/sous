@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -65,8 +63,6 @@ import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 
 /**
  * Plan tab home (#35): the days from today in weeks, each with its prep for later meals and its
@@ -97,7 +93,7 @@ fun PlanScreen(
     PlanScreen(
         state = state,
         onSlotClick = viewModel::onSlotClick,
-        onLoadMore = viewModel::onLoadMore,
+        onToggleEarlier = viewModel::onToggleEarlier,
         modifier = modifier,
         actions = SlotDetailActions(
             onDismiss = viewModel::onDismissDetail,
@@ -157,7 +153,7 @@ fun PlanScreen(
 internal fun PlanScreen(
     state: PlanUiState,
     onSlotClick: (SlotRef) -> Unit,
-    onLoadMore: () -> Unit,
+    onToggleEarlier: () -> Unit,
     modifier: Modifier = Modifier,
     actions: SlotDetailActions = SlotDetailActions(),
     message: PlanMessage? = null,
@@ -197,7 +193,7 @@ internal fun PlanScreen(
             PlanUiState.Loading -> Box(contentModifier, contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            is PlanUiState.Week -> WeekList(state, onSlotClick, onLoadMore, contentModifier)
+            is PlanUiState.Week -> WeekList(state, onSlotClick, onToggleEarlier, contentModifier)
         }
     }
     week?.detail?.let {
@@ -205,40 +201,38 @@ internal fun PlanScreen(
     }
 }
 
-/** Loads more weeks when the last of the list comes within this many items of the screen. */
-private const val LOAD_AHEAD_ITEMS = 7
-
+/**
+ * This week then next week (#372 AC1). This week opens on today: its past days sit behind the
+ * Earlier this week row, shown read only when it's expanded (AC2). Meals planned beyond next week
+ * follow under Later (AC4).
+ */
 @Composable
 private fun WeekList(
     state: PlanUiState.Week,
     onSlotClick: (SlotRef) -> Unit,
-    onLoadMore: () -> Unit,
+    onToggleEarlier: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
-    if (state.canLoadMore) {
-        LaunchedEffect(listState) {
-            snapshotFlow {
-                val info = listState.layoutInfo
-                val last = info.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow false
-                last >= info.totalItemsCount - 1 - LOAD_AHEAD_ITEMS
-            }.distinctUntilChanged().filter { it }.collect { onLoadMore() }
-        }
-    }
     LazyColumn(
-        state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         state.weeks.forEach { week ->
             item(key = "week-${week.index}", contentType = "week") {
-                Text(
-                    text = weekLabel(week),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() },
-                )
+                SectionHeader(weekLabel(week))
+            }
+            if (week.index == 0 && state.earlier.isNotEmpty()) {
+                item(key = "earlier", contentType = "earlier") {
+                    EarlierRow(state.earlier, state.earlierExpanded, onToggleEarlier)
+                }
+                if (state.earlierExpanded) {
+                    state.earlier.forEach { day ->
+                        item(key = day.date.toEpochDay(), contentType = "day") {
+                            DayCard(day, state.today, onSlotClick = null)
+                        }
+                    }
+                }
             }
             week.days.forEach { day ->
                 item(key = day.date.toEpochDay(), contentType = "day") {
@@ -246,11 +240,73 @@ private fun WeekList(
                 }
             }
         }
+        if (state.later.isNotEmpty()) {
+            item(key = "later", contentType = "week") {
+                SectionHeader(stringResource(R.string.plan_later))
+            }
+            state.later.forEach { day ->
+                item(key = day.date.toEpochDay(), contentType = "day") {
+                    DayCard(day, state.today, onSlotClick, mealsOnly = true)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun DayCard(day: DayUi, today: LocalDate, onSlotClick: (SlotRef) -> Unit) {
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() },
+    )
+}
+
+/** The row this week's past days collapse behind: how many meals they held, and expand or collapse. */
+@Composable
+private fun EarlierRow(days: List<DayUi>, expanded: Boolean, onToggle: () -> Unit) {
+    val meals = days.sumOf { day -> listOf(day.lunch, day.dinner).count { it is SlotUi.Cook || it is SlotUi.Leftovers } }
+    val stateText = stringResource(if (expanded) R.string.plan_earlier_hide else R.string.plan_earlier_show)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(onClickLabel = stateText, onClick = onToggle)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.plan_earlier_this_week), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (meals == 0) {
+                        stringResource(R.string.plan_earlier_none)
+                    } else {
+                        pluralStringResource(R.plurals.plan_earlier_meals, meals, meals)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * A day's card; [onSlotClick] null for a past day, read only. [mealsOnly] lists only its meals and
+ * leftovers, as Later does.
+ */
+@Composable
+private fun DayCard(day: DayUi, today: LocalDate, onSlotClick: ((SlotRef) -> Unit)?, mealsOnly: Boolean = false) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -261,10 +317,12 @@ private fun DayCard(day: DayUi, today: LocalDate, onSlotClick: (SlotRef) -> Unit
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).semantics { heading() },
         )
         day.prep.forEach { PrepLine(it, today) }
+        val slots = listOf(day.lunch, day.dinner).filter { !mealsOnly || it is SlotUi.Cook || it is SlotUi.Leftovers }
         Column(Modifier.padding(top = 4.dp, bottom = 4.dp)) {
-            SlotRow(day.lunch, today, onSlotClick)
-            HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            SlotRow(day.dinner, today, onSlotClick)
+            slots.forEachIndexed { i, slot ->
+                if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SlotRow(slot, today, onSlotClick)
+            }
         }
     }
 }
@@ -304,7 +362,7 @@ private fun PrepLine(prep: PrepUi, today: LocalDate) {
 }
 
 @Composable
-private fun SlotRow(slot: SlotUi, today: LocalDate, onSlotClick: (SlotRef) -> Unit) {
+private fun SlotRow(slot: SlotUi, today: LocalDate, onSlotClick: ((SlotRef) -> Unit)?) {
     val accent = when (slot) {
         is SlotUi.Cook -> slot.accent
         is SlotUi.Leftovers -> slot.accent
@@ -315,7 +373,7 @@ private fun SlotRow(slot: SlotUi, today: LocalDate, onSlotClick: (SlotRef) -> Un
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .heightIn(min = 56.dp)
-            .clickable { onSlotClick(slot.ref) }
+            .then(if (onSlotClick != null) Modifier.clickable { onSlotClick(slot.ref) } else Modifier)
             .padding(end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -429,11 +487,8 @@ internal fun listText(items: List<String>): String = when (items.size) {
 }
 
 @Composable
-private fun weekLabel(week: WeekUi): String = when (week.index) {
-    0 -> stringResource(R.string.plan_week_this)
-    1 -> stringResource(R.string.plan_week_next)
-    else -> stringResource(R.string.plan_week_range, dayMonth(week.start), dayMonth(week.start.plusDays(6)))
-}
+private fun weekLabel(week: WeekUi): String =
+    stringResource(if (week.index == 0) R.string.plan_week_this else R.string.plan_week_next)
 
 @Composable
 internal fun dayLabel(date: LocalDate, today: LocalDate): String = when (ChronoUnit.DAYS.between(today, date)) {
@@ -493,9 +548,13 @@ private fun PlanScreenPreview() {
     }
     SousTheme {
         PlanScreen(
-            state = PlanUiState.Week(today, listOf(WeekUi(0, today, days)), canLoadMore = false),
+            state = PlanUiState.Week(
+                today,
+                listOf(WeekUi(0, today, days)),
+                later = listOf(DayUi(today.plusDays(30), emptyList(), SlotUi.Empty(ref(30, MealType.LUNCH)), SlotUi.Cook(ref(30, MealType.DINNER), 3, listOf("Lasagne"), 4, null, false, emptyList(), 0, null))),
+            ),
             onSlotClick = {},
-            onLoadMore = {},
+            onToggleEarlier = {},
         )
     }
 }

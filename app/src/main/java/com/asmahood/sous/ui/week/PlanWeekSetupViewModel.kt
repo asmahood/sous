@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.planWindow
 import com.asmahood.sous.data.week.PlanMyWeekRepository
 import com.asmahood.sous.data.week.WeekSetup
 import com.asmahood.sous.ui.today.startedNowWhileSubscribed
@@ -37,8 +38,9 @@ sealed interface PlanWeekSetupEvent {
 
 /**
  * Plan my week's setup (#37 AC1). Starts from [PlanMyWeekRepository.defaultSetup]: the next 7 days,
- * cooking on the weekdays I cooked on last time. I can move the start (today or later) and the
- * number of days (1 to [MAX_SETUP_DAYS]) and switch each empty dinner on or off; days the range
+ * cooking on the weekdays I cooked on last time. I can move the start (today through the end of next
+ * week, #372 AC3) and the number of days (1 to [MAX_SETUP_DAYS], and never past the end of next
+ * week) and switch each empty dinner on or off; days the range
  * brings in cook by the remembered weekdays, and my own switches are kept while I change the range.
  * Dinners the plan already holds, planned or skipped, follow the plan as it changes and are kept:
  * they aren't cook dinners. A start that midnight puts in the past moves to the new today.
@@ -74,20 +76,28 @@ class PlanWeekSetupViewModel @Inject constructor(
     val uiState: StateFlow<PlanWeekSetupUiState> =
         combine(dayTicker.days(), choices.filterNotNull()) { today, choices -> today to choices }
             .flatMapLatest { (today, choices) ->
-                val start = maxOf(choices.start, today)
-                plan.observeSlots(start, start.plusDays(choices.length - 1L)).map { entries ->
+                val window = planWindow(today)
+                val start = choices.start.coerceIn(today, window.end)
+                val maxLength = maxSetupLength(start, window)
+                val length = choices.length.coerceAtMost(maxLength)
+                plan.observeSlots(start, start.plusDays(length - 1L)).map { entries ->
                     PlanWeekSetupUiState.Ready(
                         today = today,
                         start = start,
-                        length = choices.length,
-                        days = buildSetupDays(start, choices.length, entries, choices::cooks),
+                        length = length,
+                        days = buildSetupDays(start, length, entries, choices::cooks),
+                        last = window.end,
+                        maxLength = maxLength,
                     )
                 }
             }
             .combine(building) { ready, building -> ready.copy(building = building) }
             .stateIn(viewModelScope, startedNowWhileSubscribed(STOP_TIMEOUT_MILLIS), PlanWeekSetupUiState.Loading)
 
-    /** Starts the days to plan on [date]; a date before today starts today. */
+    /**
+     * Starts the days to plan on [date]; a date before today starts today, one after next week
+     * the last day of next week.
+     */
     fun setStart(date: LocalDate) {
         if (building.value) return
         choices.update { it?.copy(start = date) }

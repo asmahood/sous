@@ -98,7 +98,7 @@ class SlotSuggestionsTest {
 
         assertEquals(Bucket.READY, buildSlotSuggestions(ref(2, LUNCH), kitchen).single().bucket)
         assertTrue(buildSlotSuggestions(ref(2, DINNER), kitchen).single().bucket != Bucket.READY)
-        assertEquals(1, buildSlotDetail(ref(2, LUNCH), buildWeeks(TODAY, 1, plan.entries(), kitchen), plan.entries(), kitchen).let { (it as SlotDetailUi.Empty).portions })
+        assertEquals(1, buildSlotDetail(ref(2, LUNCH), buildPlanDays(WINDOW, plan.entries(), kitchen), plan.entries(), kitchen).let { (it as SlotDetailUi.Empty).portions })
     }
 
     @Test

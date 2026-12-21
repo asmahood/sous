@@ -193,19 +193,20 @@ data class RecipePickerUi(
 data class RecipeOptionUi(val id: Long, val name: String, val bucket: Bucket?)
 
 /**
- * The detail of [ref] as it is in [weeks]: null if [ref] isn't in them. [entries] give the meal's
+ * The detail of [ref] as it is in [planDays]: null if it isn't a day a sheet opens on (a past day
+ * of this week, or an empty later day). Move offers the empty slots of this week from today and
+ * next week only (#372 AC3). [entries] give the meal's
  * dishes; [kitchen] the planned meal's bucket and missing ingredients, or an empty slot's
  * suggestions. [leftovers] are the options an empty [ref] offers.
  */
 internal fun buildSlotDetail(
     ref: SlotRef,
-    weeks: List<WeekUi>,
+    planDays: PlanDays,
     entries: List<PlanEntry>,
     kitchen: KitchenState,
     leftovers: List<LeftoverOption> = emptyList(),
 ): SlotDetailUi? {
-    val days = weeks.flatMap { it.days }
-    val day = days.firstOrNull { it.date == ref.date } ?: return null
+    val day = planDays.openable.firstOrNull { it.date == ref.date } ?: return null
     val slot = if (ref.mealType == MealType.LUNCH) day.lunch else day.dinner
     val defaultPortions = kitchen.snapshot.settings.defaultPortions(ref.mealType)
     return when (slot) {
@@ -261,7 +262,8 @@ internal fun buildSlotDetail(
                 moveTargets = if (slot.cooked) {
                     emptyList()
                 } else {
-                    days.flatMap { listOf(it.lunch, it.dinner) }.filterIsInstance<SlotUi.Empty>().map { it.ref }
+                    planDays.weeks.flatMap { it.days }.flatMap { listOf(it.lunch, it.dinner) }
+                        .filterIsInstance<SlotUi.Empty>().map { it.ref }
                         .filter { marinateFits(slot.mealId, it, kitchen.snapshot) }
                 },
                 substitutes = if (slot.cooked) emptyList() else substitutesOf(slot.mealId, kitchen),

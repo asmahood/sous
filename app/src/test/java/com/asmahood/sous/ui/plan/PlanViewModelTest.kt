@@ -25,13 +25,16 @@ import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.SlotPortions
+import com.asmahood.sous.testing.LocaleRule
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.grocery.FakeGroceryRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
+import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -51,6 +54,10 @@ class PlanViewModelTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    /** Weeks start on Monday: TODAY (Tue 8 Dec) is in the week of Mon 7 Dec to Sun 13 Dec. */
+    @get:Rule
+    val localeRule = LocaleRule(Locale.UK)
 
     private val fakePlan = FakePlanRepository()
     private val kitchen = FakeKitchenStateRepository()
@@ -89,9 +96,108 @@ class PlanViewModelTest {
         kitchen.state.value = PlanFixture().kitchen()
 
         assertEquals(TODAY, week.today)
-        assertEquals(PlanViewModel.INITIAL_WEEKS, week.weeks.size)
-        assertTrue(week.canLoadMore)
-        assertEquals(listOf(TODAY to TODAY.plusDays(27)), plan.ranges)
+        assertEquals(listOf(MONDAY to FAR_FUTURE), plan.ranges)
+    }
+
+    // ---- Two weeks (#372) ----
+
+    @Test
+    fun `this week from today and next week, with this week's past days collapsed`() = runWithState {
+        kitchen.state.value = PlanFixture().kitchen()
+
+        assertEquals(listOf(0, 1), week.weeks.map { it.index })
+        assertEquals((1L..6L).map { MONDAY.plusDays(it) }, week.weeks[0].days.map { it.date })
+        assertEquals((7L..13L).map { MONDAY.plusDays(it) }, week.weeks[1].days.map { it.date })
+        assertEquals(listOf(MONDAY), week.earlier.map { it.date })
+        assertFalse(week.earlierExpanded)
+        assertTrue(week.later.isEmpty())
+    }
+
+    @Test
+    fun `the earlier days expand and collapse`() = runWithState {
+        kitchen.state.value = PlanFixture().kitchen()
+
+        viewModel.onToggleEarlier()
+        assertTrue(week.earlierExpanded)
+
+        viewModel.onToggleEarlier()
+        assertFalse(week.earlierExpanded)
+    }
+
+    @Test
+    fun `on the week's first day there are no earlier days`() = runWithState {
+        days.value = MONDAY
+        kitchen.state.value = PlanFixture().kitchen()
+
+        assertTrue(week.earlier.isEmpty())
+        assertEquals(MONDAY, week.weeks[0].days.first().date)
+        assertEquals(MONDAY.plusDays(13), week.weeks[1].days.last().date)
+    }
+
+    @Test
+    fun `weeks start on the locale's first day, read as the day changes`() = runWithState {
+        kitchen.state.value = PlanFixture().kitchen()
+        Locale.setDefault(Locale.US) // Sunday
+
+        days.value = TODAY.plusDays(1) // Wed 9 Dec
+
+        val sunday = MONDAY.minusDays(1)
+        assertEquals(listOf(sunday, MONDAY, TODAY), week.earlier.map { it.date })
+        assertEquals(sunday.plusDays(6), week.weeks[0].days.last().date) // Saturday
+        assertEquals(sunday.plusDays(7), week.weeks[1].start)
+    }
+
+    @Test
+    fun `meals beyond next week are listed under Later and open their sheet`() = runWithState {
+        fixture.meal(1, "Lasagne", mainRecipeId = 100)
+        fixture.cook(1, 20, DINNER) // Mon 28 Dec, the week after next
+        fixture.skip(21, DINNER)
+        fixture.meal(2, "Chili", mainRecipeId = 101)
+        fixture.cook(2, 2, DINNER)
+        plan.entries.value = fixture.entries()
+        kitchen.state.value = fixture.kitchen(recipes = listOf(recipe(100, "Lasagne"), recipe(101, "Chili")))
+
+        assertEquals(listOf(TODAY.plusDays(20)), week.later.map { it.date })
+        assertEquals(listOf("Lasagne"), (week.later.single().dinner as SlotUi.Cook).dishes)
+        assertTrue(week.weeks.flatMap { it.days }.none { it.date == TODAY.plusDays(20) })
+
+        viewModel.onSlotClick(ref(20, DINNER))
+
+        val cook = week.detail as SlotDetailUi.Cook
+        assertEquals(1L, cook.mealId)
+        // Move offers only this week from today and next week.
+        assertTrue(cook.moveTargets.isNotEmpty())
+        assertTrue(cook.moveTargets.all { !it.date.isBefore(TODAY) && !it.date.isAfter(MONDAY.plusDays(13)) })
+    }
+
+    @Test
+    fun `a past day of this week doesn't open`() = runWithState {
+        kitchen.state.value = PlanFixture().kitchen()
+
+        viewModel.onSlotClick(SlotRef(MONDAY, DINNER))
+
+        assertNull(week.detail)
+    }
+
+    @Test
+    fun `when the week rolls over, next week becomes this week and a Later meal moves up`() = runWithState {
+        fixture.meal(1, "Lasagne", mainRecipeId = 100)
+        fixture.cook(1, 13, DINNER) // Mon 21 Dec
+        plan.entries.value = fixture.entries()
+        kitchen.state.value = fixture.kitchen(recipes = listOf(recipe(100, "Lasagne")))
+        assertEquals(listOf(TODAY.plusDays(13)), week.later.map { it.date })
+
+        val nextMonday = MONDAY.plusDays(7)
+        days.value = nextMonday
+
+        assertEquals(nextMonday, week.weeks[0].start)
+        assertTrue(week.earlier.isEmpty())
+        assertTrue(week.later.isEmpty())
+        assertEquals(
+            listOf("Lasagne"),
+            (week.weeks[1].days.single { it.date == TODAY.plusDays(13) }.dinner as SlotUi.Cook).dishes,
+        )
+        assertEquals(nextMonday to FAR_FUTURE, plan.ranges.last())
     }
 
     @Test
@@ -108,37 +214,14 @@ class PlanViewModelTest {
     }
 
     @Test
-    fun `the weeks move on when the day changes`() = runWithState {
+    fun `today moves on when the day changes`() = runWithState {
         kitchen.state.value = PlanFixture().kitchen()
 
         days.value = TODAY.plusDays(1)
 
         assertEquals(TODAY.plusDays(1), week.today)
-        assertEquals(TODAY.plusDays(1), week.weeks[0].start)
-        assertEquals(TODAY.plusDays(1) to TODAY.plusDays(28), plan.ranges.last())
-    }
-
-    @Test
-    fun `loading more widens the range by four weeks, up to a year`() = runWithState {
-        kitchen.state.value = PlanFixture().kitchen()
-
-        viewModel.onLoadMore()
-
-        assertEquals(8, week.weeks.size)
-        assertEquals(TODAY to TODAY.plusDays(55), plan.ranges.last())
-
-        repeat(20) { viewModel.onLoadMore() }
-
-        assertEquals(PlanViewModel.MAX_WEEKS, week.weeks.size)
-        assertFalse(week.canLoadMore)
-    }
-
-    @Test
-    fun `loading more before anything has loaded does nothing`() = runWithState {
-        viewModel.onLoadMore()
-        kitchen.state.value = PlanFixture().kitchen()
-
-        assertEquals(PlanViewModel.INITIAL_WEEKS, week.weeks.size)
+        assertEquals(TODAY.plusDays(1), week.weeks[0].days.first().date)
+        assertEquals(listOf(MONDAY, TODAY), week.earlier.map { it.date })
     }
 
     // ---- Slot detail (#35 AC7) ----
@@ -925,5 +1008,10 @@ class PlanViewModelTest {
         assertEquals(listOf("setPortions", 1L, 7), plan.calls.last())
         assertNull(week.detail)
         assertEquals(PlanMessage.SaveFailed, nextMessage())
+    }
+
+    private companion object {
+        val MONDAY: LocalDate = TODAY.minusDays(1)
+        val FAR_FUTURE: LocalDate = LocalDate.of(9999, 12, 31)
     }
 }

@@ -27,7 +27,7 @@ class PlanScreenTest {
     val composeRule = createComposeRule()
 
     private val clicked = mutableListOf<SlotRef>()
-    private var loadMore = 0
+    private var toggled = 0
 
     private fun day(days: Long, lunch: SlotUi? = null, dinner: SlotUi? = null, prep: List<PrepUi> = emptyList()) = DayUi(
         date = TODAY.plusDays(days),
@@ -39,13 +39,18 @@ class PlanScreenTest {
     private fun week(index: Int, vararg days: DayUi) =
         WeekUi(index, TODAY.plusDays(index * 7L), (0L until 7L).map { d -> days.firstOrNull { it.date == TODAY.plusDays(index * 7L + d) } ?: day(index * 7L + d) })
 
-    private fun show(vararg weeks: WeekUi, canLoadMore: Boolean = false) {
+    private fun show(
+        vararg weeks: WeekUi,
+        earlier: List<DayUi> = emptyList(),
+        earlierExpanded: Boolean = false,
+        later: List<DayUi> = emptyList(),
+    ) {
         composeRule.setContent {
             SousTheme {
                 PlanScreen(
-                    state = PlanUiState.Week(TODAY, weeks.toList(), canLoadMore),
+                    state = PlanUiState.Week(TODAY, weeks.toList(), earlier, earlierExpanded, later),
                     onSlotClick = { clicked += it },
-                    onLoadMore = { loadMore++ },
+                    onToggleEarlier = { toggled++ },
                 )
             }
         }
@@ -128,21 +133,54 @@ class PlanScreenTest {
     }
 
     @Test
-    fun `later weeks are labelled by their dates`() {
-        show(week(0), week(1), week(2))
+    fun `shows this week and next week, and no Later without meals beyond`() {
+        show(week(0), week(1))
 
-        composeRule.onNode(hasScrollAction()).performScrollToIndex(16)
-        composeRule.onNodeWithText("22 Dec – 28 Dec").assertIsDisplayed()
+        composeRule.onNodeWithText("This week").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToIndex(15)
+        composeRule.onNodeWithText("Next week").assertExists()
+        composeRule.onNodeWithText("Later").assertDoesNotExist()
+        composeRule.onNodeWithText("Earlier this week").assertDoesNotExist()
     }
 
     @Test
-    fun `reaching the end loads more weeks`() {
-        show(week(0), week(1), canLoadMore = true)
+    fun `this week's past days are collapsed behind a row that toggles them`() {
+        val monday = DayUi(TODAY.minusDays(1), emptyList(), SlotUi.Empty(ref(-1, LUNCH)), SlotUi.Cook(ref(-1, DINNER), 7, listOf("Tacos"), 2, null, true, emptyList(), 0, null))
+        show(week(0), earlier = listOf(monday))
 
-        composeRule.onNode(hasScrollAction()).performScrollToIndex(15)
-        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Earlier this week").assertIsDisplayed()
+        composeRule.onNodeWithText("1 meal", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Tacos", useUnmergedTree = true).assertDoesNotExist()
 
-        assertTrue(loadMore >= 1)
+        composeRule.onNodeWithText("Earlier this week").performClick()
+
+        assertEquals(1, toggled)
+    }
+
+    @Test
+    fun `expanded past days show their meals but don't open`() {
+        val monday = DayUi(TODAY.minusDays(1), emptyList(), SlotUi.Empty(ref(-1, LUNCH)), SlotUi.Cook(ref(-1, DINNER), 7, listOf("Tacos"), 2, null, true, emptyList(), 0, null))
+        show(week(0), earlier = listOf(monday), earlierExpanded = true)
+
+        composeRule.onNodeWithText("Mon 7 Dec").assertIsDisplayed()
+        composeRule.onNodeWithText("Tacos", useUnmergedTree = true).assertIsDisplayed().performClick()
+
+        assertTrue(clicked.isEmpty())
+    }
+
+    @Test
+    fun `meals beyond next week are listed under Later and open their slot`() {
+        val far = DayUi(TODAY.plusDays(30), emptyList(), SlotUi.Skip(ref(30, LUNCH)), SlotUi.Cook(ref(30, DINNER), 9, listOf("Lasagne"), 4, null, false, emptyList(), 0, null))
+        show(week(0), week(1), later = listOf(far))
+
+        composeRule.onNode(hasScrollAction()).performScrollToIndex(17)
+        composeRule.onNodeWithText("Later").assertIsDisplayed()
+        composeRule.onNodeWithText("Thu 7 Jan").assertIsDisplayed()
+        // Only its meals: not the skipped lunch.
+        composeRule.onNodeWithText("Skipped", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Lasagne", useUnmergedTree = true).performClick()
+
+        assertEquals(listOf(ref(30, DINNER)), clicked)
     }
 
     @Test

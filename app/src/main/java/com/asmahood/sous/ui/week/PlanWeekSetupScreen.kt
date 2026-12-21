@@ -198,7 +198,7 @@ private fun RangeControls(state: PlanWeekSetupUiState.Ready, actions: PlanWeekSe
                 Text(label, modifier = Modifier.padding(start = 8.dp))
             }
         }
-        LengthStepper(state.length, enabled, actions.onLengthChange)
+        LengthStepper(state.length, state.maxLength, enabled, actions.onLengthChange)
         val end = state.start.plusDays(state.length - 1L)
         Text(
             if (state.length == 1) shortDate(state.start) else stringResource(R.string.plan_week_range, shortDate(state.start), shortDate(end)),
@@ -216,12 +216,13 @@ private fun RangeControls(state: PlanWeekSetupUiState.Ready, actions: PlanWeekSe
                 actions.onStartChange(it)
             },
             onDismiss = { picking = false },
+            last = state.last,
         )
     }
 }
 
 @Composable
-private fun LengthStepper(length: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+private fun LengthStepper(length: Int, maxLength: Int, enabled: Boolean, onChange: (Int) -> Unit) {
     val label = stringResource(R.string.plan_week_length)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -238,7 +239,7 @@ private fun LengthStepper(length: Int, enabled: Boolean, onChange: (Int) -> Unit
                 liveRegion = LiveRegionMode.Polite
             },
         )
-        IconButton(onClick = { onChange(length + 1) }, enabled = enabled && length < MAX_SETUP_DAYS) {
+        IconButton(onClick = { onChange(length + 1) }, enabled = enabled && length < maxLength) {
             Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.plan_week_length_more))
         }
     }

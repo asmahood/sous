@@ -1,9 +1,11 @@
 package com.asmahood.sous.ui.week
 
 import com.asmahood.sous.data.plan.PlanEntry
+import com.asmahood.sous.data.plan.PlanWindow
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 /** Plan my week's setup (#37 AC1): the days to plan and the dinners to cook on them. */
 sealed interface PlanWeekSetupUiState {
@@ -11,14 +13,17 @@ sealed interface PlanWeekSetupUiState {
     data object Loading : PlanWeekSetupUiState
 
     /**
-     * [length] days from [start] ([days], in order). [building] while Plan builds the draft: the
-     * controls are disabled.
+     * [length] days from [start] ([days], in order), at most [maxLength] so they end by [last], the
+     * last day of next week (#372 AC3). [building] while Plan builds the draft: the controls are
+     * disabled.
      */
     data class Ready(
         val today: LocalDate,
         val start: LocalDate,
         val length: Int,
         val days: List<SetupDay>,
+        val last: LocalDate = start.plusDays(MAX_SETUP_DAYS - 1L),
+        val maxLength: Int = MAX_SETUP_DAYS,
         val building: Boolean = false,
     ) : PlanWeekSetupUiState {
         /** The days I chose to cook dinner on; dinners already on the plan aren't among them. */
@@ -52,6 +57,10 @@ sealed interface KeptSlot {
 
 /** Most days Plan my week plans at once. */
 const val MAX_SETUP_DAYS = 14
+
+/** Most days Plan my week can plan from [start]: up to [MAX_SETUP_DAYS], ending by [window]'s end. */
+internal fun maxSetupLength(start: LocalDate, window: PlanWindow): Int =
+    (ChronoUnit.DAYS.between(start, window.end) + 1).toInt().coerceIn(1, MAX_SETUP_DAYS)
 
 /**
  * The [length] days from [start] with what the plan ([entries]) already holds; [cook] says whether

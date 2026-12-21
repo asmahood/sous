@@ -32,12 +32,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.asmahood.sous.testing.LocaleRule
+import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(SousJUnitRunner::class)
 class AddMealViewModelTest {
+
+    /** Weeks start on Monday: next week ends on Sun 20 Dec, 12 days after TODAY. */
+    @get:Rule
+    val localeRule = LocaleRule(Locale.UK)
+
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
@@ -280,6 +287,16 @@ class AddMealViewModelTest {
     }
 
     @Test
+    fun `a suggested slot after next week isn't offered, its portions left unassigned`() = runWithState {
+        // Next week ends on Sun 20 Dec, 12 days after TODAY.
+        saveWithLeftovers(LeftoverFill(listOf(LeftoverSlot(TODAY.plusDays(12), LUNCH, 1), LeftoverSlot(TODAY.plusDays(13), LUNCH, 2)), 1))
+
+        assertEquals(4, leftovers.total)
+        assertEquals(listOf(LeftoverSlotUi(ref(12, LUNCH), 1)), leftovers.suggestion)
+        assertEquals(3, leftovers.suggestionUnassigned)
+    }
+
+    @Test
     fun `accepting assigns the suggested slots and finishes`() = runWithState {
         saveWithLeftovers()
         plan.assignResult = { slots ->
@@ -450,7 +467,9 @@ class AddMealViewModelTest {
         assertEquals(ref(1, LUNCH), targets.first()) // tomorrow noon: started by midnight
         assertFalse(ref(0, LUNCH) in targets)
         assertFalse(ref(0, DINNER) in targets)
-        assertEquals(AddMealViewModel.MOVE_DAYS * 2 - 2, targets.size.toLong())
+        // Today through the end of next week (Sun 20 Dec), less tonight and today's lunch.
+        assertEquals(13 * 2 - 2, targets.size)
+        assertEquals(ref(12, DINNER), targets.last())
 
         viewModel.onMoveTo(ref(1, DINNER))
 

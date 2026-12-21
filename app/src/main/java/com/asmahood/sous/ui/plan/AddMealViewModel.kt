@@ -15,6 +15,7 @@ import com.asmahood.sous.data.plan.MoveMealResult
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.plan.SlotRef
+import com.asmahood.sous.data.plan.planWindow
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
@@ -358,7 +359,8 @@ class AddMealViewModel internal constructor(
     }
 
     private suspend fun added(mealId: Long, dishes: List<String>) {
-        val fill = plan.suggestLeftoverFill(mealId) ?: LeftoverFill(emptyList(), 0)
+        val today = kitchenState.state.filterNotNull().first().today
+        val fill = (plan.suggestLeftoverFill(mealId) ?: LeftoverFill(emptyList(), 0)).within(planWindow(today).end)
         val total = fill.slots.sumOf { it.portions } + fill.unassigned
         if (total <= 0) {
             finish(MealAdded(dishes, slot, emptyList()))
@@ -485,7 +487,8 @@ class AddMealViewModel internal constructor(
 
     /**
      * The form with the too-late step over it: the warning, or the picker with its [options], or
-     * the slots to move to: empty, today or later within [MOVE_DAYS], and with time to marinate.
+     * the slots to move to: empty, from today through the end of next week (#372 AC3), and with
+     * time to marinate.
      */
     private fun AddMealUiState.Form.withTooLate(input: TooLateInput?, options: PickerOptions?, kitchen: KitchenState): AddMealUiState.Form {
         if (input == null) return this
@@ -509,7 +512,7 @@ class AddMealViewModel internal constructor(
             },
             moveTargets = if (input.view == TooLateView.MOVE) {
                 val taken = snapshot.planSlots.mapTo(HashSet()) { SlotRef(it.date, it.mealType) }
-                (0L until MOVE_DAYS).flatMap { d -> MealType.entries.map { SlotRef(kitchen.today.plusDays(d), it) } }
+                planWindow(kitchen.today).pickableDays().flatMap { date -> MealType.entries.map { SlotRef(date, it) } }
                     .filter { it !in taken }
                     .filter { ref ->
                         marinade == null ||
@@ -580,8 +583,6 @@ class AddMealViewModel internal constructor(
     private data class PickerOptions(val suitsOnly: Boolean, val suiting: List<SeasoningOption>, val all: List<SeasoningOption>)
 
     internal companion object {
-        /** How many days from today the too-late step offers slots to move to: the Plan tab's first weeks. */
-        const val MOVE_DAYS = 28L
         const val MAX_PORTIONS = 99
         private const val STOP_TIMEOUT_MILLIS = 5_000L
     }

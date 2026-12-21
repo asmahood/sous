@@ -11,7 +11,9 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.plan.FrozenDraw
 import com.asmahood.sous.engine.plan.FrozenMadeAhead
+import com.asmahood.sous.data.plan.planWindow
 import com.asmahood.sous.testing.SousJUnitRunner
+import java.time.DayOfWeek
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
 import org.junit.Assert.assertEquals
@@ -26,8 +28,8 @@ class PlanWeekMappingTest {
 
     private val plan = PlanFixture()
 
-    private fun weeks(count: Int = 1, kitchen: com.asmahood.sous.data.kitchen.KitchenState = plan.kitchen()) =
-        buildWeeks(TODAY, count, plan.entries(), kitchen)
+    private fun weeks(kitchen: com.asmahood.sous.data.kitchen.KitchenState = plan.kitchen()) =
+        buildPlanDays(WINDOW, plan.entries(), kitchen).weeks
 
     private fun List<WeekUi>.day(days: Long) = flatMap { it.days }.single { it.date == TODAY.plusDays(days) }
 
@@ -35,8 +37,8 @@ class PlanWeekMappingTest {
         day(days).let { if (type == LUNCH) it.lunch else it.dinner }
 
     @Test
-    fun `weeks are seven days from today, each day with an empty lunch and dinner`() {
-        val weeks = weeks(count = 2)
+    fun `this week and next week, each day with an empty lunch and dinner`() {
+        val weeks = weeks()
 
         assertEquals(listOf(0, 1), weeks.map { it.index })
         assertEquals(listOf(TODAY, TODAY.plusDays(7)), weeks.map { it.start })
@@ -243,5 +245,47 @@ class PlanWeekMappingTest {
         val weeks = weeks(kitchen = plan.kitchen(recipes = listOf(base, marinade)))
 
         assertEquals(listOf(PrepUi.Marinate("Bulgogi", "Soy-pear marinade", ref(1, DINNER), tooLate = false)), weeks.day(0).prep)
+    }
+
+    // ---- Two weeks (#372) ----
+
+    @Test
+    fun `this week's days before today are earlier days, with their meals and no prep`() {
+        plan.meal(1, "Tacos", portions = 2, status = MealStatus.COOKED)
+        plan.cook(1, -1, DINNER)
+        val window = planWindow(TODAY, DayOfWeek.MONDAY) // Mon 7 Dec to Sun 20 Dec
+
+        val days = buildPlanDays(window, plan.entries(), plan.kitchen())
+
+        assertEquals(listOf(TODAY.minusDays(1)), days.earlier.map { it.date })
+        assertEquals(listOf("Tacos"), (days.earlier.single().dinner as SlotUi.Cook).dishes)
+        assertTrue(days.earlier.single().prep.isEmpty())
+        assertEquals(TODAY, days.weeks[0].days.first().date)
+        assertEquals(TODAY.plusDays(5), days.weeks[0].days.last().date)
+        assertEquals((6L..12L).map(TODAY::plusDays), days.weeks[1].days.map { it.date })
+        // A sheet opens on this week from today, next week and later; not on a past day.
+        assertTrue(days.openable.none { it.date.isBefore(TODAY) })
+    }
+
+    @Test
+    fun `later lists the days beyond next week with a meal, and their prep shows when due`() {
+        plan.meal(1, "Roast chicken", portions = 2)
+        plan.cook(1, 14, DINNER) // the day after next week ends
+        plan.meal(2, "Lasagne", portions = 4)
+        plan.cook(2, 30, DINNER)
+        plan.leftovers(2, 31, LUNCH)
+        plan.skip(40, DINNER) // a skip alone isn't listed
+        val kitchen = plan.kitchen(
+            ingredients = listOf(ingredient(7, "Chicken thighs")),
+            frozenDraws = listOf(FrozenDraw(1, 7, 500.0)),
+        )
+
+        val days = buildPlanDays(WINDOW, plan.entries(), kitchen)
+
+        assertEquals(listOf(14L, 30L, 31L).map(TODAY::plusDays), days.later.map { it.date })
+        assertTrue(days.later[2].lunch is SlotUi.Leftovers)
+        assertTrue(days.weeks.flatMap { it.days }.none { it.date.isAfter(WINDOW.end) })
+        // The roast thaws the day before: the last day of next week.
+        assertEquals(listOf(PrepUi.Thaw(listOf("Chicken thighs"), ref(14, DINNER))), days.weeks[1].days.last().prep)
     }
 }
