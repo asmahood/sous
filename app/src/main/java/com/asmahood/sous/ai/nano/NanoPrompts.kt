@@ -5,7 +5,6 @@ import com.asmahood.sous.ai.RubRequest
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Protein
-import com.asmahood.sous.engine.model.RecipeType
 
 /** A prompt for the on-device model, with how freely and how much it may answer. */
 data class NanoPrompt(val text: String, val temperature: Float, val maxOutputTokens: Int)
@@ -48,10 +47,10 @@ object NanoPrompts {
     }
 
     fun rubs(request: RubRequest): NanoPrompt {
-        val kind = if (request.type == RecipeType.MARINADE) "marinade" else "rub"
-        val kinds = if (request.type == RecipeType.MARINADE) "marinades" else "spice rubs"
+        val kind = request.kind.word
+        val kinds = request.kind.plural
         val text = buildString {
-            appendLine("You are a cooking assistant. Suggest $kinds.")
+            appendLine("You are a cooking assistant. Suggest $kinds${if (request.kind.forSide) " for a side dish" else ""}.")
             appendLine()
             request.protein?.takeIf { it != Protein.NONE }?.let { appendLine("For: ${protein(it)}") }
             request.baseCuisine?.let { appendLine("The dish's cuisine: $it") }
@@ -79,7 +78,7 @@ object NanoPrompts {
         return NanoPrompt(text, temperature = 0.6f, maxOutputTokens = RUBS_MAX_OUTPUT_TOKENS)
     }
 
-    /** At most this many rub or marinade ideas are asked for. */
+    /** At most this many rub, marinade, seasoning, glaze or dressing ideas are asked for. */
     const val MAX_RUB_IDEAS = 3
 
     /** At most this many ingredient lines per idea, to keep the answer short. */

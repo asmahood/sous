@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.recipes
 
 import androidx.annotation.StringRes
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.engine.model.Seasoning
 
 /**
@@ -78,4 +79,50 @@ internal val Seasoning.words: SeasoningWords
         Seasoning.SEASONED -> SIDE_SEASONING
         Seasoning.GLAZED -> GLAZE
         Seasoning.DRESSED -> DRESSING
+    }
+
+/**
+ * The words for Suggest a rub, marinade, seasoning, glaze or dressing (#51, #367): the button's
+ * [entry], the sheet's [title], an idea's type [label] ("Glaze") and what to say when AI can't
+ * suggest that kind now ([unavailable]).
+ */
+internal data class SuggestWords(
+    @param:StringRes val entry: Int,
+    @param:StringRes val title: Int,
+    @param:StringRes val label: Int,
+    @param:StringRes val unavailable: Int,
+)
+
+internal val SeasoningKind.suggestWords: SuggestWords
+    get() = when (this) {
+        SeasoningKind.RUB -> SuggestWords(
+            entry = R.string.recipe_ai_rub_entry_rub,
+            title = R.string.recipe_ai_rub_title_rub,
+            label = R.string.recipe_type_spice_rub,
+            unavailable = R.string.recipe_ai_rub_unavailable_rub,
+        )
+        SeasoningKind.MARINADE -> SuggestWords(
+            entry = R.string.recipe_ai_rub_entry_marinade,
+            title = R.string.recipe_ai_rub_title_marinade,
+            label = R.string.recipe_type_marinade,
+            unavailable = R.string.recipe_ai_rub_unavailable_marinade,
+        )
+        SeasoningKind.SEASONING -> SuggestWords(
+            entry = R.string.recipe_ai_rub_entry_seasoning,
+            title = R.string.recipe_ai_rub_title_seasoning,
+            label = R.string.recipe_seasoning_slot_seasoning,
+            unavailable = R.string.recipe_ai_rub_unavailable_seasoning,
+        )
+        SeasoningKind.GLAZE -> SuggestWords(
+            entry = R.string.recipe_ai_rub_entry_glaze,
+            title = R.string.recipe_ai_rub_title_glaze,
+            label = R.string.recipe_type_glaze,
+            unavailable = R.string.recipe_ai_rub_unavailable_glaze,
+        )
+        SeasoningKind.DRESSING -> SuggestWords(
+            entry = R.string.recipe_ai_rub_entry_dressing,
+            title = R.string.recipe_ai_rub_title_dressing,
+            label = R.string.recipe_type_dressing,
+            unavailable = R.string.recipe_ai_rub_unavailable_dressing,
+        )
     }

@@ -16,6 +16,7 @@ import com.asmahood.sous.ai.ChatRequest
 import com.asmahood.sous.ai.ChatTurn
 import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.ai.KitchenContextBuilder
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.ai.gemini.FakeGeminiAccount
 import com.asmahood.sous.ai.gemini.GeminiAccount
 import com.asmahood.sous.ai.gemini.GeminiState
@@ -219,6 +220,34 @@ class AskSousViewModelTest {
             assertEquals(RecipeType.MARINADE, entry.type)
             assertEquals(setOf(Protein.CHICKEN), entry.suits)
             assertEquals(RecipeSource.AI, entry.source)
+        }
+    }
+
+    @Test
+    fun `Save on a side's seasoning, glaze or dressing opens the form as its type with what it suits (#367)`() = runTest(main.dispatcher) {
+        fun draft(name: String, type: RecipeType) =
+            AiRecipeDraft(name = name, type = type, ingredientLines = listOf("1 tsp cumin"), suits = setOf(Protein.VEGETABLES))
+        provider.chatReply = AiResult.Success(
+            ChatReply(
+                "Try these.",
+                listOf(
+                    ChatCard.Seasoning(draft("Herb seasoning", RecipeType.SPICE_RUB), SeasoningKind.SEASONING),
+                    ChatCard.Seasoning(draft("Honey glaze", RecipeType.GLAZE), SeasoningKind.GLAZE),
+                    ChatCard.Seasoning(draft("Lemon dressing", RecipeType.DRESSING), SeasoningKind.DRESSING),
+                ),
+            ),
+        )
+        collect()
+        send("What should I put on roasted carrots?")
+        val cards = (state.messages.last() as ChatMessage.Sous).cards.map { it as AskCard.Seasoning }
+
+        viewModel.openForm.test {
+            val saved = cards.map { card ->
+                viewModel.onSave(card)
+                store.take(awaitItem())!!
+            }
+            assertEquals(listOf(RecipeType.SPICE_RUB, RecipeType.GLAZE, RecipeType.DRESSING), saved.map { it.type })
+            assertEquals(List(3) { setOf(Protein.VEGETABLES) }, saved.map { it.suits })
         }
     }
 

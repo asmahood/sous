@@ -6,6 +6,7 @@ import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiWait
 import com.asmahood.sous.ai.AiWaitHint
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.ai.trackWait
 import com.asmahood.sous.ai.unavailableMessage
 import com.asmahood.sous.data.importer.ImportedRecipeEntry
@@ -15,7 +16,6 @@ import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.engine.importer.ImportedRecipe
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
-import com.asmahood.sous.engine.model.RecipeType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -34,22 +34,23 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Where Suggest a rub (or marinade) was chosen (#51 AC1): a base recipe seasoned with a [type]
- * ([RecipeType.SPICE_RUB] or [RecipeType.MARINADE]), with its main [protein], first [cuisine] and
- * the [portions] shown; or the library ([fromLibrary]), with no base, where the user can pick a
- * protein and amounts are for the household's dinner portions ([portions] null).
+ * Where Suggest a rub, marinade, seasoning, glaze or dressing was chosen (#51 AC1, #367): a base
+ * recipe seasoned with a [kind] (a main's rub or marinade, a side's seasoning, glaze or dressing),
+ * with its main [protein], first [cuisine] and the [portions] shown; or the library
+ * ([fromLibrary]), with no base, where the user can pick a protein and amounts are for the
+ * household's dinner portions ([portions] null).
  */
 data class RubBase(
-    val type: RecipeType,
+    val kind: SeasoningKind,
     val protein: Protein? = null,
     val cuisine: String? = null,
     val portions: Int? = null,
     val fromLibrary: Boolean = false,
 )
 
-/** The Suggest a rub (or marinade) sheet (#51 AC2, AC3), for [type]. */
+/** The Suggest a rub (or marinade, seasoning, glaze, dressing) sheet (#51 AC2, AC3), for [kind]. */
 sealed interface SuggestRubSheet {
-    val type: RecipeType
+    val kind: SeasoningKind
 
     /**
      * Before asking: the base's [baseProtein] and [baseCuisine] ("For: chicken · Mexican"), the
@@ -57,7 +58,7 @@ sealed interface SuggestRubSheet {
      * picked among [cuisines] (null for any).
      */
     data class Setup(
-        override val type: RecipeType,
+        override val kind: SeasoningKind,
         val baseProtein: Protein?,
         val baseCuisine: String?,
         val pickProtein: Boolean,
@@ -68,23 +69,23 @@ sealed interface SuggestRubSheet {
 
     /** The request is running (~20 s on the phone); [model] answers, null if unknown. Cancel goes back to [Setup]. */
     data class Asking(
-        override val type: RecipeType,
+        override val kind: SeasoningKind,
         val model: String?,
         /** How long to expect, or that it's slow or retrying after a fallback to the cloud (#349). */
         val hint: AiWaitHint = AiWaitHint.ON_DEVICE,
     ) : SuggestRubSheet
 
     /** Up to 3 ideas, each to save. */
-    data class Ideas(override val type: RecipeType, val ideas: List<RubIdeaView>) : SuggestRubSheet
+    data class Ideas(override val kind: SeasoningKind, val ideas: List<RubIdeaView>) : SuggestRubSheet
 
     /** AI answered with nothing new; Try again. */
-    data class NoIdeas(override val type: RecipeType) : SuggestRubSheet
+    data class NoIdeas(override val kind: SeasoningKind) : SuggestRubSheet
 
     /** The request gave nothing usable; Try again. */
-    data class Failed(override val type: RecipeType) : SuggestRubSheet
+    data class Failed(override val kind: SeasoningKind) : SuggestRubSheet
 
     /** AI can't run now, for [reason] (a string resource), null when there's no better word for it. */
-    data class Unavailable(override val type: RecipeType, val reason: Int?) : SuggestRubSheet
+    data class Unavailable(override val kind: SeasoningKind, val reason: Int?) : SuggestRubSheet
 }
 
 /** One idea as shown: what it [suits], its [lines] with their stock status, what's [missing] and its [steps]. */
@@ -97,12 +98,13 @@ data class RubIdeaView(
 )
 
 /**
- * Runs the Suggest a rub (or marinade) sheet (#51 AC1-AC4) for the recipe view and the library.
+ * Runs the Suggest a rub (or marinade, seasoning, glaze, dressing) sheet (#51 AC1-AC4, #367) for
+ * the recipe view and the library.
  *
  * [open] shows the setup for a [RubBase]; Suggest asks [AiRubs] and shows the request running, then
  * the ideas, none, or what went wrong. Cancel stops the request and goes back to the setup;
- * dismissing the sheet stops it too. Save puts the idea in [ImportedRecipeStore] as a Spice rub or
- * Marinade with source AI, the proteins it suits (the base's when AI named none) and a catalog
+ * dismissing the sheet stops it too. Save puts the idea in [ImportedRecipeStore] as the kind's
+ * type ([SeasoningKind.type]) with source AI, the proteins it suits (the base's when AI named none) and a catalog
  * cuisine (AI's when it's one, else the one picked), closes the sheet and emits the token on
  * [openForm], for the recipe form (#319 path) to review and save.
  */
@@ -114,7 +116,7 @@ class SuggestRubViewModel @Inject constructor(
     private val store: ImportedRecipeStore,
 ) : ViewModel() {
 
-    /** Whether AI can suggest rubs and marinades now, so the entry points show. */
+    /** Whether AI can suggest rubs, marinades, seasonings, glazes and dressings now, so the entry points show. */
     val available: StateFlow<Boolean> =
         aiRubs.availability()
             .map { it == AiAvailability.Available }
@@ -150,7 +152,7 @@ class SuggestRubViewModel @Inject constructor(
                 emptyList()
             }
             val shown = SuggestRubSheet.Setup(
-                type = base.type,
+                kind = base.kind,
                 baseProtein = base.protein?.takeUnless { base.fromLibrary || it == Protein.NONE },
                 baseCuisine = base.cuisine.takeUnless { base.fromLibrary },
                 pickProtein = base.fromLibrary,
@@ -181,13 +183,13 @@ class SuggestRubViewModel @Inject constructor(
         val picked = setup ?: return
         askJob?.cancel()
         ideas = emptyList()
-        _sheet.value = SuggestRubSheet.Asking(base.type, model = null)
+        _sheet.value = SuggestRubSheet.Asking(base.kind, model = null)
         askJob = viewModelScope.launch {
             val start = AiWait(aiRubs.answeringModel().first(), cloud = false)
             val result = try {
                 portions = base.portions ?: settings.settings.first().dinnerPortions
                 val ask = RubAsk(
-                    type = base.type,
+                    kind = base.kind,
                     protein = if (base.fromLibrary) picked.protein else picked.baseProtein,
                     baseCuisine = picked.baseCuisine,
                     chosenCuisine = picked.cuisine,
@@ -202,10 +204,10 @@ class SuggestRubViewModel @Inject constructor(
             _sheet.value = when (result) {
                 is AiResult.Success -> {
                     ideas = result.value
-                    if (result.value.isEmpty()) SuggestRubSheet.NoIdeas(base.type) else SuggestRubSheet.Ideas(base.type, result.value.map { it.toView() })
+                    if (result.value.isEmpty()) SuggestRubSheet.NoIdeas(base.kind) else SuggestRubSheet.Ideas(base.kind, result.value.map { it.toView() })
                 }
-                is AiResult.Unavailable -> SuggestRubSheet.Unavailable(base.type, result.availability.unavailableMessage())
-                is AiResult.Failed, null -> SuggestRubSheet.Failed(base.type)
+                is AiResult.Unavailable -> SuggestRubSheet.Unavailable(base.kind, result.availability.unavailableMessage())
+                is AiResult.Failed, null -> SuggestRubSheet.Failed(base.kind)
             }
         }
     }
@@ -230,7 +232,10 @@ class SuggestRubViewModel @Inject constructor(
         _sheet.value = null
     }
 
-    /** Save on idea [index] (#51 AC4): to the recipe form, as a rub or marinade with source AI. */
+    /**
+     * Save on idea [index] (#51 AC4): to the recipe form, as the kind's type (a side's seasoning
+     * is a Spice rub, #364) with source AI.
+     */
     fun onSave(index: Int) {
         val base = base ?: return
         val idea = ideas.getOrNull(index) ?: return
@@ -254,7 +259,7 @@ class SuggestRubViewModel @Inject constructor(
             ImportedRecipeEntry(
                 recipe = recipe,
                 photoPath = null,
-                type = base.type,
+                type = base.kind.type,
                 suits = draft.suits.ifEmpty { setOfNotNull(protein) },
                 cuisine = cuisine,
                 source = RecipeSource.AI,

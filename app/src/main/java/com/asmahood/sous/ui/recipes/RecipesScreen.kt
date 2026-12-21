@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
@@ -118,7 +119,7 @@ fun RecipesScreen(
         onBack = onBack,
         onComposeMeal = onComposeMeal,
         canSuggestRub = canSuggestRub,
-        onSuggestRub = { type -> suggestRubViewModel.open(RubBase(type, fromLibrary = true)) },
+        onSuggestRub = { kind -> suggestRubViewModel.open(RubBase(kind, fromLibrary = true)) },
         canSuggestNew = canSuggestNew,
         onSuggestNew = { mustUse -> suggestRecipeViewModel.open(SuggestStart(mustUse = mustUse)) },
         canImportPhotos = canImportPhotos,
@@ -144,7 +145,7 @@ internal fun RecipesScreen(
     /** AI can suggest rubs and marinades now: the list filtered to one of those types offers it (#51 AC1). */
     canSuggestRub: Boolean = false,
     /** Suggest a rub or marinade, of this type, for the library. */
-    onSuggestRub: (RecipeType) -> Unit = {},
+    onSuggestRub: (SeasoningKind) -> Unit = {},
     /** AI can suggest new recipes now: the list filtered to ingredients offers it, using them (#49 AC1). */
     canSuggestNew: Boolean = false,
     /** Suggest something new that must use these ingredients. */
@@ -234,17 +235,15 @@ internal fun RecipesScreen(
                     onClearAll = { onFiltersChange(RecipeFilters()) },
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
-                val libraryType = state.filters.types.singleOrNull()?.takeIf { it == RecipeType.SPICE_RUB || it == RecipeType.MARINADE }
-                if (canSuggestRub && libraryType != null) {
+                val libraryKind = state.filters.types.singleOrNull()?.let { SeasoningKind.of(it) }
+                if (canSuggestRub && libraryKind != null) {
                     FilledTonalButton(
-                        onClick = { onSuggestRub(libraryType) },
+                        onClick = { onSuggestRub(libraryKind) },
                         modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
                     ) {
                         Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(
-                            stringResource(
-                                if (libraryType == RecipeType.MARINADE) R.string.recipe_ai_rub_entry_marinade else R.string.recipe_ai_rub_entry_rub,
-                            ),
+                            stringResource(libraryKind.suggestWords.entry),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }

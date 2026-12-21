@@ -25,6 +25,7 @@ import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.ChatCard
 import com.asmahood.sous.ai.ChatReply
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
@@ -240,6 +241,18 @@ class AskSousScreenTest {
         composeRule.onNodeWithText(string(R.string.recipe_ai_rub_not_in_catalog)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_ai_rub_save)).performClick()
         assertEquals(listOf<AskCard>(rub), saved)
+    }
+
+    @Test
+    fun `a side's glaze or seasoning card names its kind (#367)`() {
+        fun card(name: String, type: RecipeType, kind: SeasoningKind) =
+            AiRecipeDraft(name = name, type = type, ingredientLines = listOf("1 tbsp honey"), suits = setOf(Protein.VEGETABLES)).let { draft ->
+                AskCard.Seasoning(ChatCard.Seasoning(draft, kind), draft, portions = 2, cuisine = null, missing = emptyList(), lines = emptyList())
+            }
+        show(answer(card("Honey glaze", RecipeType.GLAZE, SeasoningKind.GLAZE), card("Herb seasoning", RecipeType.SPICE_RUB, SeasoningKind.SEASONING)))
+
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_suits, string(R.string.recipe_type_glaze), "vegetables")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_suits, string(R.string.recipe_seasoning_slot_seasoning), "vegetables")).assertIsDisplayed()
     }
 
     @Test

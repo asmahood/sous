@@ -1,5 +1,6 @@
 package com.asmahood.sous.ui.recipes
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -40,8 +41,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.engine.model.Protein
-import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.components.AiWaitHintText
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
@@ -85,7 +86,7 @@ internal fun SuggestRubHost(viewModel: SuggestRubViewModel, onOpenForm: (String)
 }
 
 /**
- * The Suggest a rub (or marinade) sheet (#51 AC2, AC3): the setup (the base, a protein to pick from
+ * The Suggest a rub, marinade, seasoning, glaze or dressing sheet (#51 AC2, AC3): the setup (the base, a protein to pick from
  * the library, a cuisine to pick), then the request running with Cancel, then up to 3 ideas with
  * their ingredients, stock status, steps and what they suit, each to save; or none, or what went
  * wrong. Dismissing it cancels a running request.
@@ -94,14 +95,14 @@ internal fun SuggestRubHost(viewModel: SuggestRubViewModel, onOpenForm: (String)
 @Composable
 internal fun SuggestRubSheetView(sheet: SuggestRubSheet, actions: SuggestRubActions) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val marinade = sheet.type == RecipeType.MARINADE
     ModalBottomSheet(onDismissRequest = actions.onDismiss, sheetState = sheetState) {
-        SuggestRubContent(sheet, actions, marinade)
+        SuggestRubContent(sheet, actions)
     }
 }
 
 @Composable
-private fun SuggestRubContent(sheet: SuggestRubSheet, actions: SuggestRubActions, marinade: Boolean) {
+private fun SuggestRubContent(sheet: SuggestRubSheet, actions: SuggestRubActions) {
+    val words = sheet.kind.suggestWords
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -111,7 +112,7 @@ private fun SuggestRubContent(sheet: SuggestRubSheet, actions: SuggestRubActions
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            stringResource(if (marinade) R.string.recipe_ai_rub_title_marinade else R.string.recipe_ai_rub_title_rub),
+            stringResource(words.title),
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.semantics { heading() },
         )
@@ -135,7 +136,7 @@ private fun SuggestRubContent(sheet: SuggestRubSheet, actions: SuggestRubActions
             is SuggestRubSheet.Ideas -> {
                 sheet.ideas.forEachIndexed { index, idea ->
                     if (index > 0) HorizontalDivider()
-                    IdeaCard(idea, marinade, onSave = { actions.onSave(index) })
+                    IdeaCard(idea, words.label, onSave = { actions.onSave(index) })
                 }
                 Text(
                     stringResource(R.string.recipe_ai_rub_disclaimer),
@@ -148,7 +149,7 @@ private fun SuggestRubContent(sheet: SuggestRubSheet, actions: SuggestRubActions
             is SuggestRubSheet.Failed -> Retry(stringResource(R.string.recipe_ai_rub_failed), actions)
             is SuggestRubSheet.Unavailable -> {
                 Text(
-                    stringResource(sheet.reason ?: if (marinade) R.string.recipe_ai_rub_unavailable_marinade else R.string.recipe_ai_rub_unavailable_rub),
+                    stringResource(sheet.reason ?: words.unavailable),
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Buttons { TextButton(onClick = actions.onDismiss) { Text(stringResource(R.string.recipe_ai_substitute_close)) } }
@@ -237,12 +238,12 @@ private fun Buttons(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun IdeaCard(idea: RubIdeaView, marinade: Boolean, onSave: () -> Unit) {
+private fun IdeaCard(idea: RubIdeaView, @StringRes label: Int, onSave: () -> Unit) {
     val ready = MaterialTheme.extendedColors.ready.color
     val bad = MaterialTheme.colorScheme.error
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(idea.name, style = MaterialTheme.typography.titleMedium)
-        val kind = stringResource(if (marinade) R.string.recipe_type_marinade else R.string.recipe_type_spice_rub)
+        val kind = stringResource(label)
         val suits = idea.suits.map { stringResource(proteinLabel(it)).inSentence() }
         Text(
             if (suits.isEmpty()) kind else stringResource(R.string.recipe_ai_rub_suits, kind, suits.joinToString(", ")),
@@ -312,7 +313,7 @@ private fun SuggestRubIdeasPreview() {
         Column {
             SuggestRubContent(
                 SuggestRubSheet.Ideas(
-                    RecipeType.SPICE_RUB,
+                    SeasoningKind.RUB,
                     listOf(
                         RubIdeaView(
                             name = "Smoky cumin rub",
@@ -328,7 +329,6 @@ private fun SuggestRubIdeasPreview() {
                     ),
                 ),
                 SuggestRubActions(),
-                marinade = false,
             )
         }
     }

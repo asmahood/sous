@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
@@ -50,7 +51,7 @@ class RecipesScreenTest {
     private val sorts = mutableListOf<RecipeSort>()
     private val filterChanges = mutableListOf<RecipeFilters>()
 
-    private val suggested = mutableListOf<RecipeType>()
+    private val suggested = mutableListOf<SeasoningKind>()
 
     private var photoImports = 0
 
@@ -475,7 +476,7 @@ class RecipesScreenTest {
 
         composeRule.onNodeWithText(text(R.string.recipe_ai_rub_entry_rub)).performClick()
 
-        assertEquals(listOf(RecipeType.SPICE_RUB), suggested)
+        assertEquals(listOf(SeasoningKind.RUB), suggested)
     }
 
     @Test
@@ -484,7 +485,32 @@ class RecipesScreenTest {
 
         composeRule.onNodeWithText(text(R.string.recipe_ai_rub_entry_marinade)).performClick()
 
-        assertEquals(listOf(RecipeType.MARINADE), suggested)
+        assertEquals(listOf(SeasoningKind.MARINADE), suggested)
+    }
+
+    @Test
+    fun `the list filtered to glazes or dressings offers Suggest a glaze or a dressing (#367)`() {
+        var filters by mutableStateOf(RecipeFilters(types = setOf(RecipeType.GLAZE)))
+        composeRule.setContent {
+            SousTheme {
+                RecipesScreen(
+                    state = filtered(filters),
+                    onQueryChange = {},
+                    onSortChange = {},
+                    onFiltersChange = {},
+                    onOpenCatalog = {},
+                    onNewRecipe = {},
+                    onOpenRecipe = {},
+                    canSuggestRub = true,
+                    onSuggestRub = { suggested += it },
+                )
+            }
+        }
+        composeRule.onNodeWithText(text(R.string.recipe_ai_rub_entry_glaze)).performClick()
+        filters = RecipeFilters(types = setOf(RecipeType.DRESSING))
+        composeRule.onNodeWithText(text(R.string.recipe_ai_rub_entry_dressing)).performClick()
+
+        assertEquals(listOf(SeasoningKind.GLAZE, SeasoningKind.DRESSING), suggested)
     }
 
     @Test

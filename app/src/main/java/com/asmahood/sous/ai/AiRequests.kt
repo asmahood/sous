@@ -3,6 +3,7 @@ package com.asmahood.sous.ai
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 
 /*
  * What a feature sends to AI. Minimal data: ingredient names and amounts, recipe text and the
@@ -28,7 +29,55 @@ data class SubstituteRequest(
     val maxSuggestions: Int = 3,
 )
 
-/** Rub or marinade ideas for a base recipe (#51). */
+/**
+ * What seasons a dish, as AI is asked for it and names it (#51, #367): a main's [RUB] or [MARINADE],
+ * or a side's [SEASONING], [GLAZE] or [DRESSING]. [type] is what it saves as: a side's seasoning
+ * reuses Spice rub recipes (#364). [word] is how prompts and AI write it.
+ */
+enum class SeasoningKind(val type: RecipeType, val word: String, val plural: String) {
+    RUB(RecipeType.SPICE_RUB, "rub", "spice rubs"),
+    MARINADE(RecipeType.MARINADE, "marinade", "marinades"),
+    SEASONING(RecipeType.SPICE_RUB, "seasoning", "seasonings"),
+    GLAZE(RecipeType.GLAZE, "glaze", "glazes"),
+    DRESSING(RecipeType.DRESSING, "dressing", "dressings"),
+    ;
+
+    /** Whether this seasons a side (a seasoning, glaze or dressing) rather than a main. */
+    val forSide: Boolean get() = this == SEASONING || this == GLAZE || this == DRESSING
+
+    companion object {
+        /** The kind a dish seasoned as [seasoning] asks for; null for [Seasoning.NONE]. */
+        fun of(seasoning: Seasoning): SeasoningKind? = when (seasoning) {
+            Seasoning.NONE -> null
+            Seasoning.RUBBED -> RUB
+            Seasoning.MARINATED -> MARINADE
+            Seasoning.SEASONED -> SEASONING
+            Seasoning.GLAZED -> GLAZE
+            Seasoning.DRESSED -> DRESSING
+        }
+
+        /** The kind for a recipe of [type] (a rub is a [RUB]); null for a main or side. */
+        fun of(type: RecipeType): SeasoningKind? = when (type) {
+            RecipeType.SPICE_RUB -> RUB
+            RecipeType.MARINADE -> MARINADE
+            RecipeType.GLAZE -> GLAZE
+            RecipeType.DRESSING -> DRESSING
+            RecipeType.MAIN, RecipeType.SIDE -> null
+        }
+
+        /** The kind AI wrote as [word] ("glaze", "dry rub", "Dressings"); null if it names none. */
+        fun fromWord(word: String): SeasoningKind? = when (word.lowercase().replace('_', ' ').trim().removeSuffix("s")) {
+            "rub", "spice rub", "dry rub" -> RUB
+            "marinade" -> MARINADE
+            "seasoning" -> SEASONING
+            "glaze" -> GLAZE
+            "dressing" -> DRESSING
+            else -> null
+        }
+    }
+}
+
+/** Rub, marinade, seasoning, glaze or dressing ideas for a base recipe (#51, #367). */
 data class RubRequest(
     val protein: Protein?,
     val baseCuisine: String?,
@@ -36,19 +85,18 @@ data class RubRequest(
     val chosenCuisine: String?,
     /** Names of the spices and staples in stock. */
     val inStock: List<String>,
-    /** Rubs and marinades the user already has, so ideas don't repeat them. */
+    /** The user's recipes of [type] already, so ideas don't repeat them. */
     val avoidNames: List<String>,
-    /** Which kind to suggest: [RecipeType.SPICE_RUB] or [RecipeType.MARINADE]. */
-    val type: RecipeType = RecipeType.SPICE_RUB,
+    /** Which kind to suggest. */
+    val kind: SeasoningKind = SeasoningKind.RUB,
     /** The portions the amounts are for; null when not said. */
     val portions: Int? = null,
 ) {
-    init {
-        require(type == RecipeType.SPICE_RUB || type == RecipeType.MARINADE) { "type must be a rub or marinade, was $type" }
-    }
+    /** The recipe type the ideas save as. */
+    val type: RecipeType get() = kind.type
 }
 
-/** Of [drafts], the kind asked for only (untyped counts as it), without the ones the user already has. */
+/** Of [drafts], the type asked for only (untyped counts as it), without the ones the user already has. */
 internal fun RubRequest.keepAsked(drafts: List<AiRecipeDraft>): List<AiRecipeDraft> {
     val avoid = avoidNames.map { it.trim().lowercase() }.toSet()
     return drafts

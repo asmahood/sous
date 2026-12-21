@@ -43,8 +43,8 @@ object AiDraftParser {
 
     /**
      * A chat reply (#354): `text` and up to [ChatReply.MAX_CARDS] cards. A card of an unknown kind or
-     * without its essentials is dropped (a seasoning that isn't a rub or marinade too; an untyped
-     * one is a rub). Prose with no JSON at all is the text with no cards. Blank output, or JSON with
+     * without its essentials is dropped (a seasoning that isn't a rub, marinade, seasoning, glaze or
+     * dressing too; an untyped one is a rub). A seasoning card keeps the kind AI wrote (#367). Prose with no JSON at all is the text with no cards. Blank output, or JSON with
      * no readable `text` and no cards, is [AiFailure.BadOutput].
      */
     fun parseChatReply(text: String): AiResult<ChatReply> = try {
@@ -73,11 +73,9 @@ object AiDraftParser {
             "my_recipe" -> card.string("name")?.let { ChatCard.MyRecipe(it) }
             "new_recipe" -> recipe()?.let { ChatCard.NewRecipe(it) }
             "seasoning" -> recipe()?.let { draft ->
-                when (draft.type) {
-                    null -> ChatCard.Seasoning(draft.copy(type = RecipeType.SPICE_RUB))
-                    RecipeType.SPICE_RUB, RecipeType.MARINADE -> ChatCard.Seasoning(draft)
-                    else -> null
-                }
+                val word = ((card["recipe"] as? JsonObject)?.string("type"))
+                val kind = if (word == null) SeasoningKind.RUB else SeasoningKind.fromWord(word)
+                kind?.let { ChatCard.Seasoning(draft.copy(type = it.type), it) }
             }
             "compose" -> card.string("cuisine")?.let { ChatCard.Compose(it) }
             else -> null
@@ -207,9 +205,7 @@ object AiDraftParser {
     private fun recipeType(name: String): RecipeType? = when (name.lowercase().replace('_', ' ').trim()) {
         "main", "main dish" -> RecipeType.MAIN
         "side", "side dish" -> RecipeType.SIDE
-        "rub", "spice rub", "dry rub" -> RecipeType.SPICE_RUB
-        "marinade" -> RecipeType.MARINADE
-        else -> null
+        else -> SeasoningKind.fromWord(name)?.type
     }
 
     private fun protein(name: String): Protein? =

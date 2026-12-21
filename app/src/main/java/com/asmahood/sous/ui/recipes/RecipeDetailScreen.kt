@@ -92,6 +92,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import coil3.compose.SubcomposeAsyncImage
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.ui.nutrition.NutritionPanel
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.MatchedDish
@@ -1204,7 +1205,7 @@ private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit, onSugge
                 TextButton(onClick = onSuggest, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(
-                        stringResource(if (slot.kind == Seasoning.MARINATED) R.string.recipe_ai_rub_entry_marinade else R.string.recipe_ai_rub_entry_rub),
+                        stringResource((SeasoningKind.of(slot.kind) ?: SeasoningKind.RUB).suggestWords.entry),
                         modifier = Modifier.padding(start = 8.dp),
                     )
                 }
@@ -1213,16 +1214,13 @@ private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit, onSugge
     }
 }
 
-/** For a rubbed or marinated recipe: what Suggest a rub (or marinade) asks for, at [portions]; null otherwise. */
+/**
+ * For a seasoned recipe (a main's rub or marinade, a side's seasoning, glaze or dressing, #367):
+ * what Suggest asks for, at [portions]; null when it has none.
+ */
 internal fun RecipeDetailView.rubBase(portions: Int): RubBase? {
-    val slot = seasoning ?: return null
-    val type = when (slot.kind) {
-        Seasoning.RUBBED -> RecipeType.SPICE_RUB
-        Seasoning.MARINATED -> RecipeType.MARINADE
-        // A side's seasoning, glaze or dressing has no AI suggestion yet (#367).
-        Seasoning.NONE, Seasoning.SEASONED, Seasoning.GLAZED, Seasoning.DRESSED -> return null
-    }
-    return RubBase(type = type, protein = mainProtein, cuisine = cuisines.firstOrNull(), portions = portions)
+    val kind = seasoning?.kind?.let { SeasoningKind.of(it) } ?: return null
+    return RubBase(kind = kind, protein = mainProtein, cuisine = cuisines.firstOrNull(), portions = portions)
 }
 
 /** What changing a planned meal's seasoning did: the leftovers it cleared, or that it's too late to marinate. */

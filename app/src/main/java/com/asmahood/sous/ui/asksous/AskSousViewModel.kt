@@ -102,7 +102,8 @@ data class AskSousUiState(
  *
  * A reply's cards are checked against the kitchen once, when it arrives ([AskSousCards], #356);
  * cards that name nothing saved are dropped, from the conversation too. Save on a new recipe or a
- * rub or marinade puts it in [ImportedRecipeStore] with source AI and emits the token on
+ * rub, marinade, seasoning, glaze or dressing puts it in [ImportedRecipeStore] as its type, with
+ * what it suits and source AI and emits the token on
  * [openForm], for the recipe form (#319 path) to review and save: saved recipes are the chat's
  * history.
  */
@@ -196,7 +197,10 @@ class AskSousViewModel @Inject constructor(
         takeBackUnanswered()
     }
 
-    /** Save on a new recipe or a rub or marinade card (#353 AC4): to the recipe form, with source AI. */
+    /**
+     * Save on a new recipe or a seasoning card (#353 AC4, #367): to the recipe form, with source AI;
+     * a seasoning card as its kind's type (a side's seasoning is a Spice rub) with what it suits.
+     */
     fun onSave(card: AskCard) {
         val entry = when (card) {
             is AskCard.NewRecipe -> ImportedRecipeEntry(

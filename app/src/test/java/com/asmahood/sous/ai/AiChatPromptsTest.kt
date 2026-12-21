@@ -20,7 +20,7 @@ class AiChatPromptsTest {
             KitchenRecipe("Fried rice", RecipeType.MAIN, "Chinese", missing = 0),
             KitchenRecipe("Slaw", RecipeType.SIDE),
         ),
-        seasonings = listOf(KitchenRecipe("Smoky rub", RecipeType.SPICE_RUB), KitchenRecipe("Lime marinade", RecipeType.MARINADE)),
+        seasonings = listOf(KitchenRecipe("Smoky rub", RecipeType.SPICE_RUB), KitchenRecipe("Lime marinade", RecipeType.MARINADE), KitchenRecipe("Honey glaze", RecipeType.GLAZE)),
         cuisines = listOf("Chinese", "Irish"),
     )
 
@@ -39,9 +39,10 @@ class AiChatPromptsTest {
             - Fried rice (main, Chinese, ready)
             - Stew (main, Irish, missing 2)
             - Slaw (side)
-            My rubs and marinades:
+            My rubs, marinades, glazes and dressings:
             - Smoky rub (rub)
             - Lime marinade (marinade)
+            - Honey glaze (glaze)
             Cuisines: Chinese, Irish
             """.trimIndent(),
             AiChatPrompts.kitchen(kitchen),
@@ -114,8 +115,15 @@ class AiChatPromptsTest {
     @Test
     fun `seasoning questions come with a seasoning card, and menus with cards for some dishes`() {
         val rules = AiChatPrompts.RULES
-        assertTrue(rules.contains("When asked how to season or spice something, or for a rub or marinade, always add at least one \"seasoning\" card"))
+        assertTrue(rules.contains("When asked how to season, spice, glaze or dress something, or for a rub, marinade, seasoning, glaze or dressing, always add at least one \"seasoning\" card"))
         assertTrue(rules.contains("For a menu or a plan, list the dishes in the text and add cards for up to ${ChatReply.MAX_CARDS} of them."))
+    }
+
+    @Test
+    fun `sides get seasonings, glazes or dressings, not rubs or marinades (#367)`() {
+        val rules = AiChatPrompts.RULES
+        assertTrue(rules.contains("a new seasoning, glaze or dressing for a side (\"type\" is rub, marinade, seasoning, glaze or dressing)"))
+        assertTrue(rules.contains("Sides get seasonings, glazes or dressings, never rubs or marinades."))
     }
 
     @Test

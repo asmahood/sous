@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.asksous
 import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.ChatCard
 import com.asmahood.sous.ai.ChatReply
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
@@ -128,9 +129,21 @@ class AskSousCardsTest {
         assertEquals(listOf(DraftLine("1 tsp salt", DraftLineStatus.InStock), DraftLine("1 tsp sumac", DraftLineStatus.NotInCatalog)), card.lines)
         assertEquals(listOf("sumac"), card.missing)
         assertEquals(listOf(Protein.CHICKEN), card.suits)
-        assertEquals(false, card.marinade)
+        assertEquals(SeasoningKind.RUB, card.kind)
         assertEquals(null, card.cuisine)
         assertEquals(f.repository.computeNow().portions, card.portions)
+    }
+
+    @Test
+    fun `a glaze card keeps its kind and is checked as a glaze (#367)`() = runTest(dispatcher) {
+        val draft = AiRecipeDraft(name = "Honey glaze", type = RecipeType.GLAZE, ingredientLines = listOf("1 tsp salt"), suits = setOf(Protein.VEGETABLES))
+
+        val card = resolve(ChatCard.Seasoning(draft, SeasoningKind.GLAZE)).single() as AskCard.Seasoning
+
+        assertEquals(SeasoningKind.GLAZE, card.kind)
+        assertEquals(RecipeType.GLAZE, card.type)
+        assertEquals(RecipeType.GLAZE, card.draft.type)
+        assertEquals(listOf(Protein.VEGETABLES), card.suits)
     }
 
     @Test

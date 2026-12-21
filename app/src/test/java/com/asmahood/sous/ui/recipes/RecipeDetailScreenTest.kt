@@ -32,6 +32,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasScrollAction
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.nutrition.UncountedReason
@@ -991,7 +992,7 @@ class RecipeDetailScreenTest {
         scrollTo(string(R.string.recipe_ai_rub_entry_rub))
         composeRule.onNodeWithText(string(R.string.recipe_ai_rub_entry_rub)).performClick()
 
-        assertEquals(listOf(RubBase(RecipeType.SPICE_RUB, Protein.CHICKEN, "Italian", portions = 3)), suggested)
+        assertEquals(listOf(RubBase(SeasoningKind.RUB, Protein.CHICKEN, "Italian", portions = 3)), suggested)
     }
 
     @Test
@@ -1001,7 +1002,32 @@ class RecipeDetailScreenTest {
         scrollTo(string(R.string.recipe_ai_rub_entry_marinade))
         composeRule.onNodeWithText(string(R.string.recipe_ai_rub_entry_marinade)).performClick()
 
-        assertEquals(RecipeType.MARINADE, suggested.single().type)
+        assertEquals(SeasoningKind.MARINADE, suggested.single().kind)
+    }
+
+    @Test
+    fun `a glazed, dressed or seasoned side's slot offers Suggest a glaze, dressing or seasoning (#367)`() {
+        var shown by mutableStateOf(Seasoning.GLAZED)
+        composeRule.setContent {
+            SousTheme {
+                RecipeDetailScreen(
+                    state = RecipeDetailUiState.Loaded(recipe.copy(seasoning = SeasoningSlotView(shown, null, null))),
+                    actions = RecipeDetailActions(onSuggestRub = { suggested += it }),
+                    canSuggestRub = true,
+                )
+            }
+        }
+        listOf(
+            Seasoning.GLAZED to R.string.recipe_ai_rub_entry_glaze,
+            Seasoning.DRESSED to R.string.recipe_ai_rub_entry_dressing,
+            Seasoning.SEASONED to R.string.recipe_ai_rub_entry_seasoning,
+        ).forEach { (seasoning, entry) ->
+            shown = seasoning
+            scrollTo(string(entry))
+            composeRule.onNodeWithText(string(entry)).performClick()
+        }
+
+        assertEquals(listOf(SeasoningKind.GLAZE, SeasoningKind.DRESSING, SeasoningKind.SEASONING), suggested.map { it.kind })
     }
 
     @Test
@@ -1020,7 +1046,7 @@ class RecipeDetailScreenTest {
         composeRule.onAllNodesWithText(string(R.string.recipe_ai_rub_entry_rub)).onLast().performClick()
 
         assertEquals(listOf("dismissPicker"), calls)
-        assertEquals(RecipeType.SPICE_RUB, suggested.single().type)
+        assertEquals(SeasoningKind.RUB, suggested.single().kind)
     }
 
     // ---- Nutrition ----

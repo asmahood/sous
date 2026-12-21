@@ -11,6 +11,7 @@ import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.FakeAiProvider
 import com.asmahood.sous.ai.RubRequest
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.data.importer.ImportedRecipeStore
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.Cuisine
@@ -66,7 +67,7 @@ class SuggestRubViewModelTest {
         )
     }
 
-    private val chickenBase = RubBase(RecipeType.SPICE_RUB, Protein.CHICKEN, cuisine = "Mexican", portions = 4)
+    private val chickenBase = RubBase(SeasoningKind.RUB, Protein.CHICKEN, cuisine = "Mexican", portions = 4)
 
     @Before
     fun setUp() {
@@ -94,7 +95,7 @@ class SuggestRubViewModelTest {
 
         assertEquals(
             SuggestRubSheet.Setup(
-                type = RecipeType.SPICE_RUB,
+                kind = SeasoningKind.RUB,
                 baseProtein = Protein.CHICKEN,
                 baseCuisine = "Mexican",
                 pickProtein = false,
@@ -109,7 +110,7 @@ class SuggestRubViewModelTest {
 
     @Test
     fun `from the library a protein and cuisine are picked, and amounts are for the household`() = runTest(main.dispatcher) {
-        viewModel.open(RubBase(RecipeType.MARINADE, fromLibrary = true))
+        viewModel.open(RubBase(SeasoningKind.MARINADE, fromLibrary = true))
         advanceUntilIdle()
         val setup = viewModel.sheet.value as SuggestRubSheet.Setup
         assertTrue(setup.pickProtein)
@@ -144,11 +145,11 @@ class SuggestRubViewModelTest {
         advanceUntilIdle()
         fallingBack.onSuggest()
         runCurrent()
-        assertEquals(SuggestRubSheet.Asking(RecipeType.SPICE_RUB, "Gemini", AiWaitHint.CLOUD), fallingBack.sheet.value)
+        assertEquals(SuggestRubSheet.Asking(SeasoningKind.RUB, "Gemini", AiWaitHint.CLOUD), fallingBack.sheet.value)
 
         advanceTimeBy(40.seconds)
         runCurrent()
-        assertEquals(SuggestRubSheet.Asking(RecipeType.SPICE_RUB, "Gemini", AiWaitHint.RETRYING), fallingBack.sheet.value)
+        assertEquals(SuggestRubSheet.Asking(SeasoningKind.RUB, "Gemini", AiWaitHint.RETRYING), fallingBack.sheet.value)
 
         cloud.gate!!.complete(Unit)
         advanceUntilIdle()
@@ -162,7 +163,7 @@ class SuggestRubViewModelTest {
         advanceUntilIdle()
         viewModel.onSuggest()
         runCurrent()
-        assertEquals(SuggestRubSheet.Asking(RecipeType.SPICE_RUB, "Gemini Nano", AiWaitHint.ON_DEVICE), viewModel.sheet.value)
+        assertEquals(SuggestRubSheet.Asking(SeasoningKind.RUB, "Gemini Nano", AiWaitHint.ON_DEVICE), viewModel.sheet.value)
 
         provider.gate!!.complete(Unit)
         advanceUntilIdle()
@@ -199,17 +200,17 @@ class SuggestRubViewModelTest {
         provider.rubs = AiResult.Success(listOf(AiRecipeDraft(name = "old rub", ingredientLines = listOf("1 tbsp paprika"))))
         viewModel.onSuggest()
         advanceUntilIdle()
-        assertEquals(SuggestRubSheet.NoIdeas(RecipeType.SPICE_RUB), viewModel.sheet.value)
+        assertEquals(SuggestRubSheet.NoIdeas(SeasoningKind.RUB), viewModel.sheet.value)
 
         provider.rubs = AiResult.Failed(AiFailure.BadOutput)
         viewModel.onSuggest()
         advanceUntilIdle()
-        assertEquals(SuggestRubSheet.Failed(RecipeType.SPICE_RUB), viewModel.sheet.value)
+        assertEquals(SuggestRubSheet.Failed(SeasoningKind.RUB), viewModel.sheet.value)
 
         provider.availability.value = AiAvailability.NeedsDownload
         viewModel.onSuggest()
         advanceUntilIdle()
-        assertEquals(SuggestRubSheet.Unavailable(RecipeType.SPICE_RUB, R.string.ai_unavailable_needs_download), viewModel.sheet.value)
+        assertEquals(SuggestRubSheet.Unavailable(SeasoningKind.RUB, R.string.ai_unavailable_needs_download), viewModel.sheet.value)
         assertEquals(2, provider.requests.size)
     }
 
@@ -248,6 +249,38 @@ class SuggestRubViewModelTest {
             val entry = store.take(awaitItem())!!
             assertEquals(setOf(Protein.CHICKEN), entry.suits)
             assertEquals("Mexican", entry.cuisine)
+        }
+    }
+
+    @Test
+    fun `a glazed side asks for glazes and saves a glaze that suits its protein (#367)`() = runTest(main.dispatcher) {
+        provider.rubs = AiResult.Success(listOf(AiRecipeDraft(name = "Honey glaze", type = RecipeType.GLAZE, ingredientLines = listOf("1 tbsp paprika"))))
+        viewModel.open(RubBase(SeasoningKind.GLAZE, Protein.VEGETABLES, cuisine = "Mexican", portions = 2))
+        advanceUntilIdle()
+        assertEquals(SeasoningKind.GLAZE, viewModel.sheet.value?.kind)
+        viewModel.onSuggest()
+        advanceUntilIdle()
+
+        assertEquals(SeasoningKind.GLAZE, (provider.requests.single() as RubRequest).kind)
+        viewModel.openForm.test {
+            viewModel.onSave(0)
+            val entry = store.take(awaitItem())!!
+            assertEquals(RecipeType.GLAZE, entry.type)
+            assertEquals(setOf(Protein.VEGETABLES), entry.suits)
+        }
+    }
+
+    @Test
+    fun `a seasoned side's seasoning saves as a Spice rub (#364)`() = runTest(main.dispatcher) {
+        viewModel.open(RubBase(SeasoningKind.SEASONING, Protein.VEGETABLES, portions = 2))
+        advanceUntilIdle()
+        viewModel.onSuggest()
+        advanceUntilIdle()
+
+        assertEquals(SeasoningKind.SEASONING, (provider.requests.single() as RubRequest).kind)
+        viewModel.openForm.test {
+            viewModel.onSave(0)
+            assertEquals(RecipeType.SPICE_RUB, store.take(awaitItem())!!.type)
         }
     }
 

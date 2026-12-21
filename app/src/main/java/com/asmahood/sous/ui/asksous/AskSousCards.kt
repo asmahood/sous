@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.asksous
 import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.ChatCard
 import com.asmahood.sous.ai.ChatReply
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.data.catalog.CatalogRepository
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
@@ -53,8 +54,8 @@ sealed interface AskCard {
     }
 
     /**
-     * A new rub or marinade at [portions], with its [lines]' stock status and what's [missing];
-     * [cuisine] as for [NewRecipe].
+     * A new rub, marinade, seasoning, glaze or dressing (its [kind], #367) at [portions], with its
+     * [lines]' stock status and what's [missing]; [cuisine] as for [NewRecipe].
      */
     data class Seasoning(
         override val card: ChatCard.Seasoning,
@@ -64,8 +65,10 @@ sealed interface AskCard {
         val missing: List<String>,
         val lines: List<DraftLine>,
     ) : AskCard {
-        val type: RecipeType get() = draft.type ?: RecipeType.SPICE_RUB
-        val marinade: Boolean get() = type == RecipeType.MARINADE
+        val kind: SeasoningKind get() = card.kind
+
+        /** What it saves as: the kind's type (a side's seasoning is a Spice rub, #364). */
+        val type: RecipeType get() = kind.type
         val suits: List<Protein> get() = draft.suits.filter { it != Protein.NONE }.sortedBy { it.ordinal }
     }
 
@@ -145,7 +148,7 @@ class AskSousCards @Inject constructor(
                         }
                     }
                     is ChatCard.Seasoning -> {
-                        val type = card.draft.type ?: RecipeType.SPICE_RUB
+                        val type = card.kind.type
                         val check = checker.check(card.draft.name.trim(), type, card.draft.ingredientLines, state.portions)
                         AskCard.Seasoning(
                             card = card,

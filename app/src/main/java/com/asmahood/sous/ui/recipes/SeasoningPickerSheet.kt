@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Protein
@@ -49,7 +50,7 @@ import kotlinx.coroutines.launch
  * pairing rating and how the base stands with it, then "None this time". The switch at the top
  * limits them to those that suit the base's protein (not shown when the base has none). Choosing
  * one applies it and closes the sheet; [onChoose] gets its recipe id, or null for "None this time".
- * With none to choose, [onSuggest] (when AI can suggest one) offers Suggest a rub or marinade (#51 AC1).
+ * With none to choose, [onSuggest] (when AI can suggest one) offers Suggest a rub, marinade, seasoning, glaze or dressing (#51 AC1, #367).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,7 +114,7 @@ internal fun SeasoningPickerSheet(
                     FilledTonalButton(onClick = onSuggest, modifier = Modifier.padding(bottom = 8.dp)) {
                         Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(
-                            stringResource(if (picker.kind == Seasoning.MARINATED) R.string.recipe_ai_rub_entry_marinade else R.string.recipe_ai_rub_entry_rub),
+                            stringResource((SeasoningKind.of(picker.kind) ?: SeasoningKind.RUB).suggestWords.entry),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }
