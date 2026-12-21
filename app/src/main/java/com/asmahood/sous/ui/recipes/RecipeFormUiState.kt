@@ -12,6 +12,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.recipes.IngredientLineParser
 import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.recipes.ParsedIngredientLine
@@ -213,8 +214,14 @@ data class RecipeFormFields(
     /** Whether the Main protein field shows; otherwise Suits does. */
     val hasMainProtein: Boolean get() = RecipeDefaults.hasMainProtein(type)
 
-    /** Whether the Seasoning choice shows: Main and Side can be rubbed or marinated. */
+    /** Whether the Seasoning choice shows: Main and Side have one. */
     val hasSeasoning: Boolean get() = RecipeDefaults.hasSeasoning(type)
+
+    /** The Seasoning choices for the type ([SeasoningRules.choicesFor]); just None when it has none. */
+    val seasoningChoices: List<Seasoning> get() = SeasoningRules.choicesFor(type)
+
+    /** [seasoning] as the type has it ([SeasoningRules.normalise]): what the form shows and saves. */
+    val effectiveSeasoning: Seasoning get() = SeasoningRules.normalise(type, seasoning)
 
     /** Whether the marinating time fields show: only a Marinade has them. */
     val hasMarinateHours: Boolean get() = RecipeDefaults.hasMarinateHours(type)
@@ -240,7 +247,7 @@ data class RecipeFormFields(
         mainProtein = if (hasMainProtein) mainProtein ?: suggestedProtein else null,
         suits = if (hasMainProtein) emptySet() else suits,
         photoPath = photoPath,
-        seasoning = if (hasSeasoning) seasoning else Seasoning.NONE,
+        seasoning = effectiveSeasoning,
         marinateMinHours = if (hasMarinateHours) parseHours(marinateMinHours) else null,
         marinateMaxHours = if (hasMarinateHours) parseHours(marinateMaxHours) else null,
     )

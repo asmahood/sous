@@ -45,6 +45,7 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.model.SubstitutionSource
@@ -441,7 +442,8 @@ fun RecipeRow.toEntity(photosDir: File) = RecipeEntity(
     mainProtein = mainProtein?.let(Protein::valueOf),
     leftoversKeepDays = leftoversKeepDays,
     freezesWell = freezesWell,
-    seasoning = Seasoning.valueOf(seasoning),
+    // A seasoning its type can't have (a side's Rubbed or Marinated from before version 6, #364) is mapped as the migration does.
+    seasoning = SeasoningRules.normalise(RecipeType.valueOf(type), Seasoning.valueOf(seasoning)),
     marinateMinHours = marinateMinHours,
     marinateMaxHours = marinateMaxHours,
     source = RecipeSource.valueOf(source),
@@ -842,6 +844,8 @@ data class MealDishRow(
     @SerialName("rating") val rating: String?,
     @Serializable(with = InstantSerializer::class)
     @SerialName("rated_at") val ratedAt: Instant?,
+    /** Added in database version 6 (#364); absent in older files, where null means the main. */
+    @SerialName("for_dish_id") val forDishId: Long? = null,
 )
 
 fun MealDishEntity.toRow() = MealDishRow(
@@ -852,6 +856,7 @@ fun MealDishEntity.toRow() = MealDishRow(
     role = role.name,
     rating = rating?.name,
     ratedAt = ratedAt,
+    forDishId = forDishId,
 )
 
 fun MealDishRow.toEntity() = MealDishEntity(
@@ -862,6 +867,7 @@ fun MealDishRow.toEntity() = MealDishEntity(
     role = DishRole.valueOf(role),
     rating = rating?.let(Rating::valueOf),
     ratedAt = ratedAt,
+    forDishId = forDishId,
 )
 
 @Serializable

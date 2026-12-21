@@ -18,6 +18,7 @@ import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.pairing.SeasoningOption
 import com.asmahood.sous.engine.score.Reasons
 import com.asmahood.sous.ui.navigation.ComposeMeal
@@ -353,8 +354,4 @@ class ComposeMealViewModel internal constructor(
 }
 
 private val Seasoning.seasoningType: RecipeType?
-    get() = when (this) {
-        Seasoning.RUBBED -> RecipeType.SPICE_RUB
-        Seasoning.MARINATED -> RecipeType.MARINADE
-        Seasoning.NONE -> null
-    }
+    get() = SeasoningRules.pairedType(this)

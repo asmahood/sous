@@ -177,11 +177,11 @@ class ImporterTest {
 
         assertTrue(validation.toString(), validation is ImportValidation.Valid)
         validation as ImportValidation.Valid
-        assertEquals(ImportSummary(recipes = 2, inventoryItems = 2, meals = 2, exportedAt = exportedAt), validation.summary)
+        assertEquals(ImportSummary(recipes = 5, inventoryItems = 2, meals = 2, exportedAt = exportedAt), validation.summary)
 
         val result = importer.replaceAll(validation.import)
 
-        assertEquals(ImportResult.Success(recipes = 2, photos = 1), result)
+        assertEquals(ImportResult.Success(recipes = 5, photos = 1), result)
         assertSameState(original, state())
         assertArrayEquals(kitchen.curryPhotoBytes, kitchen.curryPhoto.readBytes())
         assertNoLeftovers()
@@ -345,6 +345,13 @@ class ImporterTest {
     }
 
     @Test
+    fun `a seasoning dish going with no dish of its meal is corrupt`() = runTest(dispatcher) {
+        assertRejected(ImportValidation.Reason.Corrupt) { exported ->
+            rewriteTables(exported) { t -> t.copy(mealDish = t.mealDish.map { it.copy(forDishId = 999) }) }
+        }
+    }
+
+    @Test
     fun `a repeated primary key is corrupt`() = runTest(dispatcher) {
         assertRejected(ImportValidation.Reason.Corrupt) { exported ->
             rewriteTables(exported) { t -> t.copy(tag = t.tag + t.tag[0].copy(name = "Other")) }
@@ -451,7 +458,7 @@ class ImporterTest {
 
         val result = importer.replaceAll(valid.import)
 
-        assertEquals(ImportResult.Success(recipes = 2, photos = 1, settingsRestored = false), result)
+        assertEquals(ImportResult.Success(recipes = 5, photos = 1, settingsRestored = false), result)
         assertEquals(original.tables, kitchen.snapshot(db))
         assertEquals(original.photos, photos())
         assertEquals(settingsBefore, settings().data.first().asMap())
@@ -470,7 +477,7 @@ class ImporterTest {
 
             val result = failing.replaceAll(valid.import)
 
-            assertEquals(ImportResult.Success(recipes = 2, photos = 1, photosRestored = false), result)
+            assertEquals(ImportResult.Success(recipes = 5, photos = 1, photosRestored = false), result)
             assertEquals(original.tables, kitchen.snapshot(db))
             assertEquals(original.settings, settings().data.first().asMap())
             assertEquals(oldPhotos, photos())

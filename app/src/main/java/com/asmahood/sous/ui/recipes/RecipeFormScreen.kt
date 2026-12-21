@@ -511,7 +511,7 @@ private fun BasicsSection(state: RecipeFormUiState, actions: RecipeFormActions) 
         if (form.hasSeasoning) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel(stringResource(R.string.recipe_form_seasoning))
-                SeasoningChoice(selected = form.seasoning, onSelect = actions.onSeasoningChange)
+                SeasoningChoice(choices = form.seasoningChoices, selected = form.effectiveSeasoning, onSelect = actions.onSeasoningChange)
             }
         }
         if (form.hasMarinateHours) {
@@ -520,10 +520,9 @@ private fun BasicsSection(state: RecipeFormUiState, actions: RecipeFormActions) 
     }
 }
 
-/** None / Rubbed / Marinated, in the order of [Seasoning]. */
+/** The type's seasoning [choices]: None / Rubbed / Marinated for a main, None / Seasoned / Glazed / Dressed for a side. */
 @Composable
-private fun SeasoningChoice(selected: Seasoning, onSelect: (Seasoning) -> Unit) {
-    val choices = Seasoning.entries
+private fun SeasoningChoice(choices: List<Seasoning>, selected: Seasoning, onSelect: (Seasoning) -> Unit) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         choices.forEachIndexed { index, seasoning ->
             SegmentedButton(
@@ -540,6 +539,9 @@ internal fun seasoningLabel(seasoning: Seasoning): Int = when (seasoning) {
     Seasoning.NONE -> R.string.recipe_seasoning_none
     Seasoning.RUBBED -> R.string.recipe_seasoning_rubbed
     Seasoning.MARINATED -> R.string.recipe_seasoning_marinated
+    Seasoning.SEASONED -> R.string.recipe_seasoning_seasoned
+    Seasoning.GLAZED -> R.string.recipe_seasoning_glazed
+    Seasoning.DRESSED -> R.string.recipe_seasoning_dressed
 }
 
 /** A marinade's "at least N h" and optional "no more than N h". */

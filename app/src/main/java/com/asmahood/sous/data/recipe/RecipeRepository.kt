@@ -5,6 +5,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -31,9 +32,9 @@ data class RecipeDraft(
     val steps: List<String> = emptyList(),
     /** Main and Side only; null means not set. Never [Protein.VEGETABLES], which only Suits use. */
     val mainProtein: Protein? = null,
-    /** Spice rub and Marinade only: the proteins, or [Protein.VEGETABLES], it works with. Never [Protein.NONE]. */
+    /** Spice rub, Marinade, Glaze and Dressing only: the proteins, or [Protein.VEGETABLES], it works with. Never [Protein.NONE]. */
     val suits: Set<Protein> = emptySet(),
-    /** Main and Side only: whether it's rubbed or marinated before cooking. */
+    /** Main and Side only: how it's seasoned, one of [SeasoningRules.choicesFor] its type. */
     val seasoning: Seasoning = Seasoning.NONE,
     /** Marinade only: the shortest time to marinate, in hours; null for no lead time. */
     val marinateMinHours: Double? = null,
@@ -133,16 +134,22 @@ object RecipeDefaults {
     /** Days a marinade made ahead keeps in the fridge, like cooked leftovers. */
     const val MARINADE_KEEP_DAYS = 3
 
-    /** Whether recipes of [type] have a main protein: mains and sides do; rubs and marinades have Suits instead. */
+    /** Days a glaze made ahead keeps in the fridge: about a week, like other homemade sauces. */
+    const val GLAZE_KEEP_DAYS = 7
+
+    /** Days a dressing made ahead keeps in the fridge: about a week for a homemade dressing. */
+    const val DRESSING_KEEP_DAYS = 7
+
+    /** Whether recipes of [type] have a main protein: mains and sides do; rubs, marinades, glazes and dressings have Suits instead. */
     fun hasMainProtein(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
 
-    /** Whether recipes of [type] can be rubbed or marinated: mains and sides can. */
-    fun hasSeasoning(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
+    /** Whether recipes of [type] have a seasoning choice ([SeasoningRules.choicesFor]): mains and sides do. */
+    fun hasSeasoning(type: RecipeType): Boolean = SeasoningRules.choicesFor(type).size > 1
 
     /** Whether recipes of [type] have a marinating time: only marinades do. */
     fun hasMarinateHours(type: RecipeType): Boolean = type == RecipeType.MARINADE
 
-    /** Whether recipes of [type] have leftovers: mains and sides do, rubs and marinades don't. */
+    /** Whether recipes of [type] have leftovers: mains and sides do, seasonings don't. */
     fun hasLeftovers(type: RecipeType): Boolean = type == RecipeType.MAIN || type == RecipeType.SIDE
 
     /** The default leftovers-keep days for [type]; null for types without leftovers. */
@@ -173,7 +180,8 @@ interface RecipeRepository {
      *   don't freeze well.
      * - Mains and sides store [RecipeDraft.mainProtein] and no suits; rubs and marinades store
      *   [RecipeDraft.suits] and no main protein.
-     * - Mains and sides store [RecipeDraft.seasoning]; other types store [Seasoning.NONE].
+     * - The seasoning is stored when the type can have it ([SeasoningRules.choicesFor]: a main
+     *   None, Rubbed or Marinated, a side None, Seasoned, Glazed or Dressed), else [Seasoning.NONE].
      *   Marinades store the marinating hours; other types store none.
      * - [RecipeDraft.source] is stored as given, and [RecipeDraft.sourceUrl] normalised with
      *   [com.asmahood.sous.engine.importer.SourceUrl.normalise] so [findBySourceUrl] can match it; a blank URL is stored as null.

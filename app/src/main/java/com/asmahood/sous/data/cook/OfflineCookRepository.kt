@@ -22,6 +22,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.shelflife.UseByStatus
 import java.time.Clock
@@ -405,6 +406,12 @@ class OfflineCookRepository @Inject constructor(
 
     private suspend fun addPrepared(recipe: RecipeEntity, now: Instant, today: LocalDate, events: Events): Long {
         val rub = recipe.type == RecipeType.SPICE_RUB
+        val keepDays = when (recipe.type) {
+            RecipeType.GLAZE -> RecipeDefaults.GLAZE_KEEP_DAYS
+            RecipeType.DRESSING -> RecipeDefaults.DRESSING_KEEP_DAYS
+            RecipeType.MARINADE -> RecipeDefaults.MARINADE_KEEP_DAYS
+            else -> RecipeDefaults.RUB_KEEP_DAYS
+        }
         val item = InventoryItemEntity(
             kind = InventoryKind.PREPARED,
             ingredientId = null,
@@ -414,7 +421,7 @@ class OfflineCookRepository @Inject constructor(
             location = if (rub) Location.PANTRY else Location.FRIDGE,
             amount = null,
             level = Level.FULL,
-            useBy = today.plusDays((if (rub) RecipeDefaults.RUB_KEEP_DAYS else RecipeDefaults.MARINADE_KEEP_DAYS).toLong()),
+            useBy = today.plusDays(keepDays.toLong()),
             useByUserSet = false,
             addedAt = now,
             openedAt = null,
@@ -468,7 +475,7 @@ class OfflineCookRepository @Inject constructor(
         private const val EMPTY = 1e-6
 
         /** Recipe types that, cooked on their own, are a made-ahead batch rather than a meal. */
-        private val MADE_AHEAD_TYPES = setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE)
+        private val MADE_AHEAD_TYPES = SeasoningRules.SEASONING_TYPES
 
         /** The event types a cook writes. */
         private val COOK_EVENT_TYPES = listOf(EventType.COOK, EventType.OPEN, EventType.ADD)
@@ -476,7 +483,7 @@ class OfflineCookRepository @Inject constructor(
         fun roleOf(type: RecipeType): DishRole = when (type) {
             RecipeType.MAIN -> DishRole.MAIN
             RecipeType.SIDE -> DishRole.SIDE
-            RecipeType.SPICE_RUB, RecipeType.MARINADE -> DishRole.SEASONING
+            RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING -> DishRole.SEASONING
         }
     }
 }

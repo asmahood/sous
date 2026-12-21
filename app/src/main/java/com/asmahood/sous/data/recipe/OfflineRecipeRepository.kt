@@ -15,6 +15,7 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.model.SlotKind
 import java.time.Clock
 import java.time.LocalDate
@@ -260,7 +261,7 @@ class OfflineRecipeRepository @Inject constructor(
             val mainProtein: Protein?,
             /** Empty for mains and sides. */
             val suits: Set<Protein>,
-            /** [Seasoning.NONE] for rubs and marinades. */
+            /** One [SeasoningRules.choicesFor] the type: [Seasoning.NONE] for rubs, marinades, glazes and dressings. */
             val seasoning: Seasoning,
             /** Null for everything but marinades. */
             val marinateMinHours: Double?,
@@ -321,7 +322,7 @@ class OfflineRecipeRepository @Inject constructor(
             steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
             mainProtein = draft.mainProtein.takeIf { hasMainProtein },
             suits = if (hasMainProtein) emptySet() else draft.suits,
-            seasoning = if (RecipeDefaults.hasSeasoning(type)) draft.seasoning else Seasoning.NONE,
+            seasoning = SeasoningRules.normalise(type, draft.seasoning),
             marinateMinHours = minHours,
             marinateMaxHours = maxHours,
         )

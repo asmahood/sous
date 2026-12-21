@@ -23,15 +23,18 @@ data class PlanEntry(val slot: PlanSlot, val meal: Meal?, val dishes: List<MealD
 
 sealed interface AddMealResult {
     /**
-     * Saved: PLANNED meal [mealId] cooking [portions] portions, with rub or marinade [seasoningId]
-     * pre-selected (null if none was). [tooLate] is that marinade's timing when it's already too
-     * late to marinate for its minimum time (#15 AC5); null otherwise.
+     * Saved: PLANNED meal [mealId] cooking [portions] portions, with the main's rub or marinade
+     * [seasoningId] pre-selected (null if none was), and each side's seasoning, glaze or dressing
+     * in [sideSeasoningIds] (side recipe id to seasoning recipe id; sides without one left out).
+     * [tooLate] is the main's marinade's timing when it's already too late to marinate for its
+     * minimum time (#15 AC5); null otherwise.
      */
     data class Added(
         val mealId: Long,
         val portions: Int,
         val seasoningId: Long? = null,
         val tooLate: MarinadeTiming? = null,
+        val sideSeasoningIds: Map<Long, Long> = emptyMap(),
     ) : AddMealResult
 
     /** The slot already holds [occupant] (a COOK, LEFTOVERS or SKIP slot). Nothing was saved. */
@@ -150,12 +153,13 @@ sealed interface SetSeasoningResult {
     /** The meal is cooked: its seasoning is history. Nothing changed. */
     data object NotPlanned : SetSeasoningResult
 
-    /** The rub or marinade no longer exists. Nothing changed. */
+    /** The seasoning recipe no longer exists. Nothing changed. */
     data object RecipeNotFound : SetSeasoningResult
 
     /**
-     * The meal's main isn't rubbed or marinated (it may have been edited since), or the recipe
-     * isn't a spice rub for a rubbed main or a marinade for a marinated one. Nothing changed.
+     * The dish isn't a main or side of the meal, its recipe has no seasoning (it may have been
+     * edited since), or the recipe isn't the type its seasoning pairs with
+     * ([com.asmahood.sous.engine.model.SeasoningRules.pairedType]). Nothing changed.
      */
     data object NotApplicable : SetSeasoningResult
 }
@@ -278,10 +282,11 @@ interface PlanRepository {
      * that takes the empty slot's portions override, if any, so the slot eats those (else its
      * default portions) and the rest are the meal's leftovers.
      *
-     * A rubbed or marinated main gets a rub or marinade pre-selected (#38 AC1) as a SEASONING
-     * dish: [com.asmahood.sous.engine.pairing.SeasoningPicker.defaultPick] at the meal's portions
-     * against the current kitchen state, skipping the one used the last time the main was cooked.
-     * None is added when none is offered; [setSeasoning] changes it.
+     * A seasoned main or side gets its rub, marinade, seasoning, glaze or dressing pre-selected
+     * (#38 AC1, #364) as a SEASONING dish going with it:
+     * [com.asmahood.sous.engine.pairing.SeasoningPicker.defaultPick] at the meal's portions
+     * against the current kitchen state, skipping the one used the last time it was cooked. None
+     * is added when none is offered; [setSeasoning] changes it.
      *
      * A slot that isn't empty, a Skip included, is [AddMealResult.SlotTaken].
      *
@@ -332,8 +337,8 @@ interface PlanRepository {
      * leftovers fewer days) are emptied and reported in [SwapDishResult.Swapped]. Swapping a dish
      * for its own recipe changes nothing.
      *
-     * Swapping the main drops the meal's rub or marinade and pre-selects one for the new main as
-     * [addMeal] does (none if it isn't rubbed or marinated).
+     * Swapping a main or side drops that dish's seasoning and pre-selects one for the new recipe
+     * as [addMeal] does (none if it has no seasoning). Other dishes keep theirs.
      *
      * @throws IllegalArgumentException for input the screen never sends: a recipe already another
      *   dish of the meal, a seasoning dish, or a recipe of the wrong type for the role (a main for a
@@ -360,13 +365,14 @@ interface PlanRepository {
     suspend fun setSubstitution(mealId: Long, recipeIngredientId: Long, choice: SubstituteChoice): SetSubstitutionResult
 
     /**
-     * Sets planned meal [mealId]'s rub or marinade to recipe [recipeId] (#38 AC2), in one
-     * transaction: its SEASONING dishes are replaced by one for the recipe (name copied, no
-     * rating), or removed when [recipeId] is null ("None this time"). Choosing the meal's only
-     * seasoning again changes nothing. LEFTOVERS slots its leftovers no longer cover are emptied
-     * and reported, as [swapDish].
+     * Sets the seasoning of planned meal [mealId]'s dish [forDishId] (a main or side; null for the
+     * main) to recipe [recipeId] (#38 AC2, #364), in one transaction: that dish's SEASONING dishes
+     * are replaced by one for the recipe going with it (name copied, no rating), or removed when
+     * [recipeId] is null ("None this time"). Other dishes' seasonings stay. Choosing the dish's
+     * only seasoning again changes nothing. LEFTOVERS slots its leftovers no longer cover are
+     * emptied and reported, as [swapDish].
      */
-    suspend fun setSeasoning(mealId: Long, recipeId: Long?): SetSeasoningResult
+    suspend fun setSeasoning(mealId: Long, recipeId: Long?, forDishId: Long? = null): SetSeasoningResult
 
     /**
      * Sets the portions eaten at [slot] (#39 AC1), today or later, in one transaction; null goes

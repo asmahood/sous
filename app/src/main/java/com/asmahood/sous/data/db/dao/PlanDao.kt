@@ -147,15 +147,16 @@ interface PlanDao {
     @Query("DELETE FROM meal WHERE id = :mealId")
     suspend fun deleteMeal(mealId: Long)
 
+    /** Inserts [dish]; its new id. */
     @Insert
-    suspend fun insertDishes(dishes: List<MealDishEntity>)
+    suspend fun insertDish(dish: MealDishEntity): Long
+
+    /** Deletes the dishes [ids]. */
+    @Query("DELETE FROM meal_dish WHERE id IN (:ids)")
+    suspend fun deleteDishes(ids: List<Long>)
 
     @Update
     suspend fun updateDish(dish: MealDishEntity)
-
-    /** Deletes meal [mealId]'s rub or marinade dishes. */
-    @Query("DELETE FROM meal_dish WHERE meal_id = :mealId AND role = 'SEASONING'")
-    suspend fun deleteSeasoningDishes(mealId: Long)
 
     @Query("SELECT * FROM recipe WHERE id IN (:ids)")
     suspend fun getRecipes(ids: Collection<Long>): List<RecipeEntity>

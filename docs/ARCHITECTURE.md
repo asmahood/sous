@@ -65,12 +65,12 @@ the Gemini client with a delay hook) and `app/src/release` (the plain Gemini cli
 | --- | --- |
 | `model` | The domain model: catalog, recipes, inventory and events, planning, grocery, enums (`Location`, `TrackingMode`, `BaseUnit`, `Protein`, …). |
 | `snapshot` | `KitchenSnapshot`: everything the rules read, at one moment, plus `KitchenSettings`. |
-| `match` | `Matcher`: can a recipe be made from the stock now, and what's short (buckets, made-ahead rubs and marinades). |
+| `match` | `Matcher`: can a recipe be made from the stock now, and what's short (buckets, made-ahead rubs, marinades, glazes and dressings). |
 | `score` | `Scorer`: ranks suggestions, with reasons. |
 | `plan` | `PlanSimulator` (reservations and shortfalls over the planned week), `WeekPlanner`, leftovers, variety. |
 | `grocery` | The grocery list: automatic items from shortfalls and keep-stocked levels, merged with manual ones. |
 | `cook` | What cooking a recipe deducts from which batches; cook mode steps and timers. |
-| `compose`, `pairing`, `protein` | Meal composition, rub and marinade picks, main-protein suggestions. |
+| `compose`, `pairing`, `protein` | Meal composition, seasoning picks (rubs and marinades for mains; seasonings, glazes and dressings for sides), main-protein suggestions. |
 | `substitution` | Resolves substitutes for a missing ingredient from stock. |
 | `units`, `scaling` | Unit conversion and formatting; recipe scaling. |
 | `nutrition` | Per-serving Nutrition Facts, daily values and badges. |
@@ -83,8 +83,8 @@ the Gemini client with a delay hook) and `app/src/release` (the plain Gemini cli
 
 ### The database
 
-`SousDatabase` (Room, file `sous.db`) is at **version 5**. The exported schema for every version
-is committed under `app/schemas/com.asmahood.sous.data.db.SousDatabase/` (`1.json` to `5.json`).
+`SousDatabase` (Room, file `sous.db`) is at **version 6**. The exported schema for every version
+is committed under `app/schemas/com.asmahood.sous.data.db.SousDatabase/` (`1.json` to `6.json`).
 The migrations in `data/db/migration/Migrations.kt`:
 
 | Step | Change |
@@ -93,6 +93,7 @@ The migrations in `data/db/migration/Migrations.kt`:
 | 2 → 3 | Adds `grocery_buy_original` ("buy the original instead"). |
 | 3 → 4 | Adds `plan_slot_portions` (portions for an empty lunch or dinner slot). |
 | 4 → 5 | Adds `substitution.one_off` (an AI substitute used once); existing rows get 0. |
+| 5 → 6 | Adds `meal_dish.for_dish_id`, the dish a seasoning goes with (null, as for every older row, means the main). Sides get their own seasoning choices: a Marinated side becomes None and a Rubbed side Seasoned; mains, meals, dishes and ratings are untouched. |
 
 **The migration rule.** The app runs on a real phone with real data, so a schema change must
 never lose it. For every change to an entity:
@@ -126,6 +127,17 @@ the engine every time.
 
 What Auto Backup copies is listed in `res/xml/data_extraction_rules.xml` and `backup_rules.xml`;
 keep the two in sync.
+
+### Seasonings
+
+A main is seasoned None, Rubbed or Marinated; a side None, Seasoned, Glazed or Dressed.
+`SeasoningRules` (engine `model`) is the one place that says which choices a recipe type has and
+which recipe type each pairs with: Rubbed and Seasoned with spice rubs, Marinated with marinades,
+Glazed with glazes, Dressed with dressings. Saving a recipe and importing a file both pass the
+choice through `SeasoningRules.normalise`. In a meal, each SEASONING dish goes with one main or
+side (`meal_dish.for_dish_id`, resolved by `baseOf`; null means the main), so pairing history,
+matching, cook mode tabs and ratings follow the dish it was picked for. Only marinades have a lead
+time.
 
 ### Kitchen state
 
@@ -291,6 +303,7 @@ on the next start after a crash.
 
 **Changing the format.** The row classes in `ExportTables.kt` are the v1 file, frozen and separate
 from the Room entities. A schema change adds a property with a default (or a table list defaulting
-to empty) so v1 files still read; a rename keeps the old name and translates it in `toEntity()`.
+to empty) so v1 files still read (as `meal_dish.for_dish_id` did in version 6, with a side's old
+Rubbed or Marinated mapped as the migration does in `RecipeRow.toEntity()`); a rename keeps the old name and translates it in `toEntity()`.
 Only a change a v1 file can't express bumps `ExportFormat.FORMAT_VERSION`, with an upgrade step
 from v1.

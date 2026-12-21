@@ -52,6 +52,11 @@ data class MealDishEntity(
     val role: DishRole,
     val rating: Rating?,
     @ColumnInfo(name = "rated_at") val ratedAt: Instant?,
+    /**
+     * A SEASONING dish's base: the id of the dish of the same meal it goes with (version 6, #364).
+     * Null means the main, or the first side without one (every row saved before version 6).
+     */
+    @ColumnInfo(name = "for_dish_id") val forDishId: Long? = null,
 )
 
 /** No row = empty slot. A slot goes with its meal. */

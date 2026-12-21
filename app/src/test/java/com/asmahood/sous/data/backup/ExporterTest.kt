@@ -83,10 +83,13 @@ class ExporterTest {
 
         val result = exporter(settings).export(Uri.fromFile(file))
 
-        assertEquals(ExportResult.Success(recipes = 2, photos = 1, bytes = file.length(), skippedPhotos = 0), result)
+        assertEquals(ExportResult.Success(recipes = 5, photos = 1, bytes = file.length(), skippedPhotos = 0), result)
         ZipFile(file).use { zip ->
             assertEquals(
-                setOf("data.json", "photos/3f2a.jpg", "recipes/chicken-curry.md", "recipes/dry-rub.md"),
+                setOf(
+                    "data.json", "photos/3f2a.jpg", "recipes/chicken-curry.md", "recipes/dry-rub.md",
+                    "recipes/roast-carrots.md", "recipes/honey-glaze.md", "recipes/lemon-vinaigrette.md",
+                ),
                 zip.entries().asSequence().map { it.name }.toSet(),
             )
             val document = ExportFormat.decode(zip.text(ExportFormat.DATA_JSON))
@@ -144,12 +147,12 @@ class ExporterTest {
 
         val result = exporter().export(Uri.fromFile(file))
 
-        assertEquals(ExportResult.Success(recipes = 2, photos = 1, bytes = file.length(), skippedPhotos = 1), result)
+        assertEquals(ExportResult.Success(recipes = 5, photos = 1, bytes = file.length(), skippedPhotos = 1), result)
         ZipFile(file).use { zip ->
             assertNull(zip.getEntry("photos/gone.jpg"))
             assertTrue(zip.getEntry("photos/3f2a.jpg") != null)
             val rows = ExportFormat.decode(zip.text(ExportFormat.DATA_JSON)).tables.recipe
-            assertEquals(listOf("photos/3f2a.jpg", null), rows.map { it.photoPath })
+            assertEquals(listOf("photos/3f2a.jpg", null, null, null, null), rows.map { it.photoPath })
             assertFalse("../photos/" in zip.text("recipes/dry-rub.md"))
         }
     }

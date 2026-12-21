@@ -1218,7 +1218,8 @@ internal fun RecipeDetailView.rubBase(portions: Int): RubBase? {
     val type = when (slot.kind) {
         Seasoning.RUBBED -> RecipeType.SPICE_RUB
         Seasoning.MARINATED -> RecipeType.MARINADE
-        Seasoning.NONE -> return null
+        // A side's seasoning, glaze or dressing has no AI suggestion yet (#367).
+        Seasoning.NONE, Seasoning.SEASONED, Seasoning.GLAZED, Seasoning.DRESSED -> return null
     }
     return RubBase(type = type, protein = mainProtein, cuisine = cuisines.firstOrNull(), portions = portions)
 }

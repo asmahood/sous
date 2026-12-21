@@ -202,7 +202,7 @@ class FakePlanRepository : PlanRepository {
     override suspend fun moveMeal(mealId: Long, to: SlotRef): MoveMealResult = call("moveMeal", mealId, to) { moveResult }
     override suspend fun setSubstitution(mealId: Long, recipeIngredientId: Long, choice: SubstituteChoice): SetSubstitutionResult =
         call("setSubstitution", mealId, recipeIngredientId, choice) { setSubstitutionResult }
-    override suspend fun setSeasoning(mealId: Long, recipeId: Long?): SetSeasoningResult =
+    override suspend fun setSeasoning(mealId: Long, recipeId: Long?, forDishId: Long?): SetSeasoningResult =
         call("setSeasoning", mealId, recipeId ?: "none") { setSeasoningResult }
     override suspend fun setSlotPortions(slot: SlotRef, portions: Int?): SetSlotPortionsResult =
         call("setSlotPortions", slot, portions ?: "default") { setSlotPortionsResult }

@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.engine.model.mainSeasoningOf
 import com.asmahood.sous.ui.plan.SessionRef
 import com.asmahood.sous.ui.plan.mealName
 import com.asmahood.sous.ui.plan.plannedMatch
@@ -96,7 +97,7 @@ private fun PlanEntry.toTonightCard(kitchen: KitchenState): TonightCard? {
                 missing = missing.map { it.name },
                 thaw = kitchen.thawNamesOf(mealId),
                 substitutes = plannedSubstitutes(kitchen, mealId),
-                seasoning = dishes.firstOrNull { it.role == DishRole.SEASONING }?.recipeName,
+                seasoning = mainSeasoningOf(dishes)?.recipeName,
             )
         }
         SlotKind.LEFTOVERS -> {

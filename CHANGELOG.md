@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- New recipe types Glaze and Dressing. A side's Seasoning is now None, Seasoned, Glazed or Dressed: a seasoned side uses your rubs, a glazed side your glazes and a dressed side your dressings, picked by what suits vegetables (or the side's protein). When you plan a meal, each side gets its own pick, and its ingredients count in readiness, the plan, the grocery list and cooking, like a main's rub. A glaze or dressing made ahead keeps in the fridge for a week.
+
+### Changed
+- Marinades are for mains only: a side set to Marinated is now set to None, and a side set to Rubbed is now Seasoned. Its cook history and pairing ratings are kept.
+
 ## [2.1.0] - 2026-12-21
 
 Ask Sous: a cooking-only chat that knows your kitchen, with cards you can open or save as recipes.

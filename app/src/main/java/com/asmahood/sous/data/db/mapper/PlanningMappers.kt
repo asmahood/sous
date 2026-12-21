@@ -39,6 +39,7 @@ fun MealDishEntity.toModel() = MealDish(
     role = role,
     rating = rating,
     ratedAt = ratedAt,
+    forDishId = forDishId,
 )
 
 fun MealDish.toEntity() = MealDishEntity(
@@ -49,6 +50,7 @@ fun MealDish.toEntity() = MealDishEntity(
     role = role,
     rating = rating,
     ratedAt = ratedAt,
+    forDishId = forDishId,
 )
 
 fun PlanSlotEntity.toModel() = PlanSlot(
