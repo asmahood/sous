@@ -85,7 +85,7 @@ class AiChatPromptsTest {
     @Test
     fun `the rules keep to cooking, decline the rest politely and use placeholder names`() {
         val rules = AiChatPrompts.RULES
-        assertTrue(rules.contains("only with cooking"))
+        assertTrue(rules.contains("anything about food and cooking"))
         assertTrue(rules.contains("politely decline"))
         assertTrue(rules.contains("use soon"))
         assertTrue(rules.contains("up to ${ChatReply.MAX_CARDS} cards"))
@@ -93,6 +93,44 @@ class AiChatPromptsTest {
         // Placeholders only: no real dish or ingredient names in the examples.
         listOf("Recipe Name", "Ingredient A", "Cuisine").forEach { assertTrue(it, rules.contains(it)) }
         listOf("Spinach", "Chicken", "Tacos", "Italian").forEach { assertFalse(it, rules.contains(it)) }
+    }
+
+    @Test
+    fun `meal planning, menus, shopping, techniques, timing, leftovers and storage are in scope`() {
+        val scope = AiChatPrompts.RULES.lines().first()
+        listOf("meal planning", "weekly menus", "shopping", "techniques", "timing", "leftovers", "food storage", "seasoning")
+            .forEach { assertTrue(it, scope.contains(it)) }
+        assertFalse(AiChatPrompts.RULES.contains("only with cooking"))
+    }
+
+    @Test
+    fun `only clearly unrelated messages are declined, each judged on its own`() {
+        val rules = AiChatPrompts.RULES
+        assertTrue(rules.contains("Decline only a message clearly unrelated to food or cooking"))
+        assertTrue(rules.contains("When in doubt, help."))
+        assertTrue(rules.contains("an earlier declined message never makes a later one off-topic"))
+    }
+
+    @Test
+    fun `seasoning questions come with a seasoning card, and menus with cards for some dishes`() {
+        val rules = AiChatPrompts.RULES
+        assertTrue(rules.contains("When asked how to season or spice something, or for a rub or marinade, always add at least one \"seasoning\" card"))
+        assertTrue(rules.contains("For a menu or a plan, list the dishes in the text and add cards for up to ${ChatReply.MAX_CARDS} of them."))
+    }
+
+    @Test
+    fun `the rules go in every prompt, after an earlier decline too`() {
+        val request = ChatRequest(
+            listOf(
+                ChatTurn.user("Who won the game?"),
+                ChatTurn.assistant("I can only help with cooking. What would you like to cook?"),
+                ChatTurn.user("Plan a weekly dinner menu"),
+            ),
+            KitchenContext(emptyList(), emptyList(), emptyList(), emptyList()),
+        )
+        val prompt = AiChatPrompts.prompt(request)
+        assertTrue(prompt.instructions.startsWith(AiChatPrompts.RULES))
+        assertEquals("Plan a weekly dinner menu", prompt.text)
     }
 
     @Test

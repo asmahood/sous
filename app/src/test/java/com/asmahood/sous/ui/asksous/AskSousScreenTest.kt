@@ -19,7 +19,11 @@ import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.ChatCard
 import com.asmahood.sous.ai.ChatReply
+import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.recipes.DraftLine
+import com.asmahood.sous.ui.recipes.DraftLineStatus
 import com.asmahood.sous.testing.SousTestRunner
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -27,7 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** The Ask Sous screen (#353): starters, messages with placeholder cards, waiting, errors and reasons. */
+/** The Ask Sous screen (#353, #356): starters, messages and their cards, waiting, errors and reasons. */
 @RunWith(SousTestRunner::class)
 // Tall enough that a short conversation fits without scrolling.
 @Config(qualifiers = "w411dp-h1600dp")
@@ -45,6 +49,9 @@ class AskSousScreenTest {
     private var newChats = 0
     private var settingsTaps = 0
     private var closes = 0
+    private val opened = mutableListOf<Long>()
+    private val saved = mutableListOf<AskCard>()
+    private val composed = mutableListOf<Long>()
 
     private var input by mutableStateOf("")
 
@@ -62,6 +69,7 @@ class AskSousScreenTest {
                 onCancel = { cancels++ },
                 onTryAgain = { tryAgains++ },
                 onOpenSettings = { settingsTaps++ },
+                cardActions = CardActions(onOpenRecipe = { opened += it }, onSave = { saved += it }, onComposeMeal = { composed += it }),
             )
         }
     }
@@ -89,32 +97,115 @@ class AskSousScreenTest {
         assertEquals(listOf("Something spicy"), sent)
     }
 
-    @Test
-    fun `messages show with placeholder card titles, and New chat clears`() {
-        show(
-            AskSousUiState(
-                messages = listOf(
-                    ChatMessage.User("What can I make?"),
-                    ChatMessage.Sous(
-                        ChatReply(
-                            "Here are a few ideas.",
-                            listOf(
-                                ChatCard.MyRecipe("Garlic chicken"),
-                                ChatCard.NewRecipe(AiRecipeDraft(name = "Chili beans", ingredientLines = listOf("beans"))),
-                                ChatCard.Seasoning(AiRecipeDraft(name = "Smoky rub", type = RecipeType.SPICE_RUB, ingredientLines = listOf("paprika"))),
-                                ChatCard.Compose("Korean"),
-                            ),
-                        ),
-                    ),
-                ),
-            ),
+    private val mine = AskCard.MyRecipe(
+        ChatCard.MyRecipe("Garlic chicken"),
+        recipeId = 7,
+        name = "Garlic chicken",
+        type = RecipeType.MAIN,
+        bucket = Bucket.ALMOST,
+        missing = listOf("Lemon"),
+    )
+    private val newRecipe = AiRecipeDraft(
+        name = "Chili beans",
+        description = "Smoky and quick.",
+        type = RecipeType.MAIN,
+        minutes = 30,
+        portions = 2,
+        ingredientLines = listOf("400 g beans"),
+        steps = listOf("Simmer the beans."),
+    ).let { draft ->
+        AskCard.NewRecipe(
+            ChatCard.NewRecipe(draft),
+            draft,
+            portions = 2,
+            cuisine = null,
+            bucket = Bucket.READY,
+            missing = emptyList(),
+            lines = listOf(DraftLine("400 g beans", DraftLineStatus.InStock)),
         )
+    }
+    private val rub = AiRecipeDraft(
+        name = "Smoky rub",
+        type = RecipeType.SPICE_RUB,
+        ingredientLines = listOf("1 tbsp paprika", "1 tsp sumac"),
+        steps = listOf("Mix."),
+        suits = setOf(Protein.CHICKEN),
+    ).let { draft ->
+        AskCard.Seasoning(
+            ChatCard.Seasoning(draft),
+            draft,
+            portions = 2,
+            cuisine = null,
+            missing = listOf("Sumac"),
+            lines = listOf(DraftLine("1 tbsp paprika", DraftLineStatus.InStock), DraftLine("1 tsp sumac", DraftLineStatus.NotInCatalog)),
+        )
+    }
+    private val compose = AskCard.Compose(ChatCard.Compose("Korean"), cuisineId = 3, cuisine = "Korean")
+
+    private fun answer(vararg cards: AskCard) = AskSousUiState(
+        messages = listOf(
+            ChatMessage.User("What can I make?"),
+            ChatMessage.Sous(ChatReply("Here are a few ideas.", cards.map { it.card }), cards.toList()),
+        ),
+    )
+
+    @Test
+    fun `messages show with their cards, and New chat clears`() {
+        show(answer(mine, newRecipe, rub, compose))
 
         listOf("What can I make?", "Here are a few ideas.", "Garlic chicken", "Chili beans", "Smoky rub", string(R.string.ask_sous_card_compose, "Korean"))
             .forEach { composeRule.onNodeWithText(it).assertIsDisplayed() }
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_disclaimer)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.ask_sous_starter_tonight)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.ask_sous_new_chat)).performClick()
         assertEquals(1, newChats)
+    }
+
+    @Test
+    fun `a my recipe card shows the matcher's readiness and opens the recipe`() {
+        show(answer(mine))
+
+        composeRule.onNodeWithText(string(R.string.recipes_badge_almost)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.recipe_ai_rub_missing, 1, 1, "lemon")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_disclaimer)).assertDoesNotExist()
+        composeRule.onNodeWithText("Garlic chicken").performClick()
+        assertEquals(listOf(7L), opened)
+    }
+
+    @Test
+    fun `a new recipe card shows time, portions and readiness, the recipe on demand, and saves`() {
+        show(answer(newRecipe))
+
+        composeRule.onNodeWithText("Smoky and quick.").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipes_badge_ready)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.suggest_new_time_portions, 2, "30 min", 2)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_ready)).assertIsDisplayed()
+        composeRule.onNodeWithText("Simmer the beans.").assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.ask_sous_card_show_recipe)).performClick()
+        composeRule.onNodeWithText("400 g beans").assertIsDisplayed()
+        composeRule.onNodeWithText("Simmer the beans.").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_save)).performClick()
+        assertEquals(listOf<AskCard>(newRecipe), saved)
+    }
+
+    @Test
+    fun `a seasoning card shows what it suits and each line's stock, and saves`() {
+        show(answer(rub))
+
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_suits, string(R.string.recipe_type_spice_rub), "chicken")).assertIsDisplayed()
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.recipe_ai_rub_missing, 1, 1, "sumac")).assertIsDisplayed()
+        composeRule.onNodeWithText("1 tsp sumac").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_not_in_catalog)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_ai_rub_save)).performClick()
+        assertEquals(listOf<AskCard>(rub), saved)
+    }
+
+    @Test
+    fun `a compose card opens Compose meal with its cuisine`() {
+        show(answer(compose))
+
+        composeRule.onNodeWithText(string(R.string.ask_sous_card_compose, "Korean")).performClick()
+        assertEquals(listOf(3L), composed)
     }
 
     @Test

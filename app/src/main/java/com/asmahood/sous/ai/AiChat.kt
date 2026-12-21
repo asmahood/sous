@@ -1,6 +1,7 @@
 package com.asmahood.sous.ai
 
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.search.IngredientName
 
 /*
  * Ask Sous (#353): a short cooking chat. The caller keeps the conversation (it's never stored) and
@@ -76,16 +77,21 @@ data class ChatReply(val text: String, val cards: List<ChatCard> = emptyList()) 
 
     /**
      * Cards checked against [kitchen]: a [ChatCard.MyRecipe] must name one of the user's recipes or
-     * seasonings and takes its spelling; a [ChatCard.Compose] must name a catalog cuisine and takes
+     * seasonings, exactly or confidently (the same words ignoring case, accents, punctuation and
+     * plurals, and only one recipe so), and takes its spelling; a [ChatCard.Compose] must name a catalog cuisine and takes
      * its spelling; an untyped new recipe is a main, and a rub or marinade sent as a new recipe is a
      * [ChatCard.Seasoning]. Others are dropped; at most [MAX_CARDS] are kept.
      */
     fun fitTo(kitchen: KitchenContext): ChatReply {
-        val mine = (kitchen.recipes + kitchen.seasonings).associateBy { it.name.key() }
+        val all = kitchen.recipes + kitchen.seasonings
+        val mine = all.associateBy { it.name.key() }
+        val resolve = { name: String ->
+            mine[name.key()] ?: all.filter { IngredientName.same(it.name, name) }.singleOrNull()
+        }
         val cuisines = kitchen.cuisines.associateBy { it.key() }
         val kept = cards.mapNotNull { card ->
             when (card) {
-                is ChatCard.MyRecipe -> mine[card.name.key()]?.let { ChatCard.MyRecipe(it.name) }
+                is ChatCard.MyRecipe -> resolve(card.name)?.let { ChatCard.MyRecipe(it.name) }
                 is ChatCard.Compose -> cuisines[card.cuisine.key()]?.let { ChatCard.Compose(it) }
                 is ChatCard.NewRecipe -> when (card.draft.type) {
                     null -> ChatCard.NewRecipe(card.draft.copy(type = RecipeType.MAIN))

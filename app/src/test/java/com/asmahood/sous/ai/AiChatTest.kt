@@ -153,6 +153,30 @@ class AiChatTest {
     }
 
     @Test
+    fun `a my recipe card may name a recipe confidently, ignoring plurals, accents and punctuation`() {
+        val kitchen = kitchen.copy(
+            recipes = listOf(
+                KitchenRecipe("Chicken stir-fry", RecipeType.MAIN),
+                KitchenRecipe("Crème brûlée", RecipeType.SIDE),
+                KitchenRecipe("Taco", RecipeType.MAIN),
+                KitchenRecipe("Tacos!", RecipeType.MAIN),
+            ),
+        )
+        val fitted = ChatReply(
+            "x",
+            listOf(
+                ChatCard.MyRecipe("chicken stir fries"),
+                ChatCard.MyRecipe("creme brulee"),
+                // Two recipes match as well: neither is picked.
+                ChatCard.MyRecipe("TACOS"),
+                // Fuzzier than the same words: dropped.
+                ChatCard.MyRecipe("Spicy chicken stir-fry"),
+            ),
+        ).fitTo(kitchen)
+        assertEquals(listOf(ChatCard.MyRecipe("Chicken stir-fry"), ChatCard.MyRecipe("Crème brûlée")), fitted.cards)
+    }
+
+    @Test
     fun `compose cards must name a catalog cuisine and take its spelling`() {
         val fitted = ChatReply("x", listOf(ChatCard.Compose("chinese"), ChatCard.Compose("Martian"))).fitTo(kitchen)
         assertEquals(listOf(ChatCard.Compose("Chinese")), fitted.cards)

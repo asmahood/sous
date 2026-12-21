@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.R
 import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiRouter
 import com.asmahood.sous.ai.AiTask
@@ -17,18 +18,25 @@ import com.asmahood.sous.ai.ChatRequest
 import com.asmahood.sous.ai.ChatTurn
 import com.asmahood.sous.ai.KitchenContextBuilder
 import com.asmahood.sous.ai.gemini.GeminiAccount
+import com.asmahood.sous.data.importer.ImportedRecipeEntry
+import com.asmahood.sous.data.importer.ImportedRecipeStore
+import com.asmahood.sous.engine.importer.ImportedRecipe
+import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.ai.trackWait
 import com.asmahood.sous.ai.unavailableMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -38,8 +46,11 @@ sealed interface ChatMessage {
     /** What the user asked. */
     data class User(val text: String) : ChatMessage
 
-    /** Sous's answer: text and cards. */
-    data class Sous(val reply: ChatReply) : ChatMessage
+    /**
+     * Sous's answer: the [reply] as kept in the conversation (only the cards that are shown) and its
+     * [cards] checked against the kitchen ([AskSousCards]).
+     */
+    data class Sous(val reply: ChatReply, val cards: List<AskCard> = emptyList()) : ChatMessage
 }
 
 /** Where the latest question stands. */
@@ -88,13 +99,26 @@ data class AskSousUiState(
  * Turn on accepts it and asks; Not now sends nothing and gives the text back. A failure or a reason
  * the request couldn't run offers Try again with the same conversation. When the chat can't run at
  * all, [AskSousUiState.blocked] says why and nothing can be sent.
+ *
+ * A reply's cards are checked against the kitchen once, when it arrives ([AskSousCards], #356);
+ * cards that name nothing saved are dropped, from the conversation too. Save on a new recipe or a
+ * rub or marinade puts it in [ImportedRecipeStore] with source AI and emits the token on
+ * [openForm], for the recipe form (#319 path) to review and save: saved recipes are the chat's
+ * history.
  */
 @HiltViewModel
 class AskSousViewModel @Inject constructor(
     private val router: AiRouter,
     private val kitchen: KitchenContextBuilder,
     private val gemini: GeminiAccount,
+    private val cards: AskSousCards,
+    private val store: ImportedRecipeStore,
 ) : ViewModel() {
+
+    private val _openForm = Channel<String>(Channel.BUFFERED)
+
+    /** Emits an [ImportedRecipeStore] token when a card is saved: open the recipe form with it. */
+    val openForm: Flow<String> = _openForm.receiveAsFlow()
 
     private val chat = MutableStateFlow(AskSousUiState())
 
@@ -172,6 +196,29 @@ class AskSousViewModel @Inject constructor(
         takeBackUnanswered()
     }
 
+    /** Save on a new recipe or a rub or marinade card (#353 AC4): to the recipe form, with source AI. */
+    fun onSave(card: AskCard) {
+        val entry = when (card) {
+            is AskCard.NewRecipe -> ImportedRecipeEntry(
+                recipe = recipe(card.draft, card.portions, times = true),
+                photoPath = null,
+                type = card.type,
+                cuisine = card.cuisine,
+                source = RecipeSource.AI,
+            )
+            is AskCard.Seasoning -> ImportedRecipeEntry(
+                recipe = recipe(card.draft, card.portions, times = false),
+                photoPath = null,
+                type = card.type,
+                suits = card.suits.toSet(),
+                cuisine = card.cuisine,
+                source = RecipeSource.AI,
+            )
+            is AskCard.MyRecipe, is AskCard.Compose -> return
+        }
+        _openForm.trySend(store.put(entry))
+    }
+
     /** New chat: stops a running question and forgets the conversation. */
     fun onNewChat() {
         job?.cancel()
@@ -187,9 +234,14 @@ class AskSousViewModel @Inject constructor(
                 router.chat(ChatRequest(turns(chat.value.messages), kitchen.build()))
             }
         }
+        val answer = (result as? AiResult.Success)?.value?.let { reply ->
+            // Without the kitchen the cards can't be checked, so the text shows alone.
+            val checked = orNull { cards.resolve(reply) }.orEmpty()
+            ChatMessage.Sous(reply.copy(cards = checked.map { it.card }), checked)
+        }
         chat.update { now ->
             when (result) {
-                is AiResult.Success -> now.copy(messages = now.messages + ChatMessage.Sous(result.value), status = AskStatus.Idle)
+                is AiResult.Success -> now.copy(messages = now.messages + (answer ?: ChatMessage.Sous(result.value)), status = AskStatus.Idle)
                 is AiResult.Unavailable -> if (result.availability == AiAvailability.NeedsConsent) {
                     now.copy(status = AskStatus.Idle, notice = true)
                 } else {
@@ -230,6 +282,19 @@ class AskSousViewModel @Inject constructor(
 
     internal companion object {
         private const val STOP_TIMEOUT_MILLIS = 5_000L
+
+        /** [draft] as an import for the form, at [portions]; its prep, cook and total times when [times]. */
+        private fun recipe(draft: AiRecipeDraft, portions: Int, times: Boolean) = ImportedRecipe(
+            name = draft.name.trim(),
+            servings = portions,
+            prepMinutes = draft.prepMinutes?.takeIf { times && it > 0 },
+            cookMinutes = draft.cookMinutes?.takeIf { times && it > 0 },
+            totalMinutes = draft.minutes?.takeIf { times && it > 0 },
+            ingredientLines = draft.ingredientLines,
+            steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
+            imageUrl = null,
+            sourceUrl = "",
+        )
 
         /**
          * The conversation as turns: Sous's answers with their cards ([ChatReply.asTurn]), and the

@@ -88,7 +88,11 @@ class FirebaseGeminiClient @Inject constructor(
         val started = SystemClock.elapsedRealtime()
         try {
             val reply = generative.generateContent(history + request)
-            if (BuildConfig.DEBUG) Log.d(TAG, "$shape on ${model.id}: answered in ${SystemClock.elapsedRealtime() - started} ms")
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "$shape on ${model.id}: answered in ${SystemClock.elapsedRealtime() - started} ms")
+                // The raw chat reply, to see what the model sent before parsing (debug builds only).
+                if (shape == GeminiShape.CHAT) Log.d(TAG, "CHAT reply: ${reply.text}")
+            }
             reply.text?.takeIf { it.isNotBlank() } ?: throw GeminiException(GeminiException.Kind.BAD_REPLY)
         } catch (e: CancellationException) {
             if (BuildConfig.DEBUG) Log.d(TAG, "$shape on ${model.id}: stopped after ${SystemClock.elapsedRealtime() - started} ms")

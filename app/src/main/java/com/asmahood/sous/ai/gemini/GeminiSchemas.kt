@@ -68,7 +68,10 @@ internal object GeminiSchemas {
 
     private val card = Schema.obj(
         properties = mapOf(
-            "kind" to Schema.enumeration(listOf("my_recipe", "new_recipe", "seasoning", "compose")),
+            "kind" to Schema.enumeration(
+                listOf("my_recipe", "new_recipe", "seasoning", "compose"),
+                description = "seasoning: a rub or marinade; always one for a question about seasoning or spicing",
+            ),
             "name" to Schema.string(description = "For my_recipe: one of the user's recipes, named exactly as listed"),
             "recipe" to recipe,
             "cuisine" to Schema.string(description = "For compose: one of the listed cuisines"),

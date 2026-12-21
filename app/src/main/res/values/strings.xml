@@ -1965,5 +1965,9 @@
     <string name="ask_sous_try_again">Try again</string>
     <string name="ask_sous_unavailable">Ask Sous can’t answer right now.</string>
     <string name="ask_sous_open_settings">Open Settings</string>
-    <string name="ask_sous_card_compose">Compose a meal: %1$s</string>
+    <string name="ask_sous_card_compose">Compose a %1$s meal</string>
+    <string name="ask_sous_card_compose_detail">Pick a main, sides and a rub or marinade</string>
+    <string name="ask_sous_card_my_recipe">Your %1$s</string>
+    <string name="ask_sous_card_show_recipe">Show recipe</string>
+    <string name="ask_sous_card_hide_recipe">Hide recipe</string>
 </resources>

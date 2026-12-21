@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -21,13 +22,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -38,9 +41,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -61,9 +69,18 @@ import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.ChatCard
 import com.asmahood.sous.ai.ChatReply
 import com.asmahood.sous.ai.gemini.GeminiNoticeDialog
+import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.components.AiWaitHintText
+import com.asmahood.sous.ui.recipes.DraftLine
+import com.asmahood.sous.ui.recipes.DraftLineRow
+import com.asmahood.sous.ui.recipes.DraftLineStatus
+import com.asmahood.sous.ui.recipes.RecipeBucketBadge
+import com.asmahood.sous.ui.recipes.inSentence
+import com.asmahood.sous.ui.recipes.proteinLabel
 import com.asmahood.sous.ui.theme.SousTheme
+import com.asmahood.sous.ui.theme.extendedColors
+import com.asmahood.sous.ui.today.formatDuration
 
 /** The starter chips on an empty chat; tapping one sends it. */
 private val STARTERS = listOf(
@@ -78,6 +95,9 @@ private val STARTERS = listOf(
 fun AskSousScreen(
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenRecipe: (Long) -> Unit,
+    onOpenRecipeForm: (String) -> Unit,
+    onComposeMeal: (Long) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: AskSousViewModel = hiltViewModel(),
 ) {
@@ -85,6 +105,8 @@ fun AskSousScreen(
     if (state.notice) {
         GeminiNoticeDialog(onTurnOn = viewModel::onNoticeAccept, onNotNow = viewModel::onNoticeDismiss)
     }
+    val openForm by rememberUpdatedState(onOpenRecipeForm)
+    LaunchedEffect(viewModel) { viewModel.openForm.collect { openForm(it) } }
     AskSousScreen(
         state = state,
         input = viewModel.input,
@@ -96,9 +118,17 @@ fun AskSousScreen(
         onCancel = viewModel::onCancel,
         onTryAgain = viewModel::onTryAgain,
         onOpenSettings = onOpenSettings,
+        cardActions = CardActions(onOpenRecipe = onOpenRecipe, onSave = viewModel::onSave, onComposeMeal = onComposeMeal),
         modifier = modifier,
     )
 }
+
+/** What the cards in a reply do: open a saved recipe, save a new one or a rub, compose a meal in a cuisine. */
+internal data class CardActions(
+    val onOpenRecipe: (Long) -> Unit = {},
+    val onSave: (AskCard) -> Unit = {},
+    val onComposeMeal: (Long) -> Unit = {},
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,6 +144,7 @@ internal fun AskSousScreen(
     onTryAgain: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    cardActions: CardActions = CardActions(),
 ) {
     Scaffold(
         modifier = modifier,
@@ -162,7 +193,7 @@ internal fun AskSousScreen(
             itemsIndexed(state.messages) { _, message ->
                 when (message) {
                     is ChatMessage.User -> UserMessage(message.text)
-                    is ChatMessage.Sous -> SousMessage(message.reply)
+                    is ChatMessage.Sous -> SousMessage(message, cardActions)
                 }
             }
             if (state.status != AskStatus.Idle) {
@@ -217,30 +248,164 @@ private fun UserMessage(text: String) {
 }
 
 @Composable
-private fun SousMessage(reply: ChatReply) {
+private fun SousMessage(message: ChatMessage.Sous, actions: CardActions) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (reply.text.isNotBlank()) {
-            Text(chatText(reply.text), style = MaterialTheme.typography.bodyLarge)
+        if (message.reply.text.isNotBlank()) {
+            Text(chatText(message.reply.text), style = MaterialTheme.typography.bodyLarge)
         }
-        // Placeholders until the real cards (#356): the title only.
-        reply.cards.forEach { card ->
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Text(
-                    cardTitle(card),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                )
+        message.cards.forEach { card ->
+            when (card) {
+                is AskCard.MyRecipe -> MyRecipeCard(card, onClick = { actions.onOpenRecipe(card.recipeId) })
+                is AskCard.NewRecipe -> NewRecipeCard(card, onSave = { actions.onSave(card) })
+                is AskCard.Seasoning -> SeasoningCard(card, onSave = { actions.onSave(card) })
+                is AskCard.Compose -> ComposeCard(card, onClick = { actions.onComposeMeal(card.cuisineId) })
             }
+        }
+        if (message.cards.any { it is AskCard.NewRecipe || it is AskCard.Seasoning }) {
+            Text(
+                stringResource(R.string.recipe_ai_rub_disclaimer),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
 
 @Composable
-private fun cardTitle(card: ChatCard): String = when (card) {
-    is ChatCard.MyRecipe -> card.name
-    is ChatCard.NewRecipe -> card.draft.name
-    is ChatCard.Seasoning -> card.draft.name
-    is ChatCard.Compose -> stringResource(R.string.ask_sous_card_compose, card.cuisine)
+private fun cardColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+
+/** One of my recipes: its type, the Matcher's bucket and what's missing; tap opens it. */
+@Composable
+private fun MyRecipeCard(card: AskCard.MyRecipe, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), colors = cardColors()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(card.name, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    card.bucket?.let { RecipeBucketBadge(it) }
+                    Text(
+                        stringResource(R.string.ask_sous_card_my_recipe, stringResource(typeLabel(card.type)).inSentence()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (card.bucket != null) Readiness(card.missing)
+            }
+            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null)
+        }
+    }
+}
+
+/** A new recipe idea: time, portions, bucket and what's missing; its lines and steps on demand; Save. */
+@Composable
+private fun NewRecipeCard(card: AskCard.NewRecipe, onSave: () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Card(modifier = Modifier.fillMaxWidth(), colors = cardColors()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(card.draft.name, style = MaterialTheme.typography.titleMedium)
+            card.draft.description?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RecipeBucketBadge(card.bucket)
+                val minutes = card.draft.totalMinutes()?.takeIf { it > 0 }
+                Text(
+                    minutes?.let { pluralStringResource(R.plurals.suggest_new_time_portions, card.portions, formatDuration(it), card.portions) }
+                        ?: pluralStringResource(R.plurals.suggest_new_portions_only, card.portions, card.portions),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Readiness(card.missing)
+            if (expanded) {
+                card.lines.forEach { DraftLineRow(it) }
+                Steps(card.draft.steps)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(stringResource(if (expanded) R.string.ask_sous_card_hide_recipe else R.string.ask_sous_card_show_recipe))
+                }
+                FilledTonalButton(onClick = onSave) { Text(stringResource(R.string.recipe_ai_rub_save)) }
+            }
+        }
+    }
+}
+
+/** A rub or marinade idea: what it suits, each line's stock status and the steps; Save. */
+@Composable
+private fun SeasoningCard(card: AskCard.Seasoning, onSave: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth(), colors = cardColors()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(card.draft.name, style = MaterialTheme.typography.titleMedium)
+            val kind = stringResource(if (card.marinade) R.string.recipe_type_marinade else R.string.recipe_type_spice_rub)
+            val suits = card.suits.map { stringResource(proteinLabel(it)).inSentence() }
+            Text(
+                if (suits.isEmpty()) kind else stringResource(R.string.recipe_ai_rub_suits, kind, suits.joinToString(", ")),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Readiness(card.missing)
+            card.lines.forEach { DraftLineRow(it) }
+            Steps(card.draft.steps)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                FilledTonalButton(onClick = onSave) { Text(stringResource(R.string.recipe_ai_rub_save)) }
+            }
+        }
+    }
+}
+
+/** Compose a meal in a cuisine; tap opens Compose meal with it picked. */
+@Composable
+private fun ComposeCard(card: AskCard.Compose, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), colors = cardColors()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.ask_sous_card_compose, card.cuisine), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.ask_sous_card_compose_detail),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null)
+        }
+    }
+}
+
+/** "You have everything", or what's missing, in the ready or error colour. */
+@Composable
+private fun Readiness(missing: List<String>) {
+    Text(
+        if (missing.isEmpty()) {
+            stringResource(R.string.recipe_ai_rub_ready)
+        } else {
+            pluralStringResource(R.plurals.recipe_ai_rub_missing, missing.size, missing.size, missing.joinToString(", ") { it.inSentence() })
+        },
+        style = MaterialTheme.typography.labelLarge,
+        color = if (missing.isEmpty()) MaterialTheme.extendedColors.ready.color else MaterialTheme.colorScheme.error,
+    )
+}
+
+@Composable
+private fun Steps(steps: List<String>) {
+    steps.map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { index, step ->
+        Row {
+            Text(
+                "${index + 1}.",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.width(24.dp),
+            )
+            Text(step, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+private fun typeLabel(type: RecipeType): Int = when (type) {
+    RecipeType.MAIN -> R.string.recipe_type_main
+    RecipeType.SIDE -> R.string.recipe_type_side
+    RecipeType.SPICE_RUB -> R.string.recipe_type_spice_rub
+    RecipeType.MARINADE -> R.string.recipe_type_marinade
 }
 
 @Composable
@@ -343,15 +508,7 @@ private fun AskSousScreenPreview() {
             state = AskSousUiState(
                 messages = listOf(
                     ChatMessage.User("What can I make tonight?"),
-                    ChatMessage.Sous(
-                        ChatReply(
-                            "You have chicken thighs to **use soon**:\n- Garlic chicken is ready\n- Or try a quick rub",
-                            listOf(
-                                ChatCard.MyRecipe("Garlic chicken"),
-                                ChatCard.Seasoning(AiRecipeDraft(name = "Smoky paprika rub", type = RecipeType.SPICE_RUB, ingredientLines = listOf("1 tbsp paprika"))),
-                            ),
-                        ),
-                    ),
+                    previewReply(),
                 ),
                 status = AskStatus.Asking("Gemini", AiWaitHint.CLOUD),
             ),
@@ -366,4 +523,25 @@ private fun AskSousScreenPreview() {
             onOpenSettings = {},
         )
     }
+}
+
+private fun previewReply(): ChatMessage.Sous {
+    val mine = ChatCard.MyRecipe("Garlic chicken")
+    val rub = ChatCard.Seasoning(AiRecipeDraft(name = "Smoky paprika rub", type = RecipeType.SPICE_RUB, ingredientLines = listOf("1 tbsp paprika")))
+    val compose = ChatCard.Compose("Chinese")
+    return ChatMessage.Sous(
+        ChatReply("You have chicken thighs to **use soon**:\n- Garlic chicken is ready\n- Or try a quick rub", listOf(mine, rub, compose)),
+        listOf(
+            AskCard.MyRecipe(mine, recipeId = 1, name = "Garlic chicken", type = RecipeType.MAIN, bucket = Bucket.READY, missing = emptyList()),
+            AskCard.Seasoning(
+                rub,
+                rub.draft,
+                portions = 2,
+                cuisine = null,
+                missing = emptyList(),
+                lines = listOf(DraftLine("1 tbsp paprika", DraftLineStatus.InStock)),
+            ),
+            AskCard.Compose(compose, cuisineId = 3, cuisine = "Chinese"),
+        ),
+    )
 }
