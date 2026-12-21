@@ -101,6 +101,17 @@ class HistoryScreenTest {
         }
     }
 
+    @Test
+    fun `a side's glaze shows under the side, the main's rub under the main`() {
+        val glazed = dinner.copy(dishes = dinner.dishes + HistoryDishView(24, 4, "Honey glaze", DishRole.SEASONING, null, baseDishId = 22))
+        show(loaded(entries = listOf(glazed)))
+
+        val rub = composeRule.onNodeWithText("With Cajun rub").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        val rice = composeRule.onNodeWithText("Garlic rice").fetchSemanticsNode().boundsInRoot.top
+        val glaze = composeRule.onNodeWithText("With Honey glaze").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        assert(rub < rice && rice < glaze)
+    }
+
     private fun inMenu(text: String) = composeRule.onNode(hasText(text) and hasAnyAncestor(isPopup()))
 
     @Test

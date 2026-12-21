@@ -25,6 +25,7 @@ import com.asmahood.sous.engine.cook.StepDuration
 import com.asmahood.sous.engine.cook.StepDurations
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.notifications.timer.TickingClock
 import com.asmahood.sous.testing.MainDispatcherRule
 import com.asmahood.sous.testing.SousTestRunner
@@ -101,8 +102,8 @@ class CookModeScreenTest {
         page = 2,
     )
 
-    private val rub = CookSeasoning("Cajun rub", marinade = false)
-    private val marinade = CookSeasoning("Lemon marinade", marinade = true)
+    private val rub = CookSeasoning("Cajun rub", Seasoning.RUBBED)
+    private val marinade = CookSeasoning("Lemon marinade", Seasoning.MARINATED)
     private val wontFit = TonightCaveat.MarinadeWontFit(marinateMinHours = 4.0, hoursUntilDinner = 1.5)
     private val note = NoteView(3, "Less salt next time.", addedOn = LocalDate.of(2026, 12, 2), cookedOn = LocalDate.of(2026, 12, 1))
 
@@ -207,7 +208,7 @@ class CookModeScreenTest {
         show(loaded(tab(steps = listOf(CookStep.UseMadeAhead(3), CookStep.NoSteps(1)), page = 1, seasonings = mapOf(3L to marinade))))
 
         composeRule.onNodeWithText(string(R.string.cook_mode_use_made_ahead, "Lemon marinade")).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.cook_mode_marinade, "Lemon marinade")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.plan_detail_marinade, "Lemon marinade")).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.cook_mode_next)).performClick()
         composeRule.onNodeWithText(string(R.string.cook_mode_no_steps)).assertIsDisplayed()
     }
@@ -217,7 +218,7 @@ class CookModeScreenTest {
         show(loaded(tab(steps = listOf(CookStep.UseMadeAhead(1)), page = 1)))
 
         composeRule.onNodeWithText(string(R.string.cook_mode_use_made_ahead, "Garlic chicken")).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.cook_mode_rub, "Garlic chicken")).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.plan_detail_rub, "Garlic chicken")).assertDoesNotExist()
     }
 
     // ---- Dish tabs ----
@@ -261,10 +262,25 @@ class CookModeScreenTest {
         val steps = listOf(CookStep.Text(2, "Mix the spices.", emptyList()), CookStep.Text(1, "Roast for 40 minutes.", emptyList()))
         show(loaded(tab(steps = steps, page = 1, seasonings = mapOf(2L to rub))))
 
-        composeRule.onNodeWithText(string(R.string.cook_mode_rub, "Cajun rub")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.plan_detail_rub, "Cajun rub")).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.cook_mode_next)).performClick()
         composeRule.onNodeWithText("Roast for 40 minutes.").assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.cook_mode_rub, "Cajun rub")).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.plan_detail_rub, "Cajun rub")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a side's glaze, dressing or seasoning is labelled as such`() {
+        val steps = listOf(CookStep.Text(2, "Warm the honey and butter.", emptyList()), CookStep.Text(1, "Roast the carrots.", emptyList()))
+        show(loaded(tab(steps = steps, page = 1, seasonings = mapOf(2L to CookSeasoning("Honey butter glaze", Seasoning.GLAZED)))))
+        composeRule.onNodeWithText(string(R.string.plan_detail_glaze, "Honey butter glaze")).assertIsDisplayed()
+        composeRule.onNodeWithText("Glaze: Honey butter glaze").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a side's rub reads as its Seasoning`() {
+        val steps = listOf(CookStep.Text(2, "Mix the spices.", emptyList()), CookStep.Text(1, "Roast the carrots.", emptyList()))
+        show(loaded(tab(steps = steps, page = 1, seasonings = mapOf(2L to CookSeasoning("Cajun rub", Seasoning.SEASONED)))))
+        composeRule.onNodeWithText("Seasoning: Cajun rub").assertIsDisplayed()
     }
 
     @Test
@@ -276,11 +292,11 @@ class CookModeScreenTest {
         show(loaded(tab(steps = steps, page = 1, seasonings = mapOf(4L to marinade))))
         val warning = string(R.string.recipe_detail_marinade, "4", "1.5")
 
-        composeRule.onNodeWithText(string(R.string.cook_mode_marinade, "Lemon marinade")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.plan_detail_marinade, "Lemon marinade")).assertIsDisplayed()
         composeRule.onNodeWithText(warning).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.cook_mode_next)).performClick()
         composeRule.onNodeWithText("Marinate the chicken.").assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.cook_mode_marinade, "Lemon marinade")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.plan_detail_marinade, "Lemon marinade")).assertIsDisplayed()
         composeRule.onNodeWithText(warning).assertDoesNotExist()
     }
 

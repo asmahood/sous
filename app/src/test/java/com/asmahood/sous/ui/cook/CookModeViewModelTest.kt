@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.notifications.timer.FakeCookTimerScheduler
 import com.asmahood.sous.notifications.timer.FakeCookTimerStore
@@ -266,7 +267,7 @@ class CookModeViewModelTest {
         val tab = loaded.tabs.single()
         assertEquals(listOf("Mix the spices.", "Rub them in.", "Brown the chicken.", "Simmer 20 minutes."), tab.texts())
         assertEquals(listOf(RUB, RUB, STEW, STEW), tab.steps.map { it.recipeId })
-        assertEquals(mapOf(RUB to CookSeasoning("Cajun rub", marinade = false)), tab.seasonings)
+        assertEquals(mapOf(RUB to CookSeasoning("Cajun rub", Seasoning.RUBBED)), tab.seasonings)
         assertTrue(105L in tab.lines.map { it.lineId })
     }
 
@@ -278,7 +279,7 @@ class CookModeViewModelTest {
         val tab = viewModel(route = CookMode(recipeId = STEW, seasoningId = MARINADE), state = state).loaded.tabs.single()
 
         assertEquals(listOf(MARINADE, STEW, STEW), tab.steps.map { it.recipeId })
-        assertEquals(mapOf(MARINADE to CookSeasoning("Lemon marinade", marinade = true)), tab.seasonings)
+        assertEquals(mapOf(MARINADE to CookSeasoning("Lemon marinade", Seasoning.MARINATED)), tab.seasonings)
     }
 
     @Test
@@ -289,6 +290,29 @@ class CookModeViewModelTest {
 
         assertEquals(listOf(RUB, RUB, STEW, STEW), tab.steps.map { it.recipeId })
         assertTrue(105L in tab.lines.map { it.lineId })
+    }
+
+    @Test
+    fun `a side's rub comes first on the side's tab, labelled as its Seasoning`() = runTest(mainDispatcherRule.dispatcher) {
+        val side = MealDish(id = 2, mealId = MEAL, recipeId = RICE, recipeName = "Rice", role = DishRole.SIDE)
+        val rub = MealDish(id = 3, mealId = MEAL, recipeId = RUB, recipeName = "Cajun rub", role = DishRole.SEASONING, forDishId = 2)
+
+        val tabs = viewModel(route = CookMode(mealId = MEAL), state = planned(extra = listOf(side, rub))).loaded.tabs
+
+        assertEquals(listOf(STEW, RICE), tabs.map { it.recipeId })
+        val rice = tabs.last()
+        assertEquals(RUB, rice.steps.first().recipeId)
+        assertEquals(mapOf(RUB to CookSeasoning("Cajun rub", Seasoning.SEASONED)), rice.seasonings.filterKeys { it == RUB })
+    }
+
+    @Test
+    fun `a seasoning's kind follows its type and what it goes with`() {
+        assertEquals(Seasoning.RUBBED, seasoningKind(RecipeType.SPICE_RUB, RecipeType.MAIN))
+        assertEquals(Seasoning.SEASONED, seasoningKind(RecipeType.SPICE_RUB, RecipeType.SIDE))
+        assertEquals(Seasoning.MARINATED, seasoningKind(RecipeType.MARINADE, RecipeType.MAIN))
+        assertEquals(Seasoning.GLAZED, seasoningKind(RecipeType.GLAZE, RecipeType.SIDE))
+        assertEquals(Seasoning.DRESSED, seasoningKind(RecipeType.DRESSING, RecipeType.SIDE))
+        assertEquals(Seasoning.NONE, seasoningKind(RecipeType.SIDE, null))
     }
 
     @Test

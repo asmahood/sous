@@ -13,6 +13,7 @@ import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.baseOf
 import com.asmahood.sous.engine.snapshot.CookSession
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -206,7 +207,10 @@ class HistoryViewModel @Inject constructor(
         cookedAt = cookedAt,
         mealType = mealType,
         portions = portions,
-        dishes = dishes.map { HistoryDishView(it.id, it.recipeId, it.recipeName, it.role, it.rating) },
+        dishes = dishes.map { dish ->
+            val base = if (dish.role == DishRole.SEASONING) baseOf(dish, dishes)?.id else null
+            HistoryDishView(dish.id, dish.recipeId, dish.recipeName, dish.role, dish.rating, base)
+        },
         substitutions = usedSubstitutes(substitutions),
     )
 

@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.cook
 
 import com.asmahood.sous.engine.cook.CookStep
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.recipes.DetailLine
 import com.asmahood.sous.ui.recipes.NoteView
 import java.time.Instant
@@ -51,8 +52,11 @@ data class CookModeTab(
     val pageCount: Int get() = steps.size + 1
 }
 
-/** A rub or marinade whose steps come first on a tab, labelled "Rub: [name]" or "Marinade: [name]". */
-data class CookSeasoning(val name: String, val marinade: Boolean)
+/**
+ * A rub, marinade, seasoning, glaze or dressing whose steps come first on a tab, labelled by how it
+ * seasons the tab's dish ([kind]): "Rub: [name]", "Seasoning: [name]", "Glaze: [name]" (#364 AC4).
+ */
+data class CookSeasoning(val name: String, val kind: Seasoning)
 
 /** A running cook timer (#47 AC4): [label] ("Rice · 20 minutes") ends at [endsAt]. */
 data class CookTimerView(val id: Int, val label: String, val endsAt: Instant)

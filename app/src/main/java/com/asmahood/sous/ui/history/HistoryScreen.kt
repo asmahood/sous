@@ -256,9 +256,10 @@ private fun HistoryEntryCard(
                 entry.rateable.forEachIndexed { index, dish ->
                     if (index > 0) HorizontalDivider()
                     DishRow(dish, onRate = { onRate(entry.mealId, dish.dishId, it) })
-                    if (dish.role == DishRole.MAIN && entry.seasonings.isNotEmpty()) {
+                    val seasonings = entry.seasoningsOf(dish)
+                    if (seasonings.isNotEmpty()) {
                         Text(
-                            stringResource(R.string.history_with_seasoning, entry.seasonings.joinToString(", ") { it.name }),
+                            stringResource(R.string.history_with_seasoning, seasonings.joinToString(", ") { it.name }),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

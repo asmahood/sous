@@ -163,6 +163,28 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun `a seasoning that went with a side is filed under that side, the main's under the main`() = runTest(main.dispatcher) {
+        val (mealId, ids) = cook(
+            f.today.minusDays(3),
+            MealType.DINNER,
+            Dish(f.garlicChicken, "Garlic chicken", DishRole.MAIN),
+            Dish(f.garlicBread, "Garlic bread", DishRole.SIDE),
+            Dish(f.cajunRub, "Cajun rub", DishRole.SEASONING),
+            Dish(f.cajunRub, "Cajun rub", DishRole.SEASONING),
+        )
+        f.db.runInTransaction {
+            f.db.openHelper.writableDatabase.execSQL("UPDATE meal_dish SET for_dish_id = ? WHERE id = ?", arrayOf<Any>(ids[1], ids[3]))
+        }
+        val vm = viewModel()
+        withState(vm) {
+            val entry = vm.awaitLoaded { state -> state.entries.any { it.mealId == mealId } }.entries.single { it.mealId == mealId }
+            val (main, side) = entry.rateable
+            assertEquals(listOf(ids[2]), entry.seasoningsOf(main).map { it.dishId })
+            assertEquals(listOf(ids[3]), entry.seasoningsOf(side).map { it.dishId })
+        }
+    }
+
+    @Test
     fun `a cook lists the substitutes it used`() = runTest(main.dispatcher) {
         val i = f.inventory
         val bySoy = f.substitution(i.salsa, 50.0, "ml", KitchenFixture.Line(i.soySauce, 1.0, "tbsp"))
