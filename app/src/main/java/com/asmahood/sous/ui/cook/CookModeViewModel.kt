@@ -27,6 +27,7 @@ import com.asmahood.sous.notifications.timer.CookTimerScheduler
 import com.asmahood.sous.notifications.timer.CookTimerStore
 import com.asmahood.sous.ui.navigation.CookMode
 import com.asmahood.sous.ui.navigation.MarkCooked
+import com.asmahood.sous.ui.navigation.sideSeasoningsOf
 import com.asmahood.sous.ui.navigation.toTimerTarget
 import com.asmahood.sous.ui.recipes.DetailLine
 import com.asmahood.sous.ui.recipes.NoteView
@@ -194,6 +195,7 @@ class CookModeViewModel @Inject constructor(
         substitutes = route.substitutes,
         seasoningId = route.seasoningId,
         sideRecipeIds = route.sideRecipeIds,
+        sideSeasoningIds = route.sideSeasoningIds,
     )
 
     // ---- Building the state ----
@@ -254,10 +256,21 @@ class CookModeViewModel @Inject constructor(
         val seasoning = route.seasoningId
             ?.let { snapshot.recipe(it) }
             ?.takeIf { it.id != recipe.id && it.type in SEASONING_TYPES && hasMeal }
+        // Each side's own seasoning, glaze or dressing (#364), when it still is one.
+        val chosen = sideSeasoningsOf(route.sideRecipeIds, route.sideSeasoningIds)
+        val sideSeasonings = sides.mapNotNull { side ->
+            chosen[side.id]?.let { snapshot.recipe(it) }
+                ?.takeIf { it.type in SEASONING_TYPES }
+                ?.let { Dish(it.id, it.name, DishRole.SEASONING, forRecipeId = side.id) }
+        }
         val first = Dish(recipe.id, recipe.name, if (recipe.type in MEAL_TYPES) DishRole.MAIN else DishRole.SEASONING)
-        val dishes = listOf(first) +
-            sides.map { Dish(it.id, it.name, DishRole.SIDE) } +
-            listOfNotNull(seasoning?.let { Dish(it.id, it.name, DishRole.SEASONING) })
+        // One tab per recipe, as for a planned meal: a rub on the main and a side shows once.
+        val dishes = (
+            listOf(first) +
+                sides.map { Dish(it.id, it.name, DishRole.SIDE) } +
+                listOfNotNull(seasoning?.let { Dish(it.id, it.name, DishRole.SEASONING) }) +
+                sideSeasonings
+            ).distinctBy { it.recipeId }
         return Target(
             title = dishes.joinToString(" & ") { it.name },
             dishes = dishes,

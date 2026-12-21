@@ -57,6 +57,7 @@ class CookModeViewModelTest {
 
     private companion object {
         const val RICE = 5L
+        const val GLAZE = 6L
         const val MEAL = 50L
     }
 
@@ -70,6 +71,7 @@ class CookModeViewModelTest {
             RUB to extras("Mix the spices.", "Rub them in."),
             SOUP to extras("Sweat the shallot."),
             RICE to extras("Rinse the rice.", "Steam it."),
+            GLAZE to extras("Melt the butter with the honey."),
         )
     }
 
@@ -104,6 +106,7 @@ class CookModeViewModelTest {
             route.substitutes?.let { "substitutes" to it },
             route.seasoningId?.let { "seasoningId" to it },
             route.sideRecipeIds.takeIf { it.isNotEmpty() }?.let { "sideRecipeIds" to it.toLongArray() },
+            route.sideSeasoningIds.takeIf { it.isNotEmpty() }?.let { "sideSeasoningIds" to it.toLongArray() },
         ).toMap(),
     )
 
@@ -191,6 +194,61 @@ class CookModeViewModelTest {
         assertArrayEquals(substitutes, next.substitutes)
         assertEquals(RUB, next.seasoningId)
         assertEquals(listOf(RICE), next.sideRecipeIds)
+    }
+
+    // ---- Off-plan with a side's seasoning, glaze or dressing (#364) ----
+
+    /** The stew, rice as a side and a honey butter glaze. */
+    private fun withGlaze() = CookFixtures.state(
+        recipes = CookFixtures.recipesWithMarinade() + recipe(RICE, "Rice", RecipeType.SIDE, 2) +
+            recipe(GLAZE, "Honey butter glaze", RecipeType.GLAZE, 2),
+    )
+
+    @Test
+    fun `a side's glaze cooked off-plan comes first on the side's tab, labelled as its Glaze`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = CookMode(recipeId = STEW, portions = 4, sideRecipeIds = listOf(RICE), sideSeasoningIds = listOf(GLAZE))
+
+        val loaded = viewModel(route = route, state = withGlaze()).loaded
+
+        assertEquals("Stew & Rice & Honey butter glaze", loaded.title)
+        assertEquals(listOf(STEW, RICE), loaded.tabs.map { it.recipeId })
+        val (stew, rice) = loaded.tabs
+        assertEquals(listOf(GLAZE, RICE, RICE), rice.steps.map { it.recipeId })
+        assertEquals(mapOf(GLAZE to CookSeasoning("Honey butter glaze", Seasoning.GLAZED)), rice.seasonings)
+        assertTrue(stew.steps.none { it.recipeId == GLAZE })
+    }
+
+    @Test
+    fun `a side's rub cooked off-plan puts its lines on the side's tab`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = CookMode(recipeId = STEW, sideRecipeIds = listOf(RICE), sideSeasoningIds = listOf(RUB))
+
+        val (stew, rice) = viewModel(route = route, state = withGlaze()).loaded.tabs
+
+        assertTrue(105L in rice.lines.map { it.lineId })
+        assertFalse(105L in stew.lines.map { it.lineId })
+        assertEquals(mapOf(RUB to CookSeasoning("Cajun rub", Seasoning.SEASONED)), rice.seasonings)
+    }
+
+    @Test
+    fun `no side seasoning cooks with 0, a list that doesn't match the sides, or a recipe that isn't one`() = runTest(mainDispatcherRule.dispatcher) {
+        listOf(listOf(0L), listOf(GLAZE, GLAZE), listOf(SOUP), listOf(999L)).forEach { seasonings ->
+            val route = CookMode(recipeId = STEW, sideRecipeIds = listOf(RICE), sideSeasoningIds = seasonings)
+
+            val tabs = viewModel(route = route, state = withGlaze()).loaded.tabs
+
+            assertEquals("for $seasonings", listOf(listOf(RICE, RICE)), tabs.drop(1).map { tab -> tab.steps.map { it.recipeId } })
+        }
+    }
+
+    @Test
+    fun `finishing and timers carry the sides' seasonings`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = CookMode(recipeId = STEW, portions = 4, sideRecipeIds = listOf(RICE), sideSeasoningIds = listOf(GLAZE))
+        val viewModel = viewModel(route = route, state = withGlaze())
+
+        assertEquals(listOf(GLAZE), viewModel.markCookedRoute().sideSeasoningIds)
+        viewModel.onStartTimer(tab = 0, step = 1, duration = viewModel.durations(step = 1).single())
+        settle()
+        assertEquals(listOf(GLAZE), timerScheduler.started.single().target?.sideSeasoningIds)
     }
 
     // ---- A planned meal ----

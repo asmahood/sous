@@ -141,8 +141,7 @@ class OfflineCookRepository @Inject constructor(
                 )
                 mealId = cookDao.insertMeal(newMeal)
                 cookedMeal = newMeal.copy(id = mealId)
-                dishes = newDishes.map { it.copy(mealId = mealId) }
-                cookDao.insertDishes(dishes)
+                dishes = insertUnplannedDishes(newDishes.map { it.copy(mealId = mealId) }, request.sideSeasonings)
                 if (!madeAhead) {
                     cookDao.insertSlot(
                         PlanSlotEntity(
@@ -210,6 +209,30 @@ class OfflineCookRepository @Inject constructor(
             )
             MarkCookedResult.Cooked(mealId, actionId, leftoverIds, preparedIds, undo)
         }
+    }
+
+    /**
+     * Saves an unplanned cook's [dishes]: mains and sides first, then each seasoning for the side
+     * [sideSeasonings] pairs it with, else for the main (forDishId null). Sides' seasonings follow
+     * the main's in [dishes], so pairs are matched by recipe id from the last seasoning back, each
+     * used once: a rub on both the main and a side keeps its first dish for the main. Returns the
+     * dishes as saved, with their ids.
+     */
+    private suspend fun insertUnplannedDishes(
+        dishes: List<MealDishEntity>,
+        sideSeasonings: List<Pair<Long, Long>>,
+    ): List<MealDishEntity> {
+        val (seasonings, bases) = dishes.partition { it.role == DishRole.SEASONING }
+        val savedBases = bases.zip(cookDao.insertDishes(bases)) { dish, id -> dish.copy(id = id) }
+        val sideDishIds = savedBases.filter { it.role == DishRole.SIDE }.associate { it.recipeId to it.id }
+        val unpaired = sideSeasonings.filter { (sideId, _) -> sideId in sideDishIds }.toMutableList()
+        val forDishIds = seasonings.asReversed().map { dish ->
+            unpaired.lastOrNull { (_, seasoningId) -> seasoningId == dish.recipeId }
+                ?.also { unpaired.remove(it) }
+                ?.let { (sideId, _) -> sideDishIds.getValue(sideId) }
+        }.asReversed()
+        val paired = seasonings.zip(forDishIds) { dish, forDishId -> dish.copy(forDishId = forDishId) }
+        return savedBases + paired.zip(cookDao.insertDishes(paired)) { dish, id -> dish.copy(id = id) }
     }
 
     override suspend fun undoCook(cooked: MarkCookedResult.Cooked): UndoResult = db.withTransaction {

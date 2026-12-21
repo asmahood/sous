@@ -97,6 +97,7 @@ class MarkCookedViewModelTest {
                     route.substitutes?.let { "substitutes" to it },
                     route.seasoningId?.let { "seasoningId" to it },
                     route.sideRecipeIds.takeIf { it.isNotEmpty() }?.let { "sideRecipeIds" to it.toLongArray() },
+                    route.sideSeasoningIds.takeIf { it.isNotEmpty() }?.let { "sideSeasoningIds" to it.toLongArray() },
                 ).toMap() + saved,
             ),
             kitchen,
@@ -341,6 +342,44 @@ class MarkCookedViewModelTest {
         assertEquals(listOf(CookDish(STEW, 4), CookDish(RICE, 4), CookDish(SOUP, 4), CookDish(RUB, 4)), request.plan.dishes)
         assertNull(request.plan.mealId)
         assertEquals(MealType.DINNER, request.mealType)
+    }
+
+    @Test
+    fun `an off-plan side's own seasoning is cooked with it and saved for that side`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = MarkCooked(recipeId = STEW, portions = 4, sideRecipeIds = listOf(RICE), sideSeasoningIds = listOf(RUB))
+        val viewModel = viewModel(route = route, state = withRice())
+        assertEquals("Stew & Rice & Cajun rub", viewModel.loaded.title)
+
+        viewModel.onConfirm()
+        val request = cooks.requests.single()
+        assertEquals(listOf(CookDish(STEW, 4), CookDish(RICE, 4), CookDish(RUB, 4)), request.plan.dishes)
+        assertEquals(listOf(RICE to RUB), request.sideSeasonings)
+    }
+
+    @Test
+    fun `the same rub on the main and a side is cooked for each`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = RUB, sideRecipeIds = listOf(RICE), sideSeasoningIds = listOf(RUB))
+        val viewModel = viewModel(route = route, state = withRice())
+        assertEquals("Stew & Rice & Cajun rub", viewModel.loaded.title)
+
+        viewModel.onConfirm()
+        val request = cooks.requests.single()
+        assertEquals(listOf(CookDish(STEW, 4), CookDish(RICE, 4), CookDish(RUB, 4), CookDish(RUB, 4)), request.plan.dishes)
+        assertEquals(listOf(RICE to RUB), request.sideSeasonings)
+    }
+
+    @Test
+    fun `no side seasoning cooks with 0, a list that doesn't match the sides, or a recipe that isn't one`() = runTest(mainDispatcherRule.dispatcher) {
+        listOf(listOf(0L), listOf(RUB, RUB), listOf(SOUP), listOf(999L)).forEach { seasonings ->
+            fakeCooks.requests.clear()
+            val route = MarkCooked(recipeId = STEW, portions = 4, sideRecipeIds = listOf(RICE), sideSeasoningIds = seasonings)
+            val viewModel = viewModel(route = route, state = withRice())
+
+            viewModel.onConfirm()
+            val request = cooks.requests.single()
+            assertEquals("for $seasonings", listOf(CookDish(STEW, 4), CookDish(RICE, 4)), request.plan.dishes)
+            assertEquals("for $seasonings", emptyList<Pair<Long, Long>>(), request.sideSeasonings)
+        }
     }
 
     @Test

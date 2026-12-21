@@ -100,7 +100,9 @@ data class RecipeDetail(
  * as [com.asmahood.sous.ui.recipes.RecipeDetailViewModel.encodeChosen] pairs them.
  * [seasoningId] is the rub or marinade chosen on the recipe's view, cooked with it (#14).
  * [sideRecipeIds] are sides cooked with an off-plan [recipeId] (#47 AC7): only mains and sides
- * count, and any gone are dropped. Both are ignored for a planned meal.
+ * count, and any gone are dropped. [sideSeasoningIds] are each side's seasoning, glaze or
+ * dressing (#364), in the order of [sideRecipeIds], 0 for none; read only when it has one per side.
+ * All three are ignored for a planned meal.
  */
 @Serializable data class MarkCooked(
     val recipeId: Long? = null,
@@ -109,6 +111,7 @@ data class RecipeDetail(
     val substitutes: LongArray? = null,
     val seasoningId: Long? = null,
     val sideRecipeIds: List<Long> = emptyList(),
+    val sideSeasoningIds: List<Long> = emptyList(),
 )
 
 /**
@@ -117,8 +120,8 @@ data class RecipeDetail(
  * tab per dish. Finishing opens [MarkCooked] with the same arguments. [portions] are the
  * portions cooked off-plan: the recipe's servings when null. [substitutes] are the substitutes
  * chosen on the recipe's view, as [com.asmahood.sous.ui.recipes.RecipeDetailViewModel.encodeChosen]
- * pairs them. [seasoningId] is the rub or marinade cooked with it, and [sideRecipeIds] the sides
- * cooked with it, filtered as [MarkCooked] filters them.
+ * pairs them. [seasoningId] is the rub or marinade cooked with it, [sideRecipeIds] the sides
+ * cooked with it and [sideSeasoningIds] theirs, read as [MarkCooked] reads them.
  */
 @Serializable data class CookMode(
     val recipeId: Long? = null,
@@ -127,6 +130,7 @@ data class RecipeDetail(
     val substitutes: LongArray? = null,
     val seasoningId: Long? = null,
     val sideRecipeIds: List<Long> = emptyList(),
+    val sideSeasoningIds: List<Long> = emptyList(),
 )
 
 @Serializable data object AddItem
