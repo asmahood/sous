@@ -112,6 +112,7 @@ fun AddItemScreen(
             onAlreadyOpenedChange = viewModel::onAlreadyOpenedChange,
             onLocationChange = viewModel::onLocationChange,
             onUseByChange = viewModel::onUseByChange,
+            onResetUseBy = viewModel::onResetUseBy,
         ),
         today = viewModel.today(),
         snackbarHostState = snackbarHostState,
@@ -134,6 +135,7 @@ internal data class AddItemActions(
     val onAlreadyOpenedChange: (Boolean) -> Unit = {},
     val onLocationChange: (Location) -> Unit = {},
     val onUseByChange: (LocalDate) -> Unit = {},
+    val onResetUseBy: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -318,9 +320,14 @@ private fun AddItemFields(state: AddItemUiState, picked: AddItemIngredient, acti
                 )
             }
         }
-        if (state.needsUseBy) {
-            UseByField(useBy = state.useBy, today = today, onPick = actions.onUseByChange)
-        }
+        UseByField(
+            useBy = state.useBy,
+            estimated = state.estimatedUseBy,
+            neverExpires = state.neverExpires,
+            today = today,
+            onPick = actions.onUseByChange,
+            onReset = actions.onResetUseBy,
+        )
     }
 }
 
@@ -396,6 +403,8 @@ private fun AddItemLevelPreview() {
                 picked = AddItemIngredient(previewSalsa, "Condiments", listOf("ml")),
                 alreadyOpened = true,
                 location = Location.FRIDGE,
+                useBy = LocalDate.of(2026, 12, 14),
+                estimatedUseBy = LocalDate.of(2026, 12, 21),
             ),
             actions = AddItemActions(),
             today = LocalDate.of(2026, 12, 7),

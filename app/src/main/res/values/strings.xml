@@ -1019,6 +1019,10 @@
     <string name="add_item_needs_use_by">%1$s isn’t usually kept in the %2$s. Choose another location or set a use-by date.</string>
     <string name="add_item_use_by">Use-by</string>
     <string name="add_item_use_by_pick">Pick a date</string>
+    <string name="add_item_use_by_estimated">Estimated from how long it keeps</string>
+    <string name="add_item_use_by_never_expires">Doesn’t expire</string>
+    <string name="add_item_use_by_set">Set a date</string>
+    <string name="add_item_use_by_reset">Reset</string>
     <!-- %1$s is the unit that failed, %2$s the ingredient's base unit ("g"). -->
     <string name="add_item_unit_unconvertible">Can’t convert %1$s to %2$s. Use %2$s or a unit it knows.</string>
     <string name="add_item_msg_save_failed">Couldn’t save the item. Try again.</string>

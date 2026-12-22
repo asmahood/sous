@@ -388,7 +388,17 @@ class BulkAddViewModelTest {
         assertTrue(state.isLoaded)
         assertEquals(listOf("Garlic", "Lime", "Milk", "Salt"), state.rows.map { it.name })
         assertEquals(
-            BulkAddReviewRow(garlic.id, "Garlic", isExact = true, location = Location.PANTRY, amount = "2", unit = "bulb", units = listOf("bulb"), baseUnitName = "bulb"),
+            BulkAddReviewRow(
+                garlic.id,
+                "Garlic",
+                isExact = true,
+                location = Location.PANTRY,
+                amount = "2",
+                unit = "bulb",
+                units = listOf("bulb"),
+                baseUnitName = "bulb",
+                estimatedUseBy = today.plusDays(365),
+            ),
             vm.reviewRow(garlic.id),
         )
         assertEquals(listOf<String?>(null), vm.reviewRow(lime.id).units)
@@ -396,7 +406,10 @@ class BulkAddViewModelTest {
         assertEquals("100", vm.reviewRow(milk.id).amount)
         assertEquals("ml", vm.reviewRow(milk.id).unit)
         assertTrue("l" in vm.reviewRow(milk.id).units)
-        assertEquals(BulkAddReviewRow(salt.id, "Salt", isExact = false, location = Location.PANTRY), vm.reviewRow(salt.id))
+        assertEquals(
+            BulkAddReviewRow(salt.id, "Salt", isExact = false, location = Location.PANTRY, estimatedUseBy = today.plusDays(365)),
+            vm.reviewRow(salt.id),
+        )
         assertTrue(state.canSave)
     }
 
@@ -446,6 +459,25 @@ class BulkAddViewModelTest {
         vm.saveAll()
         assertEquals(
             listOf(listOf(InventoryAdd(rice.id, Location.FREEZER, AddQuantity.Exact(100.0, "g"), useBy = today.plusDays(30)))),
+            inventory.batches,
+        )
+    }
+
+    @Test
+    fun `a use-by picked over the estimate is saved, and Reset goes back to the estimate`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm by settled(viewModel())
+        vm.onToggle(rice.id)
+        assertEquals(today.plusDays(365), vm.reviewRow(rice.id).estimatedUseBy)
+
+        vm.onUseByChange(rice.id, today.plusDays(30))
+        assertEquals(today.plusDays(30), vm.reviewRow(rice.id).toAdd().useBy)
+
+        vm.onResetUseBy(rice.id)
+        assertNull(vm.reviewRow(rice.id).useBy)
+        vm.onUseByChange(rice.id, today.plusDays(40))
+        vm.saveAll()
+        assertEquals(
+            listOf(listOf(InventoryAdd(rice.id, Location.PANTRY, AddQuantity.Exact(100.0, "g"), useBy = today.plusDays(40)))),
             inventory.batches,
         )
     }

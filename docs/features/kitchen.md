@@ -24,10 +24,13 @@ what to cook, to work out what a planned meal is short of, and to build the groc
 
 - **Add item** (the button at the bottom): search for the ingredient, or add a new one. Then set
   the **Amount** (or **Level**), the **Location**, whether it's **Already opened**, and the
-  **Use-by**. Sous estimates the use-by from the ingredient's shelf life where you put it; you can
-  change it.
+  **Use-by**. The use-by always shows, starting at Sous's estimate from the ingredient's shelf life
+  where you put it (the after-opening one if it's already opened). Pick another date if it's been
+  around a while: it's saved as **Set by you**, and **Reset** goes back to the estimate. Where Sous
+  can't estimate one (not usually kept there) you have to pick a date; things that don't expire say
+  so, with **Set a date** if you want one anyway.
 - **Bulk add** (top bar): tick everything you have, by category or by search, then **Review** and
-  **Save all**. **Starter staples** ticks the usual salt, pepper, oils, flour, sugar, rice and
+  **Save all**. Tap a row to change its amount, location or use-by (the same way as Add item). **Starter staples** ticks the usual salt, pepper, oils, flour, sugar, rice and
   spices in one go. Bulk add is also offered on first launch ("Set up my kitchen").
 - Groceries you buy are added when you put them away (see [grocery.md](grocery.md)), and
   leftovers when you mark a meal cooked (see [cooking.md](cooking.md)).

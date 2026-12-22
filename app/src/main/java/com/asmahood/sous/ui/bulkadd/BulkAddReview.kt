@@ -33,7 +33,7 @@ internal data class ReviewEdit(
     val unit: String? = null,
     val unitChosen: Boolean = false,
     val level: Level? = null,
-    /** A use-by entered for a location the ingredient isn't usually kept at, as an epoch day. */
+    /** A use-by the user picked, as an epoch day; null uses the estimate (or needs one where there's none). */
     val useByEpochDay: Long? = null,
     /** The last save couldn't convert [unconvertibleUnit]; cleared when the unit changes. */
     val conversionFailed: Boolean = false,
@@ -73,7 +73,11 @@ data class BulkAddReviewRow(
     val baseUnitName: String? = null,
     val level: Level = Level.FULL,
     val needsUseBy: Boolean = false,
+    /** The use-by the user picked, saved as set by them; null uses [estimatedUseBy]. */
     val useBy: LocalDate? = null,
+    /** The use-by Sous estimates at [location]; null when it [neverExpires] or [needsUseBy]. */
+    val estimatedUseBy: LocalDate? = null,
+    val neverExpires: Boolean = false,
     val conversionFailed: Boolean = false,
     val unconvertibleUnit: String? = null,
     val expanded: Boolean = false,
@@ -91,7 +95,7 @@ data class BulkAddReviewRow(
         ingredientId = ingredientId,
         location = location,
         quantity = if (isExact) AddQuantity.Exact(checkNotNull(parseAmount(amount)), unit) else AddQuantity.AtLevel(level),
-        useBy = useBy.takeIf { needsUseBy },
+        useBy = useBy,
     )
 }
 
@@ -110,8 +114,9 @@ data class BulkAddReviewUiState(
 
 /**
  * The review row for [ingredient], ticked with [baseAmount] (exact ingredients) and changed by
- * [edit]. [units] are the ingredient's own units, for the unit choices. A use-by is needed where
- * [ShelfLife.onAdd] has no estimate on [today], as [com.asmahood.sous.data.inventory.InventoryRepository.addItems] decides.
+ * [edit]. [units] are the ingredient's own units, for the unit choices. The use-by starts at
+ * [ShelfLife.onAdd]'s estimate on [today] (#385); one is needed where there's no estimate, as
+ * [com.asmahood.sous.data.inventory.InventoryRepository.addItems] decides.
  */
 internal fun reviewRow(
     ingredient: Ingredient,
@@ -124,8 +129,8 @@ internal fun reviewRow(
     val location = edit?.location ?: ingredient.usualLocation
     val isExact = ingredient.trackingMode == TrackingMode.EXACT
     val base = baseUnitName(ingredient)
-    val needsUseBy = edit?.useByRequired == true ||
-        ShelfLife.onAdd(ingredient, location, today) is UseByEstimate.NotUsuallyStoredHere
+    val estimate = ShelfLife.onAdd(ingredient, location, today)
+    val needsUseBy = edit?.useByRequired == true || estimate is UseByEstimate.NotUsuallyStoredHere
     return BulkAddReviewRow(
         ingredientId = ingredient.id,
         name = ingredient.name,
@@ -142,6 +147,8 @@ internal fun reviewRow(
         level = edit?.level ?: Level.FULL,
         needsUseBy = needsUseBy,
         useBy = edit?.useBy,
+        estimatedUseBy = (estimate as? UseByEstimate.UseBy)?.date?.takeIf { !needsUseBy },
+        neverExpires = estimate == UseByEstimate.NeverExpires && !needsUseBy,
         conversionFailed = edit?.conversionFailed == true,
         unconvertibleUnit = edit?.unconvertibleUnit,
         expanded = expanded,

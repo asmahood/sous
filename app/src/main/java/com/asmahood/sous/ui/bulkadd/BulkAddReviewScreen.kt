@@ -108,6 +108,7 @@ fun BulkAddReviewScreen(
             onUnitChange = viewModel::onUnitChange,
             onLevelChange = viewModel::onLevelChange,
             onUseByChange = viewModel::onUseByChange,
+            onResetUseBy = viewModel::onResetUseBy,
         ),
         today = viewModel.today(),
         snackbarHostState = snackbarHostState,
@@ -126,6 +127,7 @@ internal data class BulkAddReviewActions(
     val onUnitChange: (Long, String?) -> Unit = { _, _ -> },
     val onLevelChange: (Long, Level) -> Unit = { _, _ -> },
     val onUseByChange: (Long, LocalDate) -> Unit = { _, _ -> },
+    val onResetUseBy: (Long) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -277,9 +279,14 @@ private fun ReviewEditor(row: BulkAddReviewRow, actions: BulkAddReviewActions, t
                 )
             }
         }
-        if (row.needsUseBy) {
-            UseByField(useBy = row.useBy, today = today, onPick = { actions.onUseByChange(id, it) })
-        }
+        UseByField(
+            useBy = row.useBy,
+            estimated = row.estimatedUseBy,
+            neverExpires = row.neverExpires,
+            today = today,
+            onPick = { actions.onUseByChange(id, it) },
+            onReset = { actions.onResetUseBy(id) },
+        )
     }
 }
 
@@ -317,7 +324,7 @@ private val previewRows = listOf(
         baseUnitName = "ml",
         needsUseBy = true,
     ),
-    BulkAddReviewRow(3, "Salt", isExact = false, location = Location.PANTRY, level = Level.LOW, expanded = true),
+    BulkAddReviewRow(3, "Salt", isExact = false, location = Location.PANTRY, level = Level.LOW, neverExpires = true, expanded = true),
     BulkAddReviewRow(4, "White rice", isExact = true, location = Location.PANTRY, amount = "", unit = "g", units = listOf("g", "kg"), baseUnitName = "g"),
 )
 

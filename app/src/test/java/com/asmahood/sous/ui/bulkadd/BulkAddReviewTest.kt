@@ -50,16 +50,40 @@ class BulkAddReviewTest {
     }
 
     @Test
-    fun `no shelf life at the location needs a use-by, sent only then`() {
+    fun `no shelf life at the location needs a use-by`() {
         val date = today.plusDays(20)
 
-        val freezer = reviewRow(salt, 0.0, ReviewEdit(location = Location.FREEZER, useByEpochDay = date.toEpochDay()), emptyList(), today)
+        val freezer = reviewRow(salt, 0.0, ReviewEdit(location = Location.FREEZER), emptyList(), today)
         assertTrue(freezer.needsUseBy)
-        assertEquals(InventoryAdd(salt.id, Location.FREEZER, AddQuantity.AtLevel(Level.FULL), useBy = date), freezer.toAdd())
+        assertNull(freezer.estimatedUseBy)
+        assertEquals(ReviewProblem.NEEDS_USE_BY, freezer.problem)
 
-        val fridge = reviewRow(salt, 0.0, ReviewEdit(location = Location.FRIDGE, useByEpochDay = date.toEpochDay()), emptyList(), today)
-        assertFalse(fridge.needsUseBy)
-        assertNull(fridge.toAdd().useBy)
+        val picked = reviewRow(salt, 0.0, ReviewEdit(location = Location.FREEZER, useByEpochDay = date.toEpochDay()), emptyList(), today)
+        assertEquals(InventoryAdd(salt.id, Location.FREEZER, AddQuantity.AtLevel(Level.FULL), useBy = date), picked.toAdd())
+    }
+
+    @Test
+    fun `a row starts at the estimate and sends a picked use-by over it`() {
+        val estimated = reviewRow(milk, 300.0, edit = null, units = emptyList(), today = today)
+        assertEquals(today.plusDays(7), estimated.estimatedUseBy)
+        assertNull(estimated.useBy)
+        assertFalse(estimated.neverExpires)
+        assertNull(estimated.toAdd().useBy)
+
+        val date = today.plusDays(2)
+        val picked = reviewRow(milk, 300.0, ReviewEdit(useByEpochDay = date.toEpochDay()), emptyList(), today)
+        assertEquals(date, picked.useBy)
+        assertNull(picked.problem)
+        assertEquals(InventoryAdd(milk.id, Location.FRIDGE, AddQuantity.Exact(300.0, "ml"), useBy = date), picked.toAdd())
+    }
+
+    @Test
+    fun `a never-expiring row has no estimate and needs no date`() {
+        val row = reviewRow(salt.copy(neverExpires = true), 0.0, edit = null, units = emptyList(), today = today)
+
+        assertTrue(row.neverExpires)
+        assertNull(row.estimatedUseBy)
+        assertNull(row.problem)
     }
 
     @Test

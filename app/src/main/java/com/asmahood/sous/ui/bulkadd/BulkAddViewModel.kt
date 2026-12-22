@@ -310,6 +310,9 @@ class BulkAddViewModel @Inject constructor(
 
     fun onUseByChange(ingredientId: Long, date: LocalDate) = editRow(ingredientId) { it.copy(useByEpochDay = date.toEpochDay()) }
 
+    /** Drops [ingredientId]'s picked use-by: the estimate is used again. */
+    fun onResetUseBy(ingredientId: Long) = editRow(ingredientId) { it.copy(useByEpochDay = null) }
+
     /** Takes an item off the review, unticking it. */
     fun onRemove(ingredientId: Long) = untick(ingredientId)
 

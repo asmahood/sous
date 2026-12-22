@@ -47,10 +47,18 @@ data class AddItemUiState(
     val locationChosen: Boolean = false,
     /** The ingredient isn't usually kept at [location]: a [useBy] is needed (or another location). */
     val needsUseBy: Boolean = false,
+    /** The use-by the user picked, saved as set by them; null uses [estimatedUseBy]. */
     val useBy: LocalDate? = null,
+    /** The use-by Sous estimates here; null when it [neverExpires] or [needsUseBy]. */
+    val estimatedUseBy: LocalDate? = null,
+    /** The ingredient doesn't expire, so there's no estimate (the user can still pick a date). */
+    val neverExpires: Boolean = false,
     val isSaving: Boolean = false,
     val saved: Boolean = false,
 ) {
+    /** The use-by the item gets: the picked one, else the estimate. */
+    val shownUseBy: LocalDate? get() = useBy ?: estimatedUseBy
+
     /** True for an amount that's a positive number. */
     val amountValid: Boolean get() = parseAmount(amount) != null
 
