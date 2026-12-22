@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Today's recipe cards stack their buttons down the right edge, so the recipe name and details are no longer squeezed.
+
 ## [2.4.1] - 2026-12-22
 
 Water no longer has to be kept in your kitchen.

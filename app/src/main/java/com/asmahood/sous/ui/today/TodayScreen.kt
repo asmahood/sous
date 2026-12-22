@@ -731,33 +731,36 @@ private fun RecipeCardItem(
                 SubstituteLine(card.substitutes)
                 card.caveats.forEach { CaveatLine(it) }
             }
-            // An Almost recipe's two ways to get cooking (#33 AC1): add missing to the list, or plan it.
-            if (card.bucket == Bucket.ALMOST) {
-                IconButton(onClick = onAddMissingToList, modifier = Modifier.align(Alignment.CenterVertically)) {
+            // Its actions stacked down the right edge (#383), so they take one button's width from the text.
+            Column(Modifier.align(Alignment.CenterVertically)) {
+                // An Almost recipe's two ways to get cooking (#33 AC1): add missing to the list, or plan it.
+                if (card.bucket == Bucket.ALMOST) {
+                    IconButton(onClick = onAddMissingToList) {
+                        Icon(
+                            painterResource(R.drawable.ic_shopping_cart),
+                            contentDescription = stringResource(R.string.today_add_missing_card, card.name),
+                        )
+                    }
+                }
+                // A snack or dessert is never planned (#368 AC2); it is made, not cooked for a slot.
+                if (!card.offPlan) {
+                    IconButton(onClick = onAddToPlan) {
+                        Icon(
+                            painterResource(R.drawable.ic_calendar_month),
+                            contentDescription = stringResource(R.string.today_add_to_plan_card, card.name),
+                        )
+                    }
+                }
+                IconButton(onClick = onCookedIt) {
                     Icon(
-                        painterResource(R.drawable.ic_shopping_cart),
-                        contentDescription = stringResource(R.string.today_add_missing_card, card.name),
+                        painterResource(R.drawable.ic_check),
+                        contentDescription = stringResource(
+                            if (card.offPlan) R.string.today_made_it_card else R.string.today_cooked_it_card,
+                            card.name,
+                        ),
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
-            }
-            // A snack or dessert is never planned (#368 AC2); it is made, not cooked for a slot.
-            if (!card.offPlan) {
-                IconButton(onClick = onAddToPlan, modifier = Modifier.align(Alignment.CenterVertically)) {
-                    Icon(
-                        painterResource(R.drawable.ic_calendar_month),
-                        contentDescription = stringResource(R.string.today_add_to_plan_card, card.name),
-                    )
-                }
-            }
-            IconButton(onClick = onCookedIt, modifier = Modifier.align(Alignment.CenterVertically)) {
-                Icon(
-                    painterResource(R.drawable.ic_check),
-                    contentDescription = stringResource(
-                        if (card.offPlan) R.string.today_made_it_card else R.string.today_cooked_it_card,
-                        card.name,
-                    ),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
             }
         }
         // Ask for a substitute (#50 AC1) on its own row under the text, reaching under the buttons, so
