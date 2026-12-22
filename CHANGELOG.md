@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - New recipe types Snack and Dessert (smoothies are snacks). They're made on their own rather than planned: making one takes its ingredients from the kitchen like a cooked meal, with Undo, history and a rating, and the servings you don't eat right away go into the kitchen as a prepared item with a use-by (4 days unless the recipe says otherwise), eaten one serving at a time. They're never part of plan slots, Plan my week or Compose a meal, and variety stats still count only mains and sides.
 
+## [2.3.0] - 2026-12-21
+
+Two-week plan: the Plan tab shows just this week and next week.
+
+### Changed
+- The Plan tab shows just this week and next week, starting on your phone's first day of the week. This week opens on today, with the days already gone folded into Earlier this week, and meals planned further ahead are listed under Later until their week comes. Add to plan, Move, Another day, leftover slots and Plan my week only offer days in these two weeks.
+
 ## [2.2.0] - 2026-12-21
 
 Side seasonings: sides are seasoned, glazed or dressed, with Glaze and Dressing as new recipe types.
@@ -21,7 +28,6 @@ Side seasonings: sides are seasoned, glazed or dressed, with Glaze and Dressing 
 - With AI on, a side can Suggest a seasoning, Suggest a glaze or Suggest a dressing, and the Recipes tab filtered to glazes or dressings can suggest them too. Ask Sous suggests seasonings, glazes and dressings for sides ("What should I put on roasted carrots?") as cards you save as the right type, and knows your own glazes and dressings.
 
 ### Changed
-- The Plan tab shows just this week and next week, starting on your phone's first day of the week. This week opens on today, with the days already gone folded into Earlier this week, and meals planned further ahead are listed under Later until their week comes. Add to plan, Move, Another day, leftover slots and Plan my week only offer days in these two weeks.
 - Marinades are for mains only: a side set to Marinated is now set to None, and a side set to Rubbed is now Seasoned. Its cook history and pairing ratings are kept.
 
 ## [2.1.0] - 2026-12-21
@@ -260,7 +266,8 @@ The first release. Sous knows what's in your kitchen and what's about to go off,
 - Marinade start reminders in the daily digest.
 - Cook notes.
 
-[Unreleased]: https://github.com/asmahood/sous/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/asmahood/sous/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/asmahood/sous/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/asmahood/sous/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/asmahood/sous/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/asmahood/sous/compare/v2.0.0...v2.0.1
