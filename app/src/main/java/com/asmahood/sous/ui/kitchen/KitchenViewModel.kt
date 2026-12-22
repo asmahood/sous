@@ -315,14 +315,26 @@ internal fun InventoryEntry.toRow(
             portions = UnitFormatter.format(portions, null),
             useBy = useByDisplay(useBy, today, useSoonWindowDays),
         )
-        is InventoryEntry.Prepared -> KitchenRow.Prepared(
-            key = "prepared-$itemId",
-            name = name,
-            location = shownLocation,
-            level = level,
-            useBy = useByDisplay(useBy, today, useSoonWindowDays),
-            itemId = itemId,
-        )
+        is InventoryEntry.Prepared -> if (level == null) {
+            // A batch of a snack or dessert, counted in servings like a leftover (#368).
+            KitchenRow.Leftover(
+                itemId = itemId,
+                key = "prepared-$itemId",
+                name = name,
+                location = shownLocation,
+                portions = UnitFormatter.format(servings ?: 0.0, null),
+                useBy = useByDisplay(useBy, today, useSoonWindowDays),
+            )
+        } else {
+            KitchenRow.Prepared(
+                key = "prepared-$itemId",
+                name = name,
+                location = shownLocation,
+                level = level,
+                useBy = useByDisplay(useBy, today, useSoonWindowDays),
+                itemId = itemId,
+            )
+        }
     }
 }
 

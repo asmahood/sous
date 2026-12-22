@@ -3,6 +3,7 @@ package com.asmahood.sous.data.rating
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.mainSeasoningOf
 import com.asmahood.sous.engine.model.seasoningFor
 import java.time.Instant
@@ -30,6 +31,9 @@ data class UnratedMeal(val mealId: Long, val cookedAt: Instant?, val dishes: Lis
 
     /** The sides, each rated only if the user expands the prompt. */
     val sides: List<RateableDish> get() = dishes.filter { it.role == DishRole.SIDE }
+
+    /** The snack or dessert made on its own (#368), its meal's only dish; null for a meal. */
+    val offPlan: RateableDish? get() = dishes.firstOrNull { RecipeTypes.isOffPlan(it.role) }
 
     /**
      * The main's seasoning, whose rating is the main's pairing rating ([mainSeasoningOf], as the
@@ -70,8 +74,8 @@ sealed interface RateResult {
 interface RatingRepository {
 
     /**
-     * Cooked meals whose prompt is still open (not rated, not dismissed, with a main or side to
-     * rate), newest cooked first. Emits again whenever meals or dishes change.
+     * Cooked meals whose prompt is still open (not rated, not dismissed, with a main, side, snack
+     * or dessert to rate), newest cooked first. Emits again whenever meals or dishes change.
      */
     val unratedMeals: Flow<List<UnratedMeal>>
 

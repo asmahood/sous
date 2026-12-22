@@ -6,6 +6,7 @@ import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.grocery.BuyOriginal
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.pairing.SeasoningPicker
 import com.asmahood.sous.engine.plan.PlanSimulator
@@ -21,7 +22,7 @@ import java.time.ZoneId
 internal object KitchenEngine {
 
     /** Recipe types suggested for a meal; rubs and marinades are only matched. */
-    val SUGGESTED_TYPES = setOf(RecipeType.MAIN, RecipeType.SIDE)
+    val SUGGESTED_TYPES = RecipeTypes.PLANNABLE
 
     fun snapshot(rows: KitchenRows, settings: Settings, now: Instant, zone: ZoneId) = KitchenSnapshot(
         now = now,

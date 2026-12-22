@@ -173,6 +173,20 @@ class BackupKitchen(private val photosDir: File) {
     val slotPortions = listOf(PlanSlotPortionsEntity(day.plusDays(2), MealType.DINNER, 5))
     val mealSubstitutions = listOf(MealSubstitutionEntity(200, 2, null), MealSubstitutionEntity(201, 1, 1))
 
+    /** A snack and a dessert, the snack made off-plan, and its servings in the fridge (#368). */
+    val snackRecipes = listOf(plainRecipe(105, "Protein balls", RecipeType.SNACK), plainRecipe(106, "Brownies", RecipeType.DESSERT))
+    val snackMeal = MealEntity(202, MealStatus.COOKED, 6, 5, t2, false, t2)
+    val snackDishes = listOf(MealDishEntity(5, 202, 105, "Protein balls", DishRole.SNACK, Rating.UP, t2))
+    val snackServings =
+        InventoryItemEntity(3, InventoryKind.PREPARED, null, null, 105, "Protein balls", Location.FRIDGE, 5.0, null, day, false, t2, null, null)
+
+    suspend fun seedSnacks(db: SousDatabase) {
+        snackRecipes.forEach { db.recipeDao().insert(it) }
+        db.cookDao().insertMeal(snackMeal)
+        db.cookDao().insertDishes(snackDishes)
+        db.inventoryItemDao().insert(snackServings)
+    }
+
     suspend fun seed(db: SousDatabase) {
         db.categoryDao().insertAll(categories)
         db.ingredientDao().insertAll(ingredients)

@@ -99,6 +99,8 @@ object NanoPrompts {
         DishRole.MAIN -> "main dish"
         DishRole.SIDE -> "side dish"
         DishRole.SEASONING -> "rub or marinade"
+        DishRole.SNACK -> "snack"
+        DishRole.DESSERT -> "dessert"
     }
 
     private fun protein(protein: Protein): String = protein.name.lowercase()

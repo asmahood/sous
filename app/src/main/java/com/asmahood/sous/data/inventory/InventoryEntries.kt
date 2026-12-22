@@ -60,14 +60,19 @@ sealed interface InventoryEntry {
         override val earliestUseBy: LocalDate? get() = useBy
     }
 
-    /** A spice rub or marinade made ahead; each is its own entry, level-tracked. */
+    /**
+     * Something made from a recipe; each is its own entry. A rub, marinade, glaze or dressing made
+     * ahead is at a [level]; a batch of a snack or dessert is counted in [servings] (#368).
+     * Exactly one of the two is set.
+     */
     data class Prepared(
         val itemId: Long,
         /** Null once the recipe has been deleted; [name] keeps its label. */
         val recipeId: Long?,
         override val name: String,
         override val location: Location,
-        val level: Level,
+        val level: Level?,
+        val servings: Double? = null,
         val useBy: LocalDate?,
         val useByUserSet: Boolean,
         val addedAt: Instant,

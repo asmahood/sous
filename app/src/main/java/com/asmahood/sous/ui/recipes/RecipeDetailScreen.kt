@@ -101,6 +101,7 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.components.AiWaitHintText
 import com.asmahood.sous.ui.components.NoteDialog
@@ -1084,7 +1085,7 @@ internal fun PortionsControl(portions: Int, servings: Int, household: Int, onPor
 }
 
 /** Rubs and marinades are planned with a main, not on their own. */
-private val RecipeType.plannable: Boolean get() = this == RecipeType.MAIN || this == RecipeType.SIDE
+private val RecipeType.plannable: Boolean get() = RecipeTypes.isPlannable(this)
 
 /**
  * How the recipe stands. An Almost recipe offers its two ways to get cooking (#33 AC1): Add to plan

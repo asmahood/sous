@@ -321,7 +321,7 @@ class OfflineRecipeRepository @Inject constructor(
             ingredientNames = linked,
             steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
             mainProtein = draft.mainProtein.takeIf { hasMainProtein },
-            suits = if (hasMainProtein) emptySet() else draft.suits,
+            suits = if (RecipeDefaults.hasSuits(type)) draft.suits else emptySet(),
             seasoning = SeasoningRules.normalise(type, draft.seasoning),
             marinateMinHours = minHours,
             marinateMaxHours = maxHours,
@@ -329,7 +329,7 @@ class OfflineRecipeRepository @Inject constructor(
     }
 
     private fun leftoversKeepDays(draft: RecipeDraft, type: RecipeType): Int? =
-        if (RecipeDefaults.hasLeftovers(type)) draft.leftoversKeepDays ?: RecipeDefaults.LEFTOVERS_KEEP_DAYS else null
+        if (RecipeDefaults.hasLeftovers(type)) draft.leftoversKeepDays ?: RecipeDefaults.leftoversKeepDays(type) else null
 
     /** Values the form never sends; a bug, not a user mistake. */
     private fun checkValues(draft: RecipeDraft) {

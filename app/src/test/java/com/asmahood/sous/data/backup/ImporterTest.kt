@@ -188,6 +188,24 @@ class ImporterTest {
     }
 
     @Test
+    fun `snacks, desserts, their dishes and servings round-trip (#368)`() = runTest(dispatcher) {
+        seedEverything()
+        kitchen.seedSnacks(db)
+        val original = state()
+        val file = export()
+        replaceWithOtherKitchen()
+        val importer = importer()
+
+        val validation = importer.validate(Uri.fromFile(file))
+
+        assertTrue(validation.toString(), validation is ImportValidation.Valid)
+        validation as ImportValidation.Valid
+        assertEquals(ImportSummary(recipes = 7, inventoryItems = 3, meals = 3, exportedAt = exportedAt), validation.summary)
+        assertEquals(ImportResult.Success(recipes = 7, photos = 1), importer.replaceAll(validation.import))
+        assertSameState(original, state())
+    }
+
+    @Test
     fun `an import rebuilds the search index, cancels timers and reschedules the digest and nudge`() = runTest(dispatcher) {
         seedEverything()
         val file = export()

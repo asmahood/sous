@@ -26,6 +26,16 @@ class PreparedShelfLifeTest {
     }
 
     @Test
+    fun `a snack or dessert keeps its recipe's days, else its type's, only in the fridge (#368)`() {
+        assertEquals(RecipeDefaults.SNACK_KEEP_DAYS, PreparedShelfLife.days(RecipeType.SNACK, Location.FRIDGE))
+        assertEquals(RecipeDefaults.DESSERT_KEEP_DAYS, PreparedShelfLife.days(RecipeType.DESSERT, Location.FRIDGE))
+        assertEquals(2, PreparedShelfLife.days(RecipeType.SNACK, Location.FRIDGE, keepDays = 2))
+        assertEquals(RecipeDefaults.LEFTOVERS_FREEZER_DAYS, PreparedShelfLife.days(RecipeType.DESSERT, Location.FREEZER, keepDays = 2))
+        assertNull(PreparedShelfLife.days(RecipeType.SNACK, Location.PANTRY))
+        assertNull(PreparedShelfLife.days(RecipeType.DESSERT, Location.PANTRY, keepDays = 2))
+    }
+
+    @Test
     fun `anything keeps the freezer's days in the freezer`() {
         for (type in RecipeType.entries + null) {
             assertEquals(RecipeDefaults.LEFTOVERS_FREEZER_DAYS, PreparedShelfLife.days(type, Location.FREEZER))

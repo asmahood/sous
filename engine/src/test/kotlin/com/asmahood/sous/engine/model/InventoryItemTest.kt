@@ -125,9 +125,12 @@ class InventoryItemTest {
     }
 
     @Test
-    fun `leftovers are counted in portions and prepared items by level`() {
+    fun `leftovers are counted in portions and prepared items by level or in servings`() {
         shouldThrow<IllegalArgumentException> { leftover.copy(amount = null, level = Level.LOW) }
-        shouldThrow<IllegalArgumentException> { rub.copy(amount = 1.0, level = null) }
+        // A batch of a snack or dessert is counted in servings (#368).
+        rub.copy(name = "Protein balls", amount = 6.0, level = null).amount shouldBe 6.0
+        shouldThrow<IllegalArgumentException> { rub.copy(amount = 1.0) }
+        shouldThrow<IllegalArgumentException> { rub.copy(level = null) }
     }
 
     @Test

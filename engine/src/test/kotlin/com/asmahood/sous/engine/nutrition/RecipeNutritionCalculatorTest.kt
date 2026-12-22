@@ -151,6 +151,16 @@ class RecipeNutritionCalculatorTest {
     }
 
     @Test
+    fun `a snack or dessert gets per-serving nutrition and a High in protein badge (#368)`() {
+        val whey = ingredient("Whey protein", per100g = facts(calories = 400.0, protein = 80.0))
+        for (type in listOf(RecipeType.SNACK, RecipeType.DESSERT)) {
+            val result = calculate(recipe(servings = 2, type = type), line(whey, 60.0, "g"))
+            result.amount(Nutrient.PROTEIN) shouldBe (24.0 plusOrMinus 1e-9)
+            result.badges shouldContain NutritionBadge.HIGH_PROTEIN
+        }
+    }
+
+    @Test
     fun `a written mass unit converts to grams`() {
         val flour = ingredient("Flour", per100g = facts(calories = 360.0))
 

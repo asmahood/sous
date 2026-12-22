@@ -20,6 +20,7 @@ import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
@@ -373,7 +374,7 @@ class CookModeViewModel @Inject constructor(
         const val PAGES_KEY = "pages"
 
         private const val STOP_TIMEOUT_MILLIS = 5_000L
-        private val MEAL_TYPES = setOf(RecipeType.MAIN, RecipeType.SIDE)
+        private val MEAL_TYPES = RecipeTypes.PLANNABLE
         private val SEASONING_TYPES = SeasoningRules.SEASONING_TYPES
 
         private fun decodePages(encoded: LongArray?): Map<Long, Int> =
@@ -390,5 +391,5 @@ internal fun seasoningKind(type: RecipeType?, baseType: RecipeType?): Seasoning 
     RecipeType.MARINADE -> Seasoning.MARINATED
     RecipeType.GLAZE -> Seasoning.GLAZED
     RecipeType.DRESSING -> Seasoning.DRESSED
-    RecipeType.MAIN, RecipeType.SIDE, null -> Seasoning.NONE
+    RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT, null -> Seasoning.NONE
 }

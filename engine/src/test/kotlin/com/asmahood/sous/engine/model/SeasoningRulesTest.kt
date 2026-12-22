@@ -29,6 +29,15 @@ class SeasoningRulesTest {
     }
 
     @Test
+    fun `snacks and desserts have no seasoning and season nothing`() {
+        for (type in listOf(RecipeType.SNACK, RecipeType.DESSERT)) {
+            SeasoningRules.choicesFor(type) shouldContainExactly listOf(Seasoning.NONE)
+            SeasoningRules.isSeasoningType(type).shouldBeFalse()
+            for (seasoning in Seasoning.entries) SeasoningRules.normalise(type, seasoning) shouldBe Seasoning.NONE
+        }
+    }
+
+    @Test
     fun `allows every type and seasoning pair as choicesFor says`() {
         for (type in RecipeType.entries) {
             for (seasoning in Seasoning.entries) {

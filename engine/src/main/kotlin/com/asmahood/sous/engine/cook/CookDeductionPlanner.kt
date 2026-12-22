@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.plan.PlanSimulator
@@ -112,7 +113,7 @@ object CookDeductionPlanner {
             val defaultLevel = when (recipe.type) {
                 RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING -> Level.OUT
                 RecipeType.SPICE_RUB -> null
-                RecipeType.MAIN, RecipeType.SIDE -> return@mapNotNull null
+                RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT -> return@mapNotNull null
             }
             val batch = MadeAhead.batchFor(kitchen, recipe.id, kitchen.today) ?: return@mapNotNull null
             MadeAheadUse(dish = dish, recipe = recipe, batch = batch, defaultLevel = defaultLevel)
@@ -403,7 +404,7 @@ object CookDeductionPlanner {
     }
 
     /** The dishes a rub or marinade is cooked with: only then does a made-ahead batch stand in. */
-    private val BASE_TYPES = setOf(RecipeType.MAIN, RecipeType.SIDE)
+    private val BASE_TYPES = RecipeTypes.PLANNABLE
 
     /** Unfrozen before freezer, then earliest use-by (none last), then id: the simulator's order. */
     private val BATCH_ORDER: Comparator<InventoryItem> =

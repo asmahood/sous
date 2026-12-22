@@ -174,6 +174,20 @@ class VarietyStatsTest {
         current.proteins shouldBe listOf(Protein.BEEF, Protein.VEGETABLES)
     }
 
+    @Test
+    fun `a snack or dessert adds nothing (#368)`() {
+        val day = LocalDate.of(2026, 12, 2)
+        val dishes = listOf(
+            dish(day, recipeId = 1, name = "Steak", cuisines = setOf("American"), protein = Protein.BEEF),
+            dish(day, recipeId = 4, name = "Protein smoothie", role = DishRole.SNACK, cuisines = setOf("Greek"), protein = Protein.EGGS),
+            dish(day, recipeId = 5, name = "Tiramisu", role = DishRole.DESSERT, cuisines = setOf("Italian"), protein = null),
+        )
+        val current = summarize(dishes).current
+        current.recipes shouldBe listOf("Steak")
+        current.cuisines shouldBe listOf("American")
+        current.proteins shouldBe listOf(Protein.BEEF)
+    }
+
     // ---- Empty months ----
 
     @Test
