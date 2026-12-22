@@ -554,8 +554,8 @@ private fun LazyListScope.whatCanIMake(
     item(key = "nutrition-filter") {
         NutritionFilterChip(state.nutrition, onClick = onOpenNutrition, modifier = Modifier.testTag(TODAY_NUTRITION_CHIP_TAG))
     }
-    // Suggesting a new snack or dessert isn't offered here yet: AI suggests mains and sides.
-    if (onSuggestNew != null && !state.filter.offPlan) {
+    // Snacks and desserts too (#371): Suggest something new opens as the type shown.
+    if (onSuggestNew != null) {
         item(key = "suggest-new") { SuggestRecipeButton(onClick = { onSuggestNew(state.filter, state.portions) }) }
     }
     if (state.hiddenByNutrition) {

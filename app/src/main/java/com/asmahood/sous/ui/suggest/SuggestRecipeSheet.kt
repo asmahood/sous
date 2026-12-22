@@ -29,9 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -215,14 +212,9 @@ private fun Setup(sheet: SuggestRecipeSheet.Setup, actions: SuggestRecipeActions
         RecipeType.SNACK to R.string.recipe_type_snack,
         RecipeType.DESSERT to R.string.recipe_type_dessert,
     )
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        types.forEachIndexed { index, (type, label) ->
-            SegmentedButton(
-                selected = sheet.type == type,
-                onClick = { actions.onTypeChange(type) },
-                shape = SegmentedButtonDefaults.itemShape(index, types.size),
-            ) { Text(stringResource(label)) }
-        }
+    // Chips, like Cuisine: four segments don't fit a 360 dp phone with the check mark (#371).
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        types.forEach { (type, label) -> Choice(stringResource(label), sheet.type == type) { actions.onTypeChange(type) } }
     }
     if (sheet.cuisines.isNotEmpty()) {
         Label(stringResource(R.string.recipe_ai_rub_cuisine))
