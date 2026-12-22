@@ -21,7 +21,7 @@ class EnumNamesTest {
         Protein.entries.names() shouldContainExactly listOf(
             "CHICKEN", "TURKEY", "BEEF", "PORK", "LAMB", "FISH", "SEAFOOD", "TOFU", "LEGUMES", "EGGS", "VEGETABLES", "NONE",
         )
-        NutritionSource.entries.names() shouldContainExactly listOf("SEED", "USER")
+        NutritionSource.entries.names() shouldContainExactly listOf("SEED", "SEED_LABEL", "USER")
     }
 
     @Test

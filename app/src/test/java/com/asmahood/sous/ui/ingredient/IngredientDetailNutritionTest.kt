@@ -201,6 +201,21 @@ class IngredientDetailNutritionTest {
     }
 
     @Test
+    fun `seeded label values show as from a label, by the label's name`() {
+        nutritionRepository.nutrition.value += lentils.id to cookedLentils.toNutrition(lentils.id, NutritionSource.SEED_LABEL)
+            .copy(cnfFoodCode = null, cnfFoodName = "NOW Pea Protein, unflavoured")
+        test {
+            assertEquals(LinkedFood(null, "NOW Pea Protein, unflavoured", fromLabel = true), section.food)
+            assertNotNull(section.view)
+        }
+    }
+
+    @Test
+    fun `the user's own values are not from a label`() = test(id = duckEgg.id) {
+        assertFalse(section.food!!.fromLabel)
+    }
+
+    @Test
     fun `an ingredient without nutrition shows as unlinked`() {
         nutritionRepository.nutrition.value -= lentils.id
         test {

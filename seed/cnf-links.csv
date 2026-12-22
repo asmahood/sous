@@ -444,3 +444,14 @@ red-wine,2850,,
 white-wine,2852,,
 dried-shiitake,2124,,
 nutritional-yeast,,,No nutritional yeast in the Canadian Nutrient File
+whey-protein-powder,7231,30,"Whey based, unflavoured; serving is one 30 g scoop"
+whey-protein-isolate,,,"Label values, see label-nutrition.csv: CNF's whey isolate (7229) is a flavoured drink mix"
+plant-protein-powder,,,"Label values, see label-nutrition.csv: CNF has no pea protein powder, and its soy powder (7232) is a sweetened drink mix"
+casein-protein-powder,,,"Label values, see label-nutrition.csv: CNF has no casein powder"
+skim-milk-powder,134,,Regular (not instant)
+hemp-hearts,7568,,
+almond-butter,2605,16,Plain; serving is 1 tbsp
+cashew-butter,2548,16,Plain; serving is 1 tbsp
+frozen-strawberries,1750,,Unsweetened
+frozen-raspberries,7426,,Unsweetened
+frozen-blackberries,1517,,Unsweetened

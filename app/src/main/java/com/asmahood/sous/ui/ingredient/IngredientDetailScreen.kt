@@ -614,8 +614,11 @@ private fun NutritionSection(section: NutritionSection, actions: DetailActions) 
             return@Column
         }
         Text(
-            food.name?.let { stringResource(R.string.ingredient_nutrition_linked_to, it) }
-                ?: stringResource(R.string.ingredient_nutrition_own_values),
+            when {
+                food.name == null -> stringResource(R.string.ingredient_nutrition_own_values)
+                food.fromLabel -> stringResource(R.string.ingredient_nutrition_label_values, food.name)
+                else -> stringResource(R.string.ingredient_nutrition_linked_to, food.name)
+            },
             style = MaterialTheme.typography.bodyMedium,
         )
         section.gramPrompt?.let { GramPromptRow(it, enabled = !section.isBusy, onSave = actions.onSaveGrams) }
@@ -1370,6 +1373,10 @@ private fun IngredientDetailNutritionPreview() {
         Surface {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 NutritionSection(previewNutrition.copy(gramPrompt = GramPrompt(BaseUnit.EACH, "egg")), DetailActions())
+                NutritionSection(
+                    previewNutrition.copy(food = LinkedFood(null, "NOW Whey Protein Isolate, unflavoured", fromLabel = true)),
+                    DetailActions(),
+                )
                 NutritionSection(
                     previewNutrition.copy(food = null, perServing = false, servingGrams = null, view = null),
                     DetailActions(),

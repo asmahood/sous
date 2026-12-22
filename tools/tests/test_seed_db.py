@@ -241,6 +241,11 @@ def test_unit_factors_positive(db):
     ("lemon juice", "Lemon"),
     ("lime juice", "Lime"),
     ("orange juice", "Orange"),
+    ("protein powder", "Whey protein powder"),
+    ("whey isolate", "Whey protein isolate"),
+    ("pea protein", "Plant protein powder"),
+    ("hemp seeds", "Hemp hearts"),
+    ("powdered milk", "Skim milk powder"),
 ])
 def test_search_finds_names_and_aliases(db, query, name):
     rows = db.execute(
@@ -259,6 +264,7 @@ def test_fts_has_one_row_per_ingredient(db):
 
 def test_every_ingredient_linked_or_intentionally_unlinked(db):
     links = {r["seed_key"]: r for r in read_source("cnf-links.csv")}
+    labels = {r["seed_key"]: r for r in read_source("label-nutrition.csv")}
     nutrition = {r["seed_key"]: r for r in db.execute(
         "SELECT i.seed_key, n.* FROM ingredient i LEFT JOIN ingredient_nutrition n ON n.ingredient_id = i.id")}
     assert set(links) == set(nutrition)
@@ -266,10 +272,45 @@ def test_every_ingredient_linked_or_intentionally_unlinked(db):
         if link["cnf_food_code"]:
             assert nutrition[key]["cnf_food_code"] == int(link["cnf_food_code"]), key
             assert nutrition[key]["source"] == "SEED"
+        elif key in labels:
+            assert nutrition[key]["cnf_food_code"] is None, key
+            assert nutrition[key]["cnf_food_name"] == labels[key]["label"], key
+            assert nutrition[key]["source"] == "SEED_LABEL", key
         else:
             assert link["note"], key
             assert nutrition[key]["ingredient_id"] is None, key
-    assert any(not link["cnf_food_code"] for link in links.values()), "sample should exercise an unlinked ingredient"
+    assert any(not link["cnf_food_code"] and key not in labels for key, link in links.items()), \
+        "sample should exercise an unlinked ingredient"
+
+
+def test_label_nutrition_rows_match_the_source(db):
+    labels = read_source("label-nutrition.csv")
+    assert labels, "sample should exercise label values"
+    columns = [c for c, _, _ in bs.CNF_NUTRIENTS]
+    for label in labels:
+        row = db.execute(
+            "SELECT n.* FROM ingredient_nutrition n JOIN ingredient i ON i.id = n.ingredient_id WHERE i.seed_key = ?",
+            (label["seed_key"],)).fetchone()
+        assert label["citation"], label["seed_key"]
+        assert row["serving_grams"] == float(label["serving_grams"])
+        for column in columns:
+            expected = float(label[column]) if label[column] else None
+            assert row[column] == expected, (label["seed_key"], column)
+
+
+def test_label_nutrition_golden_values(db):
+    row = db.execute(
+        "SELECT n.* FROM ingredient_nutrition n JOIN ingredient i ON i.id = n.ingredient_id "
+        "WHERE i.seed_key = 'whey-protein-isolate'").fetchone()
+    assert (row["cnf_food_code"], row["cnf_food_name"], row["source"]) == (
+        None, "NOW Whey Protein Isolate, unflavoured", "SEED_LABEL")
+    assert (row["calories_kcal"], row["protein_g"], row["serving_grams"]) == (393, 89.29, 30)
+
+
+@pytest.mark.parametrize(
+    "key", ["whey-protein-powder", "whey-protein-isolate", "plant-protein-powder", "casein-protein-powder"])
+def test_protein_powders_have_a_30_g_scoop(db, key):
+    assert seeded_units(db)[key]["scoop"] == 30
 
 
 def test_nutrients_non_negative(db):
@@ -525,6 +566,14 @@ def append_line(path: Path, line: str) -> None:
         ("health-canada.csv", "milk,Milk again,1 day,", "duplicate seed_key"),
         ("health-canada.csv", "garlic,Garlic,about a week,", "can't read duration"),
         ("cnf-links.csv", "garlic,2394,3,", "duplicate seed_key"),
+        ("label-nutrition.csv", "nope,Label,Source,30" + ",1" * 12, "unknown seed_key"),
+        ("label-nutrition.csv", "garlic,Label,Source,30" + ",1" * 12, "'garlic' is linked to a CNF food"),
+        ("label-nutrition.csv", "whey-protein-isolate,Again,Source,30" + ",1" * 12, "duplicate seed_key"),
+        ("label-nutrition.csv", "vegetable-bouillon,,Source,30" + ",1" * 12, "label is empty"),
+        ("label-nutrition.csv", "vegetable-bouillon,Label,,30" + ",1" * 12, "citation is empty"),
+        ("label-nutrition.csv", "vegetable-bouillon,Label,Source,0" + ",1" * 12, "greater than 0"),
+        ("label-nutrition.csv", "vegetable-bouillon,Label,Source,30,-1" + ",1" * 11, "calories_kcal must be between"),
+        ("label-nutrition.csv", "vegetable-bouillon,Label,Source,30,lots" + ",1" * 11, "calories_kcal must be a number"),
         ("shelf-life-estimates.csv", "milk,FRIDGE,5 days,again", "duplicate estimate"),
         ("shelf-life-estimates.csv", "nope,FRIDGE,5 days,why", "unknown seed_key"),
         ("shelf-life-estimates.csv", "garlic,PANTRY,5 days,", "reason is empty"),
@@ -577,6 +626,14 @@ def test_linked_ingredient_without_gram_path_fails(tmp_path):
         bs.load_seed(seed)
 
 
+def test_label_values_need_a_gram_path(tmp_path):
+    seed = copy_seed(tmp_path)
+    # Vegetable bouillon is counted in cubes with no gram row and no CNF link.
+    append_line(seed / "label-nutrition.csv", "vegetable-bouillon,Label,Source,10" + ",1" * 12)
+    with pytest.raises(SeedError, match=re.escape("no gram conversion for vegetable-bouillon")):
+        bs.load_seed(seed)
+
+
 def test_unlinked_ingredient_needs_no_gram_path():
     seed = bs.load_seed(SEED_DIR)
     assert seed.cnf_links["vegetable-bouillon"].food_code is None
@@ -596,6 +653,7 @@ def test_links_report(capsys):
     out = capsys.readouterr().out
     assert "garlic\tGarlic\t285: Garlic\t2394: Garlic, raw" in out
     assert "garam-masala" in out and "(unlinked)" in out
+    assert "whey-protein-isolate\tWhey protein isolate\t465: Powdered milk\t(label) NOW Whey Protein Isolate, unflavoured" in out
 
 
 def test_check_mode(tmp_path, built_bytes, capsys):

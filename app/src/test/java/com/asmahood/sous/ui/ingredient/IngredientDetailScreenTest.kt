@@ -24,6 +24,7 @@ import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.catalog.SourceBadge
+import com.asmahood.sous.ui.nutrition.NutritionView
 import com.asmahood.sous.ui.theme.SousTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -273,6 +274,35 @@ class IngredientDetailScreenTest {
 
     private fun withSubstitutions(vararg rows: SubstitutionRow, hiddenSeeded: Int = 0) =
         state.copy(substitutions = SubstitutionsSection(rows.toList(), hiddenSeeded))
+
+    private fun withNutrition(food: LinkedFood) = state.copy(
+        nutrition = NutritionSection(
+            food = food,
+            perServing = false,
+            servingGrams = null,
+            servingMeasure = null,
+            view = NutritionView(rows = emptyList(), badges = emptyList(), uncounted = emptyList(), optional = emptyList(), saltToTaste = false),
+        ),
+    )
+
+    @Test
+    fun `nutrition from a CNF food names the food`() {
+        show(withNutrition(LinkedFood(129, "Egg, chicken, whole, raw")))
+        composeRule.onNodeWithText("From the Canadian Nutrient File: Egg, chicken, whole, raw").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `seeded label values say they're typical label values and name the product`() {
+        show(withNutrition(LinkedFood(null, "NOW Whey Protein Isolate, unflavoured", fromLabel = true)))
+        composeRule.onNodeWithText("Typical label values (NOW Whey Protein Isolate, unflavoured)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.ingredient_nutrition_own_values)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the user's own values say so`() {
+        show(withNutrition(LinkedFood(null, null)))
+        composeRule.onNodeWithText(text(R.string.ingredient_nutrition_own_values)).performScrollTo().assertIsDisplayed()
+    }
 
     @Test
     fun `lists substitutions with their ratio, note, badge and two-way marker`() {

@@ -66,6 +66,9 @@ class IngredientLineParserTest {
             "1 bulb garlic                           | 1      |     | bulb  | garlic              |                        | false",
             "2 bulbs fennel, sliced                  | 2      |     | bulb  | fennel              | sliced                 | false",
             "2 sprigs thyme                          | 2      |     | sprig | thyme               |                        | false",
+            "1 scoop protein powder                  | 1      |     | scoop | protein powder      |                        | false",
+            "2 scoops whey isolate                   | 2      |     | scoop | whey isolate        |                        | false",
+            "1 scoop of protein                      | 1      |     | scoop | protein             |                        | false",
             "   4    slices   bread   ,  toasted     | 4      |     | slice | bread               | toasted                | false",
             "2                                       | 2      |     |       | ''                  |                        | false",
             "2 cups                                  | 2      |     | cup   | ''                  |                        | false",
@@ -128,7 +131,7 @@ class IngredientLineParserTest {
         strings = [
             "clove", "bulb", "can", "tin", "jar", "bottle", "package", "pkg", "packet", "bag", "box",
             "bunch", "head", "stalk", "rib", "sprig", "slice", "piece", "pinch", "dash",
-            "handful", "sheet", "fillet", "stick", "cube", "drop", "knob", "ear", "container",
+            "handful", "sheet", "fillet", "stick", "cube", "drop", "knob", "ear", "container", "scoop",
         ],
     )
     fun `recognises each count unit, singular or plural`(unit: String) {

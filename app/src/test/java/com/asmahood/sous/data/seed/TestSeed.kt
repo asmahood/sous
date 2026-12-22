@@ -22,6 +22,8 @@ class TestSeed(private val version: Int) {
         val units: Map<String, Double>,
         val caloriesKcal: Double?,
         val trackingMode: String,
+        /** Seeds the nutrition as label values ([caloriesKcal] needed) named by this, not as a CNF link. */
+        val nutritionLabel: String? = null,
     )
 
     class Substitution(
@@ -54,9 +56,11 @@ class TestSeed(private val version: Int) {
         units: Map<String, Double> = emptyMap(),
         caloriesKcal: Double? = null,
         trackingMode: String = "EXACT",
+        nutritionLabel: String? = null,
     ) = apply {
         ingredients += Ingredient(
             seedKey, name, category, fridgeDays, shelfLifeSource, protein, aliases, units, caloriesKcal, trackingMode,
+            nutritionLabel,
         )
     }
 
@@ -145,10 +149,16 @@ class TestSeed(private val version: Int) {
                         null,
                         ContentValues().apply {
                             put("ingredient_id", id)
-                            put("cnf_food_code", 1000 + id)
-                            put("cnf_food_name", "${ing.name}, raw")
+                            if (ing.nutritionLabel == null) {
+                                put("cnf_food_code", 1000 + id)
+                                put("cnf_food_name", "${ing.name}, raw")
+                                put("source", "SEED")
+                            } else {
+                                putNull("cnf_food_code")
+                                put("cnf_food_name", ing.nutritionLabel)
+                                put("source", "SEED_LABEL")
+                            }
                             put("calories_kcal", kcal)
-                            put("source", "SEED")
                         },
                     )
                 }

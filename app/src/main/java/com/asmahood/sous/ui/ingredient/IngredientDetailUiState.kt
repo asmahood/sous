@@ -84,8 +84,11 @@ data class NutritionSection(
     val hasServing: Boolean get() = servingGrams != null
 }
 
-/** The CNF food an ingredient's nutrition comes from; [name] is null for values not from CNF. */
-data class LinkedFood(val code: Int?, val name: String?)
+/**
+ * Where an ingredient's nutrition comes from: a CNF food, or with [fromLabel] a seeded product
+ * label named by [name]. [name] is null for the user's own values.
+ */
+data class LinkedFood(val code: Int?, val name: String?, val fromLabel: Boolean = false)
 
 /** "1 egg = ___ g": an ingredient counted in [baseUnit] has no weight to count its recipe lines by. */
 data class GramPrompt(val baseUnit: BaseUnit, val eachUnitName: String?)

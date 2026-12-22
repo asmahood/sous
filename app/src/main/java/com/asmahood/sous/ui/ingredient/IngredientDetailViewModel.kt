@@ -25,6 +25,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.IngredientNutrition
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.SubstitutionSource
@@ -658,7 +659,11 @@ class IngredientDetailViewModel @Inject constructor(
             ?.takeIf { food -> servingGrams != null && food.servingGrams?.let { abs(it - servingGrams) <= SAME_SERVING_GRAMS } == true }
             ?.let { cnfMeasure(it.servingLabel) }
         return NutritionSection(
-            food = LinkedFood(nutrition.cnfFoodCode, nutrition.cnfFoodName),
+            food = LinkedFood(
+                code = nutrition.cnfFoodCode,
+                name = nutrition.cnfFoodName,
+                fromLabel = nutrition.source == NutritionSource.SEED_LABEL,
+            ),
             perServing = perServing,
             servingGrams = servingGrams,
             servingMeasure = measure,

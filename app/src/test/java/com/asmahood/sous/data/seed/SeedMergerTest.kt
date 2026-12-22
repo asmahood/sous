@@ -242,6 +242,39 @@ class SeedMergerTest {
     }
 
     @Test
+    fun `a new version updates seeded label nutrition`() = runTest {
+        val labelled = { version: Int, label: String, kcal: Double ->
+            TestSeed(version).category("Produce").ingredient("whey", "Whey isolate", caloriesKcal = kcal, nutritionLabel = label)
+        }
+        merger(labelled(1, "Brand A, unflavoured", 380.0)).mergeIfNeeded()
+        val whey = bySeedKey("whey")
+        val first = db.ingredientNutritionDao().observeForIngredient(whey.id).first()!!
+        assertEquals(NutritionSource.SEED_LABEL, first.source)
+        assertNull(first.cnfFoodCode)
+        assertEquals("Brand A, unflavoured", first.cnfFoodName)
+
+        merger(labelled(2, "Brand B, unflavoured", 393.0)).mergeIfNeeded()
+
+        val updated = db.ingredientNutritionDao().observeForIngredient(whey.id).first()!!
+        assertEquals(NutritionSource.SEED_LABEL, updated.source)
+        assertEquals("Brand B, unflavoured", updated.cnfFoodName)
+        assertEquals(393.0, updated.caloriesKcal!!, 0.0)
+    }
+
+    @Test
+    fun `the user's own nutrition survives a new version`() = runTest {
+        merger(version1).mergeIfNeeded()
+        val greenOnion = bySeedKey("green-onion")
+        val own = db.ingredientNutritionDao().observeForIngredient(greenOnion.id).first()!!
+            .copy(cnfFoodCode = null, cnfFoodName = null, caloriesKcal = 50.0, source = NutritionSource.USER)
+        db.ingredientNutritionDao().upsert(own)
+
+        merger(version2).mergeIfNeeded()
+
+        assertEquals(own, db.ingredientNutritionDao().observeForIngredient(greenOnion.id).first())
+    }
+
+    @Test
     fun `user-modified ingredients are untouched`() = runTest {
         merger(version1).mergeIfNeeded()
         val cilantro = bySeedKey("cilantro")
