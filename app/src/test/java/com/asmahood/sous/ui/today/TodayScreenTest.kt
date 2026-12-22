@@ -457,6 +457,23 @@ class TodayScreenTest {
     }
 
     @Test
+    fun `Ask for a substitute sits beside the stacked buttons, not below them, with the chips underneath`() {
+        val chili = card(6, "Chili", Bucket.ALMOST, missing = listOf("beans")).copy(askLineId = 61, reasons = listOf(ReasonUi.RatedUp))
+        show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, listOf(chili), 1, false), emptySections[2]), aiSubstitutes = true)
+
+        val ask = composeRule.onNodeWithText(context.getString(R.string.recipe_ai_substitute_ask), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val name = composeRule.onNodeWithText("Chili", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val cart = composeRule.onNodeWithContentDescription(context.getString(R.string.today_add_missing_card, "Chili")).getUnclippedBoundsInRoot()
+        val cooked = composeRule.onNodeWithContentDescription(context.getString(R.string.today_cooked_it_card, "Chili")).getUnclippedBoundsInRoot()
+        val chip = composeRule.onNodeWithText(context.getString(R.string.reason_rated_up), useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+        assertTrue("$ask should be under the name $name", ask.top >= name.bottom)
+        assertTrue("$ask should be left of the buttons $cart", ask.right <= cart.left)
+        assertTrue("$ask should end by the last button $cooked", ask.bottom <= cooked.bottom)
+        assertTrue("$chip should be below the buttons $cooked", chip.top >= cooked.bottom)
+    }
+
+    @Test
     fun `Ready and snack cards stack the buttons they have`() {
         val stew = card(1, "Beef stew", Bucket.READY)
         val balls = card(9, "Protein balls", Bucket.ALMOST, missing = listOf("oats")).copy(batchServings = 12)
