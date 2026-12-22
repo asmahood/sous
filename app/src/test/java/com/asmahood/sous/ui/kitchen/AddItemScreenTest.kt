@@ -131,6 +131,16 @@ class AddItemScreenTest {
     }
 
     @Test
+    fun `an always-on-hand ingredient says so and can't be saved`() {
+        show(form(ingredient(TrackingMode.ALWAYS_ON_HAND)))
+
+        composeRule.onNodeWithText(context.getString(R.string.add_item_always_on_hand, "Salsa")).assertExists()
+        composeRule.onNode(hasText(string(R.string.add_item_amount)) and hasSetTextAction()).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.add_item_location).uppercase()).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.action_save)).assertIsNotEnabled()
+    }
+
+    @Test
     fun `Already opened shows only when opening matters`() {
         show(form(ingredient(TrackingMode.LEVEL)))
         composeRule.onNodeWithText(string(R.string.add_item_opened)).assertDoesNotExist()

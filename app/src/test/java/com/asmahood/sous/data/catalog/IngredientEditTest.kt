@@ -342,6 +342,58 @@ class IngredientEditTest {
     }
 
     @Test
+    fun `turning always on hand on leaves every batch as it is and clears keep stocked`() = runTest {
+        val id = insert()
+        val batch = addBatch(id, amount = 2.0)
+
+        repository.updateIngredient(model(id).copy(trackingMode = TrackingMode.ALWAYS_ON_HAND, keepStockedMin = null))
+
+        assertEquals(TrackingMode.ALWAYS_ON_HAND, stored(id).trackingMode)
+        assertNull(stored(id).keepStockedMin)
+        assertEquals(2.0, batches(id).single().amount!!, 0.0)
+        assertEquals(emptyList<Any>(), db.inventoryEventDao().getForItem(batch))
+    }
+
+    @Test
+    fun `always on hand can't be kept stocked`() = runTest {
+        val id = insert()
+
+        assertThrowsIllegalArgument {
+            repository.updateIngredient(model(id).copy(trackingMode = TrackingMode.ALWAYS_ON_HAND, keepStockedMin = 1.0))
+        }
+    }
+
+    @Test
+    fun `turning always on hand off needs counts only for batches that don't fit the new mode`() = runTest {
+        val id = insert()
+        val exactBatch = addBatch(id, amount = 2.0)
+        repository.updateIngredient(model(id).copy(trackingMode = TrackingMode.ALWAYS_ON_HAND, keepStockedMin = null))
+
+        // Back to Exact in the same unit: the amount batch still holds.
+        repository.updateIngredient(model(id).copy(trackingMode = TrackingMode.EXACT))
+        assertEquals(TrackingMode.EXACT, stored(id).trackingMode)
+        assertEquals(2.0, batches(id).single().amount!!, 0.0)
+        assertEquals(emptyList<Any>(), db.inventoryEventDao().getForItem(exactBatch))
+
+        // To Level from always on hand: the amount batch needs a level.
+        repository.updateIngredient(model(id).copy(trackingMode = TrackingMode.ALWAYS_ON_HAND, keepStockedMin = null))
+        val toLevel = model(id).copy(trackingMode = TrackingMode.LEVEL)
+        assertThrowsIllegalArgument { repository.updateIngredient(toLevel) }
+        repository.updateIngredient(toLevel, stock = mapOf(exactBatch to StockCount.AtLevel(Level.LOW)))
+        assertEquals(Level.LOW, batches(id).single().level)
+    }
+
+    @Test
+    fun `fitsAfterAlwaysOnHand keeps amounts for exact in the same unit and levels for level`() {
+        assertTrue(fitsAfterAlwaysOnHand(2.0, null, TrackingMode.EXACT, sameUnit = true))
+        assertFalse(fitsAfterAlwaysOnHand(2.0, null, TrackingMode.EXACT, sameUnit = false))
+        assertFalse(fitsAfterAlwaysOnHand(null, Level.FULL, TrackingMode.EXACT, sameUnit = true))
+        assertTrue(fitsAfterAlwaysOnHand(null, Level.FULL, TrackingMode.LEVEL, sameUnit = false))
+        assertFalse(fitsAfterAlwaysOnHand(2.0, null, TrackingMode.LEVEL, sameUnit = true))
+        assertTrue(fitsAfterAlwaysOnHand(2.0, null, TrackingMode.ALWAYS_ON_HAND, sameUnit = false))
+    }
+
+    @Test
     fun `stock is untouched when tracking does not change`() = runTest {
         val id = insert()
         val batch = addBatch(id, amount = 2.0)

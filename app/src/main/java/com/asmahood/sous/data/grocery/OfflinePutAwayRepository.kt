@@ -50,6 +50,8 @@ class OfflinePutAwayRepository @Inject constructor(
             when (item) {
                 is GroceryListItem.IngredientItem -> {
                     manualItemIds += item.manualItems.map { it.id }
+                    // Always on hand (water): cleared from the list, but nothing goes in the kitchen.
+                    if (item.ingredient.alwaysOnHand) continue
                     val meals = item.auto?.sources.orEmpty()
                     val quantities = amounts.map { it.amount to it.unit }.ifEmpty { listOf(null to null) }
                     // A level-tracked ingredient goes away Full once, whatever amounts were listed.
@@ -80,6 +82,7 @@ class OfflinePutAwayRepository @Inject constructor(
     override suspend fun addOffList(draft: PutAwayDraft, ingredientId: Long, amount: Double?, unit: String?): PutAwayDraft? {
         require(amount == null || (amount.isFinite() && amount > 0)) { "amount must be above zero, was $amount" }
         val ingredient = db.ingredientDao().getById(ingredientId)?.toModel() ?: return null
+        if (ingredient.alwaysOnHand) return draft
         val meals = plannedMeals(ingredientId)
         return draft.withRow { key -> PutAwayDraft.ingredientRow(key, ingredient, amount, unit, meals, offList = true, draft.today) }
     }

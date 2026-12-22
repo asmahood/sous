@@ -29,7 +29,9 @@ A recipe shows its photo, type, servings and times, then:
 - Whether it's ready, what's missing, and whether something needs thawing or marinating first.
   **Add missing to list** puts what's missing on the grocery list.
 - **Ingredients**, each with its state: "In stock", "Short: have 200 g of 400 g", "Missing",
-  "In the freezer: thaw first", and so on.
+  "In the freezer: thaw first", and so on. Water, and anything else switched to **Always on
+  hand**, is "Always on hand": never missing, and still counted in nutrition (see
+  [kitchen.md](kitchen.md#exact-amounts-levels-or-always-on-hand)).
 - **Steps**, **Nutrition**, **Cook notes** and **Cook history**.
 
 **Start cooking** opens cook mode and **Cooked it** marks it cooked (see
@@ -136,6 +138,6 @@ fat**. Set what counts as high in protein, and which nutrients to favour or go e
 - **Cuisines & tags** (in Settings) renames or deletes your own cuisines and tags. Built-in
   cuisines can't be changed.
 - The **Ingredient catalog** lists every ingredient Sous knows (about 450 to start with). Open one
-  to change its category, usual location, shelf life, tracking, units, other names, nutrition and
-  substitutions, or add your own with **New ingredient**. **Reset to default** undoes your edits to
+  to change its category, usual location, shelf life, tracking (or switch it to **Always on
+  hand**), units, other names, nutrition and substitutions, or add your own with **New ingredient**. **Reset to default** undoes your edits to
   a built-in ingredient.

@@ -100,6 +100,7 @@ object DraftSummarizer {
             val available by lazy { PlanSimulator.availableOn(withDraft, simulation, meal.date) }
             for (line in requiredLines(withDraft, meal)) {
                 val ingredient = line.ingredient
+                if (ingredient.alwaysOnHand) continue
                 val isStaple = ingredient.trackingMode == TrackingMode.LEVEL
                 if (!isStaple && line.amount is LineAmount.Base) continue
                 val short = if (isStaple) {
@@ -151,7 +152,7 @@ object DraftSummarizer {
         val first = dates.minOrNull() ?: return emptyList()
         val last = dates.max()
         return kitchen.inventory
-            .filter { it.kind == InventoryKind.INGREDIENT && kitchen.useByStatus(it) == UseByStatus.USE_SOON }
+            .filter { it.kind == InventoryKind.INGREDIENT && kitchen.counts(it) && kitchen.useByStatus(it) == UseByStatus.USE_SOON }
             .filter { !it.useBy!!.isBefore(first) && !it.useBy.isAfter(last) }
             .filter { item ->
                 when (val amount = item.amount) {

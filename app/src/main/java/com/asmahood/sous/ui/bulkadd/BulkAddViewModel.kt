@@ -101,9 +101,14 @@ class BulkAddViewModel @Inject constructor(
 
     private val saving = MutableStateFlow(SaveState())
 
-    /** The catalog, kept up to date for looking up ticked ingredients; null until it loads. */
+    /**
+     * The catalog, kept up to date for looking up ticked ingredients; null until it loads.
+     * Always-on-hand ingredients (water) are left out: there's nothing to add of them.
+     */
     private val catalogState: StateFlow<List<CategoryWithIngredients>?> =
-        catalog.observeCatalog().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        catalog.observeCatalog()
+            .map { groups -> groups.map { group -> group.copy(ingredients = group.ingredients.filterNot { it.alwaysOnHand }) } }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val latestCatalog: List<CategoryWithIngredients> get() = catalogState.value.orEmpty()
 
@@ -132,7 +137,7 @@ class BulkAddViewModel @Inject constructor(
     private val searchResults = queryFlow
         .map { it.trim() }
         .distinctUntilChanged()
-        .flatMapLatest { q -> if (q.isEmpty()) flowOf(null) else catalog.search(q).map { q to it } }
+        .flatMapLatest { q -> if (q.isEmpty()) flowOf(null) else catalog.search(q).map { q to it.filterNot { ingredient -> ingredient.alwaysOnHand } } }
 
     val uiState: StateFlow<BulkAddUiState> = combine(
         combine(catalogState.filterNotNull(), catalog.observeAliases(), ::Pair),
@@ -270,10 +275,11 @@ class BulkAddViewModel @Inject constructor(
      */
     fun picks(): List<BulkAddPick> {
         val ticked = ticks.value
-        return latestCatalog.flatMap { it.ingredients }.filter { it.id in ticked }.map { ingredient ->
+        return latestCatalog.flatMap { it.ingredients }.filter { it.id in ticked }.mapNotNull { ingredient ->
             val quantity = when (ingredient.trackingMode) {
                 TrackingMode.LEVEL -> AddQuantity.AtLevel(Level.FULL)
                 TrackingMode.EXACT -> AddQuantity.Exact(ticked.getValue(ingredient.id), baseUnitName(ingredient))
+                TrackingMode.ALWAYS_ON_HAND -> return@mapNotNull null
             }
             BulkAddPick(ingredient.id, quantity)
         }
@@ -384,7 +390,7 @@ class BulkAddViewModel @Inject constructor(
         latestCatalog.firstNotNullOfOrNull { group -> group.ingredients.find { it.id == id } }
 
     private fun tickFor(ingredient: Ingredient, amount: Double, edit: ReviewEdit?): BulkAddTick = when (ingredient.trackingMode) {
-        TrackingMode.LEVEL -> BulkAddTick.Full
+        TrackingMode.LEVEL, TrackingMode.ALWAYS_ON_HAND -> BulkAddTick.Full
         TrackingMode.EXACT -> BulkAddTick.Amount(
             text = editedAmountText(ingredient, amount, edit) ?: formatAmount(amount, ingredient.baseUnit, baseUnitName(ingredient)),
             canDecrease = amount > stepFor(ingredient),

@@ -422,7 +422,8 @@ class OfflineInventoryRepository @Inject constructor(
      * Applies [change] to ingredient item [itemId] as one action: one transaction, a new action id
      * (or [actionId], to join an action) and one [type] event with the item as it was, whether it
      * was in the use-soon window and [discardReason]. An item left at (about) zero amount is removed. A change that leaves the
-     * item as it is saves nothing. With [allowLeftover], [itemId] may also be a leftover, and with
+     * item as it is saves nothing. An always-on-hand ingredient's item left at Out is removed too,
+     * even when it was already Out. With [allowLeftover], [itemId] may also be a leftover, and with
      * [allowPrepared] a prepared item; neither has an ingredient or is ever low on stock. A
      * prepared item left at Out is used up: it is removed, and an [EventType.ADJUST] to Out is
      * written as an [EventType.USE].
@@ -454,7 +455,10 @@ class OfflineInventoryRepository @Inject constructor(
                 is Change.Problem -> return@withTransaction AdjustResult.NeedsConversion(result.unit, result.baseUnit)
                 is Change.To -> result.item.let { if (it.amount != null && it.amount < EMPTY) it.copy(amount = 0.0) else it }
             }
-            if (after == item) {
+            // An always-on-hand ingredient's item that's thrown out or used up leaves the kitchen,
+            // even one already at Out: it doesn't count, so there's nothing to keep it listed for.
+            val alwaysOnHandEmpty = ingredient?.alwaysOnHand == true && (after.level == Level.OUT || after.amount == 0.0)
+            if (after == item && !alwaysOnHandEmpty) {
                 return@withTransaction AdjustResult.Updated(
                     item.id,
                     removed = false,
@@ -480,7 +484,7 @@ class OfflineInventoryRepository @Inject constructor(
                     ),
                 ),
             )
-            val removed = after.amount == 0.0 || usedUp
+            val removed = after.amount == 0.0 || usedUp || alwaysOnHandEmpty
             if (removed) itemDao.delete(item) else itemDao.update(after)
             AdjustResult.Updated(item.id, removed, ingredient?.let { lowOnStock(it) } ?: false, action)
         }
@@ -714,6 +718,8 @@ class OfflineInventoryRepository @Inject constructor(
     /** The row as a use-soon item, or null when it can't be in the list: no use-by, or an Out level item. */
     private fun InventoryListRow.toUseSoonItem(): UseSoonItem? {
         val useBy = item.useBy ?: return null
+        // An always-on-hand ingredient's batches don't count, so they're never to use soon.
+        if (trackingMode == TrackingMode.ALWAYS_ON_HAND) return null
         val quantity = when (item.kind) {
             InventoryKind.LEFTOVER -> UseSoonQuantity.Portions(checkNotNull(item.amount) { "leftover ${item.id} has no portions" })
             InventoryKind.PREPARED -> when (val level = item.level) {
@@ -780,6 +786,7 @@ class OfflineInventoryRepository @Inject constructor(
             stock = if (level != null) Stock.AtLevel(level) else Stock.Amount(batches.sumOf { it.amount ?: 0.0 }),
             batches = batches,
             lowOnStock = isLowOnStock(checkNotNull(row.trackingMode), row.keepStockedMin, row.ingredientTotal ?: 0.0),
+            alwaysOnHand = row.trackingMode == TrackingMode.ALWAYS_ON_HAND,
         )
     }
 

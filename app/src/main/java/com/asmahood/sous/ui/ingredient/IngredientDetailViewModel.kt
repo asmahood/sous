@@ -12,6 +12,7 @@ import com.asmahood.sous.data.catalog.IngredientDetail
 import com.asmahood.sous.data.catalog.LearnUnitResult
 import com.asmahood.sous.data.catalog.ResetIngredientResult
 import com.asmahood.sous.data.catalog.StockCount
+import com.asmahood.sous.data.catalog.fitsAfterAlwaysOnHand
 import com.asmahood.sous.data.nutrition.LinkNutritionResult
 import com.asmahood.sous.data.nutrition.NutritionRepository
 import com.asmahood.sous.data.seed.CnfFood
@@ -260,6 +261,26 @@ class IngredientDetailViewModel @Inject constructor(
     fun onKeepStockedMinChange(text: String) = editForm { it.copy(keepStockedMinText = text) }
 
     /**
+     * Turns Always on hand on or off. On leaves the kitchen's batches as they are (they stop
+     * counting). Off goes back to the saved mode, or for an ingredient saved as always on hand,
+     * to Level if every batch is a level batch and Exact otherwise, so its batches count again.
+     */
+    fun onAlwaysOnHandChange(alwaysOnHand: Boolean) {
+        val current = editor.value ?: return
+        val saved = storedIngredient() ?: return
+        if (alwaysOnHand == (current.form.trackingMode == TrackingMode.ALWAYS_ON_HAND)) return
+        val mode = when {
+            alwaysOnHand -> TrackingMode.ALWAYS_ON_HAND
+            !saved.alwaysOnHand -> saved.trackingMode
+            else -> {
+                val batches = stock.value.orEmpty()
+                if (batches.isNotEmpty() && batches.all { it.level != null }) TrackingMode.LEVEL else TrackingMode.EXACT
+            }
+        }
+        changeStock(mode, current.form.baseUnit)
+    }
+
+    /**
      * Switches the tracking mode. Going back to the saved mode needs nothing; going away from
      * it while the ingredient is in stock first asks for each batch's new amount or level.
      */
@@ -290,12 +311,13 @@ class IngredientDetailViewModel @Inject constructor(
         val saved = storedIngredient() ?: return
         val batches = stock.value ?: return
         val form = editor.value?.form ?: return
+        val needing = batchesNeedingCounts(saved, mode, unit, batches)
         when {
-            !needsCounts(saved, mode, unit) || batches.isEmpty() -> applyChange(mode, unit, emptyMap())
+            needing.isEmpty() -> applyChange(mode, unit, emptyMap())
             // Levels don't depend on the unit: ones already given still hold.
-            mode == TrackingMode.LEVEL && form.trackingMode == TrackingMode.LEVEL && batches.all { it.id in form.stock } ->
+            mode == TrackingMode.LEVEL && form.trackingMode == TrackingMode.LEVEL && needing.all { it.id in form.stock } ->
                 applyChange(mode, unit, form.stock)
-            else -> setDialog(stockPrompt(mode, unit, batches))
+            else -> setDialog(stockPrompt(mode, unit, needing))
         }
     }
 
@@ -429,9 +451,10 @@ class IngredientDetailViewModel @Inject constructor(
         if (form.eachUnitNameMissing) return
         // Stock added since the change would have no count: ask again for every batch.
         val batches = stock.value ?: return
-        val needsCounts = needsCounts(base, form.trackingMode, form.baseUnit)
-        if (needsCounts && batches.any { it.id !in form.stock }) {
-            setDialog(stockPrompt(form.trackingMode, form.baseUnit, batches))
+        val needing = batchesNeedingCounts(base, form.trackingMode, form.baseUnit, batches)
+        val needsCounts = needing.isNotEmpty()
+        if (needing.any { it.id !in form.stock }) {
+            setDialog(stockPrompt(form.trackingMode, form.baseUnit, needing))
             return
         }
         editor.update { it?.copy(busy = true) }
@@ -801,12 +824,26 @@ private fun IngredientSubstitution.toRow() = SubstitutionRow(
 )
 
 /**
- * Whether in-stock batches need new counts when [saved] becomes [mode] in [unit], by the
- * repository's rule: a tracking change, or a base-unit change while exact-tracked.
+ * The in-stock [batches] that need new counts when [saved] becomes [mode] in [unit], by the
+ * repository's rule: all of them for a tracking change, or a base-unit change while exact-tracked.
+ * Always on hand leaves batches as they are: turning it on needs no counts, and turning it off
+ * needs only the batches that don't fit the new mode.
  */
-internal fun needsCounts(saved: Ingredient, mode: TrackingMode, unit: BaseUnit): Boolean = when (mode) {
-    TrackingMode.EXACT -> saved.trackingMode != TrackingMode.EXACT || saved.baseUnit != unit
-    TrackingMode.LEVEL -> saved.trackingMode != TrackingMode.LEVEL
+internal fun batchesNeedingCounts(
+    saved: Ingredient,
+    mode: TrackingMode,
+    unit: BaseUnit,
+    batches: List<InventoryItem>,
+): List<InventoryItem> {
+    if (saved.alwaysOnHand) {
+        return batches.filterNot { fitsAfterAlwaysOnHand(it.amount, it.level, mode, saved.baseUnit == unit) }
+    }
+    val needs = when (mode) {
+        TrackingMode.EXACT -> saved.trackingMode != TrackingMode.EXACT || saved.baseUnit != unit
+        TrackingMode.LEVEL -> saved.trackingMode != TrackingMode.LEVEL
+        TrackingMode.ALWAYS_ON_HAND -> false
+    }
+    return if (needs) batches else emptyList()
 }
 
 /** The shelf-life source as a badge: where the values come from, for seeded and custom ingredients alike. */

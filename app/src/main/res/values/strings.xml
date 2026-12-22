@@ -35,6 +35,7 @@
     <string name="catalog_also_known_as">Also: %1$s</string>
     <string name="catalog_tracking_exact">Exact</string>
     <string name="catalog_tracking_level">Level</string>
+    <string name="catalog_tracking_always_on_hand">Always on hand</string>
     <string name="catalog_unit_gram">g</string>
     <string name="catalog_unit_millilitre">ml</string>
     <string name="catalog_unit_each">each</string>
@@ -92,6 +93,8 @@
     <string name="ingredient_shelf_life_days">Days</string>
     <string name="ingredient_keep_stocked">Keep stocked</string>
     <string name="ingredient_keep_stocked_summary">Add to the grocery list when it runs low</string>
+    <string name="ingredient_always_on_hand">Always on hand</string>
+    <string name="ingredient_always_on_hand_summary">Counted as available in every recipe. Sous doesn\'t track it in your kitchen, put it on the grocery list or use it up when you cook.</string>
     <string name="ingredient_keep_stocked_min">Minimum</string>
     <string name="ingredient_keep_stocked_min_error">Enter an amount above 0</string>
     <string name="ingredient_units">Units</string>
@@ -605,6 +608,7 @@
         <item quantity="other">Scaled from %1$d servings</item>
     </plurals>
     <string name="recipe_status_in_stock">In stock</string>
+    <string name="recipe_status_always_on_hand">Always on hand</string>
     <string name="recipe_status_slightly_short">Slightly short: have %1$s of %2$s</string>
     <string name="recipe_status_short">Short: have %1$s of %2$s</string>
     <string name="recipe_status_missing">Missing</string>
@@ -867,6 +871,7 @@
         <item quantity="other">%d batches</item>
     </plurals>
     <string name="kitchen_batch_opened">Opened</string>
+    <string name="kitchen_always_on_hand">Always on hand, not counted</string>
     <!-- Stock held for several planned meals, on a Kitchen row: "450 g reserved for 2 meals". -->
     <plurals name="kitchen_reserved_meals">
         <item quantity="one">%1$s reserved for %2$d meal</item>
@@ -1000,6 +1005,7 @@
     <!-- Add item -->
     <string name="add_item_search_prompt">Search for what you’re adding, or add a new ingredient.</string>
     <string name="add_item_change">Change</string>
+    <string name="add_item_always_on_hand">%1$s is always on hand. Sous doesn\'t track it, so there\'s nothing to add.</string>
     <string name="add_item_amount">Amount</string>
     <string name="add_item_unit">Unit</string>
     <string name="add_item_level">Level</string>

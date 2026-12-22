@@ -7,4 +7,10 @@ enum class TrackingMode {
 
     /** A rough [Level] only (spices, oils, baking staples). */
     LEVEL,
+
+    /**
+     * Not tracked at all (water): recipes treat it as always available, so it's never missing,
+     * reserved, bought or used up. Its kitchen batches, if any, don't count.
+     */
+    ALWAYS_ON_HAND,
 }

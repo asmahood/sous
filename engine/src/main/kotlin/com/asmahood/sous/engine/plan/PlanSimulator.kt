@@ -191,7 +191,7 @@ object PlanSimulator {
             }
             val factor = planned.meal.portions.toDouble() / recipe.servings
             kitchen.linesOf(recipe.id).mapNotNull { line ->
-                if (line.optional) return@mapNotNull null
+                if (line.optional || line.ingredient.alwaysOnHand) return@mapNotNull null
                 val amount = line.amount as? LineAmount.Base
                 when {
                     amount == null -> {
@@ -313,7 +313,7 @@ object PlanSimulator {
         /** Reserves the substitute's exact parts from their batches; its pools have already given them. */
         fun reserveParts(substitute: LineStatus.Substitute) {
             for (part in substitute.parts) {
-                if (part.level != null || part.amount == null) continue
+                if (!part.tracked || part.amount == null) continue
                 allocate(part.ingredient.id, part.amount)
             }
         }
@@ -321,7 +321,7 @@ object PlanSimulator {
         /** Notes that [substitute] covers [line], which was [short] (null: a line without an amount). */
         fun cover(line: NeededLine, substitute: LineStatus.Substitute, short: Double?) {
             val ids = substitute.parts.map { it.ingredient.id }
-            val exact = substitute.parts.filter { it.level == null }
+            val exact = substitute.parts.filter { it.tracked }
             val (checked, reserved) = exact.partition { it.amount == null }
             presenceParts.getOrPut(line.ingredientId) { mutableSetOf() } += checked.map { it.ingredient.id }
             reservedParts.getOrPut(line.ingredientId) { mutableSetOf() } += reserved.map { it.ingredient.id }

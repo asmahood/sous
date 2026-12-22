@@ -12,6 +12,7 @@ import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.SubstitutionSource
+import com.asmahood.sous.engine.model.TrackingMode
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
@@ -32,6 +33,10 @@ import kotlinx.coroutines.sync.withLock
  * - A new seeded ingredient whose name a custom ingredient already uses adopts
  *   that ingredient instead: it gets the `seed_key` but keeps the user's values
  *   (and counts as edited, so "Reset to default" can bring in the seed's).
+ *   An always-on-hand seed (Water) also makes the adopted ingredient always on hand
+ *   (and drops its keep-stocked level), so a custom Water stops needing stock, and adds
+ *   the seed's aliases where free. It adopts a custom ingredient named like it in any
+ *   case, or named like (or with an alias like) its name or one of its aliases.
  * - Names stay unique: an unedited ingredient keeps its current name if the
  *   seed renames it to one an ingredient outside the rename holds (custom or
  *   edited). Renames among seeded ingredients, including swaps, all apply.
@@ -148,8 +153,17 @@ class SeedMerger @Inject constructor(
         }
 
         // 2. Insert new ingredients, now that renames have freed their names.
+        val adopted = mutableListOf<Pair<Long, SeedIngredient>>()
+        var customAliases: Map<Long, List<String>>? = null
         for (item in additions) {
-            val holder = byName[item.ingredient.name]
+            val alwaysOnHand = item.ingredient.trackingMode == TrackingMode.ALWAYS_ON_HAND
+            val holder = byName[item.ingredient.name] ?: if (alwaysOnHand) {
+                val aliases = customAliases ?: dao.aliases().groupBy({ it.ingredientId }, { it.alias.lowercase() })
+                customAliases = aliases
+                customHolder(item, byName.values, aliases)
+            } else {
+                null
+            }
             when {
                 holder == null -> {
                     val fromSeed = item.ingredient.copy(id = 0, categoryId = categoryIdFor(item, categoryIds))
@@ -158,9 +172,18 @@ class SeedMerger @Inject constructor(
                     written += id to item
                 }
                 holder.seedKey == null -> {
-                    val adopted = holder.copy(seedKey = item.seedKey, userModified = true)
-                    dao.updateIngredient(adopted)
-                    byName[holder.name] = adopted
+                    // An always-on-hand seed (Water) brings that with it: a custom Water the user had to
+                    // stock is the case it exists for. Everything else of theirs stays; the seed's
+                    // aliases are added where free, so "boiling water" links to it.
+                    val adoptedHolder = holder.copy(
+                        seedKey = item.seedKey,
+                        userModified = true,
+                        trackingMode = if (alwaysOnHand) TrackingMode.ALWAYS_ON_HAND else holder.trackingMode,
+                        keepStockedMin = if (alwaysOnHand) null else holder.keepStockedMin,
+                    )
+                    dao.updateIngredient(adoptedHolder)
+                    byName[holder.name] = adoptedHolder
+                    if (alwaysOnHand) adopted += holder.id to item
                 }
                 // Otherwise an edited seeded ingredient holds the name; leave it be.
             }
@@ -169,7 +192,30 @@ class SeedMerger @Inject constructor(
         // 3. Children. All seeded aliases go before any come back, so one can move.
         written.forEach { (id, _) -> dao.deleteSeededAliases(id) }
         written.forEach { (id, item) -> writeChildren(dao, id, item) }
-        return written.map { it.first }
+        // An adopted always-on-hand ingredient gets the seed's aliases where free (its own stay).
+        adopted.forEach { (id, item) ->
+            dao.insertAliases(item.aliases.map { IngredientAliasEntity(ingredientId = id, alias = it, isSeeded = true) })
+        }
+        return written.map { it.first } + adopted.map { it.first }
+    }
+
+    /**
+     * The custom ingredient an always-on-hand seed [item] (Water) adopts when none has its exact
+     * name: one named like it in any case ("water"), else one named like one of its aliases
+     * ("Tap water"), else one with its name or one of its aliases as an alias of its own. The
+     * lowest id wins within a tier; null if none.
+     */
+    private fun customHolder(
+        item: SeedIngredient,
+        ingredients: Collection<IngredientEntity>,
+        aliases: Map<Long, List<String>>,
+    ): IngredientEntity? {
+        val custom = ingredients.filter { it.seedKey == null }.sortedBy { it.id }
+        val name = item.ingredient.name.lowercase()
+        val names = setOf(name) + item.aliases.map { it.lowercase() }
+        return custom.firstOrNull { it.name.lowercase() == name }
+            ?: custom.firstOrNull { it.name.lowercase() in names }
+            ?: custom.firstOrNull { ingredient -> aliases[ingredient.id].orEmpty().any { it in names } }
     }
 
     /**

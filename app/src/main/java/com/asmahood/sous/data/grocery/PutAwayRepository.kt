@@ -15,13 +15,15 @@ interface PutAwayRepository {
      *   neither is known. Level-tracked ingredients go away Full. Location is the ingredient's usual
      *   one, with the use-by estimated there.
      * - A text row per plain text item: listed, never added to the inventory.
+     * - None for an always-on-hand ingredient (water): it leaves the list, but isn't put away.
      * - The planned meals that need each ingredient, for the freezer suggestion and thaw flag.
      */
     suspend fun prepare(): PutAwayDraft
 
     /**
      * [draft] with an off-list row for ingredient [ingredientId] (AC5): [amount] in [unit] (none
-     * yet when null), at its usual location. Returns null if there's no such ingredient.
+     * yet when null), at its usual location. Returns null if there's no such ingredient, and
+     * [draft] unchanged for an always-on-hand one (nothing goes in the kitchen).
      * @throws IllegalArgumentException if [amount] isn't positive and finite
      */
     suspend fun addOffList(draft: PutAwayDraft, ingredientId: Long, amount: Double? = null, unit: String? = null): PutAwayDraft?

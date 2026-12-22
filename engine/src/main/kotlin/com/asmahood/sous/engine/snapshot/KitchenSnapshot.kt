@@ -262,10 +262,17 @@ data class KitchenSnapshot(
     // ---- Inventory ----
 
     private val batchesByIngredient: Map<Long, List<InventoryItem>> by lazy {
-        inventory.filter { it.kind == InventoryKind.INGREDIENT }.groupBy { it.ingredientId!! }
+        inventory.filter { it.kind == InventoryKind.INGREDIENT && counts(it) }.groupBy { it.ingredientId!! }
     }
 
-    /** Batches of the ingredient, exact or level, in any location. */
+    /**
+     * False for a batch of an [Ingredient.alwaysOnHand] ingredient: it's still in the kitchen,
+     * but nothing counts it (stock, reservations, use soon, the digest).
+     */
+    fun counts(item: InventoryItem): Boolean =
+        item.kind != InventoryKind.INGREDIENT || ingredient(item.ingredientId!!)?.alwaysOnHand != true
+
+    /** Batches of the ingredient, exact or level, in any location; none for an always-on-hand one. */
     fun batchesOf(ingredientId: Long): List<InventoryItem> = batchesByIngredient[ingredientId].orEmpty()
 
     val leftovers: List<InventoryItem> by lazy { inventory.filter { it.kind == InventoryKind.LEFTOVER } }

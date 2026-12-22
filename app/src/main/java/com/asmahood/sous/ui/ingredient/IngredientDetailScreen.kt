@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -125,6 +126,7 @@ fun IngredientDetailScreen(
             onProteinChange = viewModel::onProteinChange,
             onUsualLocationChange = viewModel::onUsualLocationChange,
             onTrackingModeChange = viewModel::onTrackingModeChange,
+            onAlwaysOnHandChange = viewModel::onAlwaysOnHandChange,
             onBaseUnitChange = viewModel::onBaseUnitChange,
             onEachUnitNameChange = viewModel::onEachUnitNameChange,
             onShelfLifeChange = viewModel::onShelfLifeChange,
@@ -168,6 +170,7 @@ internal data class DetailActions(
     val onProteinChange: (Protein?) -> Unit = {},
     val onUsualLocationChange: (Location) -> Unit = {},
     val onTrackingModeChange: (TrackingMode) -> Unit = {},
+    val onAlwaysOnHandChange: (Boolean) -> Unit = {},
     val onBaseUnitChange: (BaseUnit) -> Unit = {},
     val onEachUnitNameChange: (String) -> Unit = {},
     val onShelfLifeChange: (Location, Int?) -> Unit = { _, _ -> },
@@ -457,11 +460,36 @@ private val proteinOptions: List<Protein?> = listOf(null) + Protein.entries.filt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackingSection(state: IngredientDetailUiState.Loaded, actions: DetailActions) {
+    val alwaysOnHand = state.form.trackingMode == TrackingMode.ALWAYS_ON_HAND
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.ingredient_tracking))
-        TrackingModeChoice(selected = state.form.trackingMode, onSelect = actions.onTrackingModeChange)
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.ingredient_always_on_hand), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.ingredient_always_on_hand_summary),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = alwaysOnHand,
+                onCheckedChange = actions.onAlwaysOnHandChange,
+                modifier = Modifier.testTag(ALWAYS_ON_HAND_SWITCH_TAG),
+            )
+        }
+        if (!alwaysOnHand) {
+            TrackingModeChoice(selected = state.form.trackingMode, onSelect = actions.onTrackingModeChange)
+        }
     }
 }
+
+/** Test tag of the Always on hand switch. */
+internal const val ALWAYS_ON_HAND_SWITCH_TAG = "ingredient_always_on_hand"
+
 
 @Composable
 private fun BaseUnitSection(state: IngredientDetailUiState.Loaded, actions: DetailActions) {

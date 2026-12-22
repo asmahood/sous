@@ -19,6 +19,7 @@ import com.asmahood.sous.engine.search.IngredientMatcher
 import com.asmahood.sous.engine.search.IngredientName
 import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.InventoryItem
+import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.search.IngredientQuery
@@ -226,8 +227,16 @@ class OfflineCatalogRepository @Inject constructor(
     /**
      * The in-stock batches that need a new count when [stored] becomes [edited]: all of them when
      * the tracking mode changes, or the base unit of an exact-tracked ingredient; otherwise none.
+     * Always on hand leaves batches as they are, so turning it on needs none, and turning it off
+     * needs only the batches whose amount or level doesn't fit the new mode (or all, for an exact
+     * one in a new base unit).
      */
     private suspend fun batchesToConvert(stored: IngredientEntity, edited: IngredientEntity): List<InventoryItemEntity> {
+        if (edited.trackingMode == TrackingMode.ALWAYS_ON_HAND) return emptyList()
+        if (stored.trackingMode == TrackingMode.ALWAYS_ON_HAND) {
+            val batches = inventoryItemDao.getForIngredient(stored.id)
+            return batches.filter { !fitsAfterAlwaysOnHand(it.amount, it.level, edited.trackingMode, stored.baseUnit == edited.baseUnit) }
+        }
         val toExact = edited.trackingMode == TrackingMode.EXACT &&
             (stored.trackingMode != TrackingMode.EXACT || stored.baseUnit != edited.baseUnit)
         val toLevel = edited.trackingMode == TrackingMode.LEVEL && stored.trackingMode != TrackingMode.LEVEL
@@ -468,3 +477,16 @@ class OfflineCatalogRepository @Inject constructor(
         fun normaliseAlias(alias: String): String = alias.trim().split(Regex("\\s+")).joinToString(" ").lowercase()
     }
 }
+
+/**
+ * Whether a batch of an always-on-hand ingredient (an [amount] or a [level], as it was kept)
+ * still holds once the ingredient is tracked as [mode]: an amount for exact tracking in the same
+ * base unit ([sameUnit]), or a level for level tracking.
+ */
+internal fun fitsAfterAlwaysOnHand(amount: Double?, level: Level?, mode: TrackingMode, sameUnit: Boolean): Boolean =
+    when (mode) {
+        TrackingMode.EXACT -> amount != null && sameUnit
+        TrackingMode.LEVEL -> level != null
+        TrackingMode.ALWAYS_ON_HAND -> true
+    }
+

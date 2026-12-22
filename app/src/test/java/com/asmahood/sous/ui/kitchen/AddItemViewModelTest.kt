@@ -129,6 +129,20 @@ class AddItemViewModelTest {
     }
 
     @Test
+    fun `an always-on-hand ingredient can't be added`() = runTest(mainDispatcherRule.dispatcher) {
+        val water = salt.copy(trackingMode = TrackingMode.ALWAYS_ON_HAND)
+        catalog.details.value = catalog.details.value + (salt.id to IngredientDetail(water, pantry, emptyList(), emptyList()))
+
+        val vm = picked(water)
+
+        assertTrue(vm.uiState.picked!!.alwaysOnHand)
+        assertFalse(vm.uiState.canSave)
+        vm.save()
+        settle()
+        assertFalse(vm.uiState.saved)
+    }
+
+    @Test
     fun `units are those that convert, base unit first, with the ingredient's own`() = runTest(mainDispatcherRule.dispatcher) {
         // Rice's cup is a volume, so the other volumes convert through it.
         assertEquals(

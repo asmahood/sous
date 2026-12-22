@@ -207,7 +207,7 @@ object CookDeductionPlanner {
                     val parts = substitutePending(dish, scaled, substitute, used, edits)
                     pending += parts
                     substitute.parts.filter { it.level != null }.forEach { staple(it.ingredient, scaled) }
-                    val exactWithoutAmount = substitute.parts.any { it.level == null && it.amount == null }
+                    val exactWithoutAmount = substitute.parts.any { it.tracked && it.amount == null }
                     if (exactWithoutAmount) {
                         val reason = (scaled.exactBase as? LineAmount.Unconverted)
                             ?.let { SkipReason.Unconverted(it.unit) } ?: SkipReason.ToTaste
@@ -216,6 +216,7 @@ object CookDeductionPlanner {
                     if (used || parts.isEmpty()) substitutions[id] = substitute.option.substitution.id
                     continue
                 }
+                if (source.ingredient.alwaysOnHand) continue
                 if (source.ingredient.trackingMode == TrackingMode.LEVEL) {
                     staple(source.ingredient, scaled)
                     continue
@@ -256,7 +257,7 @@ object CookDeductionPlanner {
         used: Boolean,
         edits: CookEdits,
     ): List<Pending> {
-        val parts = substitute.parts.filter { it.level == null && it.amount != null }
+        val parts = substitute.parts.filter { it.tracked && it.amount != null }
         if (parts.isEmpty()) return emptyList()
         val shown = (scaled.base as? LineAmount.Base)?.amount
         val exact = (scaled.exactBase as? LineAmount.Base)?.amount

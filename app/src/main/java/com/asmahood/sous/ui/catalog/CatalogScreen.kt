@@ -345,6 +345,7 @@ private fun trackingText(row: CatalogRow): String {
     val mode = when (row.trackingMode) {
         TrackingMode.EXACT -> stringResource(R.string.catalog_tracking_exact)
         TrackingMode.LEVEL -> stringResource(R.string.catalog_tracking_level)
+        TrackingMode.ALWAYS_ON_HAND -> stringResource(R.string.catalog_tracking_always_on_hand)
     }
     val unit = when (row.baseUnit) {
         BaseUnit.GRAM -> stringResource(R.string.catalog_unit_gram)

@@ -180,6 +180,17 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         neverExpires = true,
     )
 
+    /** An always-on-hand pantry ingredient measured in millilitres (water). */
+    fun alwaysOnHand(name: String): Ingredient = ingredient(
+        name,
+        trackingMode = TrackingMode.ALWAYS_ON_HAND,
+        baseUnit = BaseUnit.MILLILITRE,
+        usualLocation = Location.PANTRY,
+        fridgeDays = null,
+        freezerDays = null,
+        neverExpires = true,
+    )
+
     /** One [unit] of [ingredient] is [factor] of its base unit. */
     fun unit(ingredient: Ingredient, unit: String, factor: Double): IngredientUnit =
         IngredientUnit(id = ingredientUnits.size + 1L, ingredientId = ingredient.id, unit = unit, factor = factor)
@@ -187,7 +198,8 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
 
     /**
      * A batch of [ingredient]: [amount] in base units for exact tracking, or
-     * [level] (default [Level.FULL]) for level tracking.
+     * [level] (default [Level.FULL]) for level tracking. An always-on-hand ingredient's batch
+     * (kept from before it was) has the [amount] if given, else the level.
      */
     fun stock(
         ingredient: Ingredient,
@@ -198,7 +210,8 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         openedOn: LocalDate? = null,
         frozenOn: LocalDate? = null,
     ): InventoryItem {
-        val exact = ingredient.trackingMode == TrackingMode.EXACT
+        val exact = ingredient.trackingMode == TrackingMode.EXACT ||
+            (ingredient.trackingMode == TrackingMode.ALWAYS_ON_HAND && amount != null)
         require(!exact || amount != null) { "stock of exact ${ingredient.name} needs an amount" }
         return item(
             kind = InventoryKind.INGREDIENT,

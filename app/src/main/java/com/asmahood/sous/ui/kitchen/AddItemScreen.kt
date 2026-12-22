@@ -263,49 +263,63 @@ private fun AddItemForm(
                 }
             },
         )
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            if (picked.isExact) {
-                AmountUnitFields(
-                    amount = state.amount,
-                    unit = state.unit,
-                    units = picked.units,
-                    baseUnitName = baseUnitName(ingredient),
-                    onAmountChange = actions.onAmountChange,
-                    onUnitChange = actions.onUnitChange,
-                    conversionFailed = state.conversionFailed,
-                    unconvertibleUnit = state.unconvertibleUnit,
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionLabel(stringResource(R.string.add_item_level))
-                    LevelChoice(selected = state.level, onSelect = actions.onLevelChange)
-                }
-            }
-            if (picked.canOpen) {
-                OpenedSwitch(
-                    checked = state.alreadyOpened,
-                    openedDays = checkNotNull(ingredient.openedDays),
-                    onCheckedChange = actions.onAlreadyOpenedChange,
-                )
-            }
+        if (picked.alwaysOnHand) {
+            Text(
+                text = stringResource(R.string.add_item_always_on_hand, ingredient.name),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        } else {
+            AddItemFields(state, picked, actions, today)
+        }
+    }
+}
+
+@Composable
+private fun AddItemFields(state: AddItemUiState, picked: AddItemIngredient, actions: AddItemActions, today: LocalDate) {
+    val ingredient = picked.ingredient
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (picked.isExact) {
+            AmountUnitFields(
+                amount = state.amount,
+                unit = state.unit,
+                units = picked.units,
+                baseUnitName = baseUnitName(ingredient),
+                onAmountChange = actions.onAmountChange,
+                onUnitChange = actions.onUnitChange,
+                conversionFailed = state.conversionFailed,
+                unconvertibleUnit = state.unconvertibleUnit,
+            )
+        } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(stringResource(R.string.add_item_location))
-                LocationChoice(selected = state.location, onSelect = actions.onLocationChange)
-                if (state.needsUseBy) {
-                    Text(
-                        text = stringResource(
-                            R.string.add_item_needs_use_by,
-                            ingredient.name,
-                            locationLabel(state.location).lowercase(),
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+                SectionLabel(stringResource(R.string.add_item_level))
+                LevelChoice(selected = state.level, onSelect = actions.onLevelChange)
             }
+        }
+        if (picked.canOpen) {
+            OpenedSwitch(
+                checked = state.alreadyOpened,
+                openedDays = checkNotNull(ingredient.openedDays),
+                onCheckedChange = actions.onAlreadyOpenedChange,
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionLabel(stringResource(R.string.add_item_location))
+            LocationChoice(selected = state.location, onSelect = actions.onLocationChange)
             if (state.needsUseBy) {
-                UseByField(useBy = state.useBy, today = today, onPick = actions.onUseByChange)
+                Text(
+                    text = stringResource(
+                        R.string.add_item_needs_use_by,
+                        ingredient.name,
+                        locationLabel(state.location).lowercase(),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
+        }
+        if (state.needsUseBy) {
+            UseByField(useBy = state.useBy, today = today, onPick = actions.onUseByChange)
         }
     }
 }

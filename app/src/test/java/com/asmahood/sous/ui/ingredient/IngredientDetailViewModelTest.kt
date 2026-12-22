@@ -435,6 +435,79 @@ class IngredientDetailViewModelTest {
         }
     }
 
+    // ---- Always on hand -----------------------------------------------------------------
+
+    @Test
+    fun `turning always on hand on in stock needs no counts and turns keep stocked off`() {
+        repository.details.value = mapOf(thigh.id to thighDetail.copy(ingredient = thigh.copy(keepStockedMin = 500.0)))
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch, freezerBatch))
+        test {
+            viewModel.onAlwaysOnHandChange(true)
+
+            assertNull(state.dialog)
+            assertEquals(TrackingMode.ALWAYS_ON_HAND, form.trackingMode)
+            assertFalse(form.keepStocked)
+
+            viewModel.onSave()
+            val update = repository.updates.single()
+            assertEquals(TrackingMode.ALWAYS_ON_HAND, update.ingredient.trackingMode)
+            assertNull(update.ingredient.keepStockedMin)
+            assertEquals(emptyMap<Long, StockCount>(), update.stock)
+        }
+    }
+
+    @Test
+    fun `turning always on hand off before saving goes back to the saved mode`() = test {
+        viewModel.onAlwaysOnHandChange(true)
+        viewModel.onAlwaysOnHandChange(false)
+
+        assertEquals(TrackingMode.EXACT, form.trackingMode)
+        assertFalse(state.isDirty)
+    }
+
+    @Test
+    fun `turning a saved always-on-hand ingredient off keeps its amount batches as they are`() {
+        val water = thigh.copy(trackingMode = TrackingMode.ALWAYS_ON_HAND, keepStockedMin = null)
+        repository.details.value = mapOf(thigh.id to thighDetail.copy(ingredient = water))
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch))
+        test {
+            viewModel.onAlwaysOnHandChange(false)
+
+            assertNull(state.dialog)
+            assertEquals(TrackingMode.EXACT, form.trackingMode)
+            viewModel.onSave()
+            assertEquals(TrackingMode.EXACT, repository.updates.single().ingredient.trackingMode)
+        }
+    }
+
+    @Test
+    fun `turning a saved always-on-hand ingredient off with only level batches goes back to Level`() {
+        val water = thigh.copy(trackingMode = TrackingMode.ALWAYS_ON_HAND, keepStockedMin = null)
+        repository.details.value = mapOf(thigh.id to thighDetail.copy(ingredient = water))
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch.copy(amount = null, level = Level.LOW)))
+        test {
+            viewModel.onAlwaysOnHandChange(false)
+
+            assertNull(state.dialog)
+            assertEquals(TrackingMode.LEVEL, form.trackingMode)
+        }
+    }
+
+    @Test
+    fun `turning always on hand off to a mode a batch doesn't fit asks for that batch only`() {
+        val water = thigh.copy(trackingMode = TrackingMode.ALWAYS_ON_HAND, keepStockedMin = null)
+        val levelBatch = freezerBatch.copy(amount = null, level = Level.FULL)
+        repository.details.value = mapOf(thigh.id to thighDetail.copy(ingredient = water))
+        repository.stock.value = mapOf(thigh.id to listOf(fridgeBatch, levelBatch))
+        test {
+            viewModel.onAlwaysOnHandChange(false)
+
+            val prompt = state.dialog as DetailDialog.StockPrompt
+            assertEquals(TrackingMode.EXACT, prompt.target)
+            assertEquals(listOf(101L), prompt.batches.map { it.id })
+        }
+    }
+
     // ---- Base unit ----------------------------------------------------------------------
 
     private val thighWithMin = thighDetail.copy(ingredient = thigh.copy(keepStockedMin = 500.0))
