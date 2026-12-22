@@ -1,11 +1,14 @@
 package com.asmahood.sous.ui.kitchen
 
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 
 /** Which items the item screen offers Throw out and Move for. */
+@RunWith(SousJUnitRunner::class)
 class AdjustOptionsTest {
 
     @Test
