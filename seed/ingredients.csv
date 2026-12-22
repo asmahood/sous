@@ -444,3 +444,14 @@ red-wine,Red wine,Other,,MILLILITRE,,,,,462
 white-wine,White wine,Other,,MILLILITRE,,,,,463
 dried-shiitake,Dried shiitake mushrooms,Other,,GRAM,,,,,385
 nutritional-yeast,Nutritional yeast,Other,,GRAM,,,,,561
+whey-protein-powder,Whey protein powder,Other,,GRAM,,PANTRY,,,465
+whey-protein-isolate,Whey protein isolate,Other,,GRAM,,PANTRY,,,465
+plant-protein-powder,Plant protein powder,Other,,GRAM,,PANTRY,,,171
+casein-protein-powder,Casein protein powder,Other,,GRAM,,PANTRY,,,465
+skim-milk-powder,Skim milk powder,Dairy & Eggs,,GRAM,,PANTRY,,,465
+hemp-hearts,Hemp hearts,Grains & Baking,,,,,,,608
+almond-butter,Almond butter,Oils & Condiments,,GRAM,,,,,466
+cashew-butter,Cashew butter,Oils & Condiments,,GRAM,,,,,466
+frozen-strawberries,Frozen strawberries,Frozen,,,,,,,315
+frozen-raspberries,Frozen raspberries,Frozen,,,,,,,315
+frozen-blackberries,Frozen blackberries,Frozen,,,,,,,315

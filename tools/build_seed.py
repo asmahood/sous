@@ -55,6 +55,7 @@ SOURCE_HEALTH_CANADA = "HEALTH_CANADA"
 SOURCE_FOODKEEPER = "FOODKEEPER"
 SOURCE_ESTIMATE = "SOUS_ESTIMATE"
 NUTRITION_SOURCE_SEED = "SEED"
+NUTRITION_SOURCE_SEED_LABEL = "SEED_LABEL"
 
 SEED_KEY_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -237,6 +238,7 @@ ESTIMATE_COLUMNS = ("seed_key", "location", "duration", "reason")
 CUISINE_COLUMNS = ("name",)
 SUBSTITUTION_COLUMNS = ("seed_key", "ingredient", "amount", "unit", "two_way", "note")
 SUBSTITUTION_PART_COLUMNS = ("substitution", "ingredient", "amount", "unit")
+LABEL_NUTRITION_COLUMNS = ("seed_key", "label", "citation", "serving_grams", *(c for c, _, _ in CNF_NUTRIENTS))
 
 
 def load_categories(path: Path) -> dict[str, Category]:
@@ -456,6 +458,54 @@ def load_cnf_links(path: Path, ingredients: dict[str, IngredientSource]) -> dict
             "(link a CNF food code, or leave the code blank with a note to mark it intentionally unlinked)"
         )
     return links
+
+
+@dataclass(frozen=True)
+class LabelNutrition:
+    """Nutrition from a cited product label, for an ingredient CNF has no good match for."""
+
+    label: str  # shown in the app: "Typical label values (<label>)"
+    citation: str  # where the values come from; kept in the source file only
+    serving_grams: float
+    nutrients: dict[str, float | None]  # per 100 g; None = not on the label
+
+
+def load_label_nutrition(
+    path: Path, ingredients: dict[str, IngredientSource], cnf_links: dict[str, CnfLink],
+) -> dict[str, LabelNutrition]:
+    """seed_key -> label values. Only for ingredients left unlinked in cnf-links.csv."""
+    labels: dict[str, LabelNutrition] = {}
+    for where, row in read_csv(path, LABEL_NUTRITION_COLUMNS):
+        key = row["seed_key"]
+        if key not in ingredients:
+            raise SeedError(f"{where}: unknown seed_key {key!r}")
+        if key in labels:
+            raise SeedError(f"{where}: duplicate seed_key {key!r}")
+        if cnf_links[key].food_code is not None:
+            raise SeedError(f"{where}: {key!r} is linked to a CNF food; leave its cnf-links.csv code blank to use label values")
+        for column in ("label", "citation"):
+            if not row[column]:
+                raise SeedError(f"{where}: {column} is empty")
+        nutrients: dict[str, float | None] = {}
+        for column, _, _ in CNF_NUTRIENTS:
+            text = row[column]
+            if not text:
+                nutrients[column] = None
+                continue
+            try:
+                value = float(Decimal(text))
+            except InvalidOperation:
+                raise SeedError(f"{where}: {column} must be a number (got {text!r})") from None
+            if not 0 <= value <= MAX_NUTRIENT_PER_100G:
+                raise SeedError(f"{where}: {column} must be between 0 and {MAX_NUTRIENT_PER_100G} per 100 g")
+            nutrients[column] = value
+        labels[key] = LabelNutrition(
+            label=row["label"],
+            citation=row["citation"],
+            serving_grams=parse_positive_number(row["serving_grams"], f"{where} serving_grams"),
+            nutrients=nutrients,
+        )
+    return labels
 
 
 def load_cuisines(path: Path) -> list[str]:
@@ -929,6 +979,7 @@ class Seed:
     aliases: dict[str, str]
     units: dict[tuple[str, str], float]
     cnf_links: dict[str, CnfLink]
+    label_nutrition: dict[str, LabelNutrition]
     cnf_foods: dict[int, CnfFood]
     cuisines: list[str]
     substitutions: dict[str, Substitution]
@@ -945,17 +996,18 @@ def has_gram_path(ingredient: IngredientSource, units: dict[tuple[str, str], flo
 
 
 def check_gram_paths(
-    ingredients: dict[str, IngredientSource], units: dict[tuple[str, str], float], cnf_links: dict[str, CnfLink],
+    ingredients: dict[str, IngredientSource],
+    units: dict[tuple[str, str], float],
+    cnf_links: dict[str, CnfLink],
+    label_nutrition: dict[str, LabelNutrition],
 ) -> None:
-    """Every CNF-linked ingredient must convert to grams; nutrition is per 100 g and has no 1 g/ml fallback."""
-    missing = sorted(
-        key for key, link in cnf_links.items()
-        if link.food_code is not None and not has_gram_path(ingredients[key], units)
-    )
+    """Every ingredient with nutrition must convert to grams; nutrition is per 100 g and has no 1 g/ml fallback."""
+    with_nutrition = {key for key, link in cnf_links.items() if link.food_code is not None} | set(label_nutrition)
+    missing = sorted(key for key in with_nutrition if not has_gram_path(ingredients[key], units))
     if missing:
         raise SeedError(
             f"units.csv: no gram conversion for {', '.join(missing)} "
-            "(linked to a CNF food, so it needs base unit GRAM or a g/kg/oz/lb row)"
+            "(it has nutrition, so it needs base unit GRAM or a g/kg/oz/lb row)"
         )
 
 
@@ -974,8 +1026,9 @@ def load_seed(seed_dir: Path) -> Seed:
     for key, link in cnf_links.items():
         if link.food_code is not None and link.food_code not in cnf_foods:
             raise SeedError(f"cnf-links.csv: {key!r} links CNF food code {link.food_code}, which isn't in the CNF files")
+    label_nutrition = load_label_nutrition(seed_dir / "label-nutrition.csv", ingredients, cnf_links)
     units = load_units(seed_dir / "units.csv", ingredients)
-    check_gram_paths(ingredients, units, cnf_links)
+    check_gram_paths(ingredients, units, cnf_links, label_nutrition)
     return Seed(
         version=load_seed_version(seed_dir / "VERSION"),
         categories=categories,
@@ -984,6 +1037,7 @@ def load_seed(seed_dir: Path) -> Seed:
         aliases=load_aliases(seed_dir / "aliases.csv", ingredients),
         units=units,
         cnf_links=cnf_links,
+        label_nutrition=label_nutrition,
         cnf_foods=cnf_foods,
         cuisines=load_cuisines(seed_dir / "cuisines.csv"),
         substitutions=load_substitutions(
@@ -1049,7 +1103,17 @@ def write_database(seed: Seed, path: Path) -> None:
         for key in sorted(seed.cnf_links, key=ingredient_ids.__getitem__):
             link = seed.cnf_links[key]
             if link.food_code is None:
-                continue  # intentionally unlinked: no nutrition row
+                label = seed.label_nutrition.get(key)
+                if label is None:
+                    continue  # intentionally unlinked: no nutrition row
+                con.execute(
+                    f"INSERT INTO ingredient_nutrition (ingredient_id, cnf_food_code, cnf_food_name, serving_grams, "
+                    f"{', '.join(NUTRIENT_COLUMNS)}, source) "
+                    f"VALUES (?, NULL, ?, ?, {', '.join('?' * len(NUTRIENT_COLUMNS))}, ?)",
+                    (ingredient_ids[key], label.label, label.serving_grams,
+                     *(label.nutrients[c] for c in NUTRIENT_COLUMNS), NUTRITION_SOURCE_SEED_LABEL),
+                )
+                continue
             food = seed.cnf_foods[link.food_code]
             con.execute(
                 f"INSERT INTO ingredient_nutrition (ingredient_id, cnf_food_code, cnf_food_name, serving_grams, "
@@ -1175,7 +1239,12 @@ def print_links(seed_dir: Path) -> None:
             fk = f"{ing.foodkeeper_id}: " + ", ".join(
                 str(record[f]) for f in ("Name", "Name_subtitle") if record.get(f))
         link = seed.cnf_links[key]
-        cnf = f"{link.food_code}: {seed.cnf_foods[link.food_code].name}" if link.food_code is not None else "(unlinked)"
+        if link.food_code is not None:
+            cnf = f"{link.food_code}: {seed.cnf_foods[link.food_code].name}"
+        elif key in seed.label_nutrition:
+            cnf = f"(label) {seed.label_nutrition[key].label}"
+        else:
+            cnf = "(unlinked)"
         print(f"{key}\t{ing.name}\t{fk}\t{cnf}")
 
 
