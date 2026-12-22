@@ -7,11 +7,16 @@ import com.asmahood.sous.data.db.entity.CuisineEntity
 import com.asmahood.sous.data.db.entity.IngredientAliasEntity
 import com.asmahood.sous.data.db.entity.IngredientEntity
 import com.asmahood.sous.data.db.entity.IngredientUnitEntity
+import com.asmahood.sous.data.db.entity.InventoryItemEntity
 import com.asmahood.sous.data.db.entity.SubstitutionEntity
 import com.asmahood.sous.data.db.inMemoryDatabase
 import com.asmahood.sous.data.db.ingredient
 import com.asmahood.sous.data.db.mapper.toModel
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
+import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.InventoryKind
+import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.ShelfLifeSource
@@ -20,6 +25,7 @@ import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Clock
+import java.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -385,6 +391,81 @@ class SeedMergerTest {
         assertEquals(365, water.pantryDays)
         assertTrue(water.userModified)
         assertEquals(listOf("tap water"), aliases(customId))
+    }
+
+    @Test
+    fun `a level-tracked custom water in any case is adopted as always on hand with its pantry item and the seed's aliases`() = runTest {
+        merger(produce(1)).mergeIfNeeded()
+        val produce = db.categoryDao().observeAll().first().single { it.name == "Produce" }
+        val customId = db.ingredientDao().insert(
+            ingredient(produce.id, name = "water").copy(
+                trackingMode = TrackingMode.LEVEL,
+                baseUnit = BaseUnit.MILLILITRE,
+                eachUnitName = null,
+                pantryDays = 365,
+                keepStockedMin = null,
+            ),
+        )
+        val itemId = db.inventoryItemDao().insert(
+            InventoryItemEntity(
+                kind = InventoryKind.INGREDIENT, ingredientId = customId, mealId = null, recipeId = null, name = null,
+                location = Location.PANTRY, amount = null, level = Level.LOW, useBy = null, useByUserSet = false,
+                addedAt = Instant.EPOCH, openedAt = null, frozenAt = null,
+            ),
+        )
+
+        merger(
+            produce(2).ingredient("water", "Water", trackingMode = "ALWAYS_ON_HAND", aliases = listOf("boiling water", "warm water")),
+        ).mergeIfNeeded()
+
+        val water = bySeedKey("water")
+        assertEquals(customId, water.id)
+        assertEquals("water", water.name)
+        assertEquals(TrackingMode.ALWAYS_ON_HAND, water.trackingMode)
+        assertEquals(BaseUnit.MILLILITRE, water.baseUnit)
+        assertEquals(365, water.pantryDays)
+        assertTrue(water.userModified)
+        assertEquals(listOf("boiling water", "warm water"), aliases(customId).sorted())
+        assertEquals(listOf(customId), search("boiling"))
+        assertEquals(Level.LOW, db.inventoryItemDao().getById(itemId)!!.level)
+        assertEquals(1, count("SELECT COUNT(*) FROM ingredient WHERE seed_key = 'water'"))
+    }
+
+    @Test
+    fun `a custom ingredient named like the water seed's alias, or with its name as an alias, is adopted`() = runTest {
+        merger(produce(1)).mergeIfNeeded()
+        val produce = db.categoryDao().observeAll().first().single { it.name == "Produce" }
+        val tapWater = db.ingredientDao().insert(ingredient(produce.id, name = "Tap water"))
+
+        merger(produce(2).ingredient("water", "Water", trackingMode = "ALWAYS_ON_HAND", aliases = listOf("tap water")))
+            .mergeIfNeeded()
+        assertEquals(tapWater, bySeedKey("water").id)
+        assertEquals(TrackingMode.ALWAYS_ON_HAND, bySeedKey("water").trackingMode)
+    }
+
+    @Test
+    fun `a custom ingredient with water as an alias is adopted by the water seed`() = runTest {
+        merger(produce(1)).mergeIfNeeded()
+        val produce = db.categoryDao().observeAll().first().single { it.name == "Produce" }
+        val mine = db.ingredientDao().insert(ingredient(produce.id, name = "H2O"))
+        db.ingredientAliasDao().insert(IngredientAliasEntity(ingredientId = mine, alias = "water", isSeeded = false))
+
+        merger(produce(2).ingredient("water", "Water", trackingMode = "ALWAYS_ON_HAND")).mergeIfNeeded()
+
+        assertEquals(mine, bySeedKey("water").id)
+        assertEquals("H2O", bySeedKey("water").name)
+    }
+
+    @Test
+    fun `only the always-on-hand seed adopts by any case or alias`() = runTest {
+        merger(produce(1)).mergeIfNeeded()
+        val produce = db.categoryDao().observeAll().first().single { it.name == "Produce" }
+        val custom = db.ingredientDao().insert(ingredient(produce.id, name = "apple"))
+
+        merger(produce(2).ingredient("apple", "Apple")).mergeIfNeeded()
+
+        assertTrue(bySeedKey("apple").id != custom)
+        assertNull(db.ingredientDao().getById(custom)!!.seedKey)
     }
 
     @Test

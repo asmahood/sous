@@ -40,6 +40,9 @@ interface SeedMergeDao {
     @Update
     suspend fun updateIngredient(ingredient: IngredientEntity)
 
+    @Query("SELECT * FROM ingredient_alias")
+    suspend fun aliases(): List<IngredientAliasEntity>
+
     @Query("DELETE FROM ingredient_alias WHERE ingredient_id = :ingredientId AND is_seeded = 1")
     suspend fun deleteSeededAliases(ingredientId: Long)
 
