@@ -197,6 +197,24 @@ class AskSousViewModelTest {
     }
 
     @Test
+    fun `Save on a snack or dessert opens the form as that type (#371)`() = runTest(main.dispatcher) {
+        val shake = AiRecipeDraft(name = "Protein shake", type = RecipeType.SNACK, portions = 1, ingredientLines = listOf("1 scoop protein powder"))
+        val brownies = AiRecipeDraft(name = "Brownies", type = RecipeType.DESSERT, ingredientLines = listOf("100 g chocolate"))
+        provider.chatReply = AiResult.Success(ChatReply("Try these.", listOf(ChatCard.NewRecipe(shake), ChatCard.NewRecipe(brownies))))
+        collect()
+        send("A high-protein snack from what I have")
+        val cards = (state.messages.last() as ChatMessage.Sous).cards.map { it as AskCard.NewRecipe }
+
+        viewModel.openForm.test {
+            cards.forEach { card ->
+                viewModel.onSave(card)
+                assertEquals(card.type, store.take(awaitItem())!!.type)
+            }
+        }
+        assertEquals(listOf(RecipeType.SNACK, RecipeType.DESSERT), cards.map { it.type })
+    }
+
+    @Test
     fun `Save on a rub or marinade opens the form with it as a source AI seasoning (AC4)`() = runTest(main.dispatcher) {
         val draft = AiRecipeDraft(
             name = "Cumin carrot rub",

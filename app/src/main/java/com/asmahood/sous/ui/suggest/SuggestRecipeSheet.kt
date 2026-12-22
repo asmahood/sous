@@ -209,7 +209,12 @@ private fun SuggestRecipeContent(sheet: SuggestRecipeSheet, actions: SuggestReci
 @Composable
 private fun Setup(sheet: SuggestRecipeSheet.Setup, actions: SuggestRecipeActions) {
     Label(stringResource(R.string.suggest_new_type))
-    val types = listOf(RecipeType.MAIN to R.string.recipe_type_main, RecipeType.SIDE to R.string.recipe_type_side)
+    val types = listOf(
+        RecipeType.MAIN to R.string.recipe_type_main,
+        RecipeType.SIDE to R.string.recipe_type_side,
+        RecipeType.SNACK to R.string.recipe_type_snack,
+        RecipeType.DESSERT to R.string.recipe_type_dessert,
+    )
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         types.forEachIndexed { index, (type, label) ->
             SegmentedButton(

@@ -113,6 +113,17 @@ class SuggestRecipeSheetTest {
     }
 
     @Test
+    fun `the type can be a main, side, snack or dessert (#371)`() {
+        show(setup)
+
+        composeRule.onNodeWithText(string(R.string.recipe_type_main)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_type_snack)).assertIsDisplayed().performClick()
+        composeRule.onNodeWithText(string(R.string.recipe_type_dessert)).assertIsDisplayed().performClick()
+
+        assertEquals(listOf("type(SNACK)", "type(DESSERT)"), calls)
+    }
+
+    @Test
     fun `asking shows the model with Cancel`() {
         show(SuggestRecipeSheet.Asking("Gemini"))
 

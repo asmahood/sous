@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Where Suggest something new was chosen (#49 AC1, AC2): the [type] to start with (a main or side),
+ * Where Suggest something new was chosen (#49 AC1, AC2): the [type] to start with (a main, side, snack or dessert),
  * the [portions] (null for the household's dinner portions) and the ingredients ideas [mustUse]:
  * the ingredient searched for, or the use-soon item.
  */
@@ -50,7 +50,7 @@ data class SuggestStart(
 sealed interface SuggestRecipeSheet {
 
     /**
-     * The constraints (#49 AC2): [type] (main or side), a [cuisine] among [cuisines] (null for any),
+     * The constraints (#49 AC2): [type] (main, side, snack or dessert), a [cuisine] among [cuisines] (null for any),
      * [maxMinutes] (null for any), [portions], and the ingredients ideas [mustUse], more of them to
      * pick from [inStock].
      */
@@ -159,7 +159,7 @@ class SuggestRecipeViewModel @Inject constructor(
             val inStock = orEmpty { ideas.inStockNames() }
             val portions = start.portions ?: settings.settings.first().dinnerPortions
             val shown = SuggestRecipeSheet.Setup(
-                type = if (start.type == RecipeType.SIDE) RecipeType.SIDE else RecipeType.MAIN,
+                type = start.type.takeIf { it in IdeaAsk.TYPES } ?: RecipeType.MAIN,
                 cuisines = cuisines,
                 cuisine = null,
                 maxMinutes = null,
@@ -284,7 +284,7 @@ class SuggestRecipeViewModel @Inject constructor(
         _sheet.value = null
     }
 
-    /** Save on idea [index] (#49 AC6): to the recipe form, as a main or side with source AI. */
+    /** Save on idea [index] (#49 AC6): to the recipe form, as its type (main, side, snack or dessert) with source AI. */
     fun onSave(index: Int) {
         val idea = found.getOrNull(index) ?: return
         val ask = asked ?: return
