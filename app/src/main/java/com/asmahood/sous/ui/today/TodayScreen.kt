@@ -698,7 +698,7 @@ private fun RecipeCardItem(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = if (card.reasons.isEmpty() && card.badges.isEmpty() && onAskSubstitute == null) 12.dp else 8.dp),
+            modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = if (card.reasons.isEmpty() && card.badges.isEmpty()) 12.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RecipeThumbnail(card.photoPath)
@@ -730,57 +730,55 @@ private fun RecipeCardItem(
                 }
                 SubstituteLine(card.substitutes)
                 card.caveats.forEach { CaveatLine(it) }
-            }
-            // An Almost recipe's two ways to get cooking (#33 AC1): add missing to the list, or plan it.
-            if (card.bucket == Bucket.ALMOST) {
-                IconButton(onClick = onAddMissingToList, modifier = Modifier.align(Alignment.CenterVertically)) {
-                    Icon(
-                        painterResource(R.drawable.ic_shopping_cart),
-                        contentDescription = stringResource(R.string.today_add_missing_card, card.name),
-                    )
+                // Ask for a substitute (#50 AC1) under the text, beside the stacked buttons (#383), so it
+                // fills the space they leave rather than making the card taller; nudged left so its icon
+                // lines up with the text.
+                if (onAskSubstitute != null) {
+                    TextButton(
+                        onClick = onAskSubstitute,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.offset(x = (-8).dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(
+                            stringResource(R.string.recipe_ai_substitute_ask),
+                            modifier = Modifier.padding(start = 8.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-            // A snack or dessert is never planned (#368 AC2); it is made, not cooked for a slot.
-            if (!card.offPlan) {
-                IconButton(onClick = onAddToPlan, modifier = Modifier.align(Alignment.CenterVertically)) {
+            // Its actions stacked down the right edge (#383), so they take one button's width from the text.
+            Column(Modifier.align(Alignment.CenterVertically)) {
+                // An Almost recipe's two ways to get cooking (#33 AC1): add missing to the list, or plan it.
+                if (card.bucket == Bucket.ALMOST) {
+                    IconButton(onClick = onAddMissingToList) {
+                        Icon(
+                            painterResource(R.drawable.ic_shopping_cart),
+                            contentDescription = stringResource(R.string.today_add_missing_card, card.name),
+                        )
+                    }
+                }
+                // A snack or dessert is never planned (#368 AC2); it is made, not cooked for a slot.
+                if (!card.offPlan) {
+                    IconButton(onClick = onAddToPlan) {
+                        Icon(
+                            painterResource(R.drawable.ic_calendar_month),
+                            contentDescription = stringResource(R.string.today_add_to_plan_card, card.name),
+                        )
+                    }
+                }
+                IconButton(onClick = onCookedIt) {
                     Icon(
-                        painterResource(R.drawable.ic_calendar_month),
-                        contentDescription = stringResource(R.string.today_add_to_plan_card, card.name),
+                        painterResource(R.drawable.ic_check),
+                        contentDescription = stringResource(
+                            if (card.offPlan) R.string.today_made_it_card else R.string.today_cooked_it_card,
+                            card.name,
+                        ),
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
-            }
-            IconButton(onClick = onCookedIt, modifier = Modifier.align(Alignment.CenterVertically)) {
-                Icon(
-                    painterResource(R.drawable.ic_check),
-                    contentDescription = stringResource(
-                        if (card.offPlan) R.string.today_made_it_card else R.string.today_cooked_it_card,
-                        card.name,
-                    ),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-        // Ask for a substitute (#50 AC1) on its own row under the text, reaching under the buttons, so
-        // the label fits on one line where the text column is narrow.
-        if (onAskSubstitute != null) {
-            TextButton(
-                onClick = onAskSubstitute,
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier
-                    .padding(
-                        start = ASK_SUBSTITUTE_START,
-                        end = 12.dp,
-                        bottom = if (card.reasons.isEmpty() && card.badges.isEmpty()) 4.dp else 0.dp,
-                    )
-                    .offset(x = (-8).dp),
-            ) {
-                Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(
-                    stringResource(R.string.recipe_ai_substitute_ask),
-                    modifier = Modifier.padding(start = 8.dp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
         // Its nutrition badges (#66 AC6), then why it's suggested (#32 AC1-AC2), across the card's
@@ -884,9 +882,6 @@ internal fun formatDuration(minutes: Int): String {
 }
 
 private fun Double.toMinutes(): Int = (this * 60).roundToInt()
-
-/** Where a card's text column starts: its padding, the thumbnail and the gap after it. */
-private val ASK_SUBSTITUTE_START = 12.dp + 56.dp + 12.dp
 
 @get:StringRes
 private val RecipeTypeFilter.label: Int

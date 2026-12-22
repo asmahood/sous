@@ -1,6 +1,8 @@
 package com.asmahood.sous.ui.today
 
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.UseSoonCount
@@ -96,8 +99,11 @@ class TodayScreenTest {
         tonight: TonightCard? = null,
         aiSubstitutes: Boolean = false,
         suggestNew: Boolean = false,
+        fontScale: Float? = null,
     ) {
         composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale ?: density.fontScale)) {
             SousTheme {
                 TodayScreen(
                     state = state,
@@ -130,6 +136,7 @@ class TodayScreenTest {
                     onAskSubstitute = if (aiSubstitutes) { id, slot, line -> asked += Triple(id, slot, line) } else null,
                     onSuggestNew = if (suggestNew) { filter, portions -> suggestedNew += filter to portions } else null,
                 )
+            }
             }
         }
     }
@@ -424,6 +431,73 @@ class TodayScreenTest {
 
         assertEquals(listOf(9L to 12), cookedIt)
         assertEquals(emptyList<Long>(), opened)
+    }
+
+    /** The card's buttons, in this order, one below another down the same right edge, right of [name] (#383). */
+    private fun assertStackedBeside(name: String, vararg descriptions: String) {
+        val nameBounds = composeRule.onNodeWithText(name, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val bounds = descriptions.map { composeRule.onNodeWithContentDescription(it).assertIsDisplayed().getUnclippedBoundsInRoot() }
+        bounds.zipWithNext().forEach { (above, below) ->
+            assertTrue("$below should be below $above", below.top >= above.bottom)
+            assertEquals(above.left, below.left)
+        }
+        bounds.forEach { assertTrue("$it should be right of the name $nameBounds", it.left >= nameBounds.right) }
+    }
+
+    @Test
+    fun `an Almost card stacks its three buttons down the right edge`() {
+        show(loaded(*emptySections.take(1).toTypedArray(), TodaySection(Bucket.ALMOST, listOf(card(1, "Garlic chicken", Bucket.ALMOST, missing = listOf("lemon"))), 1, false), *emptySections.drop(2).toTypedArray()))
+
+        assertStackedBeside(
+            "Garlic chicken",
+            context.getString(R.string.today_add_missing_card, "Garlic chicken"),
+            context.getString(R.string.today_add_to_plan_card, "Garlic chicken"),
+            context.getString(R.string.today_cooked_it_card, "Garlic chicken"),
+        )
+    }
+
+    @Test
+    fun `Ask for a substitute sits beside the stacked buttons, not below them, with the chips underneath`() {
+        val chili = card(6, "Chili", Bucket.ALMOST, missing = listOf("beans")).copy(askLineId = 61, reasons = listOf(ReasonUi.RatedUp))
+        show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, listOf(chili), 1, false), emptySections[2]), aiSubstitutes = true)
+
+        val ask = composeRule.onNodeWithText(context.getString(R.string.recipe_ai_substitute_ask), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val name = composeRule.onNodeWithText("Chili", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val cart = composeRule.onNodeWithContentDescription(context.getString(R.string.today_add_missing_card, "Chili")).getUnclippedBoundsInRoot()
+        val cooked = composeRule.onNodeWithContentDescription(context.getString(R.string.today_cooked_it_card, "Chili")).getUnclippedBoundsInRoot()
+        val chip = composeRule.onNodeWithText(context.getString(R.string.reason_rated_up), useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+        assertTrue("$ask should be under the name $name", ask.top >= name.bottom)
+        assertTrue("$ask should be left of the buttons $cart", ask.right <= cart.left)
+        assertTrue("$ask should end by the last button $cooked", ask.bottom <= cooked.bottom)
+        assertTrue("$chip should be below the buttons $cooked", chip.top >= cooked.bottom)
+    }
+
+    @Test
+    fun `Ready and snack cards stack the buttons they have`() {
+        val stew = card(1, "Beef stew", Bucket.READY)
+        val balls = card(9, "Protein balls", Bucket.ALMOST, missing = listOf("oats")).copy(batchServings = 12)
+        show(loaded(TodaySection(Bucket.READY, listOf(stew), 1, false), TodaySection(Bucket.ALMOST, listOf(balls), 1, false), *emptySections.drop(2).toTypedArray()))
+
+        assertStackedBeside("Beef stew", context.getString(R.string.today_add_to_plan_card, "Beef stew"), context.getString(R.string.today_cooked_it_card, "Beef stew"))
+        assertStackedBeside("Protein balls", context.getString(R.string.today_add_missing_card, "Protein balls"), context.getString(R.string.today_made_it_card, "Protein balls"))
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_add_to_plan_card, "Protein balls")).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a long name at a large font keeps the buttons stacked beside it`() {
+        val name = "Slow-roasted garlic and lemon chicken thighs with crispy smashed potatoes"
+        show(
+            loaded(*emptySections.take(1).toTypedArray(), TodaySection(Bucket.ALMOST, listOf(card(1, name, Bucket.ALMOST, minutes = 75, missing = listOf("lemon", "parsley"))), 1, false), *emptySections.drop(2).toTypedArray()),
+            fontScale = 2f,
+        )
+
+        assertStackedBeside(
+            name,
+            context.getString(R.string.today_add_missing_card, name),
+            context.getString(R.string.today_add_to_plan_card, name),
+            context.getString(R.string.today_cooked_it_card, name),
+        )
     }
 
     // Use soon card
