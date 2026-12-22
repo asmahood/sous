@@ -211,8 +211,26 @@ data class RecipeFormFields(
     /** Whether the leftovers row shows: Main and Side have leftovers, rubs and marinades don't. */
     val hasLeftovers: Boolean get() = RecipeDefaults.hasLeftovers(type)
 
-    /** Whether the Main protein field shows; otherwise Suits does. */
+    /** Whether the Main protein field shows. */
     val hasMainProtein: Boolean get() = RecipeDefaults.hasMainProtein(type)
+
+    /** Whether Suits shows: rubs, marinades, glazes and dressings; never a snack or dessert (#368). */
+    val hasSuits: Boolean get() = RecipeDefaults.hasSuits(type)
+
+    /**
+     * The form switched to [newType]: its seasoning normalised, and the leftovers days moved to the
+     * new type's default (#368: 4 for a snack or dessert) while they are blank or some type's
+     * default; days the user typed are kept.
+     */
+    fun withType(newType: RecipeType): RecipeFormFields {
+        val newDefault = RecipeDefaults.leftoversKeepDays(newType)?.toString()
+        val untouched = leftoversKeepDays.isBlank() || leftoversKeepDays in DEFAULT_KEEP_DAYS
+        return copy(
+            type = newType,
+            seasoning = SeasoningRules.normalise(newType, seasoning),
+            leftoversKeepDays = if (untouched && newDefault != null) newDefault else leftoversKeepDays,
+        )
+    }
 
     /** Whether the Seasoning choice shows: Main and Side have one. */
     val hasSeasoning: Boolean get() = RecipeDefaults.hasSeasoning(type)
@@ -245,7 +263,7 @@ data class RecipeFormFields(
         // Blank steps too; the repository drops them.
         steps = steps.map(StepRow::text),
         mainProtein = if (hasMainProtein) mainProtein ?: suggestedProtein else null,
-        suits = if (hasMainProtein) emptySet() else suits,
+        suits = if (hasSuits) suits else emptySet(),
         photoPath = photoPath,
         seasoning = effectiveSeasoning,
         marinateMinHours = if (hasMarinateHours) parseHours(marinateMinHours) else null,
@@ -299,6 +317,10 @@ data class RecipeFormFields(
             hours % 1.0 == 0.0 -> hours.toLong().toString()
             else -> hours.toString()
         }
+
+        /** Every type's default leftovers days, as the form holds them. */
+        private val DEFAULT_KEEP_DAYS: Set<String> =
+            RecipeType.entries.mapNotNullTo(HashSet()) { RecipeDefaults.leftoversKeepDays(it)?.toString() }
 
         /** Proteins a Main or Side can be built around, in menu order: no Vegetables, which only Suits use. */
         val MAIN_PROTEINS: List<Protein> = Protein.entries - Protein.VEGETABLES

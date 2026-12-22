@@ -94,6 +94,47 @@ class KitchenEngineTest {
         assertTrue("took $millis ms", millis < 2_000)
     }
 
+    @Test
+    fun `a snack or dessert is matched for one batch at its own servings, and isn't suggested for dinner`() {
+        val now = Instant.parse("2026-12-02T12:00:00Z")
+        val oats = Ingredient(
+            id = 1,
+            name = "Oats",
+            categoryId = 1,
+            trackingMode = TrackingMode.EXACT,
+            baseUnit = BaseUnit.GRAM,
+            usualLocation = Location.PANTRY,
+            shelfLifeSource = ShelfLifeSource.FOODKEEPER,
+        )
+        fun recipe(id: Long, type: RecipeType, servings: Int) =
+            Recipe(id = id, name = "Recipe $id", type = type, servings = servings, source = RecipeSource.MANUAL, createdAt = now, updatedAt = now)
+        val recipes = listOf(recipe(1, RecipeType.MAIN, 2), recipe(2, RecipeType.SNACK, 12), recipe(3, RecipeType.DESSERT, 8))
+        val snapshot = KitchenSnapshot(
+            now = now,
+            zone = ZoneOffset.UTC,
+            settings = Settings().toKitchenSettings(),
+            ingredients = listOf(oats),
+            ingredientUnits = emptyList(),
+            inventory = listOf(InventoryItem(id = 1, kind = InventoryKind.INGREDIENT, ingredientId = 1, location = Location.PANTRY, amount = 100.0, useBy = null, addedAt = now)),
+            recipes = recipes,
+            recipeIngredients = recipes.map {
+                RecipeIngredient(id = it.id, recipeId = it.id, position = 0, originalText = "oats", ingredientId = 1, amount = 10.0 * it.servings, unit = "g")
+            },
+            recipeCuisines = emptyList(),
+            meals = emptyList(),
+            mealDishes = emptyList(),
+            planSlots = emptyList(),
+        )
+
+        val state = KitchenEngine.run(snapshot)
+
+        assertEquals(state.portions, state.matches.getValue(1).recipe.portions)
+        assertEquals(12, state.matches.getValue(2).recipe.portions)
+        assertEquals(8, state.matches.getValue(3).recipe.portions)
+        assertEquals(1.0, state.matches.getValue(2).recipe.factor, 0.0)
+        assertEquals(listOf(1L), state.suggestions.map { it.match.recipe.recipe.id })
+    }
+
     private fun bigKitchen(recipes: Int, linesPerRecipe: Int, ingredients: Int, cookedMeals: Int): KitchenSnapshot {
         val now = Instant.parse("2026-12-02T12:00:00Z")
         val today = LocalDate.of(2026, 12, 2)

@@ -162,6 +162,45 @@ class RecipeFormViewModelTest {
     }
 
     @Test
+    fun `a snack or dessert keeps for its own default days, unless the user typed some`() {
+        newForm()
+        vm.onTypeChange(RecipeType.SNACK)
+        assertEquals(RecipeDefaults.SNACK_KEEP_DAYS.toString(), vm.uiState.form.leftoversKeepDays)
+        assertTrue(vm.uiState.form.hasLeftovers)
+        assertFalse(vm.uiState.form.hasSeasoning)
+
+        vm.onTypeChange(RecipeType.SPICE_RUB)
+        vm.onTypeChange(RecipeType.DESSERT)
+        assertEquals(RecipeDefaults.DESSERT_KEEP_DAYS.toString(), vm.uiState.form.leftoversKeepDays)
+
+        vm.onTypeChange(RecipeType.MAIN)
+        assertEquals(RecipeDefaults.LEFTOVERS_KEEP_DAYS.toString(), vm.uiState.form.leftoversKeepDays)
+
+        vm.onLeftoversKeepDaysChange("1")
+        vm.onTypeChange(RecipeType.SNACK)
+        assertEquals("1", vm.uiState.form.leftoversKeepDays)
+    }
+
+    @Test
+    fun `a snack has neither main protein nor suits, and saves none`() = runTest(mainDispatcherRule.dispatcher) {
+        proteinForm("500 g ground beef")
+        vm.fillRequired()
+        vm.onTypeChange(RecipeType.SPICE_RUB)
+        vm.onToggleSuits(Protein.CHICKEN)
+        vm.onTypeChange(RecipeType.SNACK)
+        assertFalse(vm.uiState.form.hasMainProtein)
+        assertFalse(vm.uiState.form.hasSuits)
+
+        vm.save()
+        testScheduler.advanceUntilIdle()
+        val draft = repository.createdDrafts.single()
+        assertEquals(RecipeType.SNACK, draft.type)
+        assertNull(draft.mainProtein)
+        assertEquals(emptySet<Protein>(), draft.suits)
+        assertEquals(RecipeDefaults.SNACK_KEEP_DAYS, draft.leftoversKeepDays)
+    }
+
+    @Test
     fun `an invalid save highlights the missing fields and saves nothing`() = runTest(mainDispatcherRule.dispatcher) {
         repository.nextSaveResult = {
             SaveRecipeResult.Invalid(setOf(RecipeField.NAME, RecipeField.SERVINGS, RecipeField.INGREDIENTS), listOf(0))

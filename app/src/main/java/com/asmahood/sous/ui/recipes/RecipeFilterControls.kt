@@ -578,6 +578,7 @@ internal val RecipeSort.label: Int
         RecipeSort.TOTAL_TIME -> R.string.recipes_sort_total_time
         RecipeSort.RECENTLY_COOKED -> R.string.recipes_sort_recently_cooked
         RecipeSort.LEAST_RECENTLY_COOKED -> R.string.recipes_sort_least_recently_cooked
+        RecipeSort.PROTEIN -> R.string.recipes_sort_protein
     }
 
 @get:StringRes

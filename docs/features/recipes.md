@@ -10,8 +10,11 @@ The **Recipes** tab is your recipe library. Every recipe shows whether you can m
 - **Search recipes** by name.
 - Filter by **Ingredient** (recipes that use all of the ones you pick), **Type**, **Cuisine**,
   **Main protein**, **Tag**, **Max time** or **Nutrition**. **Clear all** removes the filters.
-- **Sort** by **Name**, **Readiness**, **Rating**, **Total time**, **Recently cooked** or **Least
-  recently cooked**.
+- **Sort** by **Name**, **Readiness**, **Rating**, **Total time**, **Recently cooked**, **Least
+  recently cooked** or **Protein per serving** (most first, with each card showing its grams, like
+  "24 g protein"; recipes without nutrition data come last). With **Type** set to **Snack** and
+  **Nutrition** to **High in protein**, it lists your high-protein snacks. Sorted by protein, or
+  filtered to something High in, cards show that badge first.
 - **Recipes using this** on a kitchen item, or **Recipes** in Use soon, opens the list filtered
   to that ingredient.
 
@@ -30,7 +33,8 @@ A recipe shows its photo, type, servings and times, then:
 - **Steps**, **Nutrition**, **Cook notes** and **Cook history**.
 
 **Start cooking** opens cook mode and **Cooked it** marks it cooked (see
-[cooking.md](cooking.md)). The ⋮ menu has **Compose a meal**, **Add to plan**, **Duplicate** and
+[cooking.md](cooking.md)); a snack or dessert has **Made it** instead (see
+[Snacks and desserts](#snacks-and-desserts)). The ⋮ menu has **Compose a meal**, **Add to plan**, **Duplicate** and
 **Delete**. Deleting a recipe keeps its past cooks in your history.
 
 ## Adding a recipe
@@ -38,7 +42,7 @@ A recipe shows its photo, type, servings and times, then:
 There are three ways to add one.
 
 **By hand.** Tap **New recipe** (or **New recipe > Type it in**). Fill in the **Name**, **Type**
-(**Main**, **Side**, **Spice rub**, **Marinade**, **Glaze** or **Dressing**), what it makes, prep and cook times, ingredients
+(**Main**, **Side**, **Spice rub**, **Marinade**, **Glaze**, **Dressing**, **Snack** or **Dessert**), what it makes, prep and cook times, ingredients
 (one per line, like "2 cloves garlic, minced"), steps, cuisine, main protein and tags. Add a photo
 from the gallery or the camera. Sous links each ingredient line to its catalog; check the ones it
 highlights before you save.
@@ -81,6 +85,25 @@ with** it.
 With AI on, **Suggest a rub** or **Suggest a marinade** on a main, and **Suggest a seasoning**,
 **Suggest a glaze** or **Suggest a dressing** on a side, asks AI for ideas from what you have. See
 [ai.md](ai.md#what-ai-can-do).
+
+## Snacks and desserts
+
+Snacks (smoothies are snacks) and desserts are made on their own, never planned: they aren't offered
+in plan slots, **Plan my week** or **Compose a meal**. Their form has **Leftovers keep** (4 days
+unless you change it: say 1 for a smoothie) and **Freezes well**, but no main protein, **Suits** or
+**Seasoning**.
+
+Find them in the Recipes tab (**Type**: **Snack** or **Dessert**) and in **What can I make** on
+Today (see [today.md](today.md#what-can-i-make)). Their readiness is for one batch, at the recipe's
+own servings.
+
+**Made it** (on the recipe, or at the end of cook mode) opens **Mark as made**: **Made** (the
+servings; the recipe's by default), **Eaten now** (1 by default) and **Left over**, which can go to
+the fridge or the freezer. **Mark made** takes the ingredients from the kitchen like a cooked meal,
+with **Undo** ("Made Protein balls"). The servings left over go into the kitchen with the
+recipe's use-by, under **Leftovers**, and you eat them one at a time from the Kitchen or Today's
+Leftovers card (see [kitchen.md](kitchen.md#finding-things)). Making one shows in your history and asks
+for a rating like a meal; variety stats count only mains and sides.
 
 ## Substitutions
 

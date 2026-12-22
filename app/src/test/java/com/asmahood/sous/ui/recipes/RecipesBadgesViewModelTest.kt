@@ -110,6 +110,69 @@ class RecipesBadgesViewModelTest {
 
     private fun badges(id: Long) = state.recipes.single { it.id == id }.badges
 
+    // ---- Snacks and desserts by protein (#368 AC5) ----
+
+    private val proteinBalls = recipe(5, "Protein balls", RecipeType.SNACK)
+    private val whey = ingredient(53, "Whey protein")
+
+    /** The fixture plus protein balls: 30 g of whey (80 g protein per 100 g) a serving, so 24 g protein. */
+    private fun withProteinBalls(): KitchenState {
+        val base = kitchenFixture()
+        return base.copy(
+            snapshot = base.snapshot.copy(
+                recipes = base.snapshot.recipes + proteinBalls,
+                ingredients = base.snapshot.ingredients + whey,
+                recipeIngredients = base.snapshot.recipeIngredients + line(4, proteinBalls, whey.id, 60.0),
+                ingredientNutrition = base.snapshot.ingredientNutrition +
+                    IngredientNutrition(whey.id, proteinG = 80.0, source = NutritionSource.SEED),
+            ),
+            matches = base.matches + (proteinBalls.id to suggestion(proteinBalls, Bucket.READY).match),
+        )
+    }
+
+    private fun runWithProteinBalls(block: suspend TestScope.() -> Unit) = runLoaded {
+        recipes.summaries.emit((allSummaries + RecipeSummary(proteinBalls.id, proteinBalls.name, proteinBalls.type)).sortedBy { it.name })
+        kitchen.state.value = withProteinBalls()
+        block()
+    }
+
+    @Test
+    fun `sorting by protein puts the most per serving first, recipes without it last in name order, and shows the grams`() =
+        runWithProteinBalls {
+            viewModel.onSortChange(RecipeSort.PROTEIN)
+
+            assertEquals(listOf(chicken.id, proteinBalls.id), state.recipes.take(2).map { it.id })
+            assertEquals(listOf(63, 24), state.recipes.take(2).map { it.proteinGrams })
+            assertEquals(setOf(beans.id, brulee.id, rub.id), state.recipes.drop(2).map { it.id }.toSet())
+        }
+
+    @Test
+    fun `sorting by protein, or filtering High in protein, shows the protein badge first`() = runLoaded {
+        assertEquals(listOf(NutritionBadge.HIGH_IRON, NutritionBadge.HIGH_PROTEIN), badges(chicken.id))
+
+        viewModel.onSortChange(RecipeSort.PROTEIN)
+        assertEquals(listOf(NutritionBadge.HIGH_PROTEIN, NutritionBadge.HIGH_IRON), badges(chicken.id))
+
+        viewModel.onSortChange(RecipeSort.NAME)
+        viewModel.onFiltersChange(RecipeFilters(nutrition = NutritionFilter(highIn = setOf(NutritionBadge.HIGH_PROTEIN))))
+        assertEquals(listOf(NutritionBadge.HIGH_PROTEIN, NutritionBadge.HIGH_IRON), badges(chicken.id))
+    }
+
+    @Test
+    fun `protein grams show only under the protein sort`() = runWithProteinBalls {
+        assertEquals(listOf<Int?>(null), state.recipes.map { it.proteinGrams }.distinct())
+    }
+
+    @Test
+    fun `a high-protein snack is found by the Snack type and High in protein filters`() = runWithProteinBalls {
+        viewModel.onFiltersChange(
+            RecipeFilters(types = setOf(RecipeType.SNACK), nutrition = NutritionFilter(highIn = setOf(NutritionBadge.HIGH_PROTEIN))),
+        )
+
+        assertEquals(listOf(proteinBalls.id), state.recipes.map { it.id })
+        assertEquals(listOf(NutritionBadge.HIGH_PROTEIN), badges(proteinBalls.id))
+    }
+
     @Test
     fun `each card shows at most two badges, High in first`() = runLoaded {
         // Chicken has three; the caution is the one left off.

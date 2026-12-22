@@ -38,6 +38,17 @@ class NutritionViewTest {
     }
 
     @Test
+    fun `a preferred badge shows first, ahead of other High in badges (#368)`() {
+        val smoothie = listOf(NutritionBadge.HIGH_FIBRE, NutritionBadge.HIGH_CALCIUM, NutritionBadge.HIGH_PROTEIN, NutritionBadge.CAUTION_SUGARS)
+        assertEquals(listOf(NutritionBadge.HIGH_FIBRE, NutritionBadge.HIGH_CALCIUM), cardBadges(smoothie))
+        assertEquals(
+            listOf(NutritionBadge.HIGH_PROTEIN, NutritionBadge.HIGH_FIBRE),
+            cardBadges(smoothie, prefer = setOf(NutritionBadge.HIGH_PROTEIN)),
+        )
+        assertEquals(listOf(NutritionBadge.HIGH_FIBRE), cardBadges(listOf(NutritionBadge.HIGH_FIBRE), prefer = setOf(NutritionBadge.HIGH_PROTEIN)))
+    }
+
+    @Test
     fun `amounts are whole for kcal and mg, one decimal under 10 g`() {
         assertEquals("452", formatNutrientAmount(Nutrient.CALORIES, 451.6))
         assertEquals("750", formatNutrientAmount(Nutrient.SODIUM, 749.5))

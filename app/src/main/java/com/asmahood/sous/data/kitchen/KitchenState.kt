@@ -20,13 +20,16 @@ data class KitchenState(
     val snapshot: KitchenSnapshot,
     /** Reservations, shortfalls and unreserved stock now. */
     val simulation: PlanSimulation,
-    /** Portions every recipe is matched at: today's dinner slot override, else the household default. */
+    /**
+     * Portions every recipe but a snack or dessert is matched at: today's dinner slot override, else
+     * the household default.
+     */
     val portions: Int,
     /** Mains and sides scored for today's dinner, ranked: bucket, then score, then name. */
     val suggestions: List<ScoredRecipe>,
     /**
      * Every recipe by id, all types (spice rubs and marinades too, for their
-     * badges), matched at [portions]. A rubbed or marinated main or side is matched with the
+     * badges), matched at [portions]; a snack or dessert at its own servings, one batch (#368). A rubbed or marinated main or side is matched with the
      * rub or marinade pre-selected for it ([RecipeMatch.seasoning]), or alone when none is offered.
      */
     val matches: Map<Long, RecipeMatch>,

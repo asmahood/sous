@@ -718,7 +718,9 @@ internal fun reservedUses(state: KitchenState, itemId: Long): List<ReservedUseVi
 /** The item as the screen shows it on [today]; its added and opened times are read as dates in [zone]. */
 internal fun InventoryItemDetail.toView(today: LocalDate, useSoonWindowDays: Int, zone: ZoneId): ItemDetailView {
     val ingredient = ingredient
-    val isLeftover = item.kind == InventoryKind.LEFTOVER
+    // A batch of a snack or dessert is counted in servings and shown as a leftover (#368).
+    val isServings = item.kind == InventoryKind.PREPARED && item.level == null
+    val isLeftover = item.kind == InventoryKind.LEFTOVER || isServings
     val level = item.level
     val openAction = when {
         ingredient == null || item.kind != InventoryKind.INGREDIENT || item.openedAt != null -> null
@@ -730,7 +732,7 @@ internal fun InventoryItemDetail.toView(today: LocalDate, useSoonWindowDays: Int
         itemId = item.id,
         name = ingredient?.name ?: item.name.orEmpty(),
         isLeftover = isLeftover,
-        isPrepared = item.kind == InventoryKind.PREPARED,
+        isPrepared = item.kind == InventoryKind.PREPARED && !isServings,
         location = item.location,
         quantity = when {
             isLeftover -> null

@@ -231,15 +231,16 @@ internal data class EntryGroup(val key: String, val header: SectionHeader?, val 
  * Orders [entries] (in the repository's name, location order) for [sort]. Both sorts are stable,
  * so the repository's order breaks ties.
  *
- * - [KitchenSort.CATEGORY]: leftovers first under their own header, then prepared items under
- *   Made ahead, then one group per category by its sort order (then name).
+ * - [KitchenSort.CATEGORY]: leftovers first under their own header (snack and dessert servings
+ *   among them), then prepared items under Made ahead, then one group per category by its sort order (then name).
  * - [KitchenSort.USE_BY]: one headerless group; earliest use-by first, then entries that never
  *   expire, then Out staples.
  */
 internal fun arrange(entries: List<InventoryEntry>, sort: KitchenSort): List<EntryGroup> = when (sort) {
     KitchenSort.CATEGORY -> {
-        val leftovers = entries.filterIsInstance<InventoryEntry.Leftover>()
-        val prepared = entries.filterIsInstance<InventoryEntry.Prepared>()
+        // A batch of a snack or dessert is counted in servings and shown as a leftover (#368 AC4).
+        val leftovers = entries.filter { it is InventoryEntry.Leftover || (it is InventoryEntry.Prepared && it.servings != null) }
+        val prepared = entries.filter { it is InventoryEntry.Prepared && it.servings == null }
         val byCategory = entries.filterIsInstance<InventoryEntry.Ingredient>()
             .groupBy { it.category }
             .entries

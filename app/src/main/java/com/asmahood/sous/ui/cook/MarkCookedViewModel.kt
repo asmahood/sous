@@ -20,6 +20,7 @@ import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.note.CookNoteRepository
 import com.asmahood.sous.data.note.NoteResult
+import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.cook.CookDeductionPlanner
 import com.asmahood.sous.engine.cook.CookDish
@@ -289,7 +290,7 @@ class MarkCookedViewModel @Inject constructor(
         when (result) {
             is MarkCookedResult.Cooked -> {
                 val noteFailed = !saveNote(target, result.mealId)
-                undoStore.offer(PendingCookUndo(target.title, result, noteFailed))
+                undoStore.offer(PendingCookUndo(target.title, result, noteFailed, made = target.made))
                 transient.update { it.copy(saving = false, done = true) }
                 _events.send(MarkCookedEvent.Done)
             }
@@ -357,7 +358,14 @@ class MarkCookedViewModel @Inject constructor(
         val noteRecipeName: String,
         /** Off-plan: each side cooked with its own seasoning, glaze or dressing, as (side, seasoning) recipe ids (#364). */
         val sideSeasonings: List<Pair<Long, Long>> = emptyList(),
-    )
+        /**
+         * Days a snack's or dessert's servings not eaten keep in the fridge (#368): it is made on its
+         * own, takes no slot, and the rest go to the kitchen. Null for anything else.
+         */
+        val madeKeepDays: Int? = null,
+    ) {
+        val made: Boolean get() = madeKeepDays != null
+    }
 
     /** Null when the recipe or meal is gone, or the meal is already cooked. */
     private fun target(state: KitchenState): CookTarget? {
@@ -385,6 +393,20 @@ class MarkCookedViewModel @Inject constructor(
             )
         }
         val recipe = route.recipeId?.let { snapshot.recipe(it) } ?: return null
+        if (RecipeTypes.isOffPlan(recipe.type)) {
+            // A snack or dessert is made on its own (#368): no sides or seasoning, no slot.
+            return CookTarget(
+                title = recipe.name,
+                recipeIds = listOf(recipe.id),
+                mealId = null,
+                portions = recipe.servings,
+                mealType = null,
+                leftoversAllowed = true,
+                noteRecipeId = recipe.id,
+                noteRecipeName = recipe.name,
+                madeKeepDays = recipe.leftoversKeepDays ?: RecipeDefaults.leftoversKeepDays(recipe.type),
+            )
+        }
         // Sides are mains or sides only: a gone one, or a rub or marinade given as one, is dropped.
         val sides = route.sideRecipeIds.distinct()
             .filter { it != recipe.id }
@@ -418,12 +440,15 @@ class MarkCookedViewModel @Inject constructor(
         val cooked = (route.portions ?: target.portions).coerceIn(1, MAX_PORTIONS)
         val mealType = when {
             !target.leftoversAllowed -> null
+            target.made -> null
             target.mealId != null -> null
             else -> defaultCookMealType(snapshot.currentTime, snapshot.settings.dinnerTime)
         }
         val eatenSlot = mealType ?: target.mealType
         val eaten = when {
             !target.leftoversAllowed -> cooked
+            // A snack or dessert: one eaten now, the rest go to the kitchen (#368 AC4).
+            target.made -> 1
             eatenSlot == null -> cooked
             target.mealId != null -> snapshot.settings.defaultPortions(eatenSlot)
             else -> snapshot.portionsFor(snapshot.today, eatenSlot)
@@ -462,6 +487,7 @@ class MarkCookedViewModel @Inject constructor(
                 toFreezer = choices.toFreezer,
                 showLeftovers = target.leftoversAllowed,
             ),
+            madeKeepDays = target.madeKeepDays,
             lines = views.required,
             optional = views.optional,
             staples = views.staples(choices.stapleLevels),

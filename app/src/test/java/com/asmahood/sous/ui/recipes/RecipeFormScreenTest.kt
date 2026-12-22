@@ -800,6 +800,16 @@ class RecipeFormScreenTest {
     }
 
     @Test
+    fun `a snack shows leftovers days but no main protein, suits or seasoning`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.SNACK, leftoversKeepDays = "4")))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_leftovers_keep)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_form_main_protein)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_form_suits)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_form_seasoning)).assertDoesNotExist()
+    }
+
+    @Test
     fun `picked cuisines and tags show as chips that remove themselves`() {
         show(tagged)
 

@@ -221,6 +221,26 @@ class MarkCookedScreenTest {
     }
 
     @Test
+    fun `a snack made is worded for servings, says where the rest go, and confirms as made`() {
+        show(
+            state.copy(
+                title = "Protein balls",
+                mealType = null,
+                portions = PortionsView(cooked = 12, eaten = 1, leftovers = 11, toFreezer = 0, showLeftovers = true),
+                madeKeepDays = 4,
+            ),
+        )
+        composeRule.onNodeWithText(string(R.string.cook_title_made)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_servings_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.cook_made_hint, 4, 4)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_servings_made)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_servings_left)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_title)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.cook_confirm_made)).performClick()
+        assertEquals(listOf("confirm"), calls)
+    }
+
+    @Test
     fun `lines show where they come from, with flags and shortfalls, and open the editor`() {
         show(state)
         scrollTo("800 g chicken")

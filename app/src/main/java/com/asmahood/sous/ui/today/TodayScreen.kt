@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -24,12 +27,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -55,7 +56,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -537,7 +540,11 @@ private fun LazyListScope.whatCanIMake(
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                text = pluralStringResource(R.plurals.today_dinner_for, state.portions, state.portions),
+                text = if (state.filter.offPlan) {
+                    stringResource(R.string.today_one_batch_each)
+                } else {
+                    pluralStringResource(R.plurals.today_dinner_for, state.portions, state.portions)
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -547,7 +554,8 @@ private fun LazyListScope.whatCanIMake(
     item(key = "nutrition-filter") {
         NutritionFilterChip(state.nutrition, onClick = onOpenNutrition, modifier = Modifier.testTag(TODAY_NUTRITION_CHIP_TAG))
     }
-    if (onSuggestNew != null) {
+    // Suggesting a new snack or dessert isn't offered here yet: AI suggests mains and sides.
+    if (onSuggestNew != null && !state.filter.offPlan) {
         item(key = "suggest-new") { SuggestRecipeButton(onClick = { onSuggestNew(state.filter, state.portions) }) }
     }
     if (state.hiddenByNutrition) {
@@ -570,8 +578,9 @@ private fun LazyListScope.whatCanIMake(
             RecipeCardItem(
                 card,
                 onClick = { state.slot?.let { onOpenSuggestion(card.recipeId, it) } ?: onOpenRecipe(card.recipeId) },
-                // Cooked at the portions the suggestions are matched at: today's dinner.
-                onCookedIt = { onCookedIt(card.recipeId, state.portions) },
+                // Cooked at the portions the suggestions are matched at: today's dinner, or a snack's
+                // or dessert's batch.
+                onCookedIt = { onCookedIt(card.recipeId, card.batchServings ?: state.portions) },
                 onAddToPlan = { onAddToPlan(card.recipeId) },
                 onAddMissingToList = { onAddMissingToList(card.recipeId) },
                 onAskSubstitute = card.askLineId?.let { lineId ->
@@ -609,19 +618,39 @@ private fun NutritionHidesAll(onClear: () -> Unit) {
     }
 }
 
+/**
+ * Mains · Sides · All · Snacks · Desserts (#368 AC2): one chip each, exactly one selected, in a row
+ * that scrolls sideways; the selected chip is scrolled into view, also when restored.
+ */
 @Composable
 private fun FilterSwitch(selected: RecipeTypeFilter, onFilter: (RecipeTypeFilter) -> Unit) {
     val options = RecipeTypeFilter.entries
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, filter ->
-            SegmentedButton(
+    val listState = rememberLazyListState()
+    LaunchedEffect(selected) {
+        val index = options.indexOf(selected)
+        val info = listState.layoutInfo
+        val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
+        val fullyShown = shown != null && shown.offset >= info.viewportStartOffset &&
+            shown.offset + shown.size <= info.viewportEndOffset
+        if (!fullyShown) listState.animateScrollToItem(index)
+    }
+    LazyRow(
+        state = listState,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().selectableGroup().testTag(TODAY_TYPE_FILTER_TAG),
+    ) {
+        items(options, key = { it.name }) { filter ->
+            FilterChip(
                 selected = filter == selected,
                 onClick = { onFilter(filter) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-            ) { Text(stringResource(filter.label), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                label = { Text(stringResource(filter.label), maxLines = 1) },
+                modifier = Modifier.semantics { role = Role.RadioButton },
+            )
         }
     }
 }
+
+internal const val TODAY_TYPE_FILTER_TAG = "today_type_filter"
 
 @Composable
 private fun SectionHeader(section: TodaySection) {
@@ -703,16 +732,22 @@ private fun RecipeCardItem(
                     )
                 }
             }
-            IconButton(onClick = onAddToPlan, modifier = Modifier.align(Alignment.CenterVertically)) {
-                Icon(
-                    painterResource(R.drawable.ic_calendar_month),
-                    contentDescription = stringResource(R.string.today_add_to_plan_card, card.name),
-                )
+            // A snack or dessert is never planned (#368 AC2); it is made, not cooked for a slot.
+            if (!card.offPlan) {
+                IconButton(onClick = onAddToPlan, modifier = Modifier.align(Alignment.CenterVertically)) {
+                    Icon(
+                        painterResource(R.drawable.ic_calendar_month),
+                        contentDescription = stringResource(R.string.today_add_to_plan_card, card.name),
+                    )
+                }
             }
             IconButton(onClick = onCookedIt, modifier = Modifier.align(Alignment.CenterVertically)) {
                 Icon(
                     painterResource(R.drawable.ic_check),
-                    contentDescription = stringResource(R.string.today_cooked_it_card, card.name),
+                    contentDescription = stringResource(
+                        if (card.offPlan) R.string.today_made_it_card else R.string.today_cooked_it_card,
+                        card.name,
+                    ),
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -851,6 +886,8 @@ private val RecipeTypeFilter.label: Int
         RecipeTypeFilter.MAINS -> R.string.today_filter_mains
         RecipeTypeFilter.SIDES -> R.string.today_filter_sides
         RecipeTypeFilter.ALL -> R.string.today_filter_all
+        RecipeTypeFilter.SNACKS -> R.string.today_filter_snacks
+        RecipeTypeFilter.DESSERTS -> R.string.today_filter_desserts
     }
 
 @get:StringRes

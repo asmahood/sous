@@ -33,6 +33,7 @@ import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.testing.registerHiltTestActivity
 import com.asmahood.sous.R
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollToNode
 import com.asmahood.sous.data.db.SousDatabase
 import com.asmahood.sous.data.recipe.MealFixtures
@@ -73,6 +74,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import com.asmahood.sous.ui.theme.SousTheme
 import androidx.navigation.toRoute
+import com.asmahood.sous.ui.today.TODAY_TYPE_FILTER_TAG
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -450,7 +452,8 @@ class SousNavHostTest {
 
     /** Waits for Today's list to load, then scrolls it to [matcher], which may start below the fold. */
     private fun scrollTodayTo(matcher: SemanticsMatcher) = composeRule.waitUntil(timeoutMillis = 5_000) {
-        runCatching { composeRule.onNode(hasScrollAction()).performScrollToNode(matcher) }.isSuccess
+        // The list itself, not What can I make's row of type chips, which scrolls too.
+        runCatching { composeRule.onNode(hasScrollAction() and !hasTestTag(TODAY_TYPE_FILTER_TAG)).performScrollToNode(matcher) }.isSuccess
     }
 
     private fun waitForNode(matcher: SemanticsMatcher, timeoutMillis: Long = 5_000) = composeRule.waitUntil(timeoutMillis = timeoutMillis) {

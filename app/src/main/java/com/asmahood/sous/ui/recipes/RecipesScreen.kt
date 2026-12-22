@@ -395,12 +395,16 @@ private fun RecipeCardItem(row: RecipeRow, onClick: () -> Unit) {
     }
 }
 
-/** Type, cuisines, total time: "Main · Italian, Mexican · 45 min". */
+/**
+ * Type, cuisines, total time: "Main · Italian, Mexican · 45 min", and, sorted by protein,
+ * the protein per serving: "Snack · 5 min · 24 g protein".
+ */
 @Composable
 private fun rowDetails(row: RecipeRow): String = buildList {
     add(stringResource(row.type.label))
     if (row.cuisines.isNotEmpty()) add(row.cuisines.joinToString(", "))
     row.totalMinutes?.let { add(formatDuration(it)) }
+    row.proteinGrams?.let { add(stringResource(R.string.recipes_protein_per_serving, it)) }
 }.joinToString(" · ")
 
 @Composable

@@ -459,7 +459,9 @@ class TodayViewModel @Inject constructor(
      * [recipeId] still needs, at the portions the cards are matched at, goes on the grocery list.
      */
     fun onAddMissingToList(recipeId: Long) {
-        val match = kitchenState.state.value?.suggestion(recipeId)?.match ?: return
+        // A dinner suggestion's match, or a snack's or dessert's (#368), matched for one batch.
+        val state = kitchenState.state.value ?: return
+        val match = state.suggestion(recipeId)?.match ?: state.matches[recipeId] ?: return
         val needs = GroceryShortfall.of(match)
         if (needs.isEmpty()) return
         val name = match.recipe.recipe.name

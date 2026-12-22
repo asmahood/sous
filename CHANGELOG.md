@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - New recipe types Snack and Dessert (smoothies are snacks). They're made on their own rather than planned: making one takes its ingredients from the kitchen like a cooked meal, with Undo, history and a rating, and the servings you don't eat right away go into the kitchen as a prepared item with a use-by (4 days unless the recipe says otherwise), eaten one serving at a time. They're never part of plan slots, Plan my week or Compose a meal, and variety stats still count only mains and sides.
+- Snacks and desserts in the app: the recipe form has the Snack and Dessert types (with how many days the leftovers keep, and no seasoning), What can I make on Today has Snacks and Desserts chips with readiness for one batch, and the Recipes tab can sort by protein per serving. Made it on the recipe or after cook mode asks how many servings you made and ate now, with Undo, and the rest show under Leftovers in the Kitchen and on Today, to eat one at a time.
 
 ## [2.3.0] - 2026-12-21
 

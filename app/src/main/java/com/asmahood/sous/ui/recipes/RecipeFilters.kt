@@ -27,6 +27,9 @@ enum class RecipeSort {
 
     /** Never cooked first, then the longest ago. */
     LEAST_RECENTLY_COOKED,
+
+    /** Most protein per serving first (#368 AC5); recipes without nutrition data last. */
+    PROTEIN,
 }
 
 /** The fields the library can be filtered on, each with its own chip. */
@@ -206,6 +209,8 @@ internal data class RecipeFacts(
     val lastCookedOn: LocalDate? = null,
     /** The recipe's own nutrition badges (no rub or marinade), High in first; empty without data. */
     val badges: List<NutritionBadge> = emptyList(),
+    /** Grams of protein per serving (no rub or marinade); null without nutrition data. */
+    val proteinPerServing: Double? = null,
 )
 
 /**
@@ -220,6 +225,7 @@ internal fun RecipeSort.comparator(): Comparator<RecipeFacts>? = when (this) {
     RecipeSort.TOTAL_TIME -> compareBy(nullsLast()) { it.totalMinutes }
     RecipeSort.RECENTLY_COOKED -> compareBy(nullsLast(reverseOrder())) { it.lastCookedOn }
     RecipeSort.LEAST_RECENTLY_COOKED -> compareBy(nullsFirst()) { it.lastCookedOn }
+    RecipeSort.PROTEIN -> compareBy(nullsLast(reverseOrder())) { it.proteinPerServing }
 }
 
 /** Best first. */

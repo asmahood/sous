@@ -16,9 +16,12 @@ import com.asmahood.sous.ui.theme.extendedColors
 /** How many badges a recipe card shows. */
 const val CARD_BADGE_COUNT = 2
 
-/** The badges a recipe card shows: up to [CARD_BADGE_COUNT], High in first (#66 AC6). */
-fun cardBadges(badges: List<NutritionBadge>): List<NutritionBadge> =
-    badges.sortedBy { it.kind != BadgeKind.HIGH_IN }.take(CARD_BADGE_COUNT)
+/**
+ * The badges a recipe card shows: up to [CARD_BADGE_COUNT], High in first (#66 AC6), and any of
+ * [prefer] (what the list is filtered or sorted by, like High in protein: #368) before the rest.
+ */
+fun cardBadges(badges: List<NutritionBadge>, prefer: Set<NutritionBadge> = emptySet()): List<NutritionBadge> =
+    badges.sortedWith(compareBy({ it !in prefer }, { it.kind != BadgeKind.HIGH_IN })).take(CARD_BADGE_COUNT)
 
 /**
  * A nutrition badge: "High in fibre" in the ready (green) container colours, or "⚠ High in

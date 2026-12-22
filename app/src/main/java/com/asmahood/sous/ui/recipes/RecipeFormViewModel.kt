@@ -27,7 +27,6 @@ import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
-import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.units.ConversionResult
@@ -256,6 +255,7 @@ class RecipeFormViewModel @Inject constructor(
             prepMinutes = draft.prepMinutes.digits(),
             cookMinutes = draft.cookMinutes.digits(),
             leftoversKeepDays = draft.leftoversKeepDays?.let { digitsOnly(it.toString()) }
+                ?: RecipeDefaults.leftoversKeepDays(type)?.toString()
                 ?: RecipeFormFields().leftoversKeepDays,
             freezesWell = draft.freezesWell,
             lines = draft.lines.map { loadedRow(it) },
@@ -296,9 +296,8 @@ class RecipeFormViewModel @Inject constructor(
             photoPath = entry.photoPath,
         ).let { form ->
             val type = entry.type ?: return@let form
-            form.copy(
-                type = type,
-                suits = entry.suits.takeUnless { RecipeDefaults.hasMainProtein(type) }.orEmpty(),
+            form.withType(type).copy(
+                suits = entry.suits.takeIf { RecipeDefaults.hasSuits(type) }.orEmpty(),
                 cuisines = listOfNotNull(entry.cuisine),
             )
         }
@@ -340,10 +339,7 @@ class RecipeFormViewModel @Inject constructor(
     }
 
     /** Changes the type; a seasoning the new type can't have goes back to None (or Rubbed and Seasoned carry over, #364 AC1). */
-    fun onTypeChange(type: RecipeType) = updateForm(
-        uiState.form.copy(type = type, seasoning = SeasoningRules.normalise(type, uiState.form.seasoning)),
-        RecipeField.TYPE,
-    )
+    fun onTypeChange(type: RecipeType) = updateForm(uiState.form.withType(type), RecipeField.TYPE)
 
     fun onServingsChange(text: String) {
         checked(UnsureField.SERVINGS)

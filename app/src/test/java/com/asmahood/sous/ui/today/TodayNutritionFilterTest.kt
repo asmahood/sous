@@ -98,6 +98,15 @@ class TodayNutritionFilterTest {
     }
 
     @Test
+    fun `a High in pick shows first on the cards (#368)`() {
+        val chickenCard = { state: TodayUiState.Loaded -> state.sections.flatMap { it.cards }.single { it.name == "Garlic chicken" } }
+
+        assertEquals(NutritionBadge.HIGH_IRON, chickenCard(kitchen(*all).loaded(NutritionFilter())).badges.first())
+        val filtered = kitchen(*all).loaded(NutritionFilter(highIn = setOf(NutritionBadge.HIGH_PROTEIN)))
+        assertEquals(NutritionBadge.HIGH_PROTEIN, chickenCard(filtered).badges.first())
+    }
+
+    @Test
     fun `High in uses the recipe's own badges, not its rub's`() {
         val state = kitchen(*all).loaded(NutritionFilter(highIn = setOf(NutritionBadge.HIGH_CALCIUM)))
 

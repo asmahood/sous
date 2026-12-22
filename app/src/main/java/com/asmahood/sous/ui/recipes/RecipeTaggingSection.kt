@@ -58,7 +58,10 @@ import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.ui.ingredient.SectionLabel
 
-/** Cuisines, the main protein (or, for rubs and marinades, what it suits) and free-form tags. */
+/**
+ * Cuisines, the main protein (or, for rubs, marinades, glazes and dressings, what it suits; a snack
+ * or dessert has neither) and free-form tags.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TaggingSection(state: RecipeFormUiState, actions: RecipeFormActions) {
@@ -84,7 +87,7 @@ internal fun TaggingSection(state: RecipeFormUiState, actions: RecipeFormActions
         }
         if (form.hasMainProtein) {
             MainProteinField(state, actions.onMainProteinChange)
-        } else {
+        } else if (form.hasSuits) {
             SuitsChoice(form.suits, actions.onToggleSuits)
         }
         TagsField(state, actions)

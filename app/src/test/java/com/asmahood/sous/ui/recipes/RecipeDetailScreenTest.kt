@@ -421,6 +421,16 @@ class RecipeDetailScreenTest {
     }
 
     @Test
+    fun `a snack says when it was last made, and offers Made it (#368)`() {
+        show(recipe.copy(type = RecipeType.SNACK, lastCooked = LastCooked(LocalDate.of(2026, 11, 28), Rating.UP)))
+        scrollTo("Last made")
+        composeRule.onNodeWithText("Last made Sat 28 Nov 2026", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Last cooked", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.recipe_action_made_it)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.recipe_action_cooked_it)).assertDoesNotExist()
+    }
+
+    @Test
     fun `never cooked shows no history, notes or steps`() {
         show(recipe)
 
