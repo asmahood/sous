@@ -33,7 +33,7 @@ object IngredientLineParser {
     private val countUnits = setOf(
         "clove", "bulb", "can", "tin", "jar", "bottle", "package", "pkg", "packet", "bag", "box",
         "bunch", "head", "stalk", "rib", "sprig", "slice", "piece", "pinch", "dash",
-        "handful", "sheet", "fillet", "stick", "cube", "drop", "knob", "ear", "container",
+        "handful", "sheet", "fillet", "stick", "cube", "drop", "knob", "ear", "container", "scoop",
     )
 
     private val quantity = QuantityText.pattern
