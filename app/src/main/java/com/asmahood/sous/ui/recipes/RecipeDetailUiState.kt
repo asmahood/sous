@@ -328,6 +328,9 @@ sealed interface LineStatusView {
     /** A staple at [level]. */
     data class Staple(val level: Level) : LineStatusView
 
+    /** An always-on-hand ingredient (water): never checked against stock. */
+    data object AlwaysOnHand : LineStatusView
+
     /** In stock, but the amount isn't checked: "to taste", or a unit with no conversion. */
     data class Present(val toTaste: Boolean) : LineStatusView
 

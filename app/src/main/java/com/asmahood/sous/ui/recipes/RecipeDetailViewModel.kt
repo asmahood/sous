@@ -975,6 +975,7 @@ private fun LineStatus.toView(ingredient: Ingredient): LineStatusView = when (th
     is LineStatus.Short -> LineStatusView.Short(ingredient.have(have), ingredient.need(needed))
     LineStatus.Missing -> LineStatusView.Missing
     is LineStatus.Staple -> LineStatusView.Staple(level)
+    LineStatus.AlwaysOnHand -> LineStatusView.AlwaysOnHand
     is LineStatus.Present -> LineStatusView.Present(toTaste = reason == PresenceCheck.TO_TASTE)
     is LineStatus.Substitute -> LineStatusView.Substitute(toOptionView())
     is LineStatus.MadeAhead -> LineStatusView.MadeAhead(level)

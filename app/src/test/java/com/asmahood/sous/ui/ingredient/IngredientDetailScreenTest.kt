@@ -3,12 +3,15 @@ package com.asmahood.sous.ui.ingredient
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -175,6 +178,27 @@ class IngredientDetailScreenTest {
 
         composeRule.onNodeWithText(text(R.string.ingredient_discard)).performClick()
         assertTrue(left)
+    }
+
+    @Test
+    fun `the Always on hand switch is off for a tracked ingredient and turns it on`() {
+        val taps = mutableListOf<Boolean>()
+        show(state, actions = DetailActions(onAlwaysOnHandChange = { taps += it }))
+
+        composeRule.onNodeWithText(text(R.string.ingredient_tracking_exact)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(ALWAYS_ON_HAND_SWITCH_TAG).performScrollTo().assertIsOff().performClick()
+        composeRule.runOnIdle { assertEquals(listOf(true), taps) }
+    }
+
+    @Test
+    fun `an always-on-hand ingredient hides tracking and keep stocked`() {
+        show(state.copy(form = form.copy(trackingMode = TrackingMode.ALWAYS_ON_HAND)))
+
+        composeRule.onNodeWithTag(ALWAYS_ON_HAND_SWITCH_TAG).performScrollTo().assertIsOn()
+        composeRule.onNodeWithText(text(R.string.ingredient_always_on_hand_summary)).assertExists()
+        composeRule.onNodeWithText(text(R.string.ingredient_tracking_exact)).assertDoesNotExist()
+        composeRule.onNodeWithText(text(R.string.ingredient_tracking_level)).assertDoesNotExist()
+        composeRule.onNodeWithText(text(R.string.ingredient_keep_stocked)).assertDoesNotExist()
     }
 
     @Test

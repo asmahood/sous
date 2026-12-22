@@ -88,6 +88,8 @@ sealed interface KitchenRow {
         val lowOnStock: Boolean = false,
         /** What planned meals hold of these batches; null when none do. */
         val reserved: ReservedSummary? = null,
+        /** The ingredient is always on hand: listed so it can be removed, but not counted. */
+        val alwaysOnHand: Boolean = false,
     ) : KitchenRow {
         val expandable: Boolean get() = batches.size > 1
     }

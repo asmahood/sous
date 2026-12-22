@@ -299,13 +299,14 @@ internal fun InventoryEntry.toRow(
                     is Stock.Amount -> Quantity.Amount(formatAmount(s.total, baseUnit, eachUnitName))
                     is Stock.AtLevel -> Quantity.AtLevel(s.level)
                 },
-                useBy = if (out) null else useByDisplay(earliestUseBy, today, useSoonWindowDays),
+                useBy = if (out || alwaysOnHand) null else useByDisplay(earliestUseBy, today, useSoonWindowDays),
                 batches = batchRows,
                 expanded = batchRows.isNotEmpty() && key in expanded,
                 itemId = batches.singleOrNull()?.itemId,
                 opened = batches.singleOrNull()?.openedAt != null,
                 lowOnStock = lowOnStock,
                 reserved = summary(batches),
+                alwaysOnHand = alwaysOnHand,
             )
         }
         is InventoryEntry.Leftover -> KitchenRow.Leftover(

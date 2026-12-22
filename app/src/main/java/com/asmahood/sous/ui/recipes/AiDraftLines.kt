@@ -146,7 +146,7 @@ class AiDraftLines private constructor(
     }
 
     private fun statusOf(status: LineStatus): DraftLineStatus = when (status) {
-        is LineStatus.InStock, is LineStatus.Present, is LineStatus.MadeAhead -> DraftLineStatus.InStock
+        is LineStatus.InStock, is LineStatus.Present, is LineStatus.MadeAhead, LineStatus.AlwaysOnHand -> DraftLineStatus.InStock
         is LineStatus.SlightlyShort -> DraftLineStatus.Low
         is LineStatus.Staple -> when (status.level) {
             Level.FULL -> DraftLineStatus.InStock

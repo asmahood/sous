@@ -407,6 +407,7 @@ private fun LazyListScope.kitchenRow(row: KitchenRow, onToggleExpanded: (String)
 private fun IngredientRow(row: KitchenRow.Ingredient, onToggle: () -> Unit, onOpen: () -> Unit) {
     val quantity = quantityText(row.quantity)
     val rest = buildList {
+        if (row.alwaysOnHand) add(stringResource(R.string.kitchen_always_on_hand))
         if (row.opened) add(stringResource(R.string.kitchen_batch_opened))
         if (row.expandable) add(pluralStringResource(R.plurals.kitchen_batches, row.batches.size, row.batches.size))
         row.location?.let { add(locationLabel(it)) }

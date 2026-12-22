@@ -1441,6 +1441,7 @@ private fun statusOf(status: LineStatusView): Pair<String, Tone> = when (status)
         }
         stringResource(R.string.recipe_status_staple, level) to tone
     }
+    LineStatusView.AlwaysOnHand -> stringResource(R.string.recipe_status_always_on_hand) to Tone.Good
     is LineStatusView.Present ->
         stringResource(if (status.toTaste) R.string.recipe_status_in_stock else R.string.recipe_status_have_some) to Tone.Good
     is LineStatusView.Substitute -> substituteText(status.option) to Tone.Good

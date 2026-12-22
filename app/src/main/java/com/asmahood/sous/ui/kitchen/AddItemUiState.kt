@@ -16,6 +16,9 @@ data class AddItemIngredient(
 ) {
     val isExact: Boolean get() = ingredient.trackingMode == TrackingMode.EXACT
 
+    /** Always on hand (water): not tracked, so there's nothing to add. */
+    val alwaysOnHand: Boolean get() = ingredient.alwaysOnHand
+
     /** Opening matters: it has an after-opening shelf life. */
     val canOpen: Boolean get() = ingredient.openedDays != null && !ingredient.neverExpires
 }
@@ -54,7 +57,7 @@ data class AddItemUiState(
     val canSave: Boolean
         get() {
             val picked = picked ?: return false
-            if (searching || isSaving || saved) return false
+            if (searching || isSaving || saved || picked.alwaysOnHand) return false
             if (picked.isExact && !amountValid) return false
             return !needsUseBy || useBy != null
         }
