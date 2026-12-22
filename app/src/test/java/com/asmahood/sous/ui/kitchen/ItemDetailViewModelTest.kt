@@ -296,6 +296,42 @@ class ItemDetailViewModelTest {
     }
 
     @Test
+    fun `a snack's servings show as a leftover in servings, not made ahead, and are eaten one at a time (#368)`() = runWithState {
+        show(
+            InventoryItemDetail(
+                InventoryItem(
+                    id = ITEM_ID,
+                    kind = InventoryKind.PREPARED,
+                    recipeId = 7,
+                    name = "Protein balls",
+                    location = Location.FRIDGE,
+                    amount = 11.0,
+                    useBy = today.plusDays(4),
+                    addedAt = now,
+                ),
+                ingredient = null,
+                preparedType = RecipeType.SNACK,
+            ),
+        )
+
+        assertTrue(loaded.isLeftover)
+        assertFalse(loaded.isPrepared)
+        assertNull(loaded.quantity)
+        assertEquals("11", loaded.portions)
+        inventory.onAdjust = { AdjustResult.Updated(ITEM_ID, removed = false, lowOnStock = false, actionId = "eat-1") }
+        viewModel.onEatPortion()
+        assertEquals(listOf(Adjust.EatPortions(ITEM_ID, 1.0)), inventory.adjusts)
+    }
+
+    @Test
+    fun `a rub or marinade made ahead is still made ahead`() = runWithState {
+        show(prepared())
+
+        assertTrue(loaded.isPrepared)
+        assertFalse(loaded.isLeftover)
+    }
+
+    @Test
     fun `opening one is offered for a counted batch of more than one, otherwise the whole item`() = runWithState {
         show(item(amount = 3.0))
         assertEquals(OpenAction.OPEN_ONE, loaded.openAction)
