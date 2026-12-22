@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-22
+
+Water no longer has to be kept in your kitchen.
+
 ### Fixed
 - Water no longer has to be stocked in your kitchen: it's in the ingredient catalog as Always on hand, so recipes that use it are never missing it, and it's never reserved by the plan, put on the grocery list or used up when you cook. Any ingredient can be switched to Always on hand on its page (a Water you added yourself is switched for you), and Ask Sous and recipe ideas count it as on hand.
 
@@ -276,7 +280,8 @@ The first release. Sous knows what's in your kitchen and what's about to go off,
 - Marinade start reminders in the daily digest.
 - Cook notes.
 
-[Unreleased]: https://github.com/asmahood/sous/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/asmahood/sous/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/asmahood/sous/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/asmahood/sous/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/asmahood/sous/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/asmahood/sous/compare/v2.1.0...v2.2.0
