@@ -201,6 +201,16 @@ class AiDraftParserTest {
     }
 
     @Test
+    fun `reads snack and dessert types, a smoothie as a snack (#371)`() {
+        val result = AiDraftParser.parseRecipes(
+            """[{"name": "Protein balls", "type": "snack", "ingredients": ["1 scoop protein powder"]},
+                {"name": "Banana shake", "type": "Smoothie", "ingredients": ["1 banana"]},
+                {"name": "Brownies", "type": "Dessert", "ingredients": ["100 g chocolate"]}]""",
+        )
+        assertEquals(listOf(RecipeType.SNACK, RecipeType.SNACK, RecipeType.DESSERT), result.value().map { it.type })
+    }
+
+    @Test
     fun `partial recipes keep the usable ones and empty the bad fields`() {
         val result = AiDraftParser.parseRecipes(
             """```

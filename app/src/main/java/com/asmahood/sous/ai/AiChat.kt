@@ -34,7 +34,7 @@ data class ChatRequest(val turns: List<ChatTurn>, val kitchen: KitchenContext) {
 data class KitchenContext(
     /** In-stock items, use-soon ones first (see [KitchenInventory.lines]). */
     val inStock: List<InventoryLine>,
-    /** The user's mains and sides. */
+    /** The user's mains, sides, snacks and desserts. */
     val recipes: List<KitchenRecipe>,
     /** The user's rubs, marinades, glazes and dressings. */
     val seasonings: List<KitchenRecipe>,
@@ -79,7 +79,7 @@ data class ChatReply(val text: String, val cards: List<ChatCard> = emptyList()) 
      * Cards checked against [kitchen]: a [ChatCard.MyRecipe] must name one of the user's recipes or
      * seasonings, exactly or confidently (the same words ignoring case, accents, punctuation and
      * plurals, and only one recipe so), and takes its spelling; a [ChatCard.Compose] must name a catalog cuisine and takes
-     * its spelling; an untyped new recipe is a main, and a rub, marinade, glaze or dressing sent as
+     * its spelling; an untyped new recipe is a main (a main, side, snack or dessert stays a new recipe), and a rub, marinade, glaze or dressing sent as
      * a new recipe is a [ChatCard.Seasoning]; a seasoning card must save as its kind's type. Others are dropped; at most [MAX_CARDS] are kept.
      */
     fun fitTo(kitchen: KitchenContext): ChatReply {
@@ -95,7 +95,7 @@ data class ChatReply(val text: String, val cards: List<ChatCard> = emptyList()) 
                 is ChatCard.Compose -> cuisines[card.cuisine.key()]?.let { ChatCard.Compose(it) }
                 is ChatCard.NewRecipe -> when (card.draft.type) {
                     null -> ChatCard.NewRecipe(card.draft.copy(type = RecipeType.MAIN))
-                    RecipeType.MAIN, RecipeType.SIDE -> card
+                    RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT -> card
                     else -> ChatCard.Seasoning(card.draft)
                 }
                 is ChatCard.Seasoning -> card.takeIf { it.draft.type == it.kind.type }
@@ -124,7 +124,7 @@ sealed interface ChatCard {
     /** One of the user's own recipes, by name; the screen adds the app's own readiness. */
     data class MyRecipe(val name: String) : ChatCard
 
-    /** A new main or side to save through the recipe form (source AI). */
+    /** A new main, side, snack or dessert (#371) to save through the recipe form (source AI), as its type. */
     data class NewRecipe(val draft: AiRecipeDraft) : ChatCard
 
     /**

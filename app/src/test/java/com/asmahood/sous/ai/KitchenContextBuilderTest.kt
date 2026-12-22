@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,6 +67,18 @@ class KitchenContextBuilderTest {
         // Glazes and dressings too (#367).
         assertEquals(listOf(KitchenRecipe("Cajun rub", RecipeType.SPICE_RUB), KitchenRecipe("Honey glaze", RecipeType.GLAZE)), context.seasonings)
         assertEquals(listOf("american", "Cajun", "Italian"), context.cuisines)
+    }
+
+    @Test
+    fun `snacks and desserts are in the recipes with the Matcher's missing count (#371)`() = runTest(dispatcher) {
+        val shake = f.recipe("Protein shake", RecipeType.SNACK)
+        val brownies = f.recipe("Brownies", RecipeType.DESSERT)
+        val state = f.awaitState { now -> now.snapshot.recipes.any { it.id == brownies } && now.matches.containsKey(brownies) }
+
+        val recipes = KitchenContextBuilder.of(state, cuisines).recipes
+
+        assertTrue(KitchenRecipe("Brownies", RecipeType.DESSERT, null, state.matches.getValue(brownies).missingCount) in recipes)
+        assertTrue(KitchenRecipe("Protein shake", RecipeType.SNACK, null, state.matches.getValue(shake).missingCount) in recipes)
     }
 
     @Test
