@@ -675,7 +675,7 @@ internal fun InventoryItemDetail.adjustOptions(units: List<IngredientUnit>): Adj
     if (item.kind != InventoryKind.INGREDIENT) return null
     val level = item.level
     return if (level != null) {
-        AdjustOptions.AtLevel(level)
+        AdjustOptions.AtLevel(level, alwaysOnHand = ingredient.alwaysOnHand)
     } else {
         AdjustOptions.Exact(item.amount ?: 0.0, addItemUnits(ingredient, units), baseUnitName(ingredient))
     }

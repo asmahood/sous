@@ -38,8 +38,11 @@ sealed interface ItemDetailUiState {
 /** How an item's stock can be changed on the item screen. */
 sealed interface AdjustOptions {
 
-    /** Whether it can be thrown out: anything but a level item that is already Out. */
-    val canThrowOut: Boolean get() = this !is AtLevel || level != Level.OUT
+    /**
+     * Whether it can be thrown out: anything but a level item that is already Out, unless it's of
+     * an always-on-hand ingredient, which throwing out removes.
+     */
+    val canThrowOut: Boolean get() = this !is AtLevel || level != Level.OUT || alwaysOnHand
 
     /** Whether it can be moved: the same items as [canThrowOut]. */
     val canMove: Boolean get() = canThrowOut
@@ -55,10 +58,11 @@ sealed interface AdjustOptions {
     ) : AdjustOptions
 
     /**
-     * A level item: Full, Low or Out in one tap. A [prepared] item (a rub or marinade made ahead)
-     * is used up at Out, so it leaves the kitchen instead of staying listed.
+     * A level item: Full, Low or Out in one tap. A [prepared] item (a rub or marinade made ahead),
+     * or one of an [alwaysOnHand] ingredient, is used up at Out, so it leaves the kitchen instead of
+     * staying listed.
      */
-    data class AtLevel(val level: Level, val prepared: Boolean = false) : AdjustOptions
+    data class AtLevel(val level: Level, val prepared: Boolean = false, val alwaysOnHand: Boolean = false) : AdjustOptions
 
     /** A leftover: eaten, thrown out or moved, all or some of its [portions]. */
     data class Leftover(val portions: Double) : AdjustOptions {

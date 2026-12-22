@@ -8,6 +8,7 @@ import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
@@ -58,6 +59,47 @@ class ThrowOutTest {
         val item = checkNotNull(f.item(itemId))
         f.db.inventoryItemDao().update(item.copy(mealId = mealId))
         return itemId to mealId
+    }
+
+    // Always on hand (#380)
+
+    private suspend fun makeOilAlwaysOnHand() {
+        val oil = checkNotNull(f.db.ingredientDao().getById(f.oil))
+        f.db.ingredientDao().update(oil.copy(trackingMode = TrackingMode.ALWAYS_ON_HAND))
+    }
+
+    @Test
+    fun `throwing out a level item of an always-on-hand ingredient removes it, and undo brings it back`() = runTest(dispatcher) {
+        val id = addOil(Level.LOW)
+        makeOilAlwaysOnHand()
+
+        val result = f.repository.throwOut(id, DiscardReason.OTHER) as AdjustResult.Updated
+
+        assertTrue(result.removed)
+        assertNull(f.item(id))
+        assertEquals(UndoResult.Undone, f.repository.undo(checkNotNull(result.actionId)))
+        assertEquals(Level.LOW, f.item(id)?.level)
+    }
+
+    @Test
+    fun `an always-on-hand item already at Out is removed when thrown out`() = runTest(dispatcher) {
+        val id = addOil(Level.OUT)
+        makeOilAlwaysOnHand()
+
+        val result = f.repository.throwOut(id, DiscardReason.OTHER) as AdjustResult.Updated
+
+        assertTrue(result.removed)
+        assertNull(f.item(id))
+    }
+
+    @Test
+    fun `a staple's level item at Out stays listed`() = runTest(dispatcher) {
+        val id = addOil(Level.LOW)
+
+        val result = f.repository.throwOut(id, DiscardReason.OTHER) as AdjustResult.Updated
+
+        assertFalse(result.removed)
+        assertEquals(Level.OUT, f.item(id)?.level)
     }
 
     // Exact batches
