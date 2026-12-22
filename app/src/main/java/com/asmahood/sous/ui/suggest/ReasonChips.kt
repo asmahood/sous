@@ -149,7 +149,12 @@ internal fun suggestionReasons(kitchen: KitchenState, recipeId: Long, date: Loca
  * [badges], High in first, leaving out any a reason chip already says ("High in fibre" for a
  * favoured nutrient, "High in sodium" for a go-easy one), so the next badge takes its place.
  */
-internal fun cardBadges(badges: List<NutritionBadge>, reasons: List<ReasonUi>): List<NutritionBadge> {
+internal fun cardBadges(
+    badges: List<NutritionBadge>,
+    reasons: List<ReasonUi>,
+    /** Badges to show first: the Nutrition filter's High in picks (#368). */
+    prefer: Set<NutritionBadge> = emptySet(),
+): List<NutritionBadge> {
     val inReasons = reasons.mapNotNull {
         when (it) {
             is ReasonUi.HighIn -> it.badge
@@ -157,7 +162,7 @@ internal fun cardBadges(badges: List<NutritionBadge>, reasons: List<ReasonUi>): 
             else -> null
         }
     }.toSet()
-    return cardBadges(badges.filterNot { it in inReasons })
+    return cardBadges(badges.filterNot { it in inReasons }, prefer)
 }
 
 /**

@@ -461,6 +461,8 @@
     <string name="recipe_detail_marinade_too_late">Too late to marinate for tonight’s dinner</string>
     <string name="recipe_detail_last_cooked">Last cooked %1$s</string>
     <string name="recipe_detail_last_cooked_rated">Last cooked %1$s · %2$s</string>
+    <string name="recipe_detail_last_made">Last made %1$s</string>
+    <string name="recipe_detail_last_made_rated">Last made %1$s · %2$s</string>
     <string name="rating_up">Loved it</string>
     <string name="rating_meh">It was OK</string>
     <string name="rating_down">Didn’t like it</string>

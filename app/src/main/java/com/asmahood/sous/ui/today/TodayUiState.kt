@@ -202,7 +202,9 @@ internal fun KitchenState?.toTodayUiState(
             val isExpanded = bucket in expanded
             TodaySection(
                 bucket = bucket,
-                cards = (if (isExpanded) all else all.take(TodaySection.TOP_FEW)).map { (match, scored) -> match.toCard(scored, this) },
+                cards = (if (isExpanded) all else all.take(TodaySection.TOP_FEW)).map { (match, scored) ->
+                    match.toCard(scored, this, prefer = nutrition.highIn)
+                },
                 total = all.size,
                 expanded = isExpanded,
             )
@@ -214,7 +216,7 @@ internal fun KitchenState?.toTodayUiState(
 private val SUGGESTED_TYPES = RecipeTypeFilter.entries.flatMapTo(HashSet()) { it.types }
 
 /** The card for [this] match; [scored] is its dinner suggestion, null for a snack or dessert. */
-private fun RecipeMatch.toCard(scored: ScoredRecipe?, kitchen: KitchenState): RecipeCard {
+private fun RecipeMatch.toCard(scored: ScoredRecipe?, kitchen: KitchenState, prefer: Set<NutritionBadge>): RecipeCard {
     val match = this
     val recipe = match.recipe.recipe
     val total = if (recipe.prepMinutes == null && recipe.cookMinutes == null) {
@@ -256,7 +258,8 @@ private fun RecipeMatch.toCard(scored: ScoredRecipe?, kitchen: KitchenState): Re
             .distinct(),
         seasoning = match.seasoning?.recipe?.name,
         reasons = reasons,
-        badges = cardBadges(kitchen.snapshot.nutritionOf(recipe.id)?.badges.orEmpty(), reasons),
+        // The Nutrition filter's High in picks show first (#368).
+        badges = cardBadges(kitchen.snapshot.nutritionOf(recipe.id)?.badges.orEmpty(), reasons, prefer),
         batchServings = recipe.servings.takeIf { RecipeTypes.isOffPlan(recipe.type) },
     )
 }

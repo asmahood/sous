@@ -95,10 +95,12 @@ internal fun toRecipesUiState(
     val cuisineNames = cuisines.associate { it.id to it.name }
     val entries = summaries.map { summary ->
         val facts = summary.facts(kitchen, recipeTagIds[summary.id].orEmpty())
-        Entry(summary, facts, summary.toRow(kitchen, facts, cuisineNames, showProtein = sort == RecipeSort.PROTEIN))
+        Entry(summary, facts)
     }
     val options = filterOptions(entries.map { it.facts }, cuisines, tags, kitchen, filters.ingredientIds)
     val effective = options.keepOffered(filters)
+    // What the list is filtered or sorted by shows first on the cards (#368): High in protein.
+    val prefer = effective.nutrition.highIn + listOfNotNull(NutritionBadge.HIGH_PROTEIN.takeIf { sort == RecipeSort.PROTEIN })
     val needle = foldForSearch(query.trim())
     val shown = entries.filter {
         (needle.isEmpty() || foldForSearch(it.summary.name).contains(needle)) && effective.matches(it.facts)
@@ -108,14 +110,14 @@ internal fun toRecipesUiState(
         isLoaded = true,
         query = query,
         hasRecipes = summaries.isNotEmpty(),
-        recipes = sorted.map { it.row },
+        recipes = sorted.map { it.summary.toRow(kitchen, it.facts, cuisineNames, showProtein = sort == RecipeSort.PROTEIN, prefer = prefer) },
         sort = sort,
         filters = effective,
         filterOptions = options,
     )
 }
 
-private class Entry(val summary: RecipeSummary, val facts: RecipeFacts, val row: RecipeRow)
+private class Entry(val summary: RecipeSummary, val facts: RecipeFacts)
 
 private fun filterOptions(
     facts: List<RecipeFacts>,
@@ -169,6 +171,7 @@ private fun RecipeSummary.toRow(
     facts: RecipeFacts,
     cuisineNames: Map<Long, String>,
     showProtein: Boolean,
+    prefer: Set<NutritionBadge>,
 ): RecipeRow {
     val recipe = kitchen?.snapshot?.recipe(id) ?: return RecipeRow(id = id, name = name, type = type)
     return RecipeRow(
@@ -180,7 +183,7 @@ private fun RecipeSummary.toRow(
         totalMinutes = facts.totalMinutes,
         bucket = facts.bucket,
         latestRating = facts.latestRating,
-        badges = cardBadges(facts.badges),
+        badges = cardBadges(facts.badges, prefer),
         proteinGrams = facts.proteinPerServing?.takeIf { showProtein }?.roundToInt(),
     )
 }

@@ -147,6 +147,18 @@ class RecipesBadgesViewModelTest {
         }
 
     @Test
+    fun `sorting by protein, or filtering High in protein, shows the protein badge first`() = runLoaded {
+        assertEquals(listOf(NutritionBadge.HIGH_IRON, NutritionBadge.HIGH_PROTEIN), badges(chicken.id))
+
+        viewModel.onSortChange(RecipeSort.PROTEIN)
+        assertEquals(listOf(NutritionBadge.HIGH_PROTEIN, NutritionBadge.HIGH_IRON), badges(chicken.id))
+
+        viewModel.onSortChange(RecipeSort.NAME)
+        viewModel.onFiltersChange(RecipeFilters(nutrition = NutritionFilter(highIn = setOf(NutritionBadge.HIGH_PROTEIN))))
+        assertEquals(listOf(NutritionBadge.HIGH_PROTEIN, NutritionBadge.HIGH_IRON), badges(chicken.id))
+    }
+
+    @Test
     fun `protein grams show only under the protein sort`() = runWithProteinBalls {
         assertEquals(listOf<Int?>(null), state.recipes.map { it.proteinGrams }.distinct())
     }

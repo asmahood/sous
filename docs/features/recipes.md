@@ -13,7 +13,8 @@ The **Recipes** tab is your recipe library. Every recipe shows whether you can m
 - **Sort** by **Name**, **Readiness**, **Rating**, **Total time**, **Recently cooked**, **Least
   recently cooked** or **Protein per serving** (most first, with each card showing its grams, like
   "24 g protein"; recipes without nutrition data come last). With **Type** set to **Snack** and
-  **Nutrition** to **High in protein**, it lists your high-protein snacks.
+  **Nutrition** to **High in protein**, it lists your high-protein snacks. Sorted by protein, or
+  filtered to something High in, cards show that badge first.
 - **Recipes using this** on a kitchen item, or **Recipes** in Use soon, opens the list filtered
   to that ingredient.
 

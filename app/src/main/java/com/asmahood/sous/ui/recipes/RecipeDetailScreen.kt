@@ -1247,11 +1247,14 @@ private fun History(recipe: RecipeDetailView, onEditNote: (Long) -> Unit, onAddN
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         recipe.lastCooked?.let { last ->
             val date = last.date.format(format)
+            // A snack or dessert is made, not cooked (#368).
+            val made = RecipeTypes.isOffPlan(recipe.type)
             Text(
-                if (last.rating == null) {
-                    stringResource(R.string.recipe_detail_last_cooked, date)
-                } else {
-                    stringResource(R.string.recipe_detail_last_cooked_rated, date, stringResource(last.rating.label))
+                when {
+                    last.rating == null && made -> stringResource(R.string.recipe_detail_last_made, date)
+                    last.rating == null -> stringResource(R.string.recipe_detail_last_cooked, date)
+                    made -> stringResource(R.string.recipe_detail_last_made_rated, date, stringResource(last.rating.label))
+                    else -> stringResource(R.string.recipe_detail_last_cooked_rated, date, stringResource(last.rating.label))
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )
