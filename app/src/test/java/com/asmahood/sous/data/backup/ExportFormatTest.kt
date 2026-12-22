@@ -298,6 +298,15 @@ class ExportFormatTest {
     }
 
     @Test
+    fun `an always-on-hand ingredient round-trips by its tracking mode's name`() {
+        val water = ingredients[1].copy(id = 12, name = "Water", trackingMode = TrackingMode.ALWAYS_ON_HAND, seedKey = "water")
+        val row = water.toRow()
+
+        assertEquals("ALWAYS_ON_HAND", row.trackingMode)
+        assertEquals(water, row.toEntity())
+    }
+
+    @Test
     fun `the whole document round-trips`() {
         val document = document()
 

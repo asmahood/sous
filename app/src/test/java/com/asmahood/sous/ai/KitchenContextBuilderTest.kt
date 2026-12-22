@@ -4,6 +4,7 @@ import com.asmahood.sous.data.kitchen.KitchenFixture
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.RecipeCuisine
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.tags.FakeTagRepository
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -67,6 +68,22 @@ class KitchenContextBuilderTest {
         // Glazes and dressings too (#367).
         assertEquals(listOf(KitchenRecipe("Cajun rub", RecipeType.SPICE_RUB), KitchenRecipe("Honey glaze", RecipeType.GLAZE)), context.seasonings)
         assertEquals(listOf("american", "Cajun", "Italian"), context.cuisines)
+    }
+
+    @Test
+    fun `an always-on-hand ingredient is listed as on hand, with no amount, stocked or not (#380)`() = runTest(dispatcher) {
+        val now = f.awaitState()
+        val ingredients = now.snapshot.ingredients.map {
+            if (it.id == f.inventory.salsa) it.copy(trackingMode = TrackingMode.ALWAYS_ON_HAND) else it
+        }
+        val water = ingredients.first().copy(id = 9_999, name = "Water", trackingMode = TrackingMode.ALWAYS_ON_HAND)
+        val state = now.copy(snapshot = now.snapshot.copy(ingredients = ingredients + water))
+
+        val lines = KitchenInventory.lines(state)
+
+        assertEquals(InventoryLine("Salsa", useSoon = false), lines.single { it.name == "Salsa" })
+        assertEquals(InventoryLine("Water", useSoon = false), lines.single { it.name == "Water" })
+        assertTrue(KitchenInventory.inStock(state.snapshot).any { it.name == "Water" })
     }
 
     @Test

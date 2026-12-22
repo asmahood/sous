@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.DiscardReason
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.SousTestRunner
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
@@ -67,6 +68,24 @@ class UseSoonTest {
 
         assertEquals(listOf(today, tomorrow, edge), result.useSoon.ids())
         assertEquals(emptyList<UseSoonItem>(), result.pastUseBy)
+    }
+
+    @Test
+    fun `an always-on-hand ingredient's batches are never use soon, but stay listed as not counted`() = runTest(dispatcher) {
+        val soon = add(f.salsa, Location.FRIDGE, 250.0, day(1))
+        val past = add(f.salsa, Location.FRIDGE, 100.0, day(-1))
+        val chicken = add(f.chicken, Location.FRIDGE, 300.0, day(1))
+        val salsa = checkNotNull(f.db.ingredientDao().getById(f.salsa))
+        f.db.ingredientDao().update(salsa.copy(trackingMode = TrackingMode.ALWAYS_ON_HAND, keepStockedMin = null))
+
+        val result = list()
+
+        assertEquals(listOf(chicken), result.useSoon.ids())
+        assertEquals(emptyList<UseSoonItem>(), result.pastUseBy)
+        val entries = f.repository.observeInventory(null).first().filterIsInstance<InventoryEntry.Ingredient>()
+        assertEquals(true, entries.single { it.ingredientId == f.salsa }.alwaysOnHand)
+        assertEquals(false, entries.single { it.ingredientId == f.chicken }.alwaysOnHand)
+        assertEquals(setOf(soon, past), entries.single { it.ingredientId == f.salsa }.batches.map { it.itemId }.toSet())
     }
 
     @Test

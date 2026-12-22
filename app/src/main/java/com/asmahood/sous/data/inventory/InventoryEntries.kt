@@ -40,6 +40,8 @@ sealed interface InventoryEntry {
          * the same on each of its entries. See [isLowOnStock].
          */
         val lowOnStock: Boolean = false,
+        /** The ingredient is always on hand (water): these batches are listed but don't count. */
+        val alwaysOnHand: Boolean = false,
     ) : InventoryEntry {
         override val earliestUseBy: LocalDate? get() = batches.mapNotNull { it.useBy }.minOrNull()
     }

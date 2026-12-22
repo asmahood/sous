@@ -16,12 +16,12 @@ object KitchenInventory {
     const val MAX_LINES = 120
 
     /**
-     * The catalog ingredients in stock, by name: an unexpired batch with some left, or a
-     * level-tracked staple above out.
+     * The catalog ingredients in stock, by name: an unexpired batch with some left, a
+     * level-tracked staple above out, or an always-on-hand ingredient (water), which always is.
      */
     fun inStock(snapshot: KitchenSnapshot): List<Ingredient> =
         snapshot.ingredients.filter { ingredient ->
-            snapshot.batchesOf(ingredient.id).any { batch ->
+            ingredient.alwaysOnHand || snapshot.batchesOf(ingredient.id).any { batch ->
                 val fresh = batch.useBy?.isBefore(snapshot.today) != true
                 fresh && when (ingredient.trackingMode) {
                     TrackingMode.LEVEL -> batch.level != null && batch.level != Level.OUT
@@ -32,15 +32,15 @@ object KitchenInventory {
 
     /**
      * The in-stock catalog ingredients with their unreserved amount now, in the base unit; a
-     * level-tracked staple has no amount, and an ingredient the plan has wholly reserved is left
-     * out. One with a batch to use soon is flagged. Use-soon first, then the rest, each by name,
-     * at most [MAX_LINES].
+     * level-tracked staple or an always-on-hand ingredient has no amount, and an ingredient the
+     * plan has wholly reserved is left out. One with a batch to use soon is flagged. Use-soon
+     * first, then the rest, each by name, at most [MAX_LINES].
      */
     fun lines(state: KitchenState): List<InventoryLine> {
         val snapshot = state.snapshot
         return inStock(snapshot).mapNotNull { ingredient ->
             val useSoon = snapshot.batchesOf(ingredient.id).any { snapshot.useByStatus(it) == UseByStatus.USE_SOON }
-            if (ingredient.trackingMode == TrackingMode.LEVEL) {
+            if (ingredient.trackingMode != TrackingMode.EXACT) {
                 InventoryLine(ingredient.name, useSoon = useSoon)
             } else {
                 val amount = state.simulation.availableNow(ingredient.id).amount

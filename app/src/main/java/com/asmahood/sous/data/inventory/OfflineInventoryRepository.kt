@@ -714,6 +714,8 @@ class OfflineInventoryRepository @Inject constructor(
     /** The row as a use-soon item, or null when it can't be in the list: no use-by, or an Out level item. */
     private fun InventoryListRow.toUseSoonItem(): UseSoonItem? {
         val useBy = item.useBy ?: return null
+        // An always-on-hand ingredient's batches don't count, so they're never to use soon.
+        if (trackingMode == TrackingMode.ALWAYS_ON_HAND) return null
         val quantity = when (item.kind) {
             InventoryKind.LEFTOVER -> UseSoonQuantity.Portions(checkNotNull(item.amount) { "leftover ${item.id} has no portions" })
             InventoryKind.PREPARED -> when (val level = item.level) {
@@ -780,6 +782,7 @@ class OfflineInventoryRepository @Inject constructor(
             stock = if (level != null) Stock.AtLevel(level) else Stock.Amount(batches.sumOf { it.amount ?: 0.0 }),
             batches = batches,
             lowOnStock = isLowOnStock(checkNotNull(row.trackingMode), row.keepStockedMin, row.ingredientTotal ?: 0.0),
+            alwaysOnHand = row.trackingMode == TrackingMode.ALWAYS_ON_HAND,
         )
     }
 

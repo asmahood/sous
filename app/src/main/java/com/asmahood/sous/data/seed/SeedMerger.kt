@@ -12,6 +12,7 @@ import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
 import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.SubstitutionSource
+import com.asmahood.sous.engine.model.TrackingMode
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
@@ -32,6 +33,8 @@ import kotlinx.coroutines.sync.withLock
  * - A new seeded ingredient whose name a custom ingredient already uses adopts
  *   that ingredient instead: it gets the `seed_key` but keeps the user's values
  *   (and counts as edited, so "Reset to default" can bring in the seed's).
+ *   An always-on-hand seed (Water) also makes the adopted ingredient always on hand
+ *   (and drops its keep-stocked level), so a custom Water stops needing stock.
  * - Names stay unique: an unedited ingredient keeps its current name if the
  *   seed renames it to one an ingredient outside the rename holds (custom or
  *   edited). Renames among seeded ingredients, including swaps, all apply.
@@ -158,7 +161,15 @@ class SeedMerger @Inject constructor(
                     written += id to item
                 }
                 holder.seedKey == null -> {
-                    val adopted = holder.copy(seedKey = item.seedKey, userModified = true)
+                    // An always-on-hand seed (Water) brings that with it: a custom Water the user had to
+                    // stock is the case it exists for. Everything else of theirs stays.
+                    val alwaysOnHand = item.ingredient.trackingMode == TrackingMode.ALWAYS_ON_HAND
+                    val adopted = holder.copy(
+                        seedKey = item.seedKey,
+                        userModified = true,
+                        trackingMode = if (alwaysOnHand) TrackingMode.ALWAYS_ON_HAND else holder.trackingMode,
+                        keepStockedMin = if (alwaysOnHand) null else holder.keepStockedMin,
+                    )
                     dao.updateIngredient(adopted)
                     byName[holder.name] = adopted
                 }

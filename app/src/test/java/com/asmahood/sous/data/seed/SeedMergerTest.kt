@@ -16,6 +16,7 @@ import com.asmahood.sous.engine.model.NutritionSource
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.ShelfLifeSource
 import com.asmahood.sous.engine.model.SubstitutionSource
+import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.testing.SousTestRunner
 import java.io.File
 import java.time.Clock
@@ -353,6 +354,61 @@ class SeedMergerTest {
         assertEquals(customId, apple.id)
         assertEquals(60, apple.fridgeDays)
         assertTrue(apple.userModified)
+    }
+
+    @Test
+    fun `seeded water arrives always on hand`() = runTest {
+        merger(produce(1).ingredient("water", "Water", trackingMode = "ALWAYS_ON_HAND", aliases = listOf("warm water")))
+            .mergeIfNeeded()
+
+        val water = bySeedKey("water")
+        assertEquals(TrackingMode.ALWAYS_ON_HAND, water.trackingMode)
+        assertFalse(water.userModified)
+        assertEquals(listOf("warm water"), aliases(water.id))
+    }
+
+    @Test
+    fun `a custom Water the seed adopts becomes always on hand and keeps its other values and aliases`() = runTest {
+        merger(produce(1)).mergeIfNeeded()
+        val produce = db.categoryDao().observeAll().first().single { it.name == "Produce" }
+        val customId = db.ingredientDao().insert(
+            ingredient(produce.id, name = "Water").copy(pantryDays = 365, keepStockedMin = 2.0),
+        )
+        db.ingredientAliasDao().insert(IngredientAliasEntity(ingredientId = customId, alias = "tap water", isSeeded = false))
+
+        merger(produce(2).ingredient("water", "Water", trackingMode = "ALWAYS_ON_HAND")).mergeIfNeeded()
+
+        val water = bySeedKey("water")
+        assertEquals(customId, water.id)
+        assertEquals(TrackingMode.ALWAYS_ON_HAND, water.trackingMode)
+        assertNull(water.keepStockedMin)
+        assertEquals(365, water.pantryDays)
+        assertTrue(water.userModified)
+        assertEquals(listOf("tap water"), aliases(customId))
+    }
+
+    @Test
+    fun `a custom ingredient adopted by an exact seed keeps its own tracking`() = runTest {
+        merger(produce(1)).mergeIfNeeded()
+        val produce = db.categoryDao().observeAll().first().single { it.name == "Produce" }
+        val customId = db.ingredientDao().insert(ingredient(produce.id, name = "Apple").copy(keepStockedMin = 3.0))
+
+        merger(produce(2).ingredient("apple", "Apple", trackingMode = "LEVEL")).mergeIfNeeded()
+
+        assertEquals(TrackingMode.EXACT, bySeedKey("apple").trackingMode)
+        assertEquals(3.0, bySeedKey("apple").keepStockedMin!!, 0.0)
+        assertEquals(customId, bySeedKey("apple").id)
+    }
+
+    @Test
+    fun `seeded water the user switched off stays tracked through a newer seed`() = runTest {
+        merger(produce(1).ingredient("water", "Water", trackingMode = "ALWAYS_ON_HAND")).mergeIfNeeded()
+        val water = bySeedKey("water")
+        db.ingredientDao().update(water.copy(trackingMode = TrackingMode.EXACT, userModified = true))
+
+        merger(produce(2).ingredient("water", "Water", trackingMode = "ALWAYS_ON_HAND", fridgeDays = 3)).mergeIfNeeded()
+
+        assertEquals(TrackingMode.EXACT, bySeedKey("water").trackingMode)
     }
 
     @Test

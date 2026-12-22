@@ -263,6 +263,24 @@ class OfflinePutAwayRepositoryTest {
         awaitList { i.chicken !in it.toBuyIds() }
     }
 
+    @Test
+    fun `an always-on-hand item is cleared from the list but never put in the kitchen`() = runTest(dispatcher) {
+        db.runInTransaction {
+            db.openHelper.writableDatabase.execSQL("UPDATE ingredient SET tracking_mode = 'ALWAYS_ON_HAND' WHERE id = ${i.salsa}")
+        }
+        val salsaBatches = i.items(i.salsa).size
+        grocery.tickManualItem(grocery.addIngredientItem(i.salsa))
+        awaitList { i.salsa in it.inCartIds() }
+
+        val draft = repository.prepare()
+        assertTrue(draft.rows.isEmpty())
+        assertEquals(draft, repository.addOffList(draft, i.salsa, amount = 500.0, unit = "ml"))
+
+        repository.confirm(draft)
+        assertEquals(salsaBatches, i.items(i.salsa).size)
+        awaitList { it.inCart.isEmpty() && i.salsa !in it.toBuyIds() }
+    }
+
     // ---- Confirm (AC6, AC7) ----
 
     @Test
