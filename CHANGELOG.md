@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-22
+
+Small fixes from a first day of real use.
+
 ### Fixed
 - You can set the use-by date when adding an item to your kitchen or reviewing a bulk add, not only when Sous can't estimate one. It starts at Sous's estimate; a date you pick is saved as Set by you, and Reset goes back to the estimate.
 - Today's recipe cards stack their buttons down the right edge, so the recipe name and details are no longer squeezed.
