@@ -50,8 +50,8 @@ comes switched on. Sous doesn't track it: recipes always count it as available, 
 missing, reserved by the plan, put on the grocery list or used up when you cook. There's nothing
 to add of it (Add item says so, and Bulk add leaves it out), and a grocery item of it is cleared
 when you put groceries away without going in the kitchen. Kitchen items you had of it stay listed,
-marked "Always on hand, not counted", so you can remove them; they don't count anywhere and never
-show in Use soon. Switch it off to track the ingredient again: its kitchen items count again, and
+marked "Always on hand, not counted", so you can remove them (**Thrown out** removes one, even
+at Out); they don't count anywhere and never show in Use soon. Switch it off to track the ingredient again: its kitchen items count again, and
 Sous asks for a new amount or level only for ones that don't fit how it's tracked.
 
 ## Changing an item
