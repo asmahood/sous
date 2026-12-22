@@ -316,6 +316,29 @@ class SuggestRecipeViewModelTest {
     }
 
     @Test
+    fun `opened as a snack or dessert, it asks for that type and saves the idea as it (#371)`() = runTest(main.dispatcher) {
+        listOf(RecipeType.SNACK, RecipeType.DESSERT).forEach { type ->
+            openAndSuggest(SuggestStart(type))
+
+            assertEquals(type, (provider.requests.last() as RecipeIdeasRequest).type)
+            viewModel.openForm.test {
+                viewModel.onSave(0)
+                val entry = store.take(awaitItem())!!
+                assertEquals(type, entry.type)
+                assertEquals(RecipeSource.AI, entry.source)
+            }
+        }
+    }
+
+    @Test
+    fun `a seasoning type to start with opens as a main (#371)`() = runTest(main.dispatcher) {
+        viewModel.open(SuggestStart(RecipeType.SPICE_RUB))
+        advanceUntilIdle()
+
+        assertEquals(RecipeType.MAIN, (viewModel.sheet.value as SuggestRecipeSheet.Setup).type)
+    }
+
+    @Test
     fun `an idea with prep and cook times shows their total and saves them apart`() = runTest(main.dispatcher) {
         provider.recipes = AiResult.Success(
             listOf(AiRecipeDraft(name = "Slow beans", prepMinutes = 15, cookMinutes = 45, ingredientLines = listOf("1 tbsp paprika"))),

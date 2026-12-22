@@ -20,7 +20,7 @@ internal object GeminiSchemas {
         properties = mapOf(
             "name" to Schema.string(),
             "description" to Schema.string(description = "One sentence"),
-            "type" to Schema.enumeration(listOf("main", "side", "rub", "marinade", "seasoning", "glaze", "dressing")),
+            "type" to Schema.enumeration(listOf("main", "side", "snack", "dessert", "rub", "marinade", "seasoning", "glaze", "dressing")),
             "prep_minutes" to Schema.integer(description = "Prep time in minutes"),
             "cook_minutes" to Schema.integer(description = "Cook time in minutes"),
             "minutes" to Schema.integer(description = "Total time in minutes, only when prep and cook aren't given apart"),

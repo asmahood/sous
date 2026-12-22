@@ -30,6 +30,7 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Rating
+import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.suggest.ReasonUi
@@ -419,7 +420,6 @@ class TodayScreenTest {
 
         text(R.string.today_one_batch_each).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(context.getString(R.string.today_add_to_plan_card, "Protein balls")).assertDoesNotExist()
-        composeRule.onNodeWithTag(SUGGEST_RECIPE_BUTTON_TAG).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(context.getString(R.string.today_made_it_card, "Protein balls")).performClick()
 
         assertEquals(listOf(9L to 12), cookedIt)
@@ -883,6 +883,24 @@ class TodayScreenTest {
         composeRule.onNodeWithTag(SUGGEST_RECIPE_BUTTON_TAG).performScrollTo().performClick()
 
         assertEquals(listOf(RecipeTypeFilter.SIDES to 4), suggestedNew)
+    }
+
+    @Test
+    fun `Snacks and Desserts offer Suggest something new too (#371)`() {
+        show(loaded(*emptySections.toTypedArray(), filter = RecipeTypeFilter.SNACKS), suggestNew = true)
+
+        composeRule.onNodeWithTag(SUGGEST_RECIPE_BUTTON_TAG).performScrollTo().performClick()
+
+        assertEquals(RecipeTypeFilter.SNACKS, suggestedNew.single().first)
+    }
+
+    @Test
+    fun `Suggest something new starts as the type the filter shows (#371)`() {
+        assertEquals(RecipeType.MAIN, suggestType(RecipeTypeFilter.MAINS))
+        assertEquals(RecipeType.MAIN, suggestType(RecipeTypeFilter.ALL))
+        assertEquals(RecipeType.SIDE, suggestType(RecipeTypeFilter.SIDES))
+        assertEquals(RecipeType.SNACK, suggestType(RecipeTypeFilter.SNACKS))
+        assertEquals(RecipeType.DESSERT, suggestType(RecipeTypeFilter.DESSERTS))
     }
 
     @Test

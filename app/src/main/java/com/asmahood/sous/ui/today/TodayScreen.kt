@@ -263,7 +263,7 @@ fun TodayScreen(
         onAskSubstitute = if (aiSubstitutes) onAskSubstitute else null,
         onSuggestNew = if (canSuggestNew) {
             { filter, portions ->
-                suggestViewModel.open(SuggestStart(type = if (filter == RecipeTypeFilter.SIDES) RecipeType.SIDE else RecipeType.MAIN, portions = portions))
+                suggestViewModel.open(SuggestStart(type = suggestType(filter), portions = portions))
             }
         } else {
             null
@@ -554,8 +554,8 @@ private fun LazyListScope.whatCanIMake(
     item(key = "nutrition-filter") {
         NutritionFilterChip(state.nutrition, onClick = onOpenNutrition, modifier = Modifier.testTag(TODAY_NUTRITION_CHIP_TAG))
     }
-    // Suggesting a new snack or dessert isn't offered here yet: AI suggests mains and sides.
-    if (onSuggestNew != null && !state.filter.offPlan) {
+    // Snacks and desserts too (#371): Suggest something new opens as the type shown.
+    if (onSuggestNew != null) {
         item(key = "suggest-new") { SuggestRecipeButton(onClick = { onSuggestNew(state.filter, state.portions) }) }
     }
     if (state.hiddenByNutrition) {
@@ -622,6 +622,14 @@ private fun NutritionHidesAll(onClear: () -> Unit) {
  * Mains · Sides · All · Snacks · Desserts (#368 AC2): one chip each, exactly one selected, in a row
  * that scrolls sideways; the selected chip is scrolled into view, also when restored.
  */
+/** The type Suggest something new starts with from What can I make filtered by [filter] (#371). */
+internal fun suggestType(filter: RecipeTypeFilter): RecipeType = when (filter) {
+    RecipeTypeFilter.SIDES -> RecipeType.SIDE
+    RecipeTypeFilter.SNACKS -> RecipeType.SNACK
+    RecipeTypeFilter.DESSERTS -> RecipeType.DESSERT
+    RecipeTypeFilter.MAINS, RecipeTypeFilter.ALL -> RecipeType.MAIN
+}
+
 @Composable
 private fun FilterSwitch(selected: RecipeTypeFilter, onFilter: (RecipeTypeFilter) -> Unit) {
     val options = RecipeTypeFilter.entries

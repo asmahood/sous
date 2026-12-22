@@ -232,6 +232,17 @@ class AskSousScreenTest {
     }
 
     @Test
+    fun `a new recipe card names its type, a snack or dessert too (#371)`() {
+        val snack = newRecipe.draft.copy(name = "Protein shake", type = RecipeType.SNACK).let { draft ->
+            newRecipe.copy(card = ChatCard.NewRecipe(draft), draft = draft)
+        }
+        show(answer(newRecipe, snack))
+
+        composeRule.onNodeWithText("New main").assertIsDisplayed()
+        composeRule.onNodeWithText("New snack").assertIsDisplayed()
+    }
+
+    @Test
     fun `a seasoning card shows what it suits and each line's stock, and saves`() {
         show(answer(rub))
 

@@ -104,6 +104,17 @@ class AskSousCardsTest {
     }
 
     @Test
+    fun `a snack or dessert keeps its type, its bucket from the Matcher (#371)`() = runTest(dispatcher) {
+        val shake = AiRecipeDraft(name = "Chicken shake", type = RecipeType.SNACK, portions = 1, ingredientLines = listOf("200 g chicken thigh"))
+        val treat = AiRecipeDraft(name = "Sumac treat", type = RecipeType.DESSERT, portions = 1, ingredientLines = listOf("1 tsp sumac"))
+
+        val cards = resolve(ChatCard.NewRecipe(shake), ChatCard.NewRecipe(treat)).map { it as AskCard.NewRecipe }
+
+        assertEquals(listOf(RecipeType.SNACK, RecipeType.DESSERT), cards.map { it.type })
+        assertEquals(listOf(Bucket.READY, Bucket.ALMOST), cards.map { it.bucket })
+    }
+
+    @Test
     fun `a new recipe keeps the portions AI gave`() = runTest(dispatcher) {
         val draft = AiRecipeDraft(name = "Big chicken", type = RecipeType.MAIN, portions = 1, ingredientLines = listOf("550 g chicken thigh"))
 

@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
- * What new recipe ideas are asked for (#49 AC2): a main or side ([type]), an optional [cuisine]
+ * What new recipe ideas are asked for (#49 AC2): a main, side, snack or dessert ([type], #371), an optional [cuisine]
  * and [maxMinutes], the [portions] and the ingredients each idea [mustUse].
  */
 data class IdeaAsk(
@@ -31,7 +31,12 @@ data class IdeaAsk(
     val mustUse: List<String>,
 ) {
     init {
-        require(type == RecipeType.MAIN || type == RecipeType.SIDE) { "type must be a main or side, was $type" }
+        require(type in TYPES) { "type must be a main, side, snack or dessert, was $type" }
+    }
+
+    companion object {
+        /** The types ideas can be asked for, in the order Suggest something new offers them (#371). */
+        val TYPES: List<RecipeType> = listOf(RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT)
     }
 }
 
@@ -50,7 +55,7 @@ data class RecipeIdea(
  * Asks AI for new recipe ideas from what's in the kitchen (#49 AC2-AC5).
  *
  * The request carries the [IdeaAsk], the kitchen's unreserved stock ([KitchenInventory.lines]: use-soon items
- * flagged and first) and the names of the saved mains and sides (at most [MAX_AVOID]), so ideas
+ * flagged and first) and the names of the saved mains, sides, snacks and desserts (at most [MAX_AVOID]), so ideas
  * don't repeat them.
  *
  * Readiness is the app's own, never AI's: each idea's lines are checked with [AiDraftLines], and its
@@ -87,7 +92,7 @@ class AiRecipeIdeas @Inject constructor(
             mustUse = ask.mustUse,
             inventory = KitchenInventory.lines(state),
             avoidNames = recipes
-                .filter { it.type == RecipeType.MAIN || it.type == RecipeType.SIDE }
+                .filter { it.type in IdeaAsk.TYPES }
                 .map { it.name }
                 .sortedWith(String.CASE_INSENSITIVE_ORDER)
                 .take(MAX_AVOID),

@@ -45,6 +45,17 @@ class AiChatTest {
     }
 
     @Test
+    fun `reads snack and dessert new recipe cards with their type (#371)`() {
+        val parsed = reply(
+            """{"text": "Two ideas.", "cards": [
+                {"kind": "new_recipe", "recipe": {"name": "Protein shake", "type": "snack", "ingredients": ["1 scoop protein powder"]}},
+                {"kind": "new_recipe", "recipe": {"name": "Brownies", "type": "dessert", "ingredients": ["100 g chocolate"]}}
+            ]}""",
+        )
+        assertEquals(listOf(RecipeType.SNACK, RecipeType.DESSERT), parsed.cards.map { (it as ChatCard.NewRecipe).draft.type })
+    }
+
+    @Test
     fun `reads a compose card, and a reply in a code fence after prose`() {
         val parsed = reply("Sure!\n```json\n{\"text\": \"Compose one.\", \"cards\": [{\"kind\": \"compose\", \"cuisine\": \"Chinese\"}]}\n```")
         assertEquals(ChatReply("Compose one.", listOf(ChatCard.Compose("Chinese"))), parsed)
@@ -218,6 +229,12 @@ class AiChatTest {
             listOf(ChatCard.NewRecipe(draft(RecipeType.MAIN)), ChatCard.NewRecipe(draft(RecipeType.SIDE)), ChatCard.Seasoning(draft(RecipeType.MARINADE))),
             fitted.cards,
         )
+    }
+
+    @Test
+    fun `a snack or dessert stays a new recipe of its type (#371)`() {
+        val cards = listOf(ChatCard.NewRecipe(draft(RecipeType.SNACK)), ChatCard.NewRecipe(draft(RecipeType.DESSERT)))
+        assertEquals(cards, ChatReply("x", cards).fitTo(kitchen).cards)
     }
 
     @Test

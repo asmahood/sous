@@ -57,8 +57,10 @@ recipe for you to check: a seasoning saves as a Spice rub (a side's seasoning us
 a glaze as a Glaze and a dressing as a Dressing, with what it suits.
 
 **Recipe ideas.** **Suggest something new** (on Today, and on the Recipes tab when you filter by
-ingredient) asks for new recipes from your kitchen. Choose the **Type**, **Max time**,
-**Portions**, and anything it **Must use**. **Add** opens a recipe as a new recipe to check and
+ingredient) asks for new recipes from your kitchen. Choose the **Type** (Main, Side, Snack or
+Dessert), **Max time**, **Portions**, and anything it **Must use**. Snacks and desserts come in
+snack-sized servings, and smoothies and shakes count as snacks; What can I make filtered to Snacks
+or Desserts opens it with that type. **Add** opens a recipe as a new recipe to check and
 save; **Discard** drops it. Recipe ideas need a cloud AI.
 
 **Recipe from photos.** **New recipe > From photos** reads a recipe from photos of a book or
@@ -74,13 +76,15 @@ quick**, **A rub or marinade idea**) or ask your own question.
 Answers can come with cards:
 
 - **Your …**: one of your own recipes, with whether you can make it now. Tap it to open it.
-- A **new recipe**, **rub** or **marinade**, or a side's **seasoning**, **glaze** or **dressing**
+- A **new recipe** (marked New main, side, snack or dessert: ask for "a high-protein snack from
+  what I have" or "something sweet tonight"), **rub** or **marinade**, or a side's **seasoning**, **glaze** or **dressing**
   ("What should I put on roasted carrots?"): **Show recipe** to read it, **Save** to open it as a
   new recipe of that type, with what it suits, to check and save.
 - **Compose a … meal**: opens Compose a meal for that cuisine.
 
 Sous checks every card against your recipes and the catalog before showing it. It sends AI only a
-short summary of your kitchen: item names and amounts, your recipes' names, types and cuisines.
+short summary of your kitchen: item names and amounts, your recipes' names, types and cuisines
+(snacks and desserts included, with whether each is ready).
 The chat lives only on screen: **New chat** starts over, and Sous forgets the chat when you
 close it. Ask Sous needs a cloud AI.
 

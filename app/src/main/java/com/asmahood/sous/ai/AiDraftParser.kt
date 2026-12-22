@@ -205,6 +205,8 @@ object AiDraftParser {
     private fun recipeType(name: String): RecipeType? = when (name.lowercase().replace('_', ' ').trim()) {
         "main", "main dish" -> RecipeType.MAIN
         "side", "side dish" -> RecipeType.SIDE
+        "snack", "smoothie", "shake" -> RecipeType.SNACK
+        "dessert", "sweet", "treat" -> RecipeType.DESSERT
         else -> SeasoningKind.fromWord(name)?.type
     }
 

@@ -127,6 +127,25 @@ class AiChatPromptsTest {
     }
 
     @Test
+    fun `new recipes can be snacks or desserts, asked for as snacks, smoothies or something sweet (#371)`() {
+        val rules = AiChatPrompts.RULES
+        assertTrue(rules.contains("- \"new_recipe\": a new main, side, snack or dessert recipe (\"type\" is main, side, snack or dessert)."))
+        assertTrue(rules.contains("Snacks and desserts are made on their own, not as part of a meal; smoothies and shakes are snacks."))
+        assertTrue(rules.contains("When asked for a snack, a smoothie or something sweet, suggest snacks or desserts"))
+        assertTrue(rules.contains("preferring the user's own snacks and desserts that are ready"))
+        assertTrue(rules.contains("For a goal such as \"high-protein\""))
+    }
+
+    @Test
+    fun `the user's snacks and desserts are listed with their readiness (#371)`() {
+        val withSnacks = kitchen.copy(
+            recipes = listOf(KitchenRecipe("Protein shake", RecipeType.SNACK, missing = 0), KitchenRecipe("Brownies", RecipeType.DESSERT, missing = 1)),
+        )
+        val block = AiChatPrompts.kitchen(withSnacks)
+        assertTrue(block.contains("My recipes:\n- Protein shake (snack, ready)\n- Brownies (dessert, missing 1)\n"))
+    }
+
+    @Test
     fun `the rules go in every prompt, after an earlier decline too`() {
         val request = ChatRequest(
             listOf(

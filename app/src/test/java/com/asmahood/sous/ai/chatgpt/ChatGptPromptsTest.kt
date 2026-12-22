@@ -54,6 +54,38 @@ class ChatGptPromptsTest {
         assertTrue(prompt.images.isEmpty())
     }
 
+    private fun ideas(type: RecipeType) = ChatGptPrompts.recipes(
+        RecipeIdeasRequest(type, cuisine = null, maxMinutes = null, portions = 2, mustUse = emptyList(), inventory = emptyList(), avoidNames = emptyList()),
+    ).text
+
+    @Test
+    fun `snack ideas ask for snack-sized servings made on their own, smoothies and protein scoops included (#371)`() {
+        val text = ideas(RecipeType.SNACK)
+        assertTrue(text.startsWith("Suggest up to 3 new snack recipes that use what is in this kitchen."))
+        assertTrue(text.contains("A snack is made on its own, not as part of a meal: each portion is one snack-sized serving"))
+        assertTrue(text.contains("smoothies and shakes count as snacks, and a scoop of protein powder is a fine amount."))
+        assertTrue(text.contains("\"type\" is snack."))
+        assertTrue(text.contains("\"type\": \"snack\""))
+    }
+
+    @Test
+    fun `dessert ideas ask for dessert servings made on their own (#371)`() {
+        val text = ideas(RecipeType.DESSERT)
+        assertTrue(text.startsWith("Suggest up to 3 new dessert recipes"))
+        assertTrue(text.contains("A dessert is made on its own, not as part of a meal: each portion is one snack-sized serving.\n"))
+        assertFalse(text.contains("smoothies"))
+        assertTrue(text.contains("\"type\": \"dessert\""))
+    }
+
+    @Test
+    fun `main and side ideas read as before, with no snack wording (#371)`() {
+        listOf(RecipeType.MAIN to "main", RecipeType.SIDE to "side").forEach { (type, word) ->
+            val text = ideas(type)
+            assertTrue(text.startsWith("Suggest up to 3 new $word dish recipes that use what is in this kitchen.\n\n"))
+            assertFalse(text.contains("snack-sized"))
+        }
+    }
+
     @Test
     fun `photos send every page as an image and ask for confidence`() {
         val pages = listOf(byteArrayOf(1), byteArrayOf(2))

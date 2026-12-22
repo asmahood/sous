@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -157,5 +158,30 @@ class AiRecipeIdeasTest {
 
         provider.availability.value = AiAvailability.NeedsConsent
         assertEquals(AiResult.Unavailable(AiAvailability.NeedsConsent), subject.suggest(ask))
+    }
+
+    @Test
+    fun `a snack ask sends a snack, avoids saved snacks and desserts, and types its ideas as snacks with the Matcher's bucket (#371)`() = runTest(dispatcher) {
+        f.recipe("Protein shake", RecipeType.SNACK)
+        f.recipe("Brownies", RecipeType.DESSERT)
+        f.awaitState { state -> state.snapshot.recipes.any { it.name == "Brownies" } }
+        provider.recipes = AiResult.Success(listOf(draft("Salsa dip", "300 ml salsa", portions = 1)))
+
+        val ideas = subject.suggest(ask.copy(type = RecipeType.SNACK, cuisine = null)).value()
+
+        val request = provider.requests.single() as RecipeIdeasRequest
+        assertEquals(RecipeType.SNACK, request.type)
+        assertEquals(listOf("Big feast", "Brownies", "Chicken stew", "Garlic bread", "Garlic chicken", "Protein shake"), request.avoidNames)
+        val idea = ideas.single()
+        assertEquals(RecipeType.SNACK, idea.draft.type)
+        // 100 ml unreserved of 300 ml.
+        assertEquals(Bucket.ALMOST, idea.bucket)
+    }
+
+    @Test
+    fun `ideas can be asked for as a main, side, snack or dessert, never a seasoning (#371)`() {
+        IdeaAsk.TYPES.forEach { IdeaAsk(it, null, null, 2, emptyList()) }
+        assertEquals(listOf(RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT), IdeaAsk.TYPES)
+        assertThrows(IllegalArgumentException::class.java) { IdeaAsk(RecipeType.SPICE_RUB, null, null, 2, emptyList()) }
     }
 }

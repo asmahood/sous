@@ -42,10 +42,21 @@ object ChatGptPrompts {
     fun recipes(request: RecipeIdeasRequest): ChatGptPrompt {
         val type = when (request.type) {
             RecipeType.SIDE -> "side"
+            RecipeType.SNACK -> "snack"
+            RecipeType.DESSERT -> "dessert"
             else -> "main"
         }
         val text = buildString {
-            appendLine("Suggest up to $MAX_IDEAS new $type dish recipes that use what is in this kitchen.")
+            when (request.type) {
+                RecipeType.SNACK, RecipeType.DESSERT -> {
+                    appendLine("Suggest up to $MAX_IDEAS new $type recipes that use what is in this kitchen.")
+                    appendLine(
+                        "A $type is made on its own, not as part of a meal: each portion is one snack-sized serving" +
+                            (if (request.type == RecipeType.SNACK) "; smoothies and shakes count as snacks, and a scoop of protein powder is a fine amount." else "."),
+                    )
+                }
+                else -> appendLine("Suggest up to $MAX_IDEAS new $type dish recipes that use what is in this kitchen.")
+            }
             appendLine()
             appendLine("In the kitchen (items marked \"use soon\" should be used first):")
             request.inventory.forEach { appendLine("- ${line(it)}") }

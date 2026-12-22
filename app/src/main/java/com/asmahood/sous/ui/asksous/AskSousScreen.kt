@@ -304,6 +304,11 @@ private fun NewRecipeCard(card: AskCard.NewRecipe, onSave: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth(), colors = cardColors()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.draft.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.ask_sous_card_new_recipe, stringResource(typeLabel(card.type)).inSentence()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             card.draft.description?.trim()?.takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium)
             }
@@ -534,8 +539,11 @@ private fun previewReply(): ChatMessage.Sous {
     val mine = ChatCard.MyRecipe("Garlic chicken")
     val rub = ChatCard.Seasoning(AiRecipeDraft(name = "Smoky paprika rub", type = RecipeType.SPICE_RUB, ingredientLines = listOf("1 tbsp paprika")))
     val compose = ChatCard.Compose("Chinese")
+    val snack = ChatCard.NewRecipe(
+        AiRecipeDraft(name = "Peanut butter protein shake", type = RecipeType.SNACK, portions = 1, ingredientLines = listOf("1 scoop protein powder")),
+    )
     return ChatMessage.Sous(
-        ChatReply("You have chicken thighs to **use soon**:\n- Garlic chicken is ready\n- Or try a quick rub", listOf(mine, rub, compose)),
+        ChatReply("You have chicken thighs to **use soon**:\n- Garlic chicken is ready\n- Or try a quick rub", listOf(mine, rub, compose, snack)),
         listOf(
             AskCard.MyRecipe(mine, recipeId = 1, name = "Garlic chicken", type = RecipeType.MAIN, bucket = Bucket.READY, missing = emptyList()),
             AskCard.Seasoning(
@@ -547,6 +555,15 @@ private fun previewReply(): ChatMessage.Sous {
                 lines = listOf(DraftLine("1 tbsp paprika", DraftLineStatus.InStock)),
             ),
             AskCard.Compose(compose, cuisineId = 3, cuisine = "Chinese"),
+            AskCard.NewRecipe(
+                snack,
+                snack.draft,
+                portions = 1,
+                cuisine = null,
+                bucket = Bucket.READY,
+                missing = emptyList(),
+                lines = listOf(DraftLine("1 scoop protein powder", DraftLineStatus.InStock)),
+            ),
         ),
     )
 }

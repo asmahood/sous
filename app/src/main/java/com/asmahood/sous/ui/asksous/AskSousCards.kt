@@ -37,7 +37,7 @@ sealed interface AskCard {
     ) : AskCard
 
     /**
-     * A new main or side: [draft] as AI wrote it, with its lines merged and its [portions] set; its
+     * A new main, side, snack or dessert (its [type], #371): [draft] as AI wrote it, with its lines merged and its [portions] set; its
      * [lines] with their stock status, the names of what's [missing] and its [bucket]; [cuisine] is
      * AI's cuisine when it's a catalog one (as the catalog spells it).
      */
