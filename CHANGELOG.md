@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-22
+
+Snacks and desserts: recipes you make on their own, tracked against your kitchen, with protein powders in the catalog and AI snack ideas.
+
 ### Added
 - New recipe types Snack and Dessert (smoothies are snacks). They're made on their own rather than planned: making one takes its ingredients from the kitchen like a cooked meal, with Undo, history and a rating, and the servings you don't eat right away go into the kitchen as a prepared item with a use-by (4 days unless the recipe says otherwise), eaten one serving at a time. They're never part of plan slots, Plan my week or Compose a meal, and variety stats still count only mains and sides.
 - Smoothie and high-protein staples in the ingredient catalog, with nutrition: whey protein powder, whey protein isolate, plant (pea) protein powder and casein, measured by the scoop (30 g) as well as by weight or spoon, plus skim milk powder, hemp hearts, almond and cashew butter, and frozen strawberries, raspberries and blackberries. "1 scoop protein powder" in a recipe links to whey protein powder. Where the Canadian Nutrient File has no good match, the ingredient page shows typical label values and names the product they come from.
@@ -269,7 +273,8 @@ The first release. Sous knows what's in your kitchen and what's about to go off,
 - Marinade start reminders in the daily digest.
 - Cook notes.
 
-[Unreleased]: https://github.com/asmahood/sous/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/asmahood/sous/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/asmahood/sous/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/asmahood/sous/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/asmahood/sous/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/asmahood/sous/compare/v2.0.1...v2.1.0
