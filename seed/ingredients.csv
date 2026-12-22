@@ -438,6 +438,7 @@ pierogies,Pierogies,Frozen,,,,,,,330
 tofu,Firm tofu,Other,,GRAM,,FRIDGE,,TOFU,168
 silken-tofu,Silken tofu,Other,,GRAM,,FRIDGE,,TOFU,168
 tempeh,Tempeh,Other,,GRAM,,FRIDGE,,TOFU,328
+water,Water,Other,ALWAYS_ON_HAND,MILLILITRE,,PANTRY,yes,,413
 hummus,Hummus,Other,,GRAM,,FRIDGE,,,181
 crackers,Crackers,Other,,GRAM,,,,,377
 red-wine,Red wine,Other,,MILLILITRE,,,,,462

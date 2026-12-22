@@ -209,6 +209,17 @@ def test_category_tracking_defaults(db):
     assert db.execute("SELECT COUNT(*) FROM category").fetchone()[0] == 10
 
 
+def test_only_water_is_always_on_hand(db):
+    rows = db.execute(
+        "SELECT seed_key, base_unit, never_expires, keep_stocked_min FROM ingredient "
+        "WHERE tracking_mode = 'ALWAYS_ON_HAND'").fetchall()
+    assert [tuple(r) for r in rows] == [("water", "MILLILITRE", 1, None)]
+    aliases = {r[0] for r in db.execute(
+        "SELECT alias FROM ingredient_alias a JOIN ingredient i ON i.id = a.ingredient_id "
+        "WHERE i.seed_key = 'water'")}
+    assert {"warm water", "boiling water", "cold water"} <= aliases
+
+
 # -- aliases, units, search ------------------------------------------------------
 
 def test_aliases_unique_normalised_and_not_names(db):
