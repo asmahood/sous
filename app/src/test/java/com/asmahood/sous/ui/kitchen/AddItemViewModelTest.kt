@@ -361,6 +361,90 @@ class AddItemViewModelTest {
     }
 
     @Test
+    fun `the use-by starts at the estimate where the ingredient is kept`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm = picked(chicken)
+
+        assertEquals(today.plusDays(2), vm.uiState.estimatedUseBy)
+        assertEquals(today.plusDays(2), vm.uiState.shownUseBy)
+        assertNull(vm.uiState.useBy)
+        assertFalse(vm.uiState.needsUseBy)
+        assertFalse(vm.uiState.neverExpires)
+
+        vm.onLocationChange(Location.FREEZER)
+        assertEquals(today.plusDays(90), vm.uiState.shownUseBy)
+    }
+
+    @Test
+    fun `an already-opened add shows the after-opening estimate, capped by the unopened one`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val vm = picked(salsa)
+            vm.onAlreadyOpenedChange(true)
+
+            assertEquals(today.plusDays(14), vm.uiState.estimatedUseBy)
+
+            catalog.details.value += (salsa.id to IngredientDetail(salsa.copy(pantryDays = 3, fridgeDays = 3), pantry, emptyList(), emptyList()))
+            val capped = picked(salsa).apply { onAlreadyOpenedChange(true) }
+            assertEquals(today.plusDays(3), capped.uiState.estimatedUseBy)
+        }
+
+    @Test
+    fun `a never-expiring ingredient has no estimate but can be given a date`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm = picked(salt)
+
+        assertTrue(vm.uiState.neverExpires)
+        assertNull(vm.uiState.shownUseBy)
+        assertTrue(vm.uiState.canSave)
+
+        vm.onUseByChange(today.plusDays(30))
+        vm.save()
+        settle()
+
+        assertEquals(today.plusDays(30), inventory.adds.single().useBy)
+    }
+
+    @Test
+    fun `a date picked over the estimate is sent as the user's use-by`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm = picked(chicken)
+        vm.onAmountChange("500")
+
+        vm.onUseByChange(today.plusDays(1))
+        assertEquals(today.plusDays(1), vm.uiState.shownUseBy)
+        vm.save()
+        settle()
+
+        assertEquals(
+            InventoryAdd(chicken.id, Location.FRIDGE, AddQuantity.Exact(500.0, "g"), useBy = today.plusDays(1)),
+            inventory.adds.single(),
+        )
+    }
+
+    @Test
+    fun `Reset goes back to the estimate and sends no use-by`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm = picked(chicken)
+        vm.onAmountChange("500")
+        vm.onUseByChange(today.plusDays(1))
+
+        vm.onResetUseBy()
+        assertNull(vm.uiState.useBy)
+        assertEquals(today.plusDays(2), vm.uiState.shownUseBy)
+        vm.save()
+        settle()
+
+        assertNull(inventory.adds.single().useBy)
+    }
+
+    @Test
+    fun `ticking Already opened keeps a picked date when the location stays`() = runTest(mainDispatcherRule.dispatcher) {
+        val vm = picked(salsa)
+        vm.onLocationChange(Location.FRIDGE)
+        vm.onUseByChange(today.plusDays(5))
+
+        vm.onAlreadyOpenedChange(true)
+
+        assertEquals(today.plusDays(5), vm.uiState.useBy)
+    }
+
+    @Test
     fun `NeedsUseBy from the save asks for a use-by`() = runTest(mainDispatcherRule.dispatcher) {
         inventory.onAdd = { AddItemResult.Invalid(AddProblem.NeedsUseBy(it.location)) }
         val vm = picked(chicken)

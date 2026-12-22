@@ -16,6 +16,8 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -54,6 +56,7 @@ class BulkAddReviewScreenTest {
                         onUnitChange = { id, unit -> calls += "unit $id $unit" },
                         onLevelChange = { id, level -> calls += "level $id $level" },
                         onUseByChange = { id, date -> calls += "useBy $id $date" },
+                        onResetUseBy = { calls += "reset $it" },
                     ),
                     today = LocalDate.of(2026, 12, 7),
                 )
@@ -120,6 +123,31 @@ class BulkAddReviewScreenTest {
 
         composeRule.onNodeWithText("Lime isn’t usually kept in the freezer. Choose another location or set a use-by date.").assertIsDisplayed()
         composeRule.onNodeWithText("Pick a date").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an expanded row shows its estimated use-by, and a picked one can be reset`() {
+        val estimate = LocalDate.of(2026, 12, 14)
+        show(BulkAddReviewUiState(isLoaded = true, rows = listOf(lime.copy(estimatedUseBy = estimate, expanded = true))))
+        composeRule.onNodeWithText(estimate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))).assertIsDisplayed()
+        composeRule.onNodeWithText("Estimated from how long it keeps").assertIsDisplayed()
+        composeRule.onNodeWithText("Fridge · 6").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a picked use-by on a row says Set by you and resets`() {
+        val picked = LocalDate.of(2026, 12, 9)
+        show(
+            BulkAddReviewUiState(
+                isLoaded = true,
+                rows = listOf(lime.copy(estimatedUseBy = LocalDate.of(2026, 12, 14), useBy = picked, expanded = true)),
+            ),
+        )
+        composeRule.onNodeWithText(picked.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))).assertIsDisplayed()
+        composeRule.onNodeWithText("Set by you").assertIsDisplayed()
+        composeRule.onNodeWithText("Reset").performClick()
+
+        assertEquals(listOf("reset 6"), calls)
     }
 
     @Test

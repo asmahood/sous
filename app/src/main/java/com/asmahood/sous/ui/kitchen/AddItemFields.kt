@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.kitchen
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
@@ -21,6 +22,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.ui.components.Badge
 import com.asmahood.sous.ui.ingredient.SectionLabel
 import com.asmahood.sous.ui.ingredient.locationLabel
 import java.time.LocalDate
@@ -171,24 +174,68 @@ internal fun OpenedSwitch(checked: Boolean, openedDays: Int, onCheckedChange: (B
     }
 }
 
-/** "Use by" with a button that picks a date, [today] or later. */
+/**
+ * "Use-by" with a button that picks a date, [today] or later (#385). It shows [useBy], the date the
+ * user picked ("Set by you", with Reset when there's something to go back to), else [estimated]
+ * ("Estimated"). A [neverExpires] ingredient says so and offers to set a date anyway; with neither
+ * an estimate nor a pick the button asks for a date. Without [onReset] (Move's dialog) it's just the
+ * date button.
+ */
 @Composable
-internal fun UseByField(useBy: LocalDate?, today: LocalDate, onPick: (LocalDate) -> Unit) {
+internal fun UseByField(
+    useBy: LocalDate?,
+    today: LocalDate,
+    onPick: (LocalDate) -> Unit,
+    estimated: LocalDate? = null,
+    neverExpires: Boolean = false,
+    onReset: (() -> Unit)? = null,
+) {
     var picking by rememberSaveable { mutableStateOf(false) }
+    val shown = useBy ?: estimated
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.add_item_use_by))
-        OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) {
-            Icon(painterResource(R.drawable.ic_calendar_month), contentDescription = null)
-            Text(
-                text = useBy?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-                    ?: stringResource(R.string.add_item_use_by_pick),
-                modifier = Modifier.padding(start = 8.dp),
-            )
+        if (shown == null && neverExpires) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.add_item_use_by_never_expires),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { picking = true }) { Text(stringResource(R.string.add_item_use_by_set)) }
+            }
+        } else {
+            OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(painterResource(R.drawable.ic_calendar_month), contentDescription = null)
+                Text(
+                    text = shown?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+                        ?: stringResource(R.string.add_item_use_by_pick),
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            when {
+                onReset == null -> Unit
+                useBy != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Badge(
+                        text = stringResource(R.string.item_detail_set_by_you),
+                        container = MaterialTheme.colorScheme.secondaryContainer,
+                        content = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (estimated != null || neverExpires) {
+                        TextButton(onClick = onReset) { Text(stringResource(R.string.add_item_use_by_reset)) }
+                    }
+                }
+                estimated != null -> Text(
+                    text = stringResource(R.string.add_item_use_by_estimated),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
     if (picking) {
         UseByDatePickerDialog(
-            initial = useBy ?: today,
+            initial = shown ?: today,
             today = today,
             allowPast = false,
             onPick = {

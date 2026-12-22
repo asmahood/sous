@@ -125,4 +125,28 @@ class UseByTest {
         assertEquals(f.today.plusDays(365), item.useBy)
         assertEquals(f.now, item.openedAt)
     }
+
+    @Test
+    fun `a user's use-by on an already-opened add is kept as given, not capped by opening`() = runTest(dispatcher) {
+        val date = f.today.plusDays(30)
+        f.repository.addItem(salsa(Location.PANTRY, alreadyOpened = true).copy(useBy = date))
+
+        val item = f.items(f.salsa).single()
+        assertEquals(date, item.useBy)
+        assertTrue(item.useByUserSet)
+        assertEquals(f.now, item.openedAt)
+    }
+
+    @Test
+    fun `a user's use-by on a level add that updates the existing item is user-set`() = runTest(dispatcher) {
+        f.repository.addItem(InventoryAdd(f.oil, Location.PANTRY, AddQuantity.AtLevel(Level.FULL)))
+        assertFalse(f.items(f.oil).single().useByUserSet)
+
+        val date = f.today.plusDays(10)
+        f.repository.addItem(InventoryAdd(f.oil, Location.PANTRY, AddQuantity.AtLevel(Level.LOW), useBy = date))
+
+        val item = f.items(f.oil).single()
+        assertEquals(date, item.useBy)
+        assertTrue(item.useByUserSet)
+    }
 }

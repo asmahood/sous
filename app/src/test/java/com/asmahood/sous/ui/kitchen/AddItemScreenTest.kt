@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.asmahood.sous.R
 import com.asmahood.sous.engine.model.BaseUnit
@@ -23,6 +24,8 @@ import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.ingredient.IngredientPickerRow
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -45,6 +48,7 @@ class AddItemScreenTest {
     private var changeTaps = 0
     private var closeTaps = 0
     private val opened = mutableListOf<Boolean>()
+    private var resetTaps = 0
 
     private fun show(state: AddItemUiState) {
         composeRule.setContent {
@@ -57,6 +61,7 @@ class AddItemScreenTest {
                         onAddNewIngredient = { addedNew += it },
                         onChangeIngredient = { changeTaps++ },
                         onAlreadyOpenedChange = { opened += it },
+                        onResetUseBy = { resetTaps++ },
                     ),
                     today = LocalDate.of(2026, 12, 7),
                 )
@@ -172,5 +177,47 @@ class AddItemScreenTest {
         )
 
         composeRule.onNodeWithText(string(R.string.add_item_unit_unconvertible, "cup", "g")).assertExists()
+    }
+
+    private fun medium(date: LocalDate) = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+
+    @Test
+    fun `the use-by always shows, starting at the estimate`() {
+        val estimate = LocalDate.of(2026, 12, 9)
+        show(form(ingredient(TrackingMode.LEVEL), AddItemUiState(estimatedUseBy = estimate)))
+
+        composeRule.onNodeWithText(string(R.string.add_item_use_by).uppercase()).performScrollTo().assertExists()
+        composeRule.onNodeWithText(medium(estimate)).performScrollTo().assertExists()
+        composeRule.onNodeWithText(string(R.string.add_item_use_by_estimated)).performScrollTo().assertExists()
+        composeRule.onNodeWithText(string(R.string.item_detail_set_by_you)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.add_item_use_by_reset)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.action_save)).assertIsEnabled()
+    }
+
+    @Test
+    fun `a picked use-by says Set by you and Reset goes back to the estimate`() {
+        val picked = LocalDate.of(2026, 12, 8)
+        show(
+            form(
+                ingredient(TrackingMode.LEVEL),
+                AddItemUiState(estimatedUseBy = LocalDate.of(2026, 12, 9), useBy = picked),
+            ),
+        )
+
+        composeRule.onNodeWithText(medium(picked)).performScrollTo().assertExists()
+        composeRule.onNodeWithText(string(R.string.item_detail_set_by_you)).performScrollTo().assertExists()
+        composeRule.onNodeWithText(string(R.string.add_item_use_by_estimated)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.add_item_use_by_reset)).performScrollTo().performClick()
+
+        assertEquals(1, resetTaps)
+    }
+
+    @Test
+    fun `a never-expiring ingredient says so and offers a date`() {
+        show(form(ingredient(TrackingMode.LEVEL), AddItemUiState(neverExpires = true)))
+
+        composeRule.onNodeWithText(string(R.string.add_item_use_by_never_expires)).performScrollTo().assertExists()
+        composeRule.onNodeWithText(string(R.string.add_item_use_by_set)).performScrollTo().assertExists()
+        composeRule.onNodeWithText(string(R.string.add_item_use_by_pick)).assertDoesNotExist()
     }
 }
