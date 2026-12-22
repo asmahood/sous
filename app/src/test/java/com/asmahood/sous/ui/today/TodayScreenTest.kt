@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
@@ -386,6 +388,42 @@ class TodayScreenTest {
         text(R.string.today_filter_all).performClick()
 
         assertEquals(listOf(RecipeTypeFilter.SIDES, RecipeTypeFilter.ALL), filters)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h2000dp")
+    fun `the type chips scroll at 360 dp, every one reachable and the selected one in view`() {
+        show(loaded(*emptySections.toTypedArray(), filter = RecipeTypeFilter.DESSERTS))
+
+        // Restored on Desserts, the last chip: it is scrolled fully into the row.
+        val row = composeRule.onNodeWithTag(TODAY_TYPE_FILTER_TAG).getUnclippedBoundsInRoot()
+        val desserts = text(R.string.today_filter_desserts).assertIsSelected().getUnclippedBoundsInRoot()
+        assertTrue("Desserts ends at ${desserts.right}, the row at ${row.right}", desserts.right <= row.right)
+        assertTrue(desserts.left >= row.left)
+
+        text(R.string.today_filter_snacks).performClick()
+        for (label in listOf(R.string.today_filter_sides, R.string.today_filter_mains)) {
+            composeRule.onNodeWithTag(TODAY_TYPE_FILTER_TAG).performScrollToNode(hasText(context.getString(label)))
+            text(label).performClick()
+        }
+        assertEquals(listOf(RecipeTypeFilter.SNACKS, RecipeTypeFilter.SIDES, RecipeTypeFilter.MAINS), filters)
+    }
+
+    @Test
+    fun `a snack card is made, not planned, at its batch's servings`() {
+        val balls = card(9, "Protein balls", Bucket.READY).copy(batchServings = 12)
+        show(
+            loaded(TodaySection(Bucket.READY, listOf(balls), 1, false), *emptySections.drop(1).toTypedArray(), filter = RecipeTypeFilter.SNACKS),
+            suggestNew = true,
+        )
+
+        text(R.string.today_one_batch_each).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_add_to_plan_card, "Protein balls")).assertDoesNotExist()
+        composeRule.onNodeWithTag(SUGGEST_RECIPE_BUTTON_TAG).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_made_it_card, "Protein balls")).performClick()
+
+        assertEquals(listOf(9L to 12), cookedIt)
+        assertEquals(emptyList<Long>(), opened)
     }
 
     // Use soon card

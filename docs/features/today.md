@@ -16,7 +16,8 @@ Depending on the day, Today shows:
 - **How was …?**: rate what you cooked last (see [cooking.md](cooking.md)).
 - **Use soon**: how many items to use soon or past their use-by. Tap it for the list (see
   [kitchen.md](kitchen.md#use-soon)).
-- **Leftovers** you have, with **Eat 1**.
+- **Leftovers** you have, with **Eat 1**: cooked leftovers, and the servings of a snack or dessert
+  you made (see [recipes.md](recipes.md#snacks-and-desserts)), eaten one at a time.
 - **Leftovers marked eaten**: yesterday's planned leftovers, taken out of the kitchen. Tap
   **Didn't eat** if you didn't.
 
@@ -29,9 +30,12 @@ groups:
 - **Almost**: 1 to 3 ingredients short ("Missing: lemon").
 - **Needs shopping**: more to buy.
 
-Switch between **Mains**, **Sides** and **All**. The **Nutrition** filter shows only recipes high
-in something (fibre, iron, calcium, protein) or leaves out ones high in sodium, sugars or saturated
-fat.
+Pick **Mains**, **Sides**, **All** (mains and sides), **Snacks** or **Desserts** from the chips
+(swipe for the ones that don't fit). Snacks and desserts are made on their own, not for dinner:
+each is matched for **One batch of each**, at the recipe's own servings, and ranked fewest missing
+first, without the dinner chips. The **Nutrition** filter shows only recipes high in something
+(fibre, iron, calcium, protein) or leaves out ones high in sodium, sugars or saturated fat: Snacks
+with **High in protein** lists the high-protein snacks you can make.
 
 Each suggestion says why it's there, with chips such as:
 
@@ -45,8 +49,10 @@ have stands in for a missing ingredient, and when to thaw or marinate.
 
 On each card you can add the missing ingredients to the grocery list (Almost only), add the
 recipe to the plan, or tap **Cooked it**. Tap the card for the recipe, with a **Why this** section.
+A snack or dessert can't be planned: its card has **Made it**, which marks a batch made (see
+[recipes.md](recipes.md#snacks-and-desserts)).
 
-With AI turned on, **Suggest something new** asks AI for a new recipe from what you have (see
+With AI turned on, **Suggest something new** (for mains and sides) asks AI for a new recipe from what you have (see
 [ai.md](ai.md)).
 
 How suggestions are ranked follows your settings: cook time limits for weeknights and weekends,

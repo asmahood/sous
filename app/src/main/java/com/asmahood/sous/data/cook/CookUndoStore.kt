@@ -8,9 +8,15 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * A cook just marked, offered for undo: [title] names what was cooked ("Chili"). [noteFailed] when
- * its note for next time couldn't be saved (#45), which the snackbar says too.
+ * its note for next time couldn't be saved (#45), which the snackbar says too. [made] when it was a
+ * snack or dessert made (#368), which the snackbar words as made rather than cooked.
  */
-data class PendingCookUndo(val title: String, val cooked: MarkCookedResult.Cooked, val noteFailed: Boolean = false)
+data class PendingCookUndo(
+    val title: String,
+    val cooked: MarkCookedResult.Cooked,
+    val noteFailed: Boolean = false,
+    val made: Boolean = false,
+)
 
 /**
  * The last cook marked, held in memory until it is undone or its Undo snackbar goes. The review

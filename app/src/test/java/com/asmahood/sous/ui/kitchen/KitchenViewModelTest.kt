@@ -471,6 +471,31 @@ class KitchenViewModelTest {
     private fun names() = state.rows.map { it.name }
 
     @Test
+    fun `a snack's servings are a leftover row under Leftovers, not Made ahead`() = runWithState {
+        emitAll(
+            leftover(2, "Chili", 2.0, today.plusDays(2)),
+            prepared(3, "Smoky BBQ rub", today.plusDays(180)),
+            InventoryEntry.Prepared(
+                itemId = 4,
+                recipeId = 6,
+                name = "Protein balls",
+                location = Location.FRIDGE,
+                level = null,
+                servings = 11.0,
+                useBy = today.plusDays(4),
+                useByUserSet = false,
+                addedAt = now,
+            ),
+        )
+
+        assertEquals(listOf(SectionHeader.Leftovers, SectionHeader.MadeAhead), state.sections.map { it.header })
+        assertEquals(listOf(listOf("Chili", "Protein balls"), listOf("Smoky BBQ rub")), state.sections.map { s -> s.rows.map { it.name } })
+        val balls = state.sections.first().rows.last() as KitchenRow.Leftover
+        assertEquals("11", balls.portions)
+        assertEquals(4L, balls.itemId)
+    }
+
+    @Test
     fun `sorts by category by default, Leftovers first, then categories in store order`() = runWithState {
         emitAll(
             ingredient(1, "Apples", listOf(batch(1, amount = 500.0)), category = produce),

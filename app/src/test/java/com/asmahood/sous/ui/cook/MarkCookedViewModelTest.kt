@@ -633,6 +633,62 @@ class MarkCookedViewModelTest {
         assertNull(cooks.requests.single().mealType)
     }
 
+    // ---- A snack or dessert made (#368) ----
+
+    private fun snack(servings: Int, keepDays: Int? = null, type: RecipeType = RecipeType.SNACK) = Recipe(
+        id = 7,
+        name = "Protein balls",
+        type = type,
+        servings = servings,
+        leftoversKeepDays = keepDays,
+        source = RecipeSource.MANUAL,
+        createdAt = CookFixtures.EVENING,
+        updatedAt = CookFixtures.EVENING,
+    )
+
+    private fun stateWith(recipe: Recipe) =
+        CookFixtures.state().let { it.copy(snapshot = it.snapshot.copy(recipes = it.snapshot.recipes + recipe)) }
+
+    @Test
+    fun `a snack is made at its servings, one eaten now and the rest to the kitchen, with no slot`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel(route = MarkCooked(recipeId = 7), state = stateWith(snack(12))).loaded
+        assertEquals(PortionsView(cooked = 12, eaten = 1, leftovers = 11, toFreezer = 0, showLeftovers = true), loaded.portions)
+        assertNull(loaded.mealType)
+        assertTrue(loaded.made)
+        assertEquals(4, loaded.madeKeepDays)
+    }
+
+    @Test
+    fun `a snack takes its own keep days, and a one-serving smoothie leaves none`() = runTest(mainDispatcherRule.dispatcher) {
+        val loaded = viewModel(route = MarkCooked(recipeId = 7), state = stateWith(snack(1, keepDays = 1))).loaded
+        assertEquals(PortionsView(cooked = 1, eaten = 1, leftovers = 0, toFreezer = 0, showLeftovers = true), loaded.portions)
+        assertEquals(1, loaded.madeKeepDays)
+    }
+
+    @Test
+    fun `making a dessert saves its servings left, split with the freezer, with no slot, and offers a made undo`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel = viewModel(route = MarkCooked(recipeId = 7, portions = 9), state = stateWith(snack(9, type = RecipeType.DESSERT)))
+            viewModel.onEatenChange(2)
+            viewModel.onToFreezerChange(3)
+            viewModel.onConfirm()
+            val request = cooks.requests.single()
+            assertEquals(9, request.portions)
+            assertNull(request.mealType)
+            assertEquals(Leftovers(portions = 7, toFreezer = 3), request.leftovers)
+            assertEquals(listOf(7L), request.plan.dishes.map { it.recipeId })
+            assertEquals(true, store.pending.value?.made)
+            assertEquals("Protein balls", store.pending.value?.title)
+        }
+
+    @Test
+    fun `a cooked meal's undo isn't worded as made`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel()
+        assertFalse(viewModel.loaded.made)
+        viewModel.onConfirm()
+        assertEquals(false, store.pending.value?.made)
+    }
+
     @Test
     fun `a planned meal cooks its dishes at its portions in its own slot`() = runTest(mainDispatcherRule.dispatcher) {
         val (meal, dish, slot) = CookFixtures.plannedStew(id = 7, portions = 6)

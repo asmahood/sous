@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -204,7 +205,10 @@ internal fun MarkCookedScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(stringResource(R.string.cook_title), modifier = Modifier.semantics { heading() })
+                        Text(
+                            stringResource(if (loaded?.made == true) R.string.cook_title_made else R.string.cook_title),
+                            modifier = Modifier.semantics { heading() },
+                        )
                         loaded?.let {
                             Text(
                                 it.title,
@@ -231,7 +235,7 @@ internal fun MarkCookedScreen(
                         enabled = !loaded.saving,
                         modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
                     ) {
-                        Text(stringResource(R.string.cook_confirm))
+                        Text(stringResource(if (loaded.made) R.string.cook_confirm_made else R.string.cook_confirm))
                     }
                 }
             }
@@ -267,14 +271,28 @@ internal fun MarkCookedScreen(
 private fun Portions(state: MarkCookedUiState.Loaded, actions: MarkCookedActions) {
     val portions = state.portions
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SectionTitle(stringResource(R.string.cook_portions_title))
+        // A snack or dessert is counted in servings made, and the rest go to the kitchen (#368).
+        val made = state.made
+        SectionTitle(stringResource(if (made) R.string.cook_servings_title else R.string.cook_portions_title))
         slotText(state)?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Stepper(stringResource(R.string.cook_portions_cooked), portions.cooked, 1, MarkCookedViewModel.MAX_PORTIONS, actions.onCookedChange)
+        Stepper(
+            stringResource(if (made) R.string.cook_servings_made else R.string.cook_portions_cooked),
+            portions.cooked,
+            1,
+            MarkCookedViewModel.MAX_PORTIONS,
+            actions.onCookedChange,
+        )
         if (portions.showLeftovers) {
             Stepper(stringResource(R.string.cook_portions_eaten), portions.eaten, 0, portions.cooked, actions.onEatenChange)
-            Stepper(stringResource(R.string.cook_portions_leftovers), portions.leftovers, 0, portions.cooked, actions.onLeftoversChange)
+            Stepper(
+                stringResource(if (made) R.string.cook_servings_left else R.string.cook_portions_leftovers),
+                portions.leftovers,
+                0,
+                portions.cooked,
+                actions.onLeftoversChange,
+            )
             if (portions.leftovers > 0) {
                 Stepper(stringResource(R.string.cook_portions_to_freezer), portions.toFreezer, 0, portions.leftovers, actions.onToFreezerChange)
                 Text(
@@ -290,6 +308,7 @@ private fun Portions(state: MarkCookedUiState.Loaded, actions: MarkCookedActions
 @Composable
 private fun slotText(state: MarkCookedUiState.Loaded): String? {
     if (!state.portions.showLeftovers) return stringResource(R.string.cook_made_ahead)
+    state.madeKeepDays?.let { days -> return pluralStringResource(R.plurals.cook_made_hint, days, days) }
     val type = state.mealType ?: return null
     return stringResource(
         when {

@@ -6,6 +6,7 @@ import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Cuisine
+import com.asmahood.sous.engine.model.Nutrient
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeType
@@ -14,6 +15,7 @@ import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.ui.nutrition.cardBadges
 import java.text.Normalizer
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** What the Recipes tab shows. */
 data class RecipesUiState(
@@ -50,6 +52,11 @@ data class RecipeRow(
     val latestRating: Rating? = null,
     /** Up to two of the recipe's own nutrition badges, High in first (#66 AC6). */
     val badges: List<NutritionBadge> = emptyList(),
+    /**
+     * Whole grams of protein per serving, shown on the card while the list is sorted by protein
+     * (#368 AC5); null otherwise or without nutrition data.
+     */
+    val proteinGrams: Int? = null,
 )
 
 /** The ingredient picker's search (#12 AC1): the text typed and the catalog's matches, best first. */
@@ -88,7 +95,7 @@ internal fun toRecipesUiState(
     val cuisineNames = cuisines.associate { it.id to it.name }
     val entries = summaries.map { summary ->
         val facts = summary.facts(kitchen, recipeTagIds[summary.id].orEmpty())
-        Entry(summary, facts, summary.toRow(kitchen, facts, cuisineNames))
+        Entry(summary, facts, summary.toRow(kitchen, facts, cuisineNames, showProtein = sort == RecipeSort.PROTEIN))
     }
     val options = filterOptions(entries.map { it.facts }, cuisines, tags, kitchen, filters.ingredientIds)
     val effective = options.keepOffered(filters)
@@ -136,6 +143,7 @@ private fun RecipeSummary.facts(kitchen: KitchenState?, tagIds: Set<Long>): Reci
     val snapshot = kitchen?.snapshot
     val recipe = snapshot?.recipe(id) ?: return RecipeFacts(type = type, tagIds = tagIds)
     val history = snapshot.historyOf(id)
+    val nutrition = snapshot.nutritionOf(id)
     return RecipeFacts(
         type = type,
         ingredientIds = snapshot.linesOf(id).mapTo(HashSet()) { it.line.ingredientId },
@@ -151,11 +159,17 @@ private fun RecipeSummary.facts(kitchen: KitchenState?, tagIds: Set<Long>): Reci
         score = kitchen.suggestion(id)?.score?.total,
         latestRating = history.latestRating,
         lastCookedOn = history.lastCookedOn,
-        badges = snapshot.nutritionOf(id)?.badges.orEmpty(),
+        badges = nutrition?.badges.orEmpty(),
+        proteinPerServing = nutrition?.perServing?.amount(Nutrient.PROTEIN),
     )
 }
 
-private fun RecipeSummary.toRow(kitchen: KitchenState?, facts: RecipeFacts, cuisineNames: Map<Long, String>): RecipeRow {
+private fun RecipeSummary.toRow(
+    kitchen: KitchenState?,
+    facts: RecipeFacts,
+    cuisineNames: Map<Long, String>,
+    showProtein: Boolean,
+): RecipeRow {
     val recipe = kitchen?.snapshot?.recipe(id) ?: return RecipeRow(id = id, name = name, type = type)
     return RecipeRow(
         id = id,
@@ -167,6 +181,7 @@ private fun RecipeSummary.toRow(kitchen: KitchenState?, facts: RecipeFacts, cuis
         bucket = facts.bucket,
         latestRating = facts.latestRating,
         badges = cardBadges(facts.badges),
+        proteinGrams = facts.proteinPerServing?.takeIf { showProtein }?.roundToInt(),
     )
 }
 

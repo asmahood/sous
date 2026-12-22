@@ -45,7 +45,15 @@ sealed interface MarkCookedUiState {
         val saving: Boolean = false,
         /** The recipe the note for next time is saved to (#45 AC1); null when there's none to save to. */
         val noteRecipe: String? = null,
+        /**
+         * Making a snack or dessert (#368): the days its servings not eaten keep in the fridge. The
+         * screen is worded for servings made; null when cooking a meal or making a rub or marinade.
+         */
+        val madeKeepDays: Int? = null,
     ) : MarkCookedUiState {
+        /** A snack or dessert made, not a meal cooked. */
+        val made: Boolean get() = madeKeepDays != null
+
         /**
          * The other planned meals whose reserved stock the used lines take (#40 AC3), in the order
          * first drawn: they come up short once this is cooked.

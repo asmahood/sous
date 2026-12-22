@@ -10,8 +10,10 @@ import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.match.MatchedDish
+import com.asmahood.sous.engine.match.RecipeMatch
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.score.Reason
@@ -31,11 +33,22 @@ import com.asmahood.sous.ui.suggest.cardBadges
 import com.asmahood.sous.ui.suggest.toReasonUi
 import java.time.LocalDate
 
-/** Which suggestions "What can I make" shows (#29 AC4). */
+/**
+ * Which suggestions "What can I make" shows (#29 AC4): mains and sides for today's dinner, or
+ * snacks or desserts (#368 AC2), each matched for one batch at its own servings.
+ */
 enum class RecipeTypeFilter(val types: Set<RecipeType>) {
     MAINS(setOf(RecipeType.MAIN)),
     SIDES(setOf(RecipeType.SIDE)),
+
+    /** Mains and sides: everything for dinner. */
     ALL(setOf(RecipeType.MAIN, RecipeType.SIDE)),
+    SNACKS(setOf(RecipeType.SNACK)),
+    DESSERTS(setOf(RecipeType.DESSERT)),
+    ;
+
+    /** Snacks or desserts: made on their own, not for dinner, so not scored for it. */
+    val offPlan: Boolean get() = types.all(RecipeTypes::isOffPlan)
 }
 
 /** The Today tab. */
@@ -44,17 +57,20 @@ sealed interface TodayUiState {
     /** The kitchen state hasn't been computed yet. */
     data object Loading : TodayUiState
 
-    /** No mains or sides saved: nothing to suggest. */
+    /** No mains, sides, snacks or desserts saved: nothing to suggest. */
     data object NoRecipes : TodayUiState
 
-    /** "What can I make" for today's dinner. */
+    /** "What can I make" for today's dinner, or snacks or desserts for one batch each. */
     data class Loaded(
-        /** Portions every suggestion is matched at. */
+        /** Portions every dinner suggestion is matched at; a snack or dessert is matched at its own servings. */
         val portions: Int,
         val filter: RecipeTypeFilter,
         /** Ready, Almost and Needs shopping, always all three, in that order. */
         val sections: List<TodaySection>,
-        /** The slot every suggestion is scored for (today's dinner); a card opens its recipe with it (#32 AC3). */
+        /**
+         * The slot every suggestion is scored for (today's dinner); a card opens its recipe with it
+         * (#32 AC3). Null for snacks and desserts, which take no slot.
+         */
         val slot: SlotRef? = null,
         /** The Nutrition filter (#68 AC3), applied before bucketing and ANDed with [filter]. */
         val nutrition: NutritionFilter = NutritionFilter(),
@@ -118,7 +134,15 @@ data class RecipeCard(
      * substitute opens the recipe with that line's sheet (#50 AC1); null otherwise.
      */
     val askLineId: Long? = null,
+    /**
+     * A snack or dessert (#368): the servings of one batch, which its Made it button marks made;
+     * null for a main or side, cooked at today's dinner portions.
+     */
+    val batchServings: Int? = null,
 ) {
+    /** A snack or dessert: made on its own, never planned. */
+    val offPlan: Boolean get() = batchServings != null
+
     /**
      * Whether a chip already shows the total time ("30 min", "1 h 15 min on a weeknight"), so the
      * details line leaves it out.
@@ -150,18 +174,27 @@ internal fun KitchenState?.toTodayUiState(
     nutrition: NutritionFilter = NutritionFilter(),
 ): TodayUiState {
     if (this == null) return TodayUiState.Loading
-    if (snapshot.recipes.none { it.type in RecipeTypeFilter.ALL.types }) return TodayUiState.NoRecipes
-    val ofType = suggestions.filter { it.match.recipe.recipe.type in filter.types }
+    if (snapshot.recipes.none { it.type in SUGGESTED_TYPES }) return TodayUiState.NoRecipes
+    // Dinner suggestions come scored and ranked; snacks and desserts aren't scored for dinner, so
+    // they come straight from their matches (at their own servings), fewest missing first.
+    val ofType: List<Pair<RecipeMatch, ScoredRecipe?>> = if (filter.offPlan) {
+        snapshot.recipes.filter { it.type in filter.types }
+            .mapNotNull { matches[it.id] }
+            .sortedWith(compareBy<RecipeMatch>({ it.bucket.ordinal }, { it.missingCount }, { it.recipe.recipe.name.lowercase() }))
+            .map { it to null }
+    } else {
+        suggestions.filter { it.match.recipe.recipe.type in filter.types }.map { it.match to it }
+    }
     val shown = if (nutrition.isSet) {
-        ofType.filter { nutrition.matches(snapshot.nutritionOf(it.match.recipe.recipe.id)?.badges.orEmpty()) }
+        ofType.filter { (match, _) -> nutrition.matches(snapshot.nutritionOf(match.recipe.recipe.id)?.badges.orEmpty()) }
     } else {
         ofType
     }
-    val byBucket = shown.groupBy { it.match.bucket }
+    val byBucket = shown.groupBy { (match, _) -> match.bucket }
     return TodayUiState.Loaded(
         portions = portions,
         filter = filter,
-        slot = SlotRef(snapshot.today, mealType),
+        slot = SlotRef(snapshot.today, mealType).takeUnless { filter.offPlan },
         nutrition = nutrition,
         hiddenByNutrition = shown.isEmpty() && ofType.isNotEmpty(),
         sections = Bucket.entries.map { bucket ->
@@ -169,7 +202,7 @@ internal fun KitchenState?.toTodayUiState(
             val isExpanded = bucket in expanded
             TodaySection(
                 bucket = bucket,
-                cards = (if (isExpanded) all else all.take(TodaySection.TOP_FEW)).map { it.toCard(this) },
+                cards = (if (isExpanded) all else all.take(TodaySection.TOP_FEW)).map { (match, scored) -> match.toCard(scored, this) },
                 total = all.size,
                 expanded = isExpanded,
             )
@@ -177,16 +210,23 @@ internal fun KitchenState?.toTodayUiState(
     )
 }
 
-private fun ScoredRecipe.toCard(kitchen: KitchenState): RecipeCard {
+/** The types What can I make offers: mains and sides for dinner, snacks and desserts on their own. */
+private val SUGGESTED_TYPES = RecipeTypeFilter.entries.flatMapTo(HashSet()) { it.types }
+
+/** The card for [this] match; [scored] is its dinner suggestion, null for a snack or dessert. */
+private fun RecipeMatch.toCard(scored: ScoredRecipe?, kitchen: KitchenState): RecipeCard {
+    val match = this
     val recipe = match.recipe.recipe
     val total = if (recipe.prepMinutes == null && recipe.cookMinutes == null) {
         null
     } else {
         (recipe.prepMinutes ?: 0) + (recipe.cookMinutes ?: 0)
     }
-    val reasons = Reasons.of(this, kitchen.snapshot, kitchen.snapshot.today).top()
-        .filterNot { it is Reason.Drawback.ThawNeeded || it is Reason.Drawback.MarinadeWontFit }
-        .toReasonUi(kitchen, kitchen.snapshot.today)
+    val reasons = scored?.let {
+        Reasons.of(it, kitchen.snapshot, kitchen.snapshot.today).top()
+            .filterNot { reason -> reason is Reason.Drawback.ThawNeeded || reason is Reason.Drawback.MarinadeWontFit }
+            .toReasonUi(kitchen, kitchen.snapshot.today)
+    }.orEmpty()
     return RecipeCard(
         recipeId = recipe.id,
         name = recipe.name,
@@ -217,6 +257,7 @@ private fun ScoredRecipe.toCard(kitchen: KitchenState): RecipeCard {
         seasoning = match.seasoning?.recipe?.name,
         reasons = reasons,
         badges = cardBadges(kitchen.snapshot.nutritionOf(recipe.id)?.badges.orEmpty(), reasons),
+        batchServings = recipe.servings.takeIf { RecipeTypes.isOffPlan(recipe.type) },
     )
 }
 
@@ -323,21 +364,35 @@ data class LeftoverLine(
 }
 
 /**
- * The leftovers among these entries as the Leftovers card lists them on [today]: earliest use-by
- * first, then those that don't expire, then by name. Empty when there are none.
+ * The leftovers among these entries, and snack and dessert servings (#368), as the Leftovers card
+ * lists them on [today]: earliest use-by first, then those that don't expire, then by name. Empty
+ * when there are none.
  */
 internal fun List<InventoryEntry>.toLeftoverLines(today: LocalDate, useSoonWindowDays: Int): List<LeftoverLine> =
-    filterIsInstance<InventoryEntry.Leftover>()
-        .sortedWith(compareBy<InventoryEntry.Leftover, LocalDate?>(nullsLast()) { it.useBy }.thenBy { it.name.lowercase() })
-        .map { leftover ->
-            LeftoverLine(
-                itemId = leftover.itemId,
-                name = leftover.name,
-                portions = UnitFormatter.format(leftover.portions, null),
-                useBy = useByDisplay(leftover.useBy, today, useSoonWindowDays),
-                portionsLeft = leftover.portions,
-            )
+    mapNotNull { entry ->
+        when (entry) {
+            is InventoryEntry.Leftover -> LeftoverLine(
+                itemId = entry.itemId,
+                name = entry.name,
+                portions = UnitFormatter.format(entry.portions, null),
+                useBy = useByDisplay(entry.useBy, today, useSoonWindowDays),
+                portionsLeft = entry.portions,
+            ) to entry.useBy
+            // A batch of a snack or dessert, counted in servings and eaten one at a time (#368 AC4).
+            is InventoryEntry.Prepared -> entry.servings?.let { servings ->
+                LeftoverLine(
+                    itemId = entry.itemId,
+                    name = entry.name,
+                    portions = UnitFormatter.format(servings, null),
+                    useBy = useByDisplay(entry.useBy, today, useSoonWindowDays),
+                    portionsLeft = servings,
+                ) to entry.useBy
+            }
+            else -> null
         }
+    }
+        .sortedWith(compareBy<Pair<LeftoverLine, LocalDate?>, LocalDate?>(nullsLast()) { it.second }.thenBy { it.first.name.lowercase() })
+        .map { it.first }
 
 /**
  * A planned meal whose cook slot passed without it being marked cooked (#40 AC4): cooked at [slot]

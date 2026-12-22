@@ -279,6 +279,9 @@
     <string name="recipes_sort_total_time">Total time</string>
     <string name="recipes_sort_recently_cooked">Recently cooked</string>
     <string name="recipes_sort_least_recently_cooked">Least recently cooked</string>
+    <string name="recipes_sort_protein">Protein per serving</string>
+    <!-- A recipe card's protein per serving while the list is sorted by protein: "24 g protein". -->
+    <string name="recipes_protein_per_serving">%1$d g protein</string>
     <string name="recipes_filter_ingredient">Ingredient</string>
     <string name="recipes_ingredient_help">Recipes that use all of these, optional ingredients included.</string>
     <string name="recipes_ingredient_search_hint">Search ingredients by name or alias</string>
@@ -432,6 +435,7 @@
     <string name="recipe_form_more">More options</string>
     <string name="recipe_action_edit">Edit</string>
     <string name="recipe_action_cooked_it">Cooked it</string>
+    <string name="recipe_action_made_it">Made it</string>
     <string name="recipe_action_start_cooking">Start cooking</string>
     <string name="recipe_detail_photo">Photo of %1$s</string>
     <string name="recipe_detail_serves">Serves %1$d</string>
@@ -1196,6 +1200,10 @@
     <string name="today_filter_mains">Mains</string>
     <string name="today_filter_sides">Sides</string>
     <string name="today_filter_all">All</string>
+    <string name="today_filter_snacks">Snacks</string>
+    <string name="today_filter_desserts">Desserts</string>
+    <!-- What can I make's subtitle with Snacks or Desserts picked: each is matched at its own servings. -->
+    <string name="today_one_batch_each">One batch of each</string>
     <string name="today_section_ready">Ready</string>
     <string name="today_section_almost">Almost</string>
     <string name="today_section_needs_shopping">Needs shopping</string>
@@ -1212,6 +1220,7 @@
     <string name="today_substitute">Use %1$s instead of %2$s</string>
     <string name="today_with_seasoning">with %1$s</string>
     <string name="today_cooked_it_card">Cooked it: %s</string>
+    <string name="today_made_it_card">Made it: %s</string>
     <plurals name="today_to_buy">
         <item quantity="one">%d to buy</item>
         <item quantity="other">%d to buy</item>
@@ -1231,6 +1240,16 @@
     <!-- Mark as cooked review (#41) -->
     <string name="cook_title">Mark as cooked</string>
     <string name="cook_confirm">Mark cooked</string>
+    <!-- Making a snack or dessert (#368): the review is worded for servings made. -->
+    <string name="cook_title_made">Mark as made</string>
+    <string name="cook_confirm_made">Mark made</string>
+    <string name="cook_servings_title">Servings</string>
+    <string name="cook_servings_made">Made</string>
+    <string name="cook_servings_left">Left over</string>
+    <plurals name="cook_made_hint">
+        <item quantity="one">Servings not eaten go to the kitchen, kept %d day</item>
+        <item quantity="other">Servings not eaten go to the kitchen, kept %d days</item>
+    </plurals>
     <string name="cook_portions_title">Portions</string>
     <string name="cook_portions_cooked">Cooked</string>
     <string name="cook_portions_eaten">Eaten now</string>
@@ -1314,6 +1333,8 @@
     <string name="cook_undo_msg">Marked %s cooked</string>
     <!-- The cook was saved but its note for next time wasn't. -->
     <string name="cook_undo_msg_note_failed">Marked %s cooked · Couldn’t save your note</string>
+    <string name="cook_undo_msg_made">Made %s</string>
+    <string name="cook_undo_msg_made_note_failed">Made %s · Couldn’t save your note</string>
     <string name="cook_note_label">Note for next time (optional)</string>
     <!-- %s is the recipe the note is filed under. -->
     <string name="cook_note_supporting">Saved to the cook notes for %s</string>

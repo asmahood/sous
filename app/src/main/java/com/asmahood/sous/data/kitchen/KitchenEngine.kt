@@ -49,7 +49,8 @@ internal object KitchenEngine {
     fun buyOriginal(rows: KitchenRows): Set<BuyOriginal> = rows.buyOriginal.map { it.toModel() }.toSet()
 
     /**
-     * Simulates the plan, matches every recipe at today's dinner portions and
+     * Simulates the plan, matches every recipe at today's dinner portions (a snack or dessert at its
+     * own servings, one batch, as it is made: #368) and
      * scores the mains and sides for today's dinner. A rubbed or marinated recipe is matched with
      * the rub or marinade [SeasoningPicker.defaultPick] pre-selects (#29 AC6, #38 AC1), or alone
      * when none is offered. A planned meal's need in [buyOriginal] is never covered by a substitute.
@@ -59,6 +60,13 @@ internal object KitchenEngine {
         val mealType = KitchenState.SUGGESTION_MEAL_TYPE
         val portions = snapshot.portionsFor(snapshot.today, mealType)
         val matches = snapshot.recipes.associate { recipe ->
+            if (RecipeTypes.isOffPlan(recipe.type)) {
+                return@associate recipe.id to Matcher.match(
+                    snapshot,
+                    simulation,
+                    RecipeScaler.scale(recipe, snapshot.linesOf(recipe.id), recipe.servings),
+                )
+            }
             val paired = if (recipe.seasoning == Seasoning.NONE) {
                 null
             } else {

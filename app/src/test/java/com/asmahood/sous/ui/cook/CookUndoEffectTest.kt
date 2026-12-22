@@ -59,4 +59,20 @@ class CookUndoEffectTest {
 
         composeRule.onNodeWithText(context.getString(R.string.cook_undo_msg_note_failed, "Stew")).assertIsDisplayed()
     }
+
+    @Test
+    fun `a snack made offers its undo worded as made (#368)`() {
+        show()
+        store.offer(PendingCookUndo("Protein balls", CookFixtures.cooked(), made = true))
+
+        composeRule.onNodeWithText(context.getString(R.string.cook_undo_msg_made, "Protein balls")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a snack made whose note couldn't be saved says so`() {
+        show()
+        store.offer(PendingCookUndo("Protein balls", CookFixtures.cooked(), noteFailed = true, made = true))
+
+        composeRule.onNodeWithText(context.getString(R.string.cook_undo_msg_made_note_failed, "Protein balls")).assertIsDisplayed()
+    }
 }

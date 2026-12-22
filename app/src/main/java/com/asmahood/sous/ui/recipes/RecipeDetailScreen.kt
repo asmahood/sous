@@ -356,7 +356,9 @@ internal fun RecipeDetailScreen(
                     }
                     ExtendedFloatingActionButton(onClick = { actions.onCookedIt(loaded.recipe.id, loaded.portions, loaded.substitutes, loaded.seasoningId) }) {
                         Icon(painterResource(R.drawable.ic_check), contentDescription = null)
-                        Text(stringResource(R.string.recipe_action_cooked_it), modifier = Modifier.padding(start = 12.dp))
+                        // A snack or dessert is made, not cooked for a meal (#368).
+                        val label = if (RecipeTypes.isOffPlan(loaded.recipe.type)) R.string.recipe_action_made_it else R.string.recipe_action_cooked_it
+                        Text(stringResource(label), modifier = Modifier.padding(start = 12.dp))
                     }
                 }
             }

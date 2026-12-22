@@ -9,7 +9,9 @@ what to cook, to work out what a planned meal is short of, and to build the groc
 
 - The tabs at the top are **Pantry**, **Fridge**, **Freezer** and **All**.
 - **Search** finds an item by name. **Sort** orders items by **Category** or **Use-by date**.
-- Cooked food sits under **Leftovers**, and rubs or marinades you made ahead under **Made ahead**.
+- Cooked food sits under **Leftovers**, with the servings left of a snack or dessert you made
+  (protein balls, a pan of brownies), counted in servings. Rubs, marinades, glazes and dressings
+  you made ahead sit under **Made ahead**.
 - Each item shows its use-by: "Use by today", "Use by tomorrow", "Use by Friday · 4 days",
   "Expired yesterday" and so on. An icon marks items to use soon and expired ones.
 - "Low" marks an item you keep stocked that's below its minimum.
@@ -46,7 +48,8 @@ list whenever you have less than that.
 
 Tap an item to see its details, where it's reserved, and its history. From there:
 
-- **Used some** or **Used all** (or **Eat a portion** for leftovers).
+- **Used some** or **Used all** (or **Eat a portion** for leftovers and snack or dessert
+  servings, one at a time; **Eat 1** on Today's Leftovers card does the same).
 - **Thrown out**: all or some, with a reason (**Expired**, **Spoiled**, **Other**). It counts in
   [Stats](stats.md).
 - **Move** to another location. Moving to or from the freezer re-estimates the use-by. Sous warns
