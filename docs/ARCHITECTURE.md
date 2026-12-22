@@ -168,6 +168,14 @@ reserves and what to cook tonight. `KitchenStateRepository` computes it once and
 - The state is shared on the app scope while anything collects it, and for 5 s after. The
   application warms it up at start so Today usually finds it ready.
 
+**Always on hand.** `TrackingMode.ALWAYS_ON_HAND` (water) is the third tracking mode, stored as
+text like the others, so it needed no migration. The engine treats such an ingredient as always
+available: `Matcher` gives its lines `LineStatus.AlwaysOnHand`, `PlanSimulator`, the grocery
+builder and `CookDeductionPlanner` skip them, and a substitute's part of it takes no stock
+(`SubstitutePart.tracked`). Its old kitchen batches stay in the database but don't count:
+`KitchenSnapshot.batchesOf` leaves them out (`KitchenSnapshot.counts`), and Use soon and the
+digest skip them. Nutrition still counts the lines.
+
 ### Actions and undo
 
 Every inventory change is an **action**: one or more `inventory_event` rows sharing an `action_id`,
@@ -200,7 +208,8 @@ version stored in settings, and merges when the seed is newer (or the catalog is
 - Ingredients match by `seed_key`. New ones are inserted. Unedited ones (`user_modified = false`)
   take the seed's values, keeping their id, the user's keep-stocked level and anything the user
   added. Edited ones are never touched. A new seeded ingredient whose name a custom ingredient
-  already uses adopts that ingredient.
+  already uses adopts that ingredient (keeping the user's values, except that an always-on-hand
+  seed such as Water makes it always on hand).
 - Substitutions match by `seed_key` the same way: unedited ones update, ones the user edited or hid
   stay.
 - Cuisines are added by name. Seeded rows a later seed drops are left in place.

@@ -32,9 +32,10 @@ what to cook, to work out what a planned meal is short of, and to build the groc
 - Groceries you buy are added when you put them away (see [grocery.md](grocery.md)), and
   leftovers when you mark a meal cooked (see [cooking.md](cooking.md)).
 
-## Exact amounts or levels
+## Exact amounts, levels or always on hand
 
-Each ingredient is tracked one of two ways (set in the ingredient catalog, under **Tracking**):
+Each ingredient is tracked one of two ways (set in the ingredient catalog, under **Tracking**),
+unless it's always on hand:
 
 - **Exact amount**: "500 g", "6". Cooking takes off what the recipe uses.
 - **Level (Full/Low/Out)**: for staples like salt or oil, where amounts don't matter. Cooking
@@ -43,6 +44,15 @@ Each ingredient is tracked one of two ways (set in the ingredient catalog, under
 
 Turn on **Keep stocked** for an ingredient and set a **Minimum** to have it added to the grocery
 list whenever you have less than that.
+
+**Always on hand** (a switch above Tracking) is for things you never run out of, like water, which
+comes switched on. Sous doesn't track it: recipes always count it as available, and it's never
+missing, reserved by the plan, put on the grocery list or used up when you cook. There's nothing
+to add of it (Add item says so, and Bulk add leaves it out), and a grocery item of it is cleared
+when you put groceries away without going in the kitchen. Kitchen items you had of it stay listed,
+marked "Always on hand, not counted", so you can remove them; they don't count anywhere and never
+show in Use soon. Switch it off to track the ingredient again: its kitchen items count again, and
+Sous asks for a new amount or level only for ones that don't fit how it's tracked.
 
 ## Changing an item
 

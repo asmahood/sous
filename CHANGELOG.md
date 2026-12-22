@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Water no longer has to be stocked in your kitchen: it's in the ingredient catalog as Always on hand, so recipes that use it are never missing it, and it's never reserved by the plan, put on the grocery list or used up when you cook. Any ingredient can be switched to Always on hand on its page (a Water you added yourself is switched for you), and Ask Sous and recipe ideas count it as on hand.
+
 ## [2.4.0] - 2026-12-22
 
 Snacks and desserts: recipes you make on their own, tracked against your kitchen, with protein powders in the catalog and AI snack ideas.
