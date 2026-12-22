@@ -74,7 +74,7 @@ object DigestBuilder {
 
     private fun useSoon(kitchen: KitchenSnapshot): List<DigestUseSoonItem> =
         kitchen.inventory
-            .filter { inStock(it) && kitchen.useByStatus(it) == UseByStatus.USE_SOON }
+            .filter { kitchen.counts(it) && inStock(it) && kitchen.useByStatus(it) == UseByStatus.USE_SOON }
             .mapNotNull { item ->
                 val name = if (item.kind == InventoryKind.INGREDIENT) {
                     kitchen.ingredient(item.ingredientId!!)?.name ?: return@mapNotNull null

@@ -97,7 +97,10 @@ object SubstituteResolver {
         val parts = option.parts.map { part ->
             val ingredient = kitchen.ingredient(part.ingredientId)!!
             val written = ratio?.let { part.amount * it }
-            if (ingredient.trackingMode == TrackingMode.LEVEL) {
+            if (ingredient.alwaysOnHand) {
+                val base = written?.let { toBase(kitchen, ingredient, it, part.unit) }
+                SubstitutePart(ingredient, base, ingredient.baseUnit, written, part.unit, null, needsThaw = false)
+            } else if (ingredient.trackingMode == TrackingMode.LEVEL) {
                 val level = Matcher.stapleLevel(kitchen, ingredient)
                 if (level == Level.OUT) return null
                 SubstitutePart(ingredient, null, null, written, part.unit, level, needsThaw = false)
@@ -106,7 +109,7 @@ object SubstituteResolver {
                 SubstitutePart(ingredient, base, ingredient.baseUnit, written, part.unit, null, needsThaw = false)
             }
         }
-        val exact = parts.filter { it.level == null }.groupBy { it.ingredient.id }
+        val exact = parts.filter { it.tracked }.groupBy { it.ingredient.id }
         val inStock = exact.all { (ingredientId, same) ->
             val free = pool(ingredientId).total
             if (same.any { it.amount == null }) free > EPSILON else free >= same.sumOf { it.amount!! } - EPSILON
@@ -133,7 +136,7 @@ object SubstituteResolver {
         kitchen.batchesOf(ingredientId).mapNotNull { it.useBy }.filter { !it.isBefore(kitchen.today) }.minOrNull()
 
     private fun take(part: SubstitutePart, pool: (Long) -> StockPool): SubstitutePart {
-        if (part.level != null) return part
+        if (!part.tracked) return part
         val stock = pool(part.ingredient.id)
         val needsThaw = if (part.amount == null) {
             stock.unfrozen <= EPSILON

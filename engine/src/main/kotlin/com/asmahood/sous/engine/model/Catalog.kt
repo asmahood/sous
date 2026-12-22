@@ -52,6 +52,9 @@ data class Ingredient(
 ) {
     val isSeeded: Boolean get() = seedKey != null
 
+    /** True when the ingredient isn't tracked and recipes treat it as always available (water). */
+    val alwaysOnHand: Boolean get() = trackingMode == TrackingMode.ALWAYS_ON_HAND
+
     /** True for a seeded ingredient the user has edited: only those offer "Reset to default". */
     val canResetToDefault: Boolean get() = isSeeded && userModified
 

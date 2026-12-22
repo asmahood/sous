@@ -207,6 +207,7 @@ object Matcher {
         var needsThaw = false
         var taken = StockPool.Taken.NOTHING
         val status = when {
+            ingredient.alwaysOnHand -> LineStatus.AlwaysOnHand
             ingredient.trackingMode == TrackingMode.LEVEL -> LineStatus.Staple(stapleLevel(kitchen, ingredient))
             else -> when (val amount = line.base) {
                 is LineAmount.Base -> {

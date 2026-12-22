@@ -70,6 +70,11 @@ sealed interface LineStatus {
         override val countsAsMissing: Boolean get() = level == Level.OUT
     }
 
+    /** An [com.asmahood.sous.engine.model.Ingredient.alwaysOnHand] ingredient (water): always available, takes no stock. */
+    data object AlwaysOnHand : LineStatus {
+        override val countsAsMissing: Boolean get() = false
+    }
+
     /** Some stock of the ingredient; the amount isn't checked ([reason]). */
     data class Present(val reason: PresenceCheck) : LineStatus {
         override val countsAsMissing: Boolean get() = false
@@ -116,7 +121,10 @@ data class SubstitutePart(
     val unit: String,
     val level: Level?,
     val needsThaw: Boolean,
-)
+) {
+    /** True for a part that takes exact stock: not a staple, nor an always-on-hand ingredient. */
+    val tracked: Boolean get() = level == null && !ingredient.alwaysOnHand
+}
 
 /** [amount] of the line's ingredient is set aside for planned meal [mealId] on [date] ("300 g reserved for Thu"). */
 data class LineReservation(

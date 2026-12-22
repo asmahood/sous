@@ -117,6 +117,7 @@ object GroceryAutoItemBuilder {
         ingredient: Ingredient,
         sources: List<GroceryMealSource>,
     ): GroceryAutoItem? {
+        if (ingredient.alwaysOnHand) return null
         val stapleLevel = if (ingredient.trackingMode == TrackingMode.LEVEL) {
             Matcher.stapleLevel(kitchen, ingredient).takeIf { it != Level.FULL }
         } else {
@@ -171,6 +172,7 @@ object GroceryAutoItemBuilder {
             for (line in kitchen.linesOf(recipe.id)) {
                 if (line.optional) continue
                 val ingredient = line.ingredient
+                if (ingredient.alwaysOnHand) continue
                 val needed = when {
                     ingredient.trackingMode == TrackingMode.LEVEL ->
                         Matcher.stapleLevel(kitchen, ingredient) != Level.FULL
