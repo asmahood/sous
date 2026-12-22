@@ -160,6 +160,8 @@
     <string name="ingredient_nutrition_link">Link to a food</string>
     <string name="ingredient_nutrition_linked_to">From the Canadian Nutrient File: %1$s</string>
     <string name="ingredient_nutrition_own_values">Your own values</string>
+    <!-- Seeded nutrition from a product label, not the Canadian Nutrient File. %1$s is the product ("NOW Whey Protein Isolate, unflavoured"). -->
+    <string name="ingredient_nutrition_label_values">Typical label values (%1$s)</string>
     <string name="ingredient_nutrition_toggle_serving">Per serving</string>
     <string name="ingredient_nutrition_toggle_100g">Per 100 g</string>
     <string name="ingredient_nutrition_per_100g">Per 100 g</string>
