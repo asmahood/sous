@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.digest.DigestBuilder
 import com.asmahood.sous.engine.grocery.GroceryAutoItemBuilder
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.plan.PlanSimulator
@@ -72,6 +73,19 @@ class AlwaysOnHandTest {
         k.counts(k.inventory.first { it.ingredientId == 2L }) shouldBe true
         match(k).lines.first().status shouldBe LineStatus.AlwaysOnHand
         DigestBuilder.build(k)?.useSoon.orEmpty().map { it.name }.contains("Water") shouldBe false
+    }
+
+    @Test
+    fun `a low level batch kept from when water was level-tracked doesn't count or go on the list`() {
+        val k = pasta { water, pasta ->
+            stock(water, level = Level.LOW, useBy = null)
+            planned(pasta, on = today.plusDays(1))
+        }
+        k.batchesOf(1).shouldBeEmpty()
+        match(k).lines.first().status shouldBe LineStatus.AlwaysOnHand
+        match(k).bucket shouldBe Bucket.READY
+        GroceryAutoItemBuilder.build(k).items.map { it.ingredient.name }.contains("Water") shouldBe false
+        PlanSimulator.simulate(k).reservations.none { it.ingredientId == 1L } shouldBe true
     }
 
     // ---- Plan and grocery ----
