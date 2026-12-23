@@ -169,8 +169,19 @@ dish it was picked for. One seasoning per dish.
 - **Default pick, no rotation.** `SeasoningPicker.defaultPick` pre-selects the seasoning last used
   with the recipe (cooked or planned, `KitchenSnapshot.seasoningsUsedWith`), else the one it comes
   with, else none; it never picks a different one on its own. `SeasoningPicker.usedBefore` lists
-  what it comes with first, then the rest newest first; `SeasoningPicker.options` is the library
-  of that type, suits-this-protein first.
+  what it comes with first, then the rest newest first; `SeasoningPicker.library` is the rest of the
+  library of that type, suits-this-protein first, none hidden (`KitchenStateRepository.observeSeasoningChoices`
+  gives both from one state).
+- **The picker (#389).** `SeasoningPickerSheet` is the one picker (Used before, Try something new,
+  None this time) on every path that adds or changes a seasoned dish, built with
+  `seasoningPickerView`. Its Ask AI row shows only when the host passes `onAskAi`; the host gets an
+  `AskAiSeasoning` (base, kind, portions, meal, used-before ids to avoid). Off-plan choices in Mark
+  cooked and cook mode live in the `SavedStateHandle` (`SeasoningOverrides`); Plan my week keeps
+  them on `DraftSession.seasonings` and accepts them in place of the default. A planned meal can't
+  tell None this time from nothing chosen (both are no SEASONING dish), so it reads "No rub" with
+  Choose.
+- **Keep or discard.** Mark cooked puts the cooked meal's TRIAL seasonings in `TrialSeasoningStore`;
+  the shell's `TrialKeepPrompt` asks about each (Keep → LIBRARY, Discard → DISCARDED).
 - **Trials.** `recipe.library_status` is `LIBRARY`, `TRIAL` (an AI seasoning tried on a meal, not
   yet kept) or `DISCARDED` (hidden, kept only for its meals' history). Trials plan, reserve and cook
   like any seasoning, but the recipe list (`observeLibrarySummaries`), the library options and the

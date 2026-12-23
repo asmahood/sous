@@ -44,7 +44,8 @@ Each suggestion says why it's there, with chips such as:
 - watch out: "Made yesterday", "45 min on a weeknight", "Thaw needed", "No time to marinate",
   "High in sodium".
 
-It also says when a rub or marinade goes with it ("with Lemon herb rub"), when a substitute you
+It also says when a rub or marinade goes with it ("with Lemon herb rub"; **Cooked it** cooks it
+with that one), when a substitute you
 have stands in for a missing ingredient, and when to thaw or marinate.
 
 On each card you can add the missing ingredients to the grocery list (Almost only), add the

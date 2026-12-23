@@ -7,7 +7,8 @@ full-screen view that keeps the screen on.
 
 - A meal with several dishes has a tab for each.
 - Each dish starts with its **Ingredients**: tick them off as you gather them, then tap **Start
-  steps**.
+  steps**. A seasoned dish shows its rub, marinade or sauce there; tap it to use another this time
+  (for a planned meal, the meal is changed too).
 - Go through the steps with **Next** and **Back**. A rub or marinade's steps come first on the
   main's tab, and a side's seasoning, glaze or dressing on the side's, each labelled ("Glaze: Honey
   butter glaze"). Your latest cook note for the recipe is shown.
@@ -28,6 +29,10 @@ opens **Mark as cooked**. It shows what will come out of your kitchen before any
 - **Staples**: unchanged unless you tap **Low** or **Out**.
 - **Not deducted**: "to taste" lines.
 - **Note for next time**: saved to the recipe's cook notes.
+- A seasoned dish's rub, marinade or sauce: tap it to change what you cooked it with.
+
+If the meal used a seasoning AI made up for it (a trial), Sous then asks whether to keep it in
+your library (see [recipes.md](recipes.md)).
 
 Tap **Mark cooked**. Sous takes the ingredients out of the kitchen (this meal's reserved stock
 first, then the rest, expired stock last), and adds the leftovers to the fridge or freezer as one

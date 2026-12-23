@@ -30,10 +30,11 @@ There are several ways in:
   can cook (**Cook dinner** or **No cooking**), then tap **Plan**. Sous drafts **Your week** from
   your recipes and kitchen, with leftovers on the nights you don't cook, and shows what it would
   use up and what you'd need to buy. **Swap**, **Lock** or **Remove** any meal, add sides,
-  **Regenerate** the rest, and **Accept** to put it on your plan. Meals already planned or
-  skipped are kept.
+  change a seasoned dish's rub, marinade or sauce, **Regenerate** the rest, and **Accept** to put
+  it on your plan. Meals already planned or skipped are kept.
 - Tap an empty slot, then **Add meal**: pick a **Main**, add **Sides**, and set the **Portions to
-  cook**. The slot sheet also lists suggestions and any leftovers you could eat there.
+  cook**. A seasoned dish shows its rub, marinade, sauce and so on under it; tap it to choose
+  another. The slot sheet also lists suggestions and any leftovers you could eat there.
 - From a recipe: **Add to plan** in its ⋮ menu, then pick the slot.
 - From Today: the calendar button on a suggestion.
 - **Compose a meal**, below.
@@ -41,6 +42,11 @@ There are several ways in:
 Every way in offers only days from today through the end of next week: Add to plan's slots,
 Add meal's **Another day**, **Move**, the leftover slots you pick, and Plan my week's start and
 number of days.
+
+Wherever you plan a seasoned dish, Sous starts with the rub, marinade or sauce you last used with
+it, else the one the recipe comes with, and the seasoning picker (see
+[recipes.md](recipes.md#rubs-marinades-glazes-dressings-sauces-and-pairings)) lets you choose
+another.
 
 Portions start from **Dinner portions** and **Lunch portions** in Settings. **Skip this slot**
 marks a slot you won't need (eating out, say).
@@ -84,8 +90,9 @@ aren't reserved.
 Tap a planned slot to:
 
 - **Start cooking** or **Cook now** (today's meals; see [cooking.md](cooking.md));
-- change its main's rub or marinade, or a side's seasoning, glaze or dressing (each shows under its
-  dish, like "Glaze: Honey butter glaze"), or switch to a substitute;
+- change its main's rub, marinade or sauce, or a side's seasoning, glaze, dressing or sauce (each
+  shows under its dish, like "Glaze: Honey butter glaze", or "No glaze" with **Choose** when it has
+  none), or switch to a substitute;
 - change the portions cooked or eaten there;
 - **Move** it to another slot, **Skip** it or **Remove** it.
 
