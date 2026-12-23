@@ -99,7 +99,8 @@ internal fun StartTimesStrip(
                 TextButton(onClick = onBackToSimpleTimes) { Text(stringResource(R.string.cook_mode_ai_back)) }
             } else {
                 startTimes.dishes.forEach { row -> StartRow(row, now, zone, onClick = { editing = row.recipeId }) }
-                if (planWithAi.shown) PlanWithAiRow(planWithAi, onPlanWithAi)
+                // The failure stays said even when AI can't run any more (its limit reached, its setup refused).
+                if (planWithAi.shown || planWithAi.failed) PlanWithAiRow(planWithAi, onPlanWithAi)
             }
         }
     }
@@ -125,7 +126,10 @@ internal fun StartTimesStrip(
     }
 }
 
-/** Plan it with AI, "Planning with AI…" while it asks, and "Couldn't make an AI plan" after a failure. */
+/**
+ * Plan it with AI (while [PlanWithAiView.shown]), "Planning with AI…" while it asks, and
+ * "Couldn't make an AI plan" after a failure.
+ */
 @Composable
 private fun PlanWithAiRow(view: PlanWithAiView, onClick: () -> Unit) {
     Column {
@@ -138,7 +142,7 @@ private fun PlanWithAiRow(view: PlanWithAiView, onClick: () -> Unit) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Text(stringResource(R.string.cook_mode_ai_asking), style = MaterialTheme.typography.labelLarge)
             }
-        } else {
+        } else if (view.shown) {
             TextButton(onClick = onClick) {
                 Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))

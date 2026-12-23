@@ -629,6 +629,14 @@ class CookModeScreenTest {
     }
 
     @Test
+    fun `a failure stays said when AI can't run any more`() {
+        showStrip(withStartTimes(), PlanWithAiView(shown = false, failed = true))
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_failed)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_plan)).assertDoesNotExist()
+    }
+
+    @Test
     fun `an AI plan lists its lines with clock times, and a dish's line opens its tab`() {
         showStrip(withAiPlan(), PlanWithAiView(shown = true))
 
