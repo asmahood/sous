@@ -31,7 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Plan it with AI (#396): the request, checking the answer, timing it, and every way it fails. */
+/** Plan it with AI (#396): the request, checking the answer, covering every dish (#405), timing it, and every way it fails. */
 @RunWith(SousJUnitRunner::class)
 class AiCookPlanTest {
 
@@ -89,6 +89,41 @@ class AiCookPlanTest {
     fun `nothing usable is no plan`() {
         assertNull(AiCookPlan.validate(emptyList(), dishes, now))
         assertNull(AiCookPlan.validate(listOf(line(10, "D7", "Who?"), line(-1, null, "Late.")), dishes, now))
+    }
+
+    // ---- cover (#405) ----
+
+    private val plannedAt = now.toEpochMilli()
+
+    @Test
+    fun `a dish the AI left out gets its simple start time, tied to it, earliest first`() {
+        val plan = AiCookPlan.cover(CookAiPlan(plannedAt, listOf(CookAiPlanLine(25, "Rice on.", 5), CookAiPlanLine(0, "Serve.", null))), startTimes)
+
+        assertEquals(
+            listOf(CookAiPlanLine(60, "Start Stew.", CookFixtures.STEW), CookAiPlanLine(25, "Rice on.", 5), CookAiPlanLine(0, "Serve.", null)),
+            plan.lines,
+        )
+        assertEquals(plannedAt, plan.plannedAtMillis)
+    }
+
+    @Test
+    fun `a made-ahead dish left out is reheated`() {
+        val reheated = startTimes.copy(dishes = startTimes.dishes.map { if (it.recipeId == 5L) it.copy(madeAhead = true, startAt = minutes(80)) else it })
+
+        val plan = AiCookPlan.cover(CookAiPlan(plannedAt, listOf(CookAiPlanLine(60, "Brown the stew.", CookFixtures.STEW))), reheated)
+
+        assertEquals(listOf(CookAiPlanLine(60, "Brown the stew.", CookFixtures.STEW), CookAiPlanLine(10, "Reheat Rice.", 5)), plan.lines)
+    }
+
+    @Test
+    fun `a plan covering every dish is unchanged, and added starts may go past 12 lines`() {
+        val covered = CookAiPlan(plannedAt, listOf(CookAiPlanLine(60, "Brown the stew.", CookFixtures.STEW), CookAiPlanLine(20, "Start the rice.", 5)))
+        assertEquals(covered, AiCookPlan.cover(covered, startTimes))
+
+        val full = CookAiPlan(plannedAt, (1..12).map { CookAiPlanLine(it, "Step $it.", CookFixtures.STEW) }.reversed())
+        val plan = AiCookPlan.cover(full, startTimes)
+        assertEquals(13, plan.lines.size)
+        assertEquals(CookAiPlanLine(25, "Start Rice.", 5), plan.lines.first())
     }
 
     // ---- timed ----
@@ -180,6 +215,18 @@ class AiCookPlanTest {
         assertTrue(rice.steps.isEmpty())
         val plan = (outcome as AiCookPlan.Outcome.Planned).plan
         assertEquals(listOf(CookFixtures.STEW, 5L), plan.lines.map { it.recipeId })
+    }
+
+    @Test
+    fun `an answer that leaves out the main still cooks it (#405)`() = runTest {
+        val provider = cloud().apply { cookPlanLines = AiResult.Success(listOf(line(25, "D2", "Rice on."), line(10, "Rice", "Make the dressing."))) }
+
+        val plan = (subject(provider).plan(tabs, startTimes, snapshot) as AiCookPlan.Outcome.Planned).plan
+
+        assertEquals(
+            listOf(CookAiPlanLine(60, "Start Stew.", CookFixtures.STEW), CookAiPlanLine(25, "Rice on.", 5), CookAiPlanLine(10, "Make the dressing.", 5)),
+            plan.lines,
+        )
     }
 
     @Test

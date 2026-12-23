@@ -79,6 +79,7 @@ Adam opens Sous wanting to eat now or in about an hour without having planned th
 - **Display:** the strip switches to the AI plan, a timed list with clock times. Each line has its reminder, and tapping a dish line opens that dish's tab. **Back to simple start times** restores A.
 - **Validation:**
   - Drop lines with an unknown dish or a time after the eat time.
+  - A dish with no line of its own gets its simple start-time line ("Start {dish}.", or "Reheat {dish}." when made ahead), so no dish's cooking is left out (#405). The prompt also says every dish must be cooked, with a line of its own.
   - If the earliest line falls before now (e.g. AI added a preheat), shift the whole plan later, the same rule as A, and move "Ready about" accordingly *(my call)*.
   - If nothing usable is left, or the call fails or times out, keep A and show "Couldn't make an AI plan".
   - The plan isn't stored after the session ends.
