@@ -44,6 +44,26 @@ interface RecipeDao {
     @Query("SELECT id, name, type FROM recipe WHERE library_status = :status ORDER BY name COLLATE NOCASE, id")
     fun observeSummariesWithStatus(status: LibraryStatus): Flow<List<RecipeSummary>>
 
+    /**
+     * The AI trials (#390) with nothing to keep: saved before [cutoff], never used by a cooked meal,
+     * and not used by a meal that isn't cooked made since [cutoff] or planned on [cutoffDate] or later.
+     */
+    @Query(
+        """
+        SELECT r.id FROM recipe r
+        WHERE r.library_status = 'TRIAL' AND r.created_at < :cutoff
+        AND NOT EXISTS (
+            SELECT 1 FROM meal_dish d JOIN meal m ON m.id = d.meal_id
+            WHERE d.recipe_id = r.id AND (
+                m.status = 'COOKED' OR m.created_at >= :cutoff
+                OR EXISTS (SELECT 1 FROM plan_slot s WHERE s.meal_id = m.id AND s.date >= :cutoffDate)
+            )
+        )
+        ORDER BY r.id
+        """,
+    )
+    suspend fun getStaleTrialIds(cutoff: Instant, cutoffDate: LocalDate): List<Long>
+
     /** Moves recipe [id] to [status]; the number of rows changed (0 or 1). */
     @Query("UPDATE recipe SET library_status = :status, updated_at = :now WHERE id = :id")
     suspend fun setLibraryStatus(id: Long, status: LibraryStatus, now: Instant): Int

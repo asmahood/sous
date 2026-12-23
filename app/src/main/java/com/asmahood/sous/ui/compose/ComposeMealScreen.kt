@@ -63,6 +63,9 @@ import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.plan.dayLabel
+import com.asmahood.sous.ui.recipes.AskAiSeasoning
+import com.asmahood.sous.ui.recipes.AskAiSeasoningHost
+import com.asmahood.sous.ui.recipes.AskAiSeasoningViewModel
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.recipes.SeasoningChoiceRow
@@ -86,8 +89,11 @@ fun ComposeMealScreen(
     modifier: Modifier = Modifier,
     onStraightToReview: (ComposedMeal) -> Unit = {},
     viewModel: ComposeMealViewModel = hiltViewModel(),
+    askAiViewModel: AskAiSeasoningViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val canAskAi by askAiViewModel.available.collectAsStateWithLifecycle()
+    AskAiSeasoningHost(askAiViewModel, onChoose = viewModel::onChooseSeasoning)
     ComposeMealScreen(
         state = state,
         actions = ComposeMealActions(
@@ -101,6 +107,7 @@ fun ComposeMealScreen(
             onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onChooseSeasoning = viewModel::onChooseSeasoning,
+            onAskAi = if (canAskAi) askAiViewModel::open else null,
             onCookNow = onCookNow,
             onStraightToReview = onStraightToReview,
             onAddToPlan = onAddToPlan,
@@ -123,6 +130,8 @@ internal data class ComposeMealActions(
     val onOpenSeasoningPicker: (baseId: Long) -> Unit = {},
     val onDismissSeasoningPicker: () -> Unit = {},
     val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
+    /** Ask AI in the seasoning picker (#390); null hides it (no cloud AI set up). */
+    val onAskAi: ((AskAiSeasoning) -> Unit)? = null,
     val onCookNow: (ComposedMeal) -> Unit = {},
     /** The overflow's Straight to review: Mark cooked for the meal, skipping cook mode. */
     val onStraightToReview: (ComposedMeal) -> Unit = {},
@@ -177,6 +186,7 @@ internal fun ComposeMealScreen(state: ComposeMealUiState, actions: ComposeMealAc
             it,
             onChoose = actions.onChooseSeasoning,
             onDismiss = actions.onDismissSeasoningPicker,
+            onAskAi = actions.onAskAi,
         )
     }
 }

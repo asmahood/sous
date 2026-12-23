@@ -98,7 +98,8 @@ object ChatGptModels {
      *    such as a coding model, only when the list has no general one.
      * 2. They are ranked by `priority`, lowest first; models without one come after, and ties keep the
      *    list's order.
-     * 3. Recipe ideas (a capable model): the top-ranked one, at its default reasoning effort.
+     * 3. Recipe ideas and seasoning options for a dish (#390; a capable model, which has to weigh the
+     *    dish's cut, cuisine and method): the top-ranked one, at its default reasoning effort.
      * 4. Photo import: the top-ranked one that reads images; when no model says what it reads, the
      *    top-ranked one; when they say and none reads images, none (the task fails).
      * 5. Substitutes, rubs and chat (a fast model, for a quick reply): the list doesn't say how fast a model is, so fast means
@@ -112,7 +113,7 @@ object ChatGptModels {
             .sortedWith(compareBy<IndexedValue<ChatGptModel>>({ it.value.priority == null }, { it.value.priority }, { it.index }))
             .map { it.value }
         return when (task) {
-            AiTask.RECIPES -> ranked.firstOrNull()?.let { ModelChoice(it.slug, null) }
+            AiTask.RECIPES, AiTask.SEASONING_IDEAS -> ranked.firstOrNull()?.let { ModelChoice(it.slug, null) }
             AiTask.PHOTO_EXTRACT -> {
                 val model = if (ranked.any { it.takesImages != null }) ranked.firstOrNull { it.takesImages == true } else ranked.firstOrNull()
                 model?.let { ModelChoice(it.slug, null) }

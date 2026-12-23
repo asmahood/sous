@@ -33,6 +33,7 @@ import com.asmahood.sous.ui.plan.FakePlanRepository
 import com.asmahood.sous.ui.plan.PlanFixture
 import com.asmahood.sous.ui.plan.TODAY
 import com.asmahood.sous.ui.plan.ref
+import com.asmahood.sous.ui.recipes.askAiViewModel
 import com.asmahood.sous.ui.tags.FakeTagRepository
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
@@ -148,6 +149,7 @@ class ComposeMealScreenTest {
         kitchen.state.value = kitchenState
         if (emitCuisines) tags.cuisines.tryEmit(listOf(italian, mexican))
         val viewModel = ComposeMealViewModel(route, kitchen, tags, fakePlan, main.dispatcher)
+        val askAi = askAiViewModel()
         composeRule.setContent {
             SousTheme {
                 ComposeMealScreen(
@@ -156,6 +158,7 @@ class ComposeMealScreenTest {
                     onAddToPlan = { planned += it },
                     onStraightToReview = { reviewed += it },
                     viewModel = viewModel,
+                    askAiViewModel = askAi,
                 )
             }
         }

@@ -499,7 +499,7 @@ class RecipesScreenTest {
     }
 
     @Test
-    fun `the list filtered to glazes or dressings offers Suggest a glaze or a dressing (#367)`() {
+    fun `the list filtered to glazes, dressings or sauces offers Suggest a glaze, a dressing or a sauce (#367, #390)`() {
         var filters by mutableStateOf(RecipeFilters(types = setOf(RecipeType.GLAZE)))
         composeRule.setContent {
             SousTheme {
@@ -519,8 +519,10 @@ class RecipesScreenTest {
         composeRule.onNodeWithText(text(R.string.recipe_ai_rub_entry_glaze)).performClick()
         filters = RecipeFilters(types = setOf(RecipeType.DRESSING))
         composeRule.onNodeWithText(text(R.string.recipe_ai_rub_entry_dressing)).performClick()
+        filters = RecipeFilters(types = setOf(RecipeType.SAUCE))
+        composeRule.onNodeWithText(text(R.string.recipe_ai_rub_entry_sauce)).performClick()
 
-        assertEquals(listOf(SeasoningKind.GLAZE, SeasoningKind.DRESSING), suggested)
+        assertEquals(listOf(SeasoningKind.GLAZE, SeasoningKind.DRESSING, SeasoningKind.SAUCE), suggested)
     }
 
     @Test

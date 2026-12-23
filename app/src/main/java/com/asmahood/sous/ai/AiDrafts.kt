@@ -33,6 +33,13 @@ import com.asmahood.sous.engine.model.RecipeType
  * A single ingredient may also come as `{"ingredient": "Greek yogurt", "ratio": 1.0, "note": "…"}`,
  * where `ratio` is substitute per unit of the original, in the original's unit.
  *
+ * Seasoning options for a dish (#390), each a library seasoning by its reference or a new recipe in
+ * the recipe shape above, with a one-line reason and, for a new marinade, hours for this dish:
+ * ```
+ * {"options": [{"library": "L3", "reason": "…"},
+ *   {"recipe": {…, "type": "marinade"}, "reason": "…", "marinate_hours": 4}]}
+ * ```
+ *
  * A chat reply (#354, see AiChat.kt), its recipes in the recipe shape above:
  * ```
  * {"text": "…", "cards": [{"kind": "my_recipe", "name": "…"}, {"kind": "new_recipe", "recipe": {…}},
@@ -66,6 +73,18 @@ data class AiRecipeDraft(
     /** The total time: [minutes], else prep and cook added up; null when no time is given. */
     fun totalMinutes(): Int? =
         minutes ?: if (prepMinutes == null && cookMinutes == null) null else (prepMinutes ?: 0) + (cookMinutes ?: 0)
+}
+
+/** One option Ask AI gave for a dish's seasoning (#390): from the library, or a new recipe. */
+sealed interface AiSeasoningOption {
+    /** Why it suits the dish, in a line; null when AI gave none. */
+    val reason: String?
+
+    /** The library seasoning AI named by [ref] ("L3"), as sent in the request. */
+    data class Library(val ref: String, override val reason: String?) : AiSeasoningOption
+
+    /** A new seasoning, [draft], with [marinateHours] for this dish when AI suggested some (above zero). */
+    data class New(val draft: AiRecipeDraft, override val reason: String?, val marinateHours: Double? = null) : AiSeasoningOption
 }
 
 /** A field of an [AiRecipeDraft] the model can rate its confidence in. */

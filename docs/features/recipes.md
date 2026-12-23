@@ -98,7 +98,9 @@ reminder to the plan.
   with this" if you haven't).
 - **Try something new**: **From your library**, every one of that kind, those that suit the dish's
   protein first ("Suits chicken"; a side without one: vegetables) and the rest after, none hidden.
-  A long list has a search box.
+  A long list has a search box. With Gemini or ChatGPT set up, **Ask AI** asks for up to three
+  that suit this dish, from your library or new from your kitchen (see
+  [ai.md](ai.md#what-ai-can-do)).
 - **None this time**: cook it plain this once.
 
 Each shows whether you have what it needs ("With it: ready", "With it: missing 2") or its
@@ -108,7 +110,8 @@ Add meal, Compose a meal, Plan my week, a planned meal, Mark as cooked and cook 
 A seasoning AI made up for one meal is a **trial**: it isn't in your recipe list yet. Its recipe
 page has **Save to library** to keep it. After you cook a meal with it, Sous asks **Keep … in your
 library?**: **Keep** adds it to your library; **Discard** hides it, but the meal keeps its history.
-Dismissing the question leaves it a trial.
+Dismissing the question leaves it a trial. A trial no cooked meal used and nothing has planned
+for 30 days is deleted.
 
 A rub, glaze or dressing you made ahead and kept in the kitchen is used as a **Made-ahead batch**
 instead of its ingredients. Each one's **Cook history** lists the mains and sides you've **Paired

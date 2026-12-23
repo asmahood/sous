@@ -41,6 +41,10 @@ interface AiProvider {
 
     suspend fun generateRecipes(request: RecipeIdeasRequest): AiResult<List<AiRecipeDraft>>
 
+    /** Seasoning options for a dish (#390). Only providers with [AiTask.SEASONING_IDEAS] in [tasks] answer. */
+    suspend fun suggestSeasonings(request: SeasoningIdeasRequest): AiResult<List<AiSeasoningOption>> =
+        AiResult.Unavailable(AiAvailability.Unavailable(AiAvailability.Reason.NotSupported))
+
     suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest): AiResult<AiRecipeDraft>
 
     /** One chat reply (#354). Only providers with [AiTask.CHAT] in [tasks] answer; the rest aren't routed it. */

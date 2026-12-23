@@ -50,6 +50,7 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.week.SkipReason
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.ui.recipes.AskAiSeasoning
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.recipes.SeasoningPickerView
@@ -91,6 +92,8 @@ internal data class SlotDetailActions(
     val onOpenSeasoningPicker: (dishId: Long) -> Unit = {},
     /** The seasoning picker's choice: a rub or marinade, or null for "None this time". */
     val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
+    /** Ask AI in the seasoning picker (#390); null hides it (no cloud AI set up). */
+    val onAskAi: ((AskAiSeasoning) -> Unit)? = null,
     val onDismissSeasoningPicker: () -> Unit = {},
     /** Keep it on the too-late warning, or its Another day once the Move dialog takes over. */
     val onDismissTooLate: () -> Unit = {},
@@ -133,6 +136,7 @@ internal fun SlotDetailSheet(
             picker = it,
             onChoose = actions.onChooseSeasoning,
             onDismiss = actions.onDismissSeasoningPicker,
+            onAskAi = actions.onAskAi,
         )
     }
 }

@@ -30,9 +30,9 @@ data class SubstituteRequest(
 )
 
 /**
- * What seasons a dish, as AI is asked for it and names it (#51, #367): a main's [RUB] or [MARINADE],
- * or a side's [SEASONING], [GLAZE] or [DRESSING]. [type] is what it saves as: a side's seasoning
- * reuses Spice rub recipes (#364). [word] is how prompts and AI write it.
+ * What seasons a dish, as AI is asked for it and names it (#51, #367, #390): a main's [RUB] or
+ * [MARINADE], a side's [SEASONING], [GLAZE] or [DRESSING], or either's [SAUCE]. [type] is what it
+ * saves as: a side's seasoning reuses Spice rub recipes (#364). [word] is how prompts and AI write it.
  */
 enum class SeasoningKind(val type: RecipeType, val word: String, val plural: String) {
     RUB(RecipeType.SPICE_RUB, "rub", "spice rubs"),
@@ -40,13 +40,14 @@ enum class SeasoningKind(val type: RecipeType, val word: String, val plural: Str
     SEASONING(RecipeType.SPICE_RUB, "seasoning", "seasonings"),
     GLAZE(RecipeType.GLAZE, "glaze", "glazes"),
     DRESSING(RecipeType.DRESSING, "dressing", "dressings"),
+    SAUCE(RecipeType.SAUCE, "sauce", "sauces"),
     ;
 
     /** Whether this seasons a side (a seasoning, glaze or dressing) rather than a main. */
     val forSide: Boolean get() = this == SEASONING || this == GLAZE || this == DRESSING
 
     companion object {
-        /** The kind a dish seasoned as [seasoning] asks for; null for [Seasoning.NONE] and [Seasoning.SAUCED]. */
+        /** The kind a dish seasoned as [seasoning] asks for; null for [Seasoning.NONE]. */
         fun of(seasoning: Seasoning): SeasoningKind? = when (seasoning) {
             Seasoning.NONE -> null
             Seasoning.RUBBED -> RUB
@@ -54,17 +55,17 @@ enum class SeasoningKind(val type: RecipeType, val word: String, val plural: Str
             Seasoning.SEASONED -> SEASONING
             Seasoning.GLAZED -> GLAZE
             Seasoning.DRESSED -> DRESSING
-            // Asking AI for a sauce comes with the new AI flow.
-            Seasoning.SAUCED -> null
+            Seasoning.SAUCED -> SAUCE
         }
 
-        /** The kind for a recipe of [type] (a rub is a [RUB]); null for a main, side, snack, dessert or sauce. */
+        /** The kind for a recipe of [type] (a rub is a [RUB]); null for a main, side, snack or dessert. */
         fun of(type: RecipeType): SeasoningKind? = when (type) {
             RecipeType.SPICE_RUB -> RUB
             RecipeType.MARINADE -> MARINADE
             RecipeType.GLAZE -> GLAZE
             RecipeType.DRESSING -> DRESSING
-            RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT, RecipeType.SAUCE -> null
+            RecipeType.SAUCE -> SAUCE
+            RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT -> null
         }
 
         /** The kind AI wrote as [word] ("glaze", "dry rub", "Dressings"); null if it names none. */
@@ -74,12 +75,13 @@ enum class SeasoningKind(val type: RecipeType, val word: String, val plural: Str
             "seasoning" -> SEASONING
             "glaze" -> GLAZE
             "dressing" -> DRESSING
+            "sauce" -> SAUCE
             else -> null
         }
     }
 }
 
-/** Rub, marinade, seasoning, glaze or dressing ideas for a base recipe (#51, #367). */
+/** Rub, marinade, seasoning, glaze, dressing or sauce ideas for a base recipe (#51, #367, #390). */
 data class RubRequest(
     val protein: Protein?,
     val baseCuisine: String?,
@@ -106,6 +108,47 @@ internal fun RubRequest.keepAsked(drafts: List<AiRecipeDraft>): List<AiRecipeDra
         .filter { it.type == type }
         .filterNot { it.name.trim().lowercase() in avoid }
 }
+
+/**
+ * The dish Ask AI in the seasoning picker seasons (#390, design section 6): its [name] (which often
+ * says the cut: "Whole roast chicken"), main [protein], [cuisine], the [kind] of seasoning asked
+ * for, the [portions] amounts are for, and its [method] steps, which say how it's cooked.
+ */
+data class SeasoningDish(
+    val name: String,
+    val protein: Protein?,
+    val cuisine: String?,
+    val kind: SeasoningKind,
+    val portions: Int,
+    val method: List<String>,
+    /** Whether the dish already has a marinate time, so a new marinade's hours aren't needed. */
+    val hasMarinateTime: Boolean,
+)
+
+/**
+ * One of the user's library seasonings sent with a [SeasoningIdeasRequest]: [ref] is a short
+ * reference ("L3") AI answers with, never a database id; its [name], [cuisine] and a few
+ * [ingredients] by name.
+ */
+data class LibrarySeasoning(
+    val ref: String,
+    val name: String,
+    val cuisine: String?,
+    val ingredients: List<String>,
+)
+
+/**
+ * Ask AI in the seasoning picker (#390): up to 3 options for [dish], each one of its [library]
+ * seasonings that suits it, or a new one made mostly from [inStock]; never one of [avoidNames]
+ * (the ones already used with the dish).
+ */
+data class SeasoningIdeasRequest(
+    val dish: SeasoningDish,
+    val library: List<LibrarySeasoning>,
+    /** Names of the spices and staples in stock. */
+    val inStock: List<String>,
+    val avoidNames: List<String>,
+)
 
 /** A kitchen item by name, flagged when it should be used soon. */
 data class InventoryLine(

@@ -1,7 +1,7 @@
 # Setting up AI
 
-Sous works without AI. AI only drafts things for you to check (substitutes, rubs and marinades,
-recipe ideas, a recipe read from photos, and Ask Sous chats), and nothing is saved until you
+Sous works without AI. AI only drafts things for you to check (substitutes, rubs, marinades and
+sauces, Ask AI in the seasoning picker, recipe ideas, a recipe read from photos, and Ask Sous chats), and nothing is saved until you
 save it. What each feature does is in [features/ai.md](features/ai.md); what is sent where is in
 [PRIVACY.md](PRIVACY.md).
 
@@ -9,7 +9,7 @@ There are three AI providers, and you can use any mix of them:
 
 | Provider | Runs | Costs | Does |
 | --- | --- | --- | --- |
-| **Gemini Nano** | On this phone | Free, nothing leaves the phone | Substitutes, rubs and marinades |
+| **Gemini Nano** | On this phone | Free, nothing leaves the phone | Substitutes, Suggest a rub, marinade or sauce |
 | **Gemini** | Online, through your own Firebase project | Free tier, no billing account | Everything |
 | **ChatGPT** | Online, through your ChatGPT plan | Counts toward your plan's usage | Everything |
 
@@ -149,7 +149,7 @@ The order Sous tries them in depends on the task:
 
 | Task | Models, in order |
 | --- | --- |
-| Recipe ideas, substitutes, rubs and marinades, Ask Sous | Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite → Gemini 3.8 Flash |
+| Recipe ideas, substitutes, rubs, marinades and sauces, Ask AI in the seasoning picker, Ask Sous | Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite → Gemini 3.8 Flash |
 | Recipe from photos | Gemini 3.8 Flash → Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite |
 
 Photo import starts with Gemini 3.8 Flash because it reads printed pages best. When a model
@@ -194,8 +194,8 @@ apps use it.
 4. The row then says "Online · Ready · Using your ChatGPT plan".
 
 **Model.** While you're signed in, **Model** lets you pick one of your plan's models, or
-**Automatic**: a quick model for substitutes and rubs, your plan's top model for recipe ideas, and
-one that reads images for photo import.
+**Automatic**: a quick model for substitutes and rubs, your plan's top model for recipe ideas and
+Ask AI in the seasoning picker, and one that reads images for photo import.
 
 **Limits.** Requests count toward your plan's usage limits. On Plus they share a 5-hour limit
 with your other ChatGPT apps. When the limit is reached the row says "Usage limit reached. Your

@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sauce recipes, and Sauced as a seasoning for mains and sides: sauces work like rubs, marinades, glazes and dressings in planning, cooking, the grocery list and made-ahead batches (a made-ahead sauce keeps 7 days).
 - A seasoned recipe can say what it comes with, like a cookbook's own marinade: choose one of yours or create a new one right from the recipe form. The recipe page shows it, and you can tap through to it.
 - After cooking a meal with a seasoning AI made up for it, Sous asks whether to keep it in your library: Keep adds it, Discard hides it but keeps the meal's history.
+- Ask AI in the seasoning picker: with Gemini or ChatGPT set up, get up to 3 picks for this dish, each with why it suits it: ones from your library that fit its cut, cuisine and cooking method, or new ones made mostly from your kitchen. A new one is tried on this meal first and stays out of your library until you keep it; a new marinade can suggest a marinate time, which Sous asks before saving on the dish. Trials nobody cooked or planned for 30 days are cleared away.
+- Suggest a sauce on the Recipes tab filtered to sauces and on a sauced dish's recipe page, and Ask Sous suggests sauces too; they save straight to your library like rubs and marinades.
 
 ### Changed
 - A new seasoning picker everywhere you plan or cook a seasoned dish: Used before (what the recipe comes with first, with when you last used each and how you rated it), Try something new (your whole library of that kind, those that suit the dish's protein first, with a search box when it's long) and None this time. It replaces the "Only rubs that suit…" switch.

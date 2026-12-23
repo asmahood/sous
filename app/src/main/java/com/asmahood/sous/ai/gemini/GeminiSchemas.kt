@@ -12,6 +12,7 @@ internal object GeminiSchemas {
         GeminiShape.RECIPES -> recipes
         GeminiShape.SUBSTITUTES -> substitutes
         GeminiShape.CHAT -> chat
+        GeminiShape.SEASONING_OPTIONS -> seasoningOptions
     }
 
     private val score = Schema.double(description = "How clearly this was read, 0 to 1", minimum = 0.0, maximum = 1.0)
@@ -20,14 +21,14 @@ internal object GeminiSchemas {
         properties = mapOf(
             "name" to Schema.string(),
             "description" to Schema.string(description = "One sentence"),
-            "type" to Schema.enumeration(listOf("main", "side", "snack", "dessert", "rub", "marinade", "seasoning", "glaze", "dressing")),
+            "type" to Schema.enumeration(listOf("main", "side", "snack", "dessert", "rub", "marinade", "seasoning", "glaze", "dressing", "sauce")),
             "prep_minutes" to Schema.integer(description = "Prep time in minutes"),
             "cook_minutes" to Schema.integer(description = "Cook time in minutes"),
             "minutes" to Schema.integer(description = "Total time in minutes, only when prep and cook aren't given apart"),
             "portions" to Schema.integer(),
             "ingredients" to Schema.array(Schema.string(description = "One amount and one ingredient, e.g. 200 g rice")),
             "steps" to Schema.array(Schema.string()),
-            "suits" to Schema.array(Schema.string(description = "A protein this rub, marinade, seasoning, glaze or dressing suits")),
+            "suits" to Schema.array(Schema.string(description = "A protein this rub, marinade, seasoning, glaze, dressing or sauce suits")),
             "cuisine" to Schema.string(),
             "confidence" to Schema.obj(
                 properties = mapOf(
@@ -47,6 +48,20 @@ internal object GeminiSchemas {
     )
 
     private val recipes = Schema.obj(mapOf("recipes" to Schema.array(recipe)))
+
+    private val seasoningOption = Schema.obj(
+        properties = mapOf(
+            "library" to Schema.string(description = "For one of the user's own: its reference from the list, e.g. L1"),
+            "recipe" to recipe,
+            "reason" to Schema.string(description = "One short sentence on why it suits this dish"),
+            "marinate_hours" to Schema.double(description = "For a new marinade: hours to marinate this dish"),
+        ),
+        optionalProperties = listOf("library", "recipe", "marinate_hours"),
+    )
+
+    private val seasoningOptions = Schema.obj(
+        mapOf("options" to Schema.array(seasoningOption, description = "At most 3; may be empty")),
+    )
 
     private val substitute = Schema.obj(
         properties = mapOf(
@@ -70,7 +85,7 @@ internal object GeminiSchemas {
         properties = mapOf(
             "kind" to Schema.enumeration(
                 listOf("my_recipe", "new_recipe", "seasoning", "compose"),
-                description = "seasoning: a rub or marinade; always one for a question about seasoning or spicing",
+                description = "seasoning: a rub, marinade, seasoning, glaze, dressing or sauce; always one for a question about seasoning or spicing",
             ),
             "name" to Schema.string(description = "For my_recipe: one of the user's recipes, named exactly as listed"),
             "recipe" to recipe,

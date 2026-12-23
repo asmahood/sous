@@ -2,6 +2,7 @@ package com.asmahood.sous.ai
 
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -305,5 +306,62 @@ class AiDraftParserTest {
     fun `no recipe is bad output for photos`() {
         assertEquals(emptyList<AiRecipeDraft>(), AiDraftParser.parseRecipes("""{"recipes": []}""").value())
         assertEquals(badOutput, AiDraftParser.parseRecipe("""{"recipes": []}"""))
+    }
+
+    @Test
+    fun `seasoning options mix library references and new recipes, with reasons and hours`() {
+        val text = """
+            ```json
+            {"options": [
+              {"library": "L3", "reason": "Bright with roast chicken."},
+              {"recipe": {"name": "Smoky marinade", "type": "marinade", "ingredients": ["1 tbsp paprika"], "steps": ["Mix."]},
+               "reason": "Uses your paprika.", "marinate_hours": "4"},
+              {"recipe": {"name": "No hours", "ingredients": ["1 tsp salt"]}, "marinate_hours": -2},
+              {"reason": "Neither a reference nor a recipe"}
+            ]}
+            ```
+        """.trimIndent()
+        val options = (AiDraftParser.parseSeasoningOptions(text) as AiResult.Success).value
+        assertEquals(3, options.size)
+        assertEquals(AiSeasoningOption.Library("L3", "Bright with roast chicken."), options[0])
+        val smoky = options[1] as AiSeasoningOption.New
+        assertEquals("Smoky marinade", smoky.draft.name)
+        assertEquals(RecipeType.MARINADE, smoky.draft.type)
+        assertEquals("Uses your paprika.", smoky.reason)
+        assertEquals(4.0, smoky.marinateHours)
+        val noHours = options[2] as AiSeasoningOption.New
+        assertNull(noHours.reason)
+        assertNull(noHours.marinateHours)
+    }
+
+    @Test
+    fun `no seasoning options is an answer, and garbage is bad output`() {
+        assertEquals(AiResult.Success(emptyList<AiSeasoningOption>()), AiDraftParser.parseSeasoningOptions("""{"options": []}"""))
+        assertEquals(AiResult.Failed(AiFailure.BadOutput), AiDraftParser.parseSeasoningOptions("""{"options": [{"reason": "nothing"}]}"""))
+        assertEquals(AiResult.Failed(AiFailure.BadOutput), AiDraftParser.parseSeasoningOptions("not json"))
+    }
+
+    @Test
+    fun `a sauce is read as a sauce, in recipes and chat cards`() {
+        val recipes = (AiDraftParser.parseRecipes("""{"recipes": [{"name": "Salsa verde", "type": "sauce", "ingredients": ["1 bunch parsley"]}]}""") as AiResult.Success).value
+        assertEquals(RecipeType.SAUCE, recipes.single().type)
+        val reply = (
+            AiDraftParser.parseChatReply(
+                """{"text": "Try this.", "cards": [{"kind": "seasoning", "recipe": {"name": "Salsa verde", "type": "sauce", "ingredients": ["1 bunch parsley"]}}]}""",
+            ) as AiResult.Success
+            ).value
+        val card = reply.cards.single() as ChatCard.Seasoning
+        assertEquals(SeasoningKind.SAUCE, card.kind)
+        assertEquals(RecipeType.SAUCE, card.draft.type)
+    }
+
+    @Test
+    fun `a sauced dish asks for a sauce, and a sauce recipe is one`() {
+        assertEquals(SeasoningKind.SAUCE, SeasoningKind.of(Seasoning.SAUCED))
+        assertEquals(SeasoningKind.SAUCE, SeasoningKind.of(RecipeType.SAUCE))
+        assertEquals(SeasoningKind.SAUCE, SeasoningKind.fromWord("Sauces"))
+        assertEquals(RecipeType.SAUCE, SeasoningKind.SAUCE.type)
+        assertEquals(false, SeasoningKind.SAUCE.forSide)
+        assertNull(SeasoningKind.of(Seasoning.NONE))
     }
 }

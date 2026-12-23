@@ -14,6 +14,9 @@ enum class AiTask {
     /** A recipe read from photos of a page or card (#17). */
     PHOTO_EXTRACT,
 
+    /** Seasonings for one dish, from the library or new (#390); cloud providers only. */
+    SEASONING_IDEAS,
+
     /** A cooking chat about the kitchen (#353); cloud providers only. */
     CHAT,
 }

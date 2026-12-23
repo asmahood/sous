@@ -13,7 +13,7 @@ To set it up, see [AI-SETUP.md](../AI-SETUP.md). What's sent where is in
 
 | Provider | Where it runs | What it can do |
 | --- | --- | --- |
-| **Gemini Nano** | On your phone. Private and free; needs a supported phone and a download. | Substitutes; rubs, marinades, seasonings, glazes and dressings |
+| **Gemini Nano** | On your phone. Private and free; needs a supported phone and a download. | Substitutes; Suggest a rub, marinade, seasoning, glaze, dressing or sauce |
 | **Gemini** | Online, in your own Firebase project's free tier. The default cloud AI. | Everything |
 | **ChatGPT** | Online, with your own ChatGPT plan. | Everything |
 
@@ -35,7 +35,7 @@ Gemini uses several models and moves to the next when one reaches its free daily
 
 | Task | Gemini models, in order |
 | --- | --- |
-| Recipe ideas, substitutes, rubs, marinades, seasonings, glazes and dressings, Ask Sous | Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite → Gemini 3.8 Flash |
+| Recipe ideas, substitutes, Suggest a rub (or marinade, seasoning, glaze, dressing, sauce), Ask AI in the seasoning picker, Ask Sous | Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite → Gemini 3.8 Flash |
 | Recipe from photos | Gemini 3.8 Flash → Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite |
 
 Settings > AI shows which model answered last ("Last answered by Gemini 3.5 Flash Lite"). For
@@ -48,13 +48,35 @@ ChatGPT you choose the **Model**, or **Automatic**. Details and limits are in
 substitute**. AI suggests up to three things you have that could stand in. **Use it this time**
 uses one just for this cook; **Save** adds it to that ingredient's substitutions for good.
 
-**Rubs, marinades, seasonings, glazes and dressings.** **Suggest a rub** or **Suggest a
-marinade** on a main's rub or marinade slot, and **Suggest a seasoning**, **Suggest a glaze** or
-**Suggest a dressing** on a side's slot, ask for ideas for its **Protein** and **Cuisine** from
-what you have. They're in the picker too, and on the Recipes tab filtered to rubs, marinades,
-glazes or dressings. Each idea shows whether you have everything. **Save** opens it as a new
-recipe for you to check: a seasoning saves as a Spice rub (a side's seasoning uses your rubs),
-a glaze as a Glaze and a dressing as a Dressing, with what it suits.
+**Rubs, marinades, seasonings, glazes, dressings and sauces.** **Suggest a rub** or **Suggest a
+marinade** on a main's rub or marinade slot, **Suggest a seasoning**, **Suggest a glaze** or
+**Suggest a dressing** on a side's slot, and **Suggest a sauce** on a sauced dish's slot, ask for
+ideas for its **Protein** and **Cuisine** from what you have. They're on the Recipes tab filtered
+to rubs, marinades, glazes, dressings or sauces too. Each idea shows whether you have everything.
+**Save** opens it as a new recipe for you to check, straight into your library: a seasoning
+saves as a Spice rub (a side's seasoning uses your rubs), a glaze as a Glaze, a dressing as a
+Dressing and a sauce as a Sauce, with what it suits.
+
+**Ask AI in the seasoning picker.** When you choose a dish's rub, marinade, sauce, seasoning,
+glaze or dressing (on Add meal, Compose a meal, Plan my week, the plan, the cook screen, Mark
+cooked or the recipe page), **Ask AI** under **Try something new** asks what suits *this* dish.
+It sends the dish's name, protein, cuisine and its steps (so AI can tell a whole roast chicken
+from grilled thighs), your recipes of that kind, what's in your kitchen, and the ones you've
+already used with it, to avoid. You get up to three options, each with a line on why it suits
+the dish:
+- **From your library**: one of your own. **Use this** picks it for the dish.
+- **New idea**: a new one made mostly from your kitchen, with whether you have everything.
+  **Use this** saves it as a **trial** and picks it: it plans, reserves and cooks like any
+  seasoning but stays out of your library. After you cook the meal Sous asks **Keep it in your
+  library?**; you can also save it from its recipe page any time. Trials nobody cooked and nothing
+  has planned for 30 days are deleted.
+- A new marinade can come with a marinate time for the dish. If the dish has none, Sous asks
+  **Marinate <dish> for N hours?**: change the hours if you like and tap **OK** to save them on
+  the dish, or **Skip**. If the dish already has a time, that time is used.
+
+Ideas that name ingredients Sous doesn't know, or a recipe you don't have, are left out; when
+that leaves nothing, the sheet says so with **Try again**. Ask AI needs a cloud AI (Gemini or
+ChatGPT): it's hidden with only Gemini Nano.
 
 **Recipe ideas.** **Suggest something new** (on Today, and on the Recipes tab when you filter by
 ingredient) asks for new recipes from your kitchen. Choose the **Type** (Main, Side, Snack or
