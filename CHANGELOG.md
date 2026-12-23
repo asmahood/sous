@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.5.0] - 2026-12-23
+## [2.5.0] - 2026-12-22
 
 Seasonings redesign: each dish keeps its own rub, marinade or sauce and its own marinate time, and you choose something different only when you want to, from what you've used before, your library or AI. Sauces are new.
 
