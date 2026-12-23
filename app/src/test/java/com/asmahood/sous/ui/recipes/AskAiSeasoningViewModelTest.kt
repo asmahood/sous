@@ -94,7 +94,7 @@ class AskAiSeasoningViewModelTest {
         )
         kitchen.state.value = state.copy(
             snapshot = state.snapshot.copy(
-                ingredients = listOf(ingredient(1, "Paprika"), ingredient(2, "Garlic"), ingredient(3, "Olive oil")),
+                ingredients = listOf(ingredient(1, "Paprika"), ingredient(2, "Garlic"), ingredient(3, "Olive oil"), ingredient(4, "Lemon")),
                 recipeSuits = listOf(RecipeSuits(11, Protein.CHICKEN)),
                 recipeCuisines = listOf(RecipeCuisine(1, 2), RecipeCuisine(11, 1)),
             ),
@@ -216,6 +216,41 @@ class AskAiSeasoningViewModelTest {
         val ideas = (viewModel.sheet.value as AskAiSheet.Ideas).ideas
         assertEquals(listOf("Garlic marinade"), ideas.map { it.name })
         assertEquals(listOf("2 cloves garlic"), ideas.single().lines.map { it.text })
+    }
+
+    @Test
+    fun `a new idea named for a flavour it doesn't have is dropped (#407)`() = runTest(main.dispatcher) {
+        provider.seasonings = AiResult.Success(
+            listOf(
+                // No citrus at all.
+                AiSeasoningOption.New(newMarinade("Citrus Chili Chicken Marinade"), null),
+                // Its only citrus is an optional line Sous can't link, so it saves without it.
+                AiSeasoningOption.New(newMarinade("Citrus garlic marinade", listOf("2 cloves garlic", "1 tsp yuzu (optional)")), null),
+                // Lemon is in it: citrus and lemon both hold.
+                AiSeasoningOption.New(newMarinade("Citrus lemon marinade", listOf("1 lemon", "2 tbsp olive oil")), null),
+                // A flavour word not on the list isn't checked.
+                AiSeasoningOption.New(newMarinade("Smoky garlic marinade", listOf("2 cloves garlic", "1 tbsp paprika")), null),
+            ),
+        )
+        viewModel.open(ask)
+        advanceUntilIdle()
+
+        val ideas = (viewModel.sheet.value as AskAiSheet.Ideas).ideas
+        assertEquals(listOf("Citrus lemon marinade", "Smoky garlic marinade"), ideas.map { it.name })
+    }
+
+    @Test
+    fun `a name's flavour holds with a matching line, citrus with any citrus fruit, juice or zest (#407)`() {
+        val missing = { name: String, lines: List<String> -> AiSeasoningIdeas.namesMissingFlavour(name, lines) }
+        assertTrue(missing("Citrus Chili Chicken Marinade", listOf("2 tbsp oil", "1 tsp chili powder", "1 tsp cumin", "2 cloves garlic", "1 tsp salt")))
+        assertFalse(missing("Citrus herb marinade", listOf("Juice of 2 limes", "1 tbsp oil")))
+        assertFalse(missing("Citrus marinade", listOf("1 tsp orange zest")))
+        assertFalse(missing("Citrus marinade", listOf("1 tbsp yuzu juice")))
+        assertFalse(missing("Citrus marinade", listOf("1/2 grapefruit, juiced")))
+        assertTrue(missing("Lemon pepper rub", listOf("1 tsp lime zest", "1 tsp pepper")))
+        assertTrue(missing("Honey garlic glaze", listOf("2 cloves garlic", "2 tbsp soy sauce")))
+        assertFalse(missing("Honey garlic glaze", listOf("2 tbsp honey", "2 cloves garlic")))
+        assertFalse(missing("Smoky paprika rub", listOf("1 tbsp paprika")))
     }
 
     @Test

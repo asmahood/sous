@@ -141,7 +141,7 @@ class ChatGptPromptsTest {
     @Test
     fun `seasoning ideas carry the dish, its method, the library by reference, the kitchen and what to avoid`() {
         val text = ChatGptPrompts.seasoningIdeas(seasoningRequest()).text
-        assertTrue(text.contains("Suggest a marinade for one dish: up to 3 options"))
+        assertTrue(text.contains("Suggest a marinade for one dish: give 3 options"))
         assertTrue(text.contains("The dish: Whole roast chicken"))
         assertTrue(text.contains("Protein: chicken"))
         assertTrue(text.contains("Cuisine: British"))
@@ -155,7 +155,13 @@ class ChatGptPromptsTest {
         assertTrue(text.contains("suits this dish's cut, cuisine and cooking method"))
         assertTrue(text.contains("not for a whole roast chicken"))
         assertTrue(text.contains("common name"))
-        assertTrue(text.contains("no options at all is a fine answer"))
+        // Three options, the rest made up with new ones; fewer only when nothing good can be made (#407).
+        assertTrue(text.contains("Give 3 clearly different options."))
+        assertTrue(text.contains("make up the rest with new ones from what is in stock"))
+        assertFalse(text.contains("no options at all is a fine answer"))
+        assertFalse(text.contains("up to 3"))
+        // A new one's name only names flavours it has (#407).
+        assertTrue(text.contains("name describes what is in it: only name a flavour or ingredient"))
         assertTrue(text.contains("\"library\": \"L1\""))
         assertTrue(text.contains("\"type\": \"marinade\""))
         // A marinade for a dish with no time asks for hours.

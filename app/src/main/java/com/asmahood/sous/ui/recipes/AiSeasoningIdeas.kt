@@ -84,7 +84,9 @@ data class SeasoningIdeas(
  * - **Checking:** a library option must name a reference that was sent (or a sent name exactly);
  *   others are dropped, as are repeats. A new one is typed as the kind, dropped when named like a
  *   recipe of that type, and kept only when every required line links to a catalog ingredient (an
- *   unlinked optional line is left out), so it can save as a trial without the recipe form.
+ *   unlinked optional line is left out), so it can save as a trial without the recipe form. A new one
+ *   whose name names a flavour none of its kept lines has (#407, "Citrus marinade" with no citrus) is
+ *   dropped too.
  */
 class AiSeasoningIdeas @Inject constructor(
     private val router: AiRouter,
@@ -174,6 +176,7 @@ class AiSeasoningIdeas @Inject constructor(
                     val check = checker.check(name, kind.type, draft.ingredientLines, ask.portions)
                     if (!check.linked || !check.requiredLinked) return@mapNotNull null
                     val keep = check.texts.indices.filter { check.links[it] != null }
+                    if (namesMissingFlavour(name, keep.map { check.texts[it] })) return@mapNotNull null
                     SeasoningIdea.New(
                         draft = draft.copy(ingredientLines = keep.map { check.texts[it] }),
                         reason = option.reason?.trim(),
@@ -224,6 +227,34 @@ class AiSeasoningIdeas @Inject constructor(
     }
 
     companion object {
+        /**
+         * Flavour words checked in a new seasoning's name (#407), each with the words one of its lines
+         * must contain for the name to hold. Kept small on purpose: other name words aren't checked.
+         */
+        private val NAME_FLAVOURS: Map<String, List<String>> = mapOf(
+            "citrus" to listOf("citrus", "lemon", "lime", "orange", "yuzu", "grapefruit"),
+            "lemon" to listOf("lemon"),
+            "lime" to listOf("lime"),
+            "orange" to listOf("orange"),
+            "honey" to listOf("honey"),
+            "maple" to listOf("maple"),
+            "ginger" to listOf("ginger"),
+        )
+
+        private val WORD = Regex("[a-z]+")
+
+        /**
+         * Whether [name] names a flavour (citrus, lemon, honey, ...) that none of [lines] has (#407).
+         * A name word matches whole; a line matches a word's start, so "2 limes" or "lemon zest" count.
+         */
+        internal fun namesMissingFlavour(name: String, lines: List<String>): Boolean {
+            val words = WORD.findAll(name.lowercase()).map { it.value }.toSet()
+            val lineWords = lines.flatMap { line -> WORD.findAll(line.lowercase()).map { it.value } }
+            return NAME_FLAVOURS.any { (flavour, satisfiedBy) ->
+                flavour in words && lineWords.none { word -> satisfiedBy.any { word.startsWith(it) } }
+            }
+        }
+
         /** The most library seasonings sent. */
         const val MAX_LIBRARY = 40
 
