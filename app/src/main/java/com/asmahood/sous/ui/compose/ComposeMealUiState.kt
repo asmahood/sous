@@ -7,6 +7,7 @@ import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import com.asmahood.sous.ui.suggest.ReasonUi
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** Compose a meal (#34): loading, then the meal as composed so far. */
 sealed interface ComposeMealUiState {
@@ -58,7 +59,27 @@ sealed interface ComposeMealUiState {
         val composed: ComposedMeal?,
         /** Each picked side's seasoning, glaze or dressing (#364), by side id; sides that have none are left out. */
         val sideSeasonings: Map<Long, SeasoningUi> = emptyMap(),
+        /** Opened to cook the meal now (#394, Today's Cook a meal): Start cooking leads, with [eatAt] in the meal. */
+        val cookNow: Boolean = false,
+        /** When to eat the meal cooked now (#394); used for this cook only. */
+        val eatAt: EatAt = EatAt.Now,
+        /**
+         * True when there's an eat time to choose: a main and at least one side. A main on its own
+         * cooks as before, with none.
+         */
+        val eatAtShown: Boolean = false,
+        /** The usual Compose's Cook now sheet, asking when to eat, is open (#394). */
+        val eatAtSheetOpen: Boolean = false,
     ) : ComposeMealUiState
+}
+
+/** When to eat a meal cooked now (#394): now, in an hour, or at a time later today. */
+sealed interface EatAt {
+    data object Now : EatAt
+
+    data object InAnHour : EatAt
+
+    data class At(val time: LocalTime) : EatAt
 }
 
 /** A cuisine to start from. */

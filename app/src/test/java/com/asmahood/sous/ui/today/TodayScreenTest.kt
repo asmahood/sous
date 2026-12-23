@@ -139,6 +139,7 @@ class TodayScreenTest {
                     onOpenSuggestion = { id, slot -> openedSuggestions += id to slot },
                     onAskSubstitute = if (aiSubstitutes) { id, slot, line -> asked += Triple(id, slot, line) } else null,
                     onSuggestNew = if (suggestNew) { filter, portions -> suggestedNew += filter to portions } else null,
+                    onCookAMeal = { cookAMealTaps++ },
                 )
             }
             }
@@ -146,6 +147,7 @@ class TodayScreenTest {
     }
 
     private val suggestedNew = mutableListOf<Pair<RecipeTypeFilter, Int>>()
+    private var cookAMealTaps = 0
 
     private fun text(id: Int, vararg args: Any) = composeRule.onNodeWithText(context.getString(id, *args))
 
@@ -961,6 +963,28 @@ class TodayScreenTest {
         val stew = card(7, "Stew", Bucket.ALMOST, missing = listOf("stock"))
         show(loaded(emptySections[0], TodaySection(Bucket.ALMOST, listOf(stew), 1, false), emptySections[2]), aiSubstitutes = true)
         text(R.string.recipe_ai_substitute_ask).assertDoesNotExist()
+    }
+
+    // ---- Cook a meal (#394) ----
+
+    @Test
+    fun `What can I make offers Cook a meal, even without AI`() {
+        show(loaded(*emptySections.toTypedArray()))
+
+        composeRule.onNodeWithTag(TODAY_COOK_A_MEAL_TAG).performScrollTo().assertIsDisplayed()
+        text(R.string.today_cook_a_meal).performClick()
+
+        assertEquals(1, cookAMealTaps)
+    }
+
+    @Test
+    fun `Cook a meal sits beside Suggest something new`() {
+        show(loaded(*emptySections.toTypedArray()), suggestNew = true)
+
+        val cook = composeRule.onNodeWithTag(TODAY_COOK_A_MEAL_TAG).performScrollTo().getUnclippedBoundsInRoot()
+        val suggest = composeRule.onNodeWithTag(SUGGEST_RECIPE_BUTTON_TAG).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals(cook.top, suggest.top)
+        assertTrue(suggest.left >= cook.right)
     }
 
     // ---- Suggest something new (#49 AC1) ----

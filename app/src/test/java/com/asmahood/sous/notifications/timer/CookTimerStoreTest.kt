@@ -82,6 +82,7 @@ class CookTimerStoreTest {
             seasoningId = 5,
             sideRecipeIds = listOf(6L, 7L),
             sideSeasoningIds = listOf(8L, 0L),
+            eatAt = 1_766_430_000_000,
         )
 
         val added = store.add("Rice · 20 minutes", 1200, t0.plusSeconds(1200), target)

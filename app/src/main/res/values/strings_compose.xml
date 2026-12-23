@@ -27,4 +27,14 @@
     <string name="compose_meal_straight_to_review">Straight to review</string>
     <!-- The way into Compose a meal from the Recipes tab, a main and an empty plan slot. -->
     <string name="compose_meal_entry">Compose a meal</string>
+    <!-- Compose a meal cooked now (#394): its main button, and when to eat, used for this cook only. -->
+    <string name="compose_meal_start_cooking">Start cooking</string>
+    <string name="compose_meal_eat_at">Eat at</string>
+    <string name="compose_meal_eat_now">Now</string>
+    <string name="compose_meal_eat_in_an_hour">In 1 hour</string>
+    <string name="compose_meal_eat_pick_time">Pick a time</string>
+    <!-- %1$s is the picked time, as the device formats times ("7:30 pm", "19:30"). -->
+    <string name="compose_meal_eat_at_time">At %1$s</string>
+    <string name="compose_meal_eat_later_today">Pick a time later today</string>
+    <string name="compose_meal_when_eat">When do you want to eat?</string>
 </resources>

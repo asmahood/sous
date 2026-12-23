@@ -60,9 +60,13 @@ sides**. A side that's seasoned, glazed or dressed shows its **Seasoning**, **Gl
 plan. Every dish is scaled to the meal's **Portions**. **This meal** shows what's missing, or
 "Everything's in the kitchen."
 
-Then **Add to plan**, or **Cook now** to go straight to cook mode.
+Then **Add to plan**, or **Cook now** to go to cook mode. With at least one side, Cook now first
+asks **When do you want to eat?**: **Now**, **In 1 hour** or **Pick a time** later today, then
+**Start cooking**. The eat time is for this cook only; it's never saved on the plan.
 
-Open it from the Recipes tab's top bar, a main recipe's ⋮ menu, or an empty plan slot.
+Open it from the Recipes tab's top bar, a main recipe's ⋮ menu, or an empty plan slot. Today's
+**Cook a meal** opens it to cook now: **Start cooking** is the main button (**Add to plan** is
+still there), and once you've picked a side the meal has an **Eat at** row with the same choices.
 
 ## Leftovers
 

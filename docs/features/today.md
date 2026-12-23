@@ -53,6 +53,11 @@ recipe to the plan, or tap **Cooked it**. Tap the card for the recipe, with a **
 A snack or dessert can't be planned: its card has **Made it**, which marks a batch made (see
 [recipes.md](recipes.md#snacks-and-desserts)).
 
+**Cook a meal**, next to it, cooks a main and sides now without planning them first: it opens
+Compose a meal to cook now, where you pick the main, its sides and their seasonings, choose when to
+**Eat at** (**Now**, **In 1 hour** or a time later today) and tap **Start cooking** (see
+[plan.md](plan.md#compose-a-meal)).
+
 With AI turned on, **Suggest something new** (for mains and sides) asks AI for a new recipe from what you have (see
 [ai.md](ai.md)).
 
