@@ -120,7 +120,7 @@ class AiChatTest {
         val parsed = reply(
             """{"text": "x", "cards": [
                 {"kind": "seasoning", "recipe": {"name": "A", "type": "main", "ingredients": ["1 tsp X"]}},
-                {"kind": "seasoning", "recipe": {"name": "B", "type": "sauce", "ingredients": ["1 tsp X"]}}
+                {"kind": "seasoning", "recipe": {"name": "B", "type": "chutney", "ingredients": ["1 tsp X"]}}
             ]}""",
         )
         assertEquals(emptyList<ChatCard>(), parsed.cards)
