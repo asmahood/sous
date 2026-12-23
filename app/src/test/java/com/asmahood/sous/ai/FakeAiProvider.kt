@@ -23,6 +23,7 @@ class FakeAiProvider(
     var substitutes: AiResult<List<AiSubstituteDraft>> = AiResult.Success(emptyList())
     var rubs: AiResult<List<AiRecipeDraft>> = AiResult.Success(emptyList())
     var recipes: AiResult<List<AiRecipeDraft>> = AiResult.Success(emptyList())
+    var meals: AiResult<List<AiMealDraft>> = AiResult.Success(emptyList())
     var photoRecipe: AiResult<AiRecipeDraft> = AiResult.Failed(AiFailure.BadOutput)
     var chatReply: AiResult<ChatReply> = AiResult.Success(ChatReply("Hello"))
     var seasonings: AiResult<List<AiSeasoningOption>> = AiResult.Success(emptyList())
@@ -58,6 +59,8 @@ class FakeAiProvider(
     override suspend fun suggestRubs(request: RubRequest) = answer(request, rubs)
 
     override suspend fun generateRecipes(request: RecipeIdeasRequest) = answer(request, recipes)
+
+    override suspend fun generateMeals(request: RecipeIdeasRequest) = answer(request, meals)
 
     override suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest) = answer(request, photoRecipe)
 

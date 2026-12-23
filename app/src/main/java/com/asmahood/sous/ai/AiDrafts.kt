@@ -45,6 +45,17 @@ import com.asmahood.sous.engine.model.RecipeType
  *   {"recipe": {…, "type": "marinade"}, "reason": "…", "marinate_hours": 4}]}
  * ```
  *
+ * Meal ideas (#398): each a new main, its seasoning (a library one by reference, or a new recipe in
+ * the recipe shape above) and, for a marinated main, hours to marinate; and sides, each one of the
+ * user's library sides by reference ("S2") or a new side recipe, seasoned the same way:
+ * ```
+ * {"meals": [{"why": "…",
+ *   "main": {…, "type": "main", "seasoning": {"kind": "marinade", "recipe": {…}}, "marinate_hours": 4},
+ *   "sides": [{"existing": "S2", "reason": "…"},
+ *     {"recipe": {…, "type": "side", "seasoning": {"kind": "dressing", "library": "L3"}}, "reason": "…"}]}]}
+ * ```
+ * A snack or dessert idea is a recipe in the recipe shape above, with a one-line `why`.
+ *
  * A cooking plan (#396): timed lines, each [minutes_before] the eat time, about one dish by its
  * reference ("D1") or none:
  * ```
@@ -82,6 +93,8 @@ data class AiRecipeDraft(
     val lineConfidence: List<Double?> = ingredientLines.map { null },
     /** Its own rub, marinade, sauce, glaze or dressing, listed apart (#391); null for none. */
     val component: ImportedComponent? = null,
+    /** For an idea (#398): why it fits the request, in a line; null when AI gave none. */
+    val why: String? = null,
 ) {
     /** The total time: [minutes], else prep and cook added up; null when no time is given. */
     fun totalMinutes(): Int? =
@@ -98,6 +111,41 @@ sealed interface AiSeasoningOption {
 
     /** A new seasoning, [draft], with [marinateHours] for this dish when AI suggested some (above zero). */
     data class New(val draft: AiRecipeDraft, override val reason: String?, val marinateHours: Double? = null) : AiSeasoningOption
+}
+
+/**
+ * A meal idea AI drafted (#398): a new [main], its [mainSeasoning] if any, [marinateHours] for a
+ * marinated main (above zero) and its [sides], with [why] it fits the request.
+ */
+data class AiMealDraft(
+    val main: AiRecipeDraft,
+    val mainSeasoning: AiDishSeasoningDraft? = null,
+    val marinateHours: Double? = null,
+    val sides: List<AiSideDraft> = emptyList(),
+    val why: String? = null,
+)
+
+/** A side of an [AiMealDraft] (#398): one of the user's by reference, or a new one. */
+sealed interface AiSideDraft {
+    /** Why it suits the main, in a line; null when AI gave none. */
+    val reason: String?
+
+    /** The user's library side AI named by [ref] ("S2"), as sent in the request. */
+    data class Existing(val ref: String, override val reason: String?) : AiSideDraft
+
+    /** A new side, [draft], seasoned with [seasoning] if any. */
+    data class New(val draft: AiRecipeDraft, val seasoning: AiDishSeasoningDraft? = null, override val reason: String? = null) : AiSideDraft
+}
+
+/** What seasons a dish of an [AiMealDraft] (#398), of [kind]: a library seasoning by reference, or a new one. */
+sealed interface AiDishSeasoningDraft {
+    val kind: SeasoningKind
+
+    /** The user's library seasoning AI named by [ref] ("L3"), as sent in the request. */
+    data class Library(override val kind: SeasoningKind, val ref: String) : AiDishSeasoningDraft
+
+    /** A new seasoning, [draft]. */
+    data class New(override val kind: SeasoningKind, val draft: AiRecipeDraft) : AiDishSeasoningDraft
 }
 
 /**

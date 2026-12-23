@@ -39,7 +39,12 @@ interface AiProvider {
 
     suspend fun suggestRubs(request: RubRequest): AiResult<List<AiRecipeDraft>>
 
+    /** Snack or dessert ideas (#49, #398). */
     suspend fun generateRecipes(request: RecipeIdeasRequest): AiResult<List<AiRecipeDraft>>
+
+    /** Meal ideas (#398), under [AiTask.RECIPES]: only the cloud providers answer. */
+    suspend fun generateMeals(request: RecipeIdeasRequest): AiResult<List<AiMealDraft>> =
+        AiResult.Unavailable(AiAvailability.Unavailable(AiAvailability.Reason.NotSupported))
 
     /** Seasoning options for a dish (#390). Only providers with [AiTask.SEASONING_IDEAS] in [tasks] answer. */
     suspend fun suggestSeasonings(request: SeasoningIdeasRequest): AiResult<List<AiSeasoningOption>> =

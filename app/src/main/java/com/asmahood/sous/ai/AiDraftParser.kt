@@ -67,6 +67,57 @@ object AiDraftParser {
     }
 
     /**
+     * Meal ideas (#398): each a `main` recipe with an optional `seasoning` and `marinate_hours` (on
+     * the main or its seasoning, dropped unless above zero), `sides` and a `why`. A meal without a
+     * readable main is dropped; so is a side with neither `existing` nor a readable `recipe`, and a
+     * seasoning with no known kind or with neither `library` nor a readable `recipe` (the dish is
+     * kept). References are kept as written, for the caller to check against what it sent.
+     */
+    fun parseMealIdeas(text: String): AiResult<List<AiMealDraft>> =
+        parseList(text, listKey = "meals", itemKey = "main", ::readMeal)
+
+    private fun readMeal(item: JsonObject): AiMealDraft? {
+        val main = item["main"] as? JsonObject ?: return null
+        val draft = readRecipe(main) ?: return null
+        val seasoning = (main["seasoning"] ?: item["seasoning"]) as? JsonObject
+        val hours = (main["marinate_hours"] ?: item["marinate_hours"] ?: seasoning?.get("marinate_hours"))
+            ?.number()?.takeIf { it > 0 && it.isFinite() }
+        return AiMealDraft(
+            main = draft,
+            mainSeasoning = seasoning?.let(::readDishSeasoning),
+            marinateHours = hours,
+            sides = item["sides"].list().mapNotNull { (it as? JsonObject)?.let(::readSide) },
+            why = item.string("why") ?: item.string("reason") ?: draft.why,
+        )
+    }
+
+    private fun readSide(item: JsonObject): AiSideDraft? {
+        val reason = item.string("reason") ?: item.string("why")
+        val ref = item.string("existing") ?: item.string("library") ?: item.string("ref")
+        if (ref != null) return AiSideDraft.Existing(ref, reason)
+        // A new side comes as {"recipe": {…}}, or as the recipe itself.
+        val recipe = item["recipe"] as? JsonObject ?: item.takeIf { "name" in it }
+        return recipe?.let { r ->
+            readRecipe(r)?.let { draft ->
+                val seasoning = (r["seasoning"] ?: item["seasoning"]) as? JsonObject
+                AiSideDraft.New(draft, seasoning?.let(::readDishSeasoning), reason ?: draft.why)
+            }
+        }
+    }
+
+    private fun readDishSeasoning(item: JsonObject): AiDishSeasoningDraft? {
+        val recipe = item["recipe"] as? JsonObject
+        val word = item.string("kind") ?: item.string("type") ?: recipe?.string("type") ?: return null
+        val kind = SeasoningKind.fromWord(word) ?: return null
+        val ref = item.string("library") ?: item.string("ref")
+        return when {
+            ref != null -> AiDishSeasoningDraft.Library(kind, ref)
+            recipe != null -> readRecipe(recipe)?.let { AiDishSeasoningDraft.New(kind, it.copy(type = kind.type)) }
+            else -> null
+        }
+    }
+
+    /**
      * A cooking plan (#396): lines of `minutes_before` (or `minutes`), `text` and an optional `dish`
      * reference, kept as written for the caller to check. A line without text or a time is dropped;
      * times are rounded to the minute.
@@ -223,6 +274,7 @@ object AiDraftParser {
             confidence = confidence?.let { fieldConfidence(it) }.orEmpty(),
             lineConfidence = kept.map { lineConfidence?.getOrNull(it)?.number()?.let(::unitInterval) },
             component = (item["component"] as? JsonObject)?.let { readComponent(it, name) },
+            why = item.string("why"),
         )
     }
 

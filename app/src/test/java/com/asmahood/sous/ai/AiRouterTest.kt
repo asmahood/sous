@@ -4,7 +4,6 @@ import app.cash.turbine.test
 import com.asmahood.sous.ai.AiAvailability.Reason
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.DishRole
-import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousJUnitRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -39,13 +38,13 @@ class AiRouterTest {
     )
 
     private val ideas = RecipeIdeasRequest(
-        type = RecipeType.MAIN,
+        kind = IdeaKind.SNACK,
         cuisine = null,
         maxMinutes = 30,
         portions = 2,
         mustUse = emptyList(),
         inventory = listOf(InventoryLine("Spinach", 200.0, "g", useSoon = true)),
-        avoidNames = emptyList(),
+        existing = emptyList(),
     )
 
     private val yogurt = AiSubstituteDraft("Greek yogurt", 1.0, "less rich")

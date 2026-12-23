@@ -293,7 +293,7 @@ AI is optional and off until turned on in Settings. Everything goes through one 
 
 - `AiProvider` is one backend: its `tasks`, its `availability` (a Flow), its `kind` (on device or
   cloud) and calls that return drafts. `AiTask` is what AI can do: `SUBSTITUTES`, `RUBS`
-  (rubs and marinades), `RECIPES` (ideas from the kitchen), `PHOTO_EXTRACT` (a recipe from photos)
+  (rubs and marinades), `RECIPES` (Suggest something new: meal, snack and dessert ideas), `PHOTO_EXTRACT` (a recipe from photos)
   and `CHAT` (Ask Sous).
 - `AiRouter` is the only way in. With AI off, nothing is called. Otherwise it tries the providers
   that support the task: **on-device first** (private and free), then the **preferred cloud AI**
@@ -320,6 +320,34 @@ AI. Ask Sous (`AiChat.kt`) keeps the conversation only in memory, sends a minima
 checks every card against the user's own recipes and the catalog before showing it.
 
 Calls come from the foreground UI only: the on-device model refuses background use.
+
+### Suggest something new
+
+`AiRecipeIdeas` (ui/suggest) asks for 3 ideas: a whole meal, a snack or a dessert (`IdeaKind`).
+The design is in [docs/design/suggest-a-meal.md](design/suggest-a-meal.md).
+
+- **Request** (`RecipeIdeasRequest`, prompt `ChatGptPrompts.recipes`, shared by Gemini and ChatGPT):
+  - The cuisine and the other picks come first; what's in the kitchen is only a tie-breaker, and
+    missing ingredients (staples too) are fine.
+  - The 3 ideas are asked to spread from cookable now, to a few items to buy, to the best fit even
+    if it needs a shop.
+  - The user's recipes of the kinds asked for go by name and cuisine, for new dishes to be clearly
+    different from.
+  - A meal is a new main plus 1 or 2 sides (`SidesWanted`). The library sides and seasonings go as
+    short references (`S1`, `L1`), never ids, and AI answers with them. A dish may be seasoned per
+    the seasonings model (a library seasoning or a new one). A marinated main gives its hours, and
+    the cookable-now idea keeps marinades within the time until the next meal.
+- **Answer:** meals come in the `meals` shape (`AiMealDraft`, Gemini schema `GeminiShape.MEALS`);
+  snacks and desserts in the recipes shape.
+- **Checking** (`MealIdea`, `RecipeIdea`):
+  - Readiness is Sous's own: draft lines through `AiDraftLines`, the user's dishes through `Matcher`.
+    A meal's missing items are every dish's and seasoning's, each once.
+  - A new dish named like a saved main, side, snack or dessert, or an earlier dish, is dropped
+    (case and plural don't count); a meal whose main is dropped goes whole.
+  - A side by a reference that wasn't sent, or that isn't a side, is dropped; a meal left with none
+    is main-only. A seasoning that doesn't fit its dish, or (new) has a required line that doesn't
+    link to the catalog, is dropped, the dish kept.
+  - Ideas are sorted by Sous's missing count, fewest first, ties in AI's order.
 
 ### Gemini
 

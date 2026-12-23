@@ -3,7 +3,7 @@ package com.asmahood.sous.ai.gemini
 import com.asmahood.sous.ai.chatgpt.ChatGptPrompt
 
 /** Which JSON shape a request asks Gemini for (AiDrafts.kt), enforced with a response schema. */
-enum class GeminiShape { RECIPES, SUBSTITUTES, CHAT, SEASONING_OPTIONS, COOK_PLAN }
+enum class GeminiShape { RECIPES, MEALS, SUBSTITUTES, CHAT, SEASONING_OPTIONS, COOK_PLAN }
 
 /**
  * The free-tier Gemini models Sous chains (#352): each has its own daily allowance, so when one

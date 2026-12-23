@@ -253,6 +253,7 @@ private fun noSuggest() = com.asmahood.sous.ui.suggest.SuggestRecipeViewModel(
         com.asmahood.sous.ai.AiRouter(FakeSettingsRepository(), emptySet()),
         com.asmahood.sous.ui.catalog.FakeCatalogRepository(),
         FakeKitchenStateRepository(),
+        com.asmahood.sous.ui.tags.FakeTagRepository(),
     ),
     com.asmahood.sous.ui.tags.FakeTagRepository(),
     FakeSettingsRepository(),

@@ -10,6 +10,7 @@ internal object GeminiSchemas {
 
     fun of(shape: GeminiShape): Schema = when (shape) {
         GeminiShape.RECIPES -> recipes
+        GeminiShape.MEALS -> meals
         GeminiShape.SUBSTITUTES -> substitutes
         GeminiShape.CHAT -> chat
         GeminiShape.SEASONING_OPTIONS -> seasoningOptions
@@ -44,6 +45,7 @@ internal object GeminiSchemas {
             "suits" to Schema.array(Schema.string(description = "A protein this rub, marinade, seasoning, glaze, dressing or sauce suits")),
             "cuisine" to Schema.string(),
             "component" to component,
+            "why" to Schema.string(description = "For an idea: one short sentence on why it fits the request"),
             "confidence" to Schema.obj(
                 properties = mapOf(
                     "name" to score,
@@ -59,11 +61,68 @@ internal object GeminiSchemas {
             ),
         ),
         optionalProperties = listOf(
-            "description", "type", "prep_minutes", "cook_minutes", "minutes", "portions", "steps", "suits", "cuisine", "component", "confidence",
+            "description", "type", "prep_minutes", "cook_minutes", "minutes", "portions", "steps", "suits", "cuisine", "component", "why", "confidence",
         ),
     )
 
     private val recipes = Schema.obj(mapOf("recipes" to Schema.array(recipe)))
+
+    /** A dish's seasoning in a meal idea (#398): one of the user's by reference, or a new recipe. */
+    private val dishSeasoning = Schema.obj(
+        properties = mapOf(
+            "kind" to Schema.enumeration(listOf("rub", "marinade", "seasoning", "glaze", "dressing", "sauce")),
+            "library" to Schema.string(description = "For one of the user's own: its reference from the list, e.g. L1"),
+            "recipe" to recipe,
+        ),
+        optionalProperties = listOf("library", "recipe"),
+    )
+
+    /** A dish written for a meal idea (#398): a recipe, with its seasoning if any. */
+    private fun mealDish(hours: Boolean): Schema {
+        val extra = buildMap {
+            put("seasoning", dishSeasoning)
+            if (hours) put("marinate_hours", Schema.double(description = "For a marinated main: hours to marinate it"))
+        }
+        return Schema.obj(
+            properties = mapOf(
+                "name" to Schema.string(),
+                "description" to Schema.string(description = "One sentence"),
+                "type" to Schema.enumeration(listOf("main", "side")),
+                "prep_minutes" to Schema.integer(description = "Prep time in minutes"),
+                "cook_minutes" to Schema.integer(description = "Cook time in minutes"),
+                "portions" to Schema.integer(),
+                "ingredients" to Schema.array(Schema.string(description = "One amount and one ingredient, e.g. 200 g rice")),
+                "steps" to Schema.array(Schema.string()),
+                "cuisine" to Schema.string(),
+            ) + extra,
+            optionalProperties = listOf("description", "type", "prep_minutes", "cook_minutes", "portions", "steps", "cuisine") + extra.keys,
+        )
+    }
+
+    private val meals = Schema.obj(
+        mapOf(
+            "meals" to Schema.array(
+                Schema.obj(
+                    properties = mapOf(
+                        "why" to Schema.string(description = "One short sentence on why it fits the request"),
+                        "main" to mealDish(hours = true),
+                        "sides" to Schema.array(
+                            Schema.obj(
+                                properties = mapOf(
+                                    "existing" to Schema.string(description = "For one of the user's sides: its reference from the list, e.g. S1"),
+                                    "recipe" to mealDish(hours = false),
+                                    "reason" to Schema.string(description = "One short sentence on why it goes with the main"),
+                                ),
+                                optionalProperties = listOf("existing", "recipe"),
+                            ),
+                        ),
+                    ),
+                    optionalProperties = listOf("why"),
+                ),
+                description = "Exactly 3 meal ideas",
+            ),
+        ),
+    )
 
     private val seasoningOption = Schema.obj(
         properties = mapOf(

@@ -2,16 +2,17 @@ package com.asmahood.sous.ai.chatgpt
 
 import com.asmahood.sous.ai.ChatTurn
 import com.asmahood.sous.ai.CookPlanRequest
+import com.asmahood.sous.ai.IdeaKind
 import com.asmahood.sous.ai.InventoryLine
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
 import com.asmahood.sous.ai.SeasoningIdeasRequest
 import com.asmahood.sous.ai.SeasoningKind
+import com.asmahood.sous.ai.SidesWanted
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.ai.nano.NanoPrompts
 import com.asmahood.sous.engine.model.Protein
-import com.asmahood.sous.engine.model.RecipeType
 import java.util.Base64
 
 /**
@@ -179,53 +180,163 @@ object ChatGptPrompts {
         return ChatGptPrompt(INSTRUCTIONS, text)
     }
 
-    fun recipes(request: RecipeIdeasRequest): ChatGptPrompt {
-        val type = when (request.type) {
-            RecipeType.SIDE -> "side"
-            RecipeType.SNACK -> "snack"
-            RecipeType.DESSERT -> "dessert"
-            else -> "main"
-        }
-        val text = buildString {
-            when (request.type) {
-                RecipeType.SNACK, RecipeType.DESSERT -> {
-                    appendLine("Suggest up to $MAX_IDEAS new $type recipes that use what is in this kitchen.")
-                    appendLine(
-                        "A $type is made on its own, not as part of a meal: each portion is one snack-sized serving" +
-                            (if (request.type == RecipeType.SNACK) "; smoothies and shakes count as snacks, and a scoop of protein powder is a fine amount." else "."),
-                    )
-                }
-                else -> appendLine("Suggest up to $MAX_IDEAS new $type dish recipes that use what is in this kitchen.")
-            }
-            appendLine()
-            appendLine("In the kitchen (items marked \"use soon\" should be used first):")
-            request.inventory.forEach { appendLine("- ${line(it)}") }
-            if (request.mustUse.isNotEmpty()) appendLine("Every idea must use: ${request.mustUse.joinToString(", ")}")
-            request.cuisine?.let { appendLine("Cuisine: $it") }
-            request.maxMinutes?.let { appendLine("Ready in at most $it minutes") }
-            appendLine("Portions: ${request.portions}")
-            if (request.avoidNames.isNotEmpty()) {
-                appendLine("Already have these recipes, do not repeat them: ${request.avoidNames.joinToString(", ")}")
-            }
-            appendLine()
+    /**
+     * New ideas (#49, #398), for Gemini and ChatGPT alike: [MAX_IDEAS] whole meals (a new main plus
+     * sides, each side one of the user's by reference or a new one), snacks or desserts. True to the
+     * cuisine and the other picks first, the kitchen only a tie-breaker; deliberately spread from
+     * cookable now to worth a shop; clearly different from the user's own recipes.
+     */
+    fun recipes(request: RecipeIdeasRequest): ChatGptPrompt =
+        ChatGptPrompt(INSTRUCTIONS, if (request.kind == IdeaKind.MEAL) meals(request) else singles(request))
+
+    private fun singles(request: RecipeIdeasRequest): String {
+        val type = if (request.kind == IdeaKind.SNACK) "snack" else "dessert"
+        return buildString {
+            appendLine("Suggest $MAX_IDEAS new $type recipes, true to the cuisine and the choices below.")
             appendLine(
-                "Use mostly what is in the kitchen; a few common staples are fine. \"type\" is $type. " +
-                    "\"prep_minutes\" and \"cook_minutes\" are the prep and cook times; together they are the total " +
-                    "time. Each \"ingredients\" line is one amount and one ingredient (\"200 g rice\"), amounts for " +
-                    "the portions asked. \"steps\" are short. \"description\" is one sentence. Give every field: " +
-                    "estimate rather than leave one out.",
+                "A $type is made on its own, not as part of a meal: each portion is one snack-sized serving" +
+                    (if (request.kind == IdeaKind.SNACK) "; smoothies and shakes count as snacks, and a scoop of protein powder is a fine amount." else "."),
             )
-            if (request.type == RecipeType.MAIN || request.type == RecipeType.SIDE) appendLine(COMPONENT)
             appendLine()
-            appendLine("Answer with JSON only, in this shape:")
+            choices(request, "Every idea")
+            existing(request, "${type}s")
+            kitchen(request)
+            appendLine()
+            appendLine(PRIORITY)
+            appendLine(SPREAD)
+            appendLine(
+                "\"type\" is $type. \"prep_minutes\" and \"cook_minutes\" are the prep and cook times; together they " +
+                    "are the total time. $FIELDS \"why\" says in one short sentence why it fits what I asked for.",
+            )
+            appendLine()
+            appendLine("Answer with JSON only, in this shape, the $MAX_IDEAS ideas in the order above:")
             append(
                 """{"recipes": [{"name": "Name", "description": "One sentence.", "type": "$type", "prep_minutes": 10, "cook_minutes": 20, """ +
                     """"portions": ${request.portions}, "ingredients": ["200 g A", "1 tsp B"], "steps": ["Step."], """ +
-                    """"cuisine": "Cuisine"}]}""",
+                    """"cuisine": "Cuisine", "why": "Why it fits."}]}""",
             )
         }
-        return ChatGptPrompt(INSTRUCTIONS, text)
     }
+
+    private fun meals(request: RecipeIdeasRequest): String = buildString {
+        val sides = when (request.sides) {
+            SidesWanted.ONE -> "one side dish"
+            SidesWanted.TWO -> "two side dishes"
+            SidesWanted.ANY -> "one or two side dishes"
+        }
+        appendLine("Suggest $MAX_IDEAS whole meals, each a new main dish with $sides, true to the cuisine and the choices below.")
+        appendLine()
+        choices(request, "Every meal")
+        request.maxMinutes?.let { appendLine("The whole meal is ready in at most $it minutes, its dishes cooked side by side.") }
+        if (request.librarySides.isNotEmpty()) {
+            appendLine("My side dishes (reference: name; cuisine; key ingredients):")
+            request.librarySides.forEach { side ->
+                val parts = listOfNotNull(side.name, side.cuisine, side.ingredients.takeIf { it.isNotEmpty() }?.joinToString(", "))
+                appendLine("- ${side.ref}: ${parts.joinToString("; ")}")
+            }
+        } else {
+            appendLine("I have no side dishes saved.")
+        }
+        if (request.librarySeasonings.isNotEmpty()) {
+            appendLine("My rubs, marinades, glazes, dressings and sauces (reference: kind: name; cuisine; key ingredients):")
+            request.librarySeasonings.forEach { item ->
+                val parts = listOfNotNull(item.name, item.cuisine, item.ingredients.takeIf { it.isNotEmpty() }?.joinToString(", "))
+                val kind = item.kind?.word?.let { "$it: " }.orEmpty()
+                appendLine("- ${item.ref}: $kind${parts.joinToString("; ")}")
+            }
+        }
+        existing(request, "mains and sides")
+        kitchen(request)
+        appendLine()
+        appendLine(PRIORITY)
+        appendLine(SPREAD)
+        appendLine(
+            "The main is always a new dish. Each side is either one of my side dishes, by its reference, or a new side " +
+                "recipe. Use one of mine when it genuinely suits the main and the cuisine; otherwise write a new one. " +
+                "\"reason\" says in one short sentence why the side goes with the main.",
+        )
+        appendLine(
+            "A dish may be seasoned the way it would be in this cuisine: a main with a rub, marinade or sauce; a new side " +
+                "with a seasoning, glaze, dressing or sauce (a rub can season a side too). Give it as \"seasoning\": " +
+                "{\"kind\": \"marinade\", \"library\": \"L1\"} for one of mine, or {\"kind\": \"marinade\", " +
+                "\"recipe\": {…}} for a new one, at most $MAX_SEASONING_LINES ingredient lines. Leave \"seasoning\" out " +
+                "when the dish has none, and leave the seasoning's lines out of the dish's own \"ingredients\".",
+        )
+        appendLine(
+            "A marinated main gives \"marinate_hours\", how long to marinate it, as a number of hours. " +
+                marinadeLimit(request.minutesToNextMeal),
+        )
+        appendLine(
+            "\"type\" is main or side. \"prep_minutes\" and \"cook_minutes\" are each dish's prep and cook times. " +
+                "$FIELDS \"why\" says in one short sentence why the meal fits what I asked for.",
+        )
+        appendLine()
+        appendLine(
+            "Answer with JSON only, in this shape, the $MAX_IDEAS meals in the order above, where S1 and L1 stand for " +
+                "references from my lists:",
+        )
+        append(
+            """{"meals": [{"why": "Why it fits.", "main": {"name": "Name", "description": "One sentence.", "type": "main", """ +
+                """"prep_minutes": 10, "cook_minutes": 20, "portions": ${request.portions}, "ingredients": ["200 g A", "1 tsp B"], """ +
+                """"steps": ["Step."], "cuisine": "Cuisine", "seasoning": {"kind": "marinade", "recipe": {"name": "Name", """ +
+                """"type": "marinade", "ingredients": ["1 tbsp C"], "steps": ["Step."]}}, "marinate_hours": 2}, """ +
+                """"sides": [{"existing": "S1", "reason": "Why it goes with the main."}, {"recipe": {"name": "Name", "type": "side", """ +
+                """"prep_minutes": 5, "cook_minutes": 10, "portions": ${request.portions}, "ingredients": ["100 g D"], "steps": ["Step."], """ +
+                """"cuisine": "Cuisine", "seasoning": {"kind": "dressing", "library": "L1"}}, "reason": "Why it goes with the main."}]}]}""",
+        )
+    }
+
+    /** The user's picks: cuisine, time (for a single recipe), portions and what [every] idea must use. */
+    private fun StringBuilder.choices(request: RecipeIdeasRequest, every: String) {
+        request.cuisine?.let { appendLine("Cuisine: $it") }
+        if (request.kind != IdeaKind.MEAL) request.maxMinutes?.let { appendLine("Ready in at most $it minutes") }
+        appendLine("Portions: ${request.portions}")
+        if (request.mustUse.isNotEmpty()) appendLine("$every must use: ${request.mustUse.joinToString(", ")}")
+    }
+
+    /** The user's own recipes, by name and cuisine, that new dishes must be clearly different from. */
+    private fun StringBuilder.existing(request: RecipeIdeasRequest, what: String) {
+        if (request.existing.isEmpty()) return
+        val names = request.existing.joinToString(", ") { recipe -> recipe.cuisine?.let { "${recipe.name} ($it)" } ?: recipe.name }
+        appendLine("My $what already: $names")
+        appendLine(
+            "Every new dish must be clearly different from these: not the same dish under another name, and not a minor " +
+                "variation of one.",
+        )
+    }
+
+    private fun StringBuilder.kitchen(request: RecipeIdeasRequest) {
+        appendLine("In my kitchen (items marked \"use soon\" are best used first):")
+        request.inventory.forEach { appendLine("- ${line(it)}") }
+    }
+
+    /** The cookable-now idea's marinade limit (#398, AC7), from the minutes until the next meal. */
+    private fun marinadeLimit(minutes: Int?): String = when {
+        minutes == null -> "The first idea, cookable now, avoids long marinades."
+        minutes < MINUTES_PER_HOUR -> "The first idea, cookable now, has no marinade: we eat too soon."
+        else -> {
+            val hours = minutes / MINUTES_PER_HOUR
+            "The first idea, cookable now, marinates for at most $hours ${if (hours == 1) "hour" else "hours"}: that's when we eat next."
+        }
+    }
+
+    private const val MINUTES_PER_HOUR = 60
+
+    /** What comes first (#398, AC2): the cuisine and the picks, then the kitchen. */
+    internal const val PRIORITY =
+        "Be true to the cuisine and my other choices first: dishes a cook from that cuisine would recognise. What is in " +
+            "my kitchen is only a tie-breaker between equally good dishes; buying ingredients is fine. Basic staples " +
+            "(flour, sugar, oil, salt and the like) may be missing too: list them like any other ingredient."
+
+    /** The spread of the ideas (#398, AC3). */
+    internal const val SPREAD =
+        "Make the $MAX_IDEAS ideas deliberately different in how much I'd need to buy: the first cookable with what is " +
+            "in my kitchen, or as close to it as the cuisine allows; the second needing a few items; the third the best " +
+            "fit for what I asked even if it needs a shop."
+
+    private const val FIELDS =
+        "Each \"ingredients\" line is one amount and one ingredient (\"200 g rice\"), amounts for the portions asked. " +
+            "\"steps\" are short. \"description\" is one sentence. Give every field: estimate rather than leave one out."
 
     fun photos(request: PhotoExtractRequest): ChatGptPrompt {
         val text = buildString {

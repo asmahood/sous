@@ -400,6 +400,80 @@ class AiDraftParserTest {
         }
     }
 
+    // ---- Meal ideas (#398) ----
+
+    @Test
+    fun `meal ideas read a main with its seasoning and hours, and sides of mine or new`() {
+        val meals = AiDraftParser.parseMealIdeas(
+            """```json
+            {"meals": [{"why": "Classic Korean.",
+              "main": {"name": "Dak galbi", "type": "main", "prep_minutes": 15, "cook_minutes": 20, "portions": 4,
+                       "ingredients": ["600 g chicken thighs"], "steps": ["Stir-fry."], "cuisine": "Korean",
+                       "seasoning": {"kind": "marinade", "recipe": {"name": "Gochujang marinade", "ingredients": ["2 tbsp gochujang"], "steps": ["Mix."]}},
+                       "marinate_hours": "2"},
+              "sides": [{"existing": "S1", "reason": "Kimchi goes with everything."},
+                        {"recipe": {"name": "Sigeumchi namul", "type": "side", "ingredients": ["300 g spinach"],
+                                    "seasoning": {"kind": "dressing", "library": "L2"}}, "reason": "Fresh and light."}]}]}
+            ```""",
+        ).value()
+        val meal = meals.single()
+        assertEquals("Classic Korean.", meal.why)
+        assertEquals("Dak galbi", meal.main.name)
+        assertEquals(listOf("600 g chicken thighs"), meal.main.ingredientLines)
+        assertEquals(2.0, meal.marinateHours)
+        val seasoning = meal.mainSeasoning as AiDishSeasoningDraft.New
+        assertEquals(SeasoningKind.MARINADE, seasoning.kind)
+        assertEquals("Gochujang marinade", seasoning.draft.name)
+        assertEquals(RecipeType.MARINADE, seasoning.draft.type)
+        assertEquals(AiSideDraft.Existing("S1", "Kimchi goes with everything."), meal.sides[0])
+        val side = meal.sides[1] as AiSideDraft.New
+        assertEquals("Sigeumchi namul", side.draft.name)
+        assertEquals("Fresh and light.", side.reason)
+        assertEquals(AiDishSeasoningDraft.Library(SeasoningKind.DRESSING, "L2"), side.seasoning)
+    }
+
+    @Test
+    fun `meal hours may come on the seasoning, and none or zero is none`() {
+        val meals = AiDraftParser.parseMealIdeas(
+            """{"meals": [
+              {"main": {"name": "A", "ingredients": ["1 egg"], "seasoning": {"kind": "marinade", "library": "L1", "marinate_hours": 4}}},
+              {"main": {"name": "B", "ingredients": ["1 egg"], "marinate_hours": 0}},
+              {"main": {"name": "C", "ingredients": ["1 egg"]}, "sides": []}]}""",
+        ).value()
+        assertEquals(listOf(4.0, null, null), meals.map { it.marinateHours })
+        assertEquals(AiDishSeasoningDraft.Library(SeasoningKind.MARINADE, "L1"), meals[0].mainSeasoning)
+        assertEquals(listOf(emptyList<AiSideDraft>(), emptyList(), emptyList()), meals.map { it.sides })
+    }
+
+    @Test
+    fun `a meal without a readable main is dropped, and so are unreadable sides and seasonings`() {
+        val meals = AiDraftParser.parseMealIdeas(
+            """{"meals": [
+              {"main": {"name": "No lines"}, "sides": [{"existing": "S1"}]},
+              {"why": "Kept.", "main": {"name": "Bibimbap", "ingredients": ["200 g rice"], "seasoning": {"kind": "frosting", "library": "L1"}},
+               "sides": [{"reason": "Nothing to read"}, {"recipe": {"name": "No lines"}}, {"name": "Bare side", "ingredients": ["1 cucumber"]},
+                         {"recipe": {"name": "Dressed", "ingredients": ["1 radish"], "seasoning": {"kind": "dressing"}}}]}]}""",
+        ).value()
+        val meal = meals.single()
+        assertEquals("Bibimbap", meal.main.name)
+        assertNull(meal.mainSeasoning)
+        assertEquals(listOf("Bare side", "Dressed"), meal.sides.map { (it as AiSideDraft.New).draft.name })
+        assertNull((meal.sides[1] as AiSideDraft.New).seasoning)
+    }
+
+    @Test
+    fun `no meals is an answer, and garbage is bad output`() {
+        assertEquals(emptyList<AiMealDraft>(), AiDraftParser.parseMealIdeas("""{"meals": []}""").value())
+        assertEquals(badOutput, AiDraftParser.parseMealIdeas("Sorry, I can't."))
+        assertEquals(badOutput, AiDraftParser.parseMealIdeas("""{"meals": [{"main": {"name": "No lines"}}]}"""))
+    }
+
+    @Test
+    fun `an idea's why is read on a recipe`() {
+        val drafts = AiDraftParser.parseRecipes("""{"recipes": [{"name": "Hotteok", "ingredients": ["200 g flour"], "why": "Street food."}]}""").value()
+        assertEquals("Street food.", drafts.single().why)
+    }
+
     @Test
     fun `a cooking plan reads its lines, in a wrapper or bare, with numbers as text`() {
         val text = """Here you go:

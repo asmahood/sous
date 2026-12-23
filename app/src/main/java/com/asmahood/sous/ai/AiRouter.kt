@@ -78,6 +78,10 @@ class AiRouter @Inject constructor(
     suspend fun generateRecipes(request: RecipeIdeasRequest): AiResult<List<AiRecipeDraft>> =
         route(AiTask.RECIPES) { it.generateRecipes(request) }
 
+    /** Meal ideas (#398), from the providers that do recipe ideas. */
+    suspend fun generateMeals(request: RecipeIdeasRequest): AiResult<List<AiMealDraft>> =
+        route(AiTask.RECIPES) { it.generateMeals(request) }
+
     suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest): AiResult<AiRecipeDraft> =
         route(AiTask.PHOTO_EXTRACT) { it.extractRecipeFromPhotos(request) }
 
