@@ -166,6 +166,14 @@ dish it was picked for. One seasoning per dish.
 - **Comes with.** `recipe.default_seasoning_id` names the seasoning a main or side comes with (a
   cookbook's own marinade), of its paired type; deleting that recipe clears it. The recipe
   repository and the importer drop one of the wrong type.
+- **An import's own seasoning (#391).** `SeasoningComponents` (engine `importer`) finds a
+  recipe's own rub, marinade, sauce, glaze or dressing in its ingredient groups: a heading line
+  ("For the marinade:"), an HTML ingredient group whose heading names a kind (JSON-LD flattens
+  groups, so `RecipePageParser` matches the page's lists back to its lines), or AI's `component`
+  object. It rides on `ImportedRecipe.component`; the recipe form sets the dish's Seasoning
+  (`SeasoningRules.seasoningWith`), shows it as a pending Comes with, and on Save offers it in a
+  Comes with › New form filled from a new import token. The id that form returns links it and
+  saves the dish.
 - **Default pick, no rotation.** `SeasoningPicker.defaultPick` pre-selects the seasoning last used
   with the recipe (cooked or planned, `KitchenSnapshot.seasoningsUsedWith`), else the one it comes
   with, else none; it never picks a different one on its own. `SeasoningPicker.usedBefore` lists
