@@ -57,6 +57,14 @@ object SeasoningRules {
         Seasoning.SAUCED -> RecipeType.SAUCE
     }
 
+    /**
+     * The seasoning a recipe of [dishType] has when it comes with a [seasoningType] recipe: the
+     * inverse of [pairedType] among its choices (a spice rub makes a main [Seasoning.RUBBED] and a
+     * side [Seasoning.SEASONED]). Null when the type can't have one (a glaze on a main).
+     */
+    fun seasoningWith(dishType: RecipeType, seasoningType: RecipeType): Seasoning? =
+        choicesFor(dishType).firstOrNull { it != Seasoning.NONE && pairedType(it) == seasoningType }
+
     /** Whether [type] seasons a main or side (a rub, marinade, glaze, dressing or sauce). */
     fun isSeasoningType(type: RecipeType): Boolean = type in SEASONING_TYPES
 }

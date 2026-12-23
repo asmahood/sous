@@ -16,8 +16,9 @@ data class PastedSections(
  * and loses a leading list marker: a bullet (`•`, `-`, `*`, `–`, `·`, `▪`), numbering (`1.`,
  * `1)`) or `Step 1:`. Numbering needs a space after it, so `1.5 cups flour` and `1 egg` keep
  * their amounts. Blank lines, heading lines and short sub-headings ending in a colon
- * (`For the sauce:`) are dropped. Windows (`\r\n`) and old Mac (`\r`) line breaks are read
- * like `\n`.
+ * (`For the sauce:`) are dropped; in [toRecipe], one naming a rub, marinade, sauce, glaze or
+ * dressing starts the recipe's own seasoning ([ImportedRecipe.component]). Windows (`\r\n`) and
+ * old Mac (`\r`) line breaks are read like `\n`.
  *
  * Pure and offline, and never throws. Ingredient lines are returned as written; the recipe
  * form reads them with [com.asmahood.sous.engine.recipes.IngredientLineParser].
@@ -93,17 +94,24 @@ object PastedRecipeText {
         val prep = time("prep", "preparation")
         val cook = time("cook", "cooking")
         val total = time("total") ?: if (prep != null && cook != null) prep + cook else null
-        val name = parts.header.map(::stripMarker).firstOrNull { it.isNotEmpty() && !isDetail(it) && !isSubHeading(it) }
+        val name = RecipePageParser.recipeName(
+            parts.header.map(::stripMarker).firstOrNull { it.isNotEmpty() && !isDetail(it) && !isSubHeading(it) }.orEmpty(),
+            sourceUrl,
+        )
+        // A sub-heading naming a kind ("For the marinade:") starts the recipe's own seasoning (#391).
+        val split = SeasoningComponents.fromLines(name, withHeadings(parts.ingredients))
+        val component = split.component?.let { c -> c.copy(ingredientLines = c.ingredientLines.filterNot(::isSubHeading)) }
         return ImportedRecipe(
-            name = RecipePageParser.recipeName(name.orEmpty(), sourceUrl),
+            name = name,
             servings = servings,
             prepMinutes = prep,
             cookMinutes = cook,
             totalMinutes = total,
-            ingredientLines = items(parts.ingredients),
+            ingredientLines = split.dishLines.filterNot(::isSubHeading),
             steps = items(parts.steps),
             imageUrl = null,
             sourceUrl = sourceUrl,
+            component = component?.takeIf { it.ingredientLines.isNotEmpty() },
         )
     }
 
@@ -174,6 +182,12 @@ object PastedRecipeText {
         .filterNot { ingredientsHeading.matches(it) || stepsHeading.matches(it) }
         .map(::stripMarker)
         .filter { it.isNotEmpty() && !isSubHeading(it) }
+
+    /** Lines as [items], sub-headings kept. */
+    private fun withHeadings(lines: List<String>): List<String> = lines
+        .filterNot { ingredientsHeading.matches(it) || stepsHeading.matches(it) }
+        .map(::stripMarker)
+        .filter { it.isNotEmpty() }
 
     private fun stripMarker(line: String): String = line.replaceFirst(marker, "").trim()
 

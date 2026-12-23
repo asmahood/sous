@@ -1,5 +1,6 @@
 package com.asmahood.sous.engine.importer
 
+import com.asmahood.sous.engine.model.RecipeType
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -596,6 +597,75 @@ class RecipePageParserTest {
             microPage("""<div itemscope itemtype="https://schema.org/Recipe"><span itemprop="name">Chilli Recipe</span></div>"""),
             url,
         ).name shouldBe "Chilli"
+    }
+
+    // --- The recipe's own seasoning (#391) ---
+
+    @Test
+    fun `a WP Recipe Maker marinade group becomes the component`() {
+        val html = """<html><head><title>T</title><script type="application/ld+json">
+            {"@type": "Recipe", "name": "Tandoori chicken",
+             "recipeIngredient": ["1 kg chicken thighs", "1 onion", "200 g yoghurt", "2 tbsp garam masala", "1 lemon, juiced"],
+             "recipeInstructions": [
+               {"@type": "HowToSection", "name": "Marinade", "itemListElement": [{"@type": "HowToStep", "text": "Mix the marinade."}]},
+               {"@type": "HowToSection", "name": "Chicken", "itemListElement": [{"@type": "HowToStep", "text": "Roast the chicken."}]}
+             ]}
+            </script></head><body>
+            <div class="wprm-recipe-ingredient-group"><h4 class="wprm-recipe-group-name">Chicken</h4>
+              <ul class="wprm-recipe-ingredients"><li>▢ 1 kg chicken thighs</li><li>▢ 1 onion</li></ul></div>
+            <div class="wprm-recipe-ingredient-group"><h4 class="wprm-recipe-group-name">Marinade</h4>
+              <ul class="wprm-recipe-ingredients"><li>▢ 200 g yoghurt</li><li>▢ 2 tbsp garam masala</li><li>▢ 1 lemon , juiced</li></ul></div>
+            </body></html>"""
+        val r = found(html)
+        r.ingredientLines shouldBe listOf("1 kg chicken thighs", "1 onion")
+        r.steps shouldBe listOf("Roast the chicken.")
+        r.component shouldBe ImportedComponent(
+            RecipeType.MARINADE,
+            "Tandoori chicken marinade",
+            listOf("200 g yoghurt", "2 tbsp garam masala", "1 lemon, juiced"),
+            listOf("Mix the marinade."),
+        )
+    }
+
+    @Test
+    fun `a Tasty Recipes heading and list, amounts written differently, becomes the component`() {
+        val html = """<html><head><script type="application/ld+json">
+            {"@type": "Recipe", "name": "Wings", "recipeIngredient": ["1 kg wings", "1/2 cup flour", "1/4 cup honey", "3 cloves garlic"],
+             "recipeInstructions": ["Dust the wings.", "Bake.", "Toss in the sauce."]}
+            </script></head><body><div class="tasty-recipes-ingredients-body">
+            <h4>For the wings</h4><ul><li>1 kg wings</li><li>½ cup flour</li></ul>
+            <p><strong>For the honey garlic sauce</strong></p><ul><li>¼ cup honey</li><li>3 cloves garlic</li></ul>
+            </div></body></html>"""
+        val r = found(html)
+        r.ingredientLines shouldBe listOf("1 kg wings", "1/2 cup flour")
+        r.steps shouldBe listOf("Dust the wings.", "Bake.", "Toss in the sauce.")
+        r.component shouldBe ImportedComponent(RecipeType.SAUCE, "Honey garlic sauce", listOf("1/4 cup honey", "3 cloves garlic"))
+    }
+
+    @Test
+    fun `a heading line in recipeIngredient starts the component`() {
+        val r = found(recipe(""""name": "Steak", "recipeIngredient": ["2 steaks", "For the rub:", "1 tsp salt", "1 tsp paprika"]"""))
+        r.ingredientLines shouldBe listOf("2 steaks")
+        r.component shouldBe ImportedComponent(RecipeType.SPICE_RUB, "Steak rub", listOf("1 tsp salt", "1 tsp paprika"))
+    }
+
+    @Test
+    fun `a page without a seasoning group has no component`() {
+        val html = """<html><head><script type="application/ld+json">
+            {"@type": "Recipe", "name": "Dal", "recipeIngredient": ["200 g lentils", "1 onion", "1 tsp cumin"]}
+            </script></head><body><h3>Ingredients</h3><ul><li>200 g lentils</li><li>1 onion</li></ul>
+            <h4>Tarka</h4><ul><li>1 tsp cumin</li></ul></body></html>"""
+        val r = found(html)
+        r.ingredientLines shouldBe listOf("200 g lentils", "1 onion", "1 tsp cumin")
+        r.component.shouldBeNull()
+    }
+
+    @Test
+    fun `a whole page that is the sauce keeps its lines`() {
+        val html = """<html><head><script type="application/ld+json">
+            {"@type": "Recipe", "name": "Sauce", "recipeIngredient": ["1 can tomatoes", "1 tbsp oil"]}
+            </script></head><body><h4>Sauce</h4><ul><li>1 can tomatoes</li><li>1 tbsp oil</li></ul></body></html>"""
+        found(html).component.shouldBeNull()
     }
 
     private companion object {
