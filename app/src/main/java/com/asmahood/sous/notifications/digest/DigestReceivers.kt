@@ -7,6 +7,7 @@ import android.content.Intent
 import android.util.Log
 import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.notifications.nudge.NudgeScheduler
+import com.asmahood.sous.notifications.reminder.CookReminderScheduler
 import com.asmahood.sous.notifications.timer.CookTimerScheduler
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -40,7 +41,7 @@ class DigestAlarmReceiver : BroadcastReceiver() {
 }
 
 /**
- * Reschedules the digest, the weekly nudge and the running cook timers when alarms are lost or out
+ * Reschedules the digest, the weekly nudge, the running cook timers and the cook reminders (#395) when alarms are lost or out
  * of date: after a reboot or an app update (both clear alarms), when the clock or time zone changes,
  * and when the Alarms & reminders permission changes.
  */
@@ -57,6 +58,9 @@ class DigestRescheduleReceiver : BroadcastReceiver() {
     lateinit var cookTimerScheduler: CookTimerScheduler
 
     @Inject
+    lateinit var cookReminderScheduler: CookReminderScheduler
+
+    @Inject
     @ApplicationScope
     lateinit var scope: CoroutineScope
 
@@ -70,7 +74,11 @@ class DigestRescheduleReceiver : BroadcastReceiver() {
                 try {
                     withContext(NonCancellable) { nudgeScheduler.reschedule() }
                 } finally {
-                    withContext(NonCancellable) { cookTimerScheduler.reschedule() }
+                    try {
+                        withContext(NonCancellable) { cookTimerScheduler.reschedule() }
+                    } finally {
+                        withContext(NonCancellable) { cookReminderScheduler.reschedule() }
+                    }
                 }
             }
         }

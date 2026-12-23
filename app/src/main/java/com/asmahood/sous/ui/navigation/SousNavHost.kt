@@ -50,6 +50,7 @@ import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.compose.ComposeMealScreen
 import com.asmahood.sous.ui.compose.ComposeMealUiState
 import com.asmahood.sous.ui.compose.ComposeMealViewModel
+import com.asmahood.sous.data.cook.sessionKey
 import com.asmahood.sous.ui.cook.CookModeScreen
 import com.asmahood.sous.ui.cook.CookUndoEffect
 import com.asmahood.sous.ui.cook.TrialKeepPrompt
@@ -133,7 +134,8 @@ fun SousNavHost(
     LaunchedEffect(openCookMode) {
         if (openCookMode != null) {
             val top = navController.currentBackStackEntry?.takeIf { it.destination.hasRoute<CookMode>() }?.toRoute<CookMode>()
-            if (top?.toTimerTarget() != openCookMode) navController.navigate(openCookMode.toCookMode())
+            // The same meal's cook mode on top stays, even with seasonings changed there since (#395).
+            if (top?.toTimerTarget()?.sessionKey() != openCookMode.sessionKey()) navController.navigate(openCookMode.toCookMode())
             onCookModeOpened()
         }
     }

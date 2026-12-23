@@ -5,15 +5,21 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.asmahood.sous.data.cook.CookSessionRecord
+import com.asmahood.sous.data.cook.CookSessionStore
+import com.asmahood.sous.data.cook.sessionKey
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.kitchen.SeasoningChoices
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.recipe.RecipeExtras
 import com.asmahood.sous.data.recipe.RecipeRepository
+import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.cook.CookSessionDish
 import com.asmahood.sous.engine.cook.CookSessionPlanner
 import com.asmahood.sous.engine.cook.CookStep
+import com.asmahood.sous.engine.cook.StartTimes
+import com.asmahood.sous.engine.cook.StartTimesDish
 import com.asmahood.sous.engine.cook.StepDuration
 import com.asmahood.sous.engine.match.MadeAhead
 import com.asmahood.sous.engine.match.MatchedDish
@@ -27,9 +33,13 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SeasoningRules
+import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.notifications.reminder.CookReminderScheduler
+import com.asmahood.sous.notifications.reminder.CookReminderSpec
 import com.asmahood.sous.notifications.timer.CookTimerScheduler
 import com.asmahood.sous.notifications.timer.CookTimerStore
+import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.ui.navigation.CookMode
 import com.asmahood.sous.ui.navigation.MarkCooked
 import com.asmahood.sous.ui.navigation.sideSeasoningsOf
@@ -45,8 +55,12 @@ import com.asmahood.sous.ui.recipes.toView
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -63,9 +77,12 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Cook mode (#47 AC2, AC5, AC6, AC7): what's being cooked, one tab per dish. Each tab has the
@@ -86,7 +103,15 @@ import kotlinx.coroutines.launch
  * [markCookedRoute] is where finishing goes.
  *
  * A duration in a step starts a timer (#47 AC4) through [CookTimerScheduler], carrying this cook
- * mode's route so its notification opens it again. [timers] are the running ones, every cook's.
+ * mode's route, with the seasonings chosen here (#402), so its notification opens it again.
+ * [timers] are the running ones, every cook's.
+ *
+ * A meal of several dishes is a cook session (#395) in [CookSessionStore], which outlives the
+ * screen: its eat time (the route's, else a planned meal's slot time, else now), minutes entered
+ * here and the reminders at each later start ([CookReminderScheduler]). Reopening the meal, or a
+ * reminder's tap, restores it; a route with another eat time starts a new one. The Start times
+ * strip ([CookModeUiState.Loaded.startTimes]) shows [StartTimes]' plan of it. Stop cooking and Done
+ * end it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -100,9 +125,34 @@ class CookModeViewModel @Inject constructor(
     val clock: Clock,
     @DefaultDispatcher private val dispatcher: CoroutineDispatcher,
     private val plans: PlanRepository,
+    private val sessions: CookSessionStore,
+    private val reminders: CookReminderScheduler,
+    /** Ends the session when the screen is closing, so the end isn't cancelled with it. */
+    @ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<CookMode>()
+
+    /** Where this cook's session is kept (#395). */
+    private val sessionKey = route.toTimerTarget().sessionKey()
+
+    /** This cook's session, when it's the one this route started (the same eat time). */
+    private val session: Flow<CookSessionRecord?> =
+        sessions.session(sessionKey).map { it?.takeIf { s -> s.routeEatAt == route.eatAt } }.distinctUntilChanged()
+
+    /** One session write at a time, in order. */
+    private val sessionMutex = Mutex()
+
+    /** True once Stop cooking or Done ended the session: it isn't started again. */
+    @Volatile
+    private var ended = false
+
+    /**
+     * True once this screen has started or restored its session. It's only started once: one
+     * cleared or replaced elsewhere since (the meal cooked, or cooked again with another eat time)
+     * isn't started again.
+     */
+    private var opened = false
 
     /** Seasonings chosen here off the plan (#389), by base recipe id; null for None this time. */
     private val overrides: Flow<Map<Long, Long?>> =
@@ -123,6 +173,7 @@ class CookModeViewModel @Inject constructor(
         .distinctUntilChanged()
         .flatMapLatest { target -> if (target == null) flowOf(CookModeUiState.Gone) else loaded(target) }
         .flowOn(dispatcher)
+        .onEach { state -> if (state is CookModeUiState.Loaded && state.tabs.size > 1) viewModelScope.launch { syncSession(state) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), CookModeUiState.Loading)
 
     /**
@@ -165,7 +216,7 @@ class CookModeViewModel @Inject constructor(
         val dish = cookTab.seasonings[text.recipeId]?.name?.takeIf { text.recipeId != cookTab.recipeId } ?: cookTab.name
         val label = "$dish · ${text.text.substring(duration.range)}"
         viewModelScope.launch {
-            timerScheduler.start(label, duration.seconds, route.toTimerTarget())
+            timerScheduler.start(label, duration.seconds, currentTarget())
             if (!timerScheduler.canScheduleExact() && !timerStore.exactPromptAnswered.first()) _exactPrompt.value = true
         }
     }
@@ -213,6 +264,25 @@ class CookModeViewModel @Inject constructor(
      * and the seasonings chosen here (#389).
      */
     fun markCookedRoute(): MarkCooked {
+        // Done ends the cook session (#395): its reminders go.
+        endSession()
+        val (seasoningId, sideSeasoningIds) = chosenSeasonings()
+        return MarkCooked(
+            recipeId = route.recipeId,
+            portions = route.portions,
+            mealId = route.mealId,
+            substitutes = route.substitutes,
+            seasoningId = seasoningId,
+            sideRecipeIds = route.sideRecipeIds,
+            sideSeasoningIds = sideSeasoningIds,
+        )
+    }
+
+    /**
+     * The main's and the sides' seasonings (as the routes carry them), with those chosen here
+     * (#389) in place of the route's.
+     */
+    private fun chosenSeasonings(): Pair<Long?, List<Long>> {
         val chosen = SeasoningOverrides.decode(savedStateHandle.get<LongArray>(SEASONINGS_KEY))
         val sides = sideSeasoningsOf(route.sideRecipeIds, route.sideSeasoningIds)
         val sideSeasoningIds = if (route.sideRecipeIds.any { it in chosen }) {
@@ -221,15 +291,111 @@ class CookModeViewModel @Inject constructor(
             route.sideSeasoningIds
         }
         val recipeId = route.recipeId
-        return MarkCooked(
-            recipeId = recipeId,
-            portions = route.portions,
-            mealId = route.mealId,
-            substitutes = route.substitutes,
-            seasoningId = if (recipeId != null && chosen.containsKey(recipeId)) chosen[recipeId] else route.seasoningId,
-            sideRecipeIds = route.sideRecipeIds,
-            sideSeasoningIds = sideSeasoningIds,
-        )
+        val seasoningId = if (recipeId != null && chosen.containsKey(recipeId)) chosen[recipeId] else route.seasoningId
+        return seasoningId to sideSeasoningIds
+    }
+
+    /**
+     * The cook mode a timer or reminder reopens: this route with the seasonings chosen here, so the
+     * sides' come back too (#402).
+     */
+    private fun currentTarget(): CookTimerTarget {
+        val (seasoningId, sideSeasoningIds) = chosenSeasonings()
+        return route.toTimerTarget().copy(seasoningId = seasoningId, sideSeasoningIds = sideSeasoningIds)
+    }
+
+    // ---- The cook session (#395) ----
+
+    /**
+     * The eat time is now [time]: today's, or tomorrow's when that is more than 12 hours ago. The
+     * starts are planned again from now.
+     */
+    fun onEatAtChange(time: LocalTime) {
+        val now = clock.instant()
+        val today = LocalDate.now(clock).atTime(time).atZone(clock.zone).toInstant()
+        val eatAt = if (today.isBefore(now.minus(Duration.ofHours(12)))) today.plus(Duration.ofDays(1)) else today
+        updateSession { it.copy(eatAtMillis = eatAt.toEpochMilli(), plannedAtMillis = now.toEpochMilli()) }
+    }
+
+    /**
+     * Dish [recipeId] (a tab's) takes [minutes] for this meal; null goes back to the recipe's
+     * time. The other starts are planned again.
+     */
+    fun onDishMinutesChange(recipeId: Long, minutes: Int?) {
+        if (minutes != null && minutes !in 0..MAX_DISH_MINUTES) return
+        updateSession { session ->
+            session.copy(minutes = if (minutes == null) session.minutes - recipeId else session.minutes + (recipeId to minutes))
+        }
+    }
+
+    /** Stop cooking: the session and its reminders end; the screen closes. */
+    fun onStopCooking() {
+        endSession()
+    }
+
+    private fun endSession() {
+        ended = true
+        appScope.launch { sessionMutex.withLock { reminders.clear(sessionKey) } }
+    }
+
+    private fun updateSession(transform: (CookSessionRecord) -> CookSessionRecord) {
+        if (ended) return
+        viewModelScope.launch {
+            sessionMutex.withLock {
+                sessions.update(sessionKey) { session -> session?.takeIf { it.routeEatAt == route.eatAt }?.let(transform) ?: session }
+            }
+        }
+    }
+
+    /**
+     * Keeps the session in step with [loaded] (a meal of several dishes): starts it (replacing one
+     * for another eat time), keeps its target's seasonings current, shows the tab a reminder's tap
+     * asked for and sets the reminders at the strip's starts.
+     */
+    private suspend fun syncSession(loaded: CookModeUiState.Loaded) = sessionMutex.withLock {
+        if (ended) return@withLock
+        val now = clock.instant()
+        val target = currentTarget()
+        val stored = sessions.session(sessionKey).first()
+        val ours = stored?.takeIf { it.routeEatAt == route.eatAt }
+        if (opened && ours == null) return@withLock
+        opened = true
+        if (ours == null) {
+            if (stored != null) reminders.clear(sessionKey)
+            val eatAt = defaultEatAt(now)
+            sessions.update(sessionKey) {
+                CookSessionRecord(sessionKey, target, now.toEpochMilli(), routeEatAt = route.eatAt, eatAtMillis = eatAt.toEpochMilli())
+            }
+            // Stored, it comes back as a new state with the strip, which sets the reminders.
+            return@withLock
+        }
+        val openTab = ours.openTab
+        if (ours.target != target || openTab != null) {
+            sessions.update(sessionKey) { it?.copy(target = target, openTab = null) }
+        }
+        if (openTab != null) {
+            loaded.tabs.indexOfFirst { it.recipeId == openTab }.takeIf { it >= 0 }?.let { onTabChange(it) }
+        }
+        val startTimes = loaded.startTimes ?: return@withLock
+        val specs = startTimes.groups().map { group ->
+            CookReminderSpec(at = group.first().startAt, recipeId = group.first().recipeId, dishes = group.map { it.name })
+        }
+        reminders.replace(sessionKey, specs)
+        if (specs.any { it.at.isAfter(now) } && !reminders.canScheduleExact() && !timerStore.exactPromptAnswered.first()) {
+            _exactPrompt.value = true
+        }
+    }
+
+    /**
+     * When a new session eats: the route's eat time; for a planned meal, its slot's meal time
+     * (dinner time or noon, #392 AC7); else now.
+     */
+    private fun defaultEatAt(now: Instant): Instant {
+        route.eatAt?.let { return Instant.ofEpochMilli(it) }
+        val mealId = route.mealId ?: return now
+        val snapshot = kitchen.state.value?.snapshot ?: return now
+        val slot = snapshot.cookSlotOf(mealId) ?: return now
+        return slot.date.atTime(MarinadeTiming.mealTime(snapshot.settings, slot.mealType)).atZone(snapshot.zone).toInstant()
     }
 
     // ---- Seasonings (#389) ----
@@ -359,9 +525,17 @@ class CookModeViewModel @Inject constructor(
         val picker = seasoningPickerFor.flatMapLatest { baseId ->
             if (baseId == null) flowOf(null) else kitchen.observeSeasoningChoices(baseId, target.portions, target.mealId).map { baseId to it }
         }.onStart { emit(null) }
-        return combine(kitchen.state.filterNotNull(), matches, extras, selection, picker) { state, m, e, s, p ->
+        val pickerAndSession = combine(picker, session) { p, s -> p to s }
+        return combine(kitchen.state.filterNotNull(), matches, extras, selection, pickerAndSession) { state, m, e, s, (p, session) ->
             val built = build(state.snapshot, target, target.matched.zip(m).toMap(), target.dishes.zip(e).toMap(), s)
-            if (built is CookModeUiState.Loaded) built.copy(seasoningPicker = pickerView(state.snapshot, target, built, p)) else built
+            if (built is CookModeUiState.Loaded) {
+                built.copy(
+                    seasoningPicker = pickerView(state.snapshot, target, built, p),
+                    startTimes = session?.takeIf { built.tabs.size > 1 }?.let { startTimesView(state.snapshot, built.tabs, it) },
+                )
+            } else {
+                built
+            }
         }
     }
 
@@ -453,6 +627,56 @@ class CookModeViewModel @Inject constructor(
         )
     }
 
+    /**
+     * The Start times strip (#395) for [tabs] (several), planned from [session]'s eat time at its
+     * planning time. A tab's minutes are its dish's prep + cook minutes plus those of its rub, glaze
+     * and so on (unless made ahead), or the minutes entered here; a main or side made ahead counts
+     * as reheated.
+     */
+    private fun startTimesView(snapshot: KitchenSnapshot, tabs: List<CookModeTab>, session: CookSessionRecord): StartTimesView {
+        val recipeMinutes = tabs.associate { tab -> tab.recipeId to recipeMinutesOf(snapshot, tab) }
+        val madeAhead = tabs.filter { (it.role == DishRole.MAIN || it.role == DishRole.SIDE) && MadeAhead.batchFor(snapshot, it.recipeId, snapshot.today) != null }
+            .map { it.recipeId }.toSet()
+        val plan = StartTimes.plan(
+            dishes = tabs.map { tab ->
+                val entered = session.minutes[tab.recipeId]
+                StartTimesDish(tab.recipeId, entered ?: recipeMinutes[tab.recipeId], madeAhead = entered == null && tab.recipeId in madeAhead)
+            },
+            eatAt = session.eatAt,
+            now = session.plannedAt,
+        )
+        val unknown = plan.unknown.toSet()
+        return StartTimesView(
+            eatAt = session.eatAt,
+            readyAt = plan.readyAt,
+            shifted = plan.shifted,
+            dishes = plan.starts.map { start ->
+                val index = tabs.indexOfFirst { it.recipeId == start.dishId }
+                StartTimeRow(
+                    recipeId = start.dishId,
+                    tab = index,
+                    name = tabs[index].name,
+                    startAt = start.startAt,
+                    minutes = start.minutes,
+                    recipeMinutes = recipeMinutes[start.dishId],
+                    edited = start.dishId in session.minutes,
+                    unknown = start.dishId in unknown,
+                    madeAhead = session.minutes[start.dishId] == null && start.dishId in madeAhead,
+                )
+            },
+        )
+    }
+
+    /**
+     * [tab]'s dish's prep + cook minutes, plus its seasonings' (those not made ahead, with times);
+     * null when the dish itself has none.
+     */
+    private fun recipeMinutesOf(snapshot: KitchenSnapshot, tab: CookModeTab): Int? {
+        val own = snapshot.recipe(tab.recipeId)?.let { StartTimesDish.totalMinutes(it.prepMinutes, it.cookMinutes) } ?: return null
+        val seasonings = tab.steps.filter { it.recipeId != tab.recipeId && it !is CookStep.UseMadeAhead }.map { it.recipeId }.distinct()
+        return own + seasonings.sumOf { id -> snapshot.recipe(id)?.let { StartTimesDish.totalMinutes(it.prepMinutes, it.cookMinutes) } ?: 0 }
+    }
+
     /** [match]'s lines as the recipe view shows them; a rub or marinade's at its own scale. */
     private fun lines(match: RecipeMatch, snapshot: KitchenSnapshot): List<DetailLine> = match.lines.map { line ->
         val factor = if (line.dish == MatchedDish.SEASONING) match.seasoning?.factor ?: 1.0 else match.recipe.factor
@@ -470,6 +694,9 @@ class CookModeViewModel @Inject constructor(
 
     companion object {
         const val MAX_PORTIONS = 99
+
+        /** The most minutes a dish can be given in the Start times strip: a day. */
+        const val MAX_DISH_MINUTES = 24 * 60
 
         /** Where the ticked recipe line ids are kept. */
         const val TICKED_KEY = "ticked"

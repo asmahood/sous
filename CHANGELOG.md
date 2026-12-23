@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Cook a meal on Today: pick a main and sides, say when you want to eat (now, in an hour or a time later today) and start cooking, without planning the meal first. Cook now in Compose a meal asks when you want to eat too.
+- Cook mode for a meal of several dishes shows when to start each so they're ready together, with a reminder notification at each later start that opens that dish. Change the eat time or a dish's minutes there and the starts are planned again; a planned meal starts from its slot's time. Stop cooking, Done or marking the meal cooked cancels the reminders.
+
+### Fixed
+- Tapping a cook timer's notification reopens cook mode with the sides' seasonings, glazes and dressings, and with any seasoning changed in cook mode.
 
 ## [2.5.0] - 2026-12-22
 

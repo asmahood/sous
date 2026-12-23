@@ -2,9 +2,13 @@
 <resources>
     <!-- Cook timers (#47 AC4): notification channels and texts. -->
     <string name="cook_timer_done_channel_name">Cook timers</string>
-    <string name="cook_timer_done_channel_description">Sounds the alarm when a cooking timer is done.</string>
+    <string name="cook_timer_done_channel_description">Sounds the alarm when a cooking timer is done or it’s time to start a dish.</string>
     <string name="cook_timer_running_channel_name">Running timers</string>
     <string name="cook_timer_running_channel_description">A quiet countdown for each cooking timer that’s running.</string>
     <string name="cook_timer_done_title">Timer done</string>
     <string name="cook_timer_cancel">Cancel</string>
+    <!-- Cook reminders (#395): a dish's start time came. -->
+    <string name="cook_reminder_title">Time to start %1$s</string>
+    <string name="cook_reminder_dishes_and">%1$s and %2$s</string>
+    <string name="cook_reminder_dishes_none">cooking</string>
 </resources>

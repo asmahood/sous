@@ -15,6 +15,20 @@ full-screen view that keeps the screen on.
 - **Timers:** tap a time in a step ("simmer for 20 min") to start a timer. Timers keep running
   when you leave cook mode or lock the phone, and ring with a notification you can **Cancel**.
   The first time, Sous asks to let timers go off on time.
+- **Start times:** a meal with several dishes shows when to start each so they're ready together,
+  from each recipe's prep and cook time (plus its rub, glaze or sauce's; a made-ahead dish is only
+  reheated). The longest starts first. The strip at the top says "Ready at 7:00 PM" (or "Ready
+  about" when the eat time can't be met, so everything shifts later) and lists each dish: "now"
+  or its start time with a countdown. A dish not started yet is marked **Later** on its tab.
+  - The eat time is the one chosen in Compose a meal; for a planned meal it's the slot's (your
+    dinner time, or noon for lunch). Tap **Change** to move it for this cook only.
+  - Tap a dish to set how long it takes for this meal; a dish with no times asks "How long does
+    Rice take?" and starts with the first dish until you answer.
+  - A reminder notification ("Time to start Rice") goes off at each later start, on the Cook timers
+    channel; tap it to open that dish. Reminders keep going when you leave cook mode; reopening the
+    meal, or a reminder, brings back your eat time and changes.
+  - **Stop cooking** (in the ⋮ menu), **Done**, or marking the meal cooked anywhere cancels the
+    reminders. A cook left for 12 hours is dropped.
 - **Done** on the last step takes you to Mark as cooked.
 
 ## Mark as cooked

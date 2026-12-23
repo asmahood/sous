@@ -75,7 +75,12 @@
             android:name=".notifications.timer.CookTimerAlarmReceiver"
             android:exported="false" />
 
-        <!-- Reschedules the digest, the weekly nudge and the cook timers after a reboot, an update, a clock or zone change, or an alarm permission change. -->
+        <!-- A cook reminder's alarm (#395); only the app's own PendingIntents send it. -->
+        <receiver
+            android:name=".notifications.reminder.CookReminderReceiver"
+            android:exported="false" />
+
+        <!-- Reschedules the digest, the weekly nudge, the cook timers and reminders after a reboot, an update, a clock or zone change, or an alarm permission change. -->
         <receiver
             android:name=".notifications.digest.DigestRescheduleReceiver"
             android:exported="true">

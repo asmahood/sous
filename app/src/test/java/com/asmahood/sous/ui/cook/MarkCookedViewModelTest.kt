@@ -1,58 +1,66 @@
 package com.asmahood.sous.ui.cook
 
-import com.asmahood.sous.data.cook.TrialSeasoning
-import com.asmahood.sous.engine.model.Meal
-import com.asmahood.sous.ui.compose.SeasoningUi
-import com.asmahood.sous.engine.model.Seasoning
-import com.asmahood.sous.engine.model.LibraryStatus
-import com.asmahood.sous.data.cook.TrialSeasoningStore
-import com.asmahood.sous.ui.plan.FakePlanRepository
-import com.asmahood.sous.engine.cook.CookDish
 import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.data.cook.CookSessionRecord
 import com.asmahood.sous.data.cook.CookUndoStore
 import com.asmahood.sous.data.cook.Leftovers
 import com.asmahood.sous.data.cook.MarkCookedResult
+import com.asmahood.sous.data.cook.TrialSeasoning
+import com.asmahood.sous.data.cook.TrialSeasoningStore
 import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.note.FakeCookNoteRepository
 import com.asmahood.sous.engine.cook.AllocationSource
+import com.asmahood.sous.engine.cook.CookDish
+import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.Meal
+import com.asmahood.sous.engine.model.MealDish
 import com.asmahood.sous.engine.model.MealStatus
+import com.asmahood.sous.engine.model.MealSubstitution
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
+import com.asmahood.sous.notifications.reminder.CookReminderSpec
+import com.asmahood.sous.notifications.reminder.FakeCookReminderScheduler
+import com.asmahood.sous.notifications.reminder.FakeCookSessionStore
+import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.testing.MainDispatcherRule
-import com.asmahood.sous.engine.model.MealSubstitution
 import com.asmahood.sous.testing.SousTestRunner
+import com.asmahood.sous.ui.compose.SeasoningUi
 import com.asmahood.sous.ui.cook.CookFixtures.BY_LEEK
 import com.asmahood.sous.ui.cook.CookFixtures.BY_ONION
 import com.asmahood.sous.ui.cook.CookFixtures.CHICKEN_LINE
 import com.asmahood.sous.ui.cook.CookFixtures.LEEK
 import com.asmahood.sous.ui.cook.CookFixtures.ONION
 import com.asmahood.sous.ui.cook.CookFixtures.PEPPER_LINE
-import com.asmahood.sous.ui.cook.CookFixtures.SHALLOT
-import com.asmahood.sous.ui.cook.CookFixtures.SHALLOT_LINE
-import com.asmahood.sous.ui.cook.CookFixtures.SOUP
 import com.asmahood.sous.ui.cook.CookFixtures.RUB
 import com.asmahood.sous.ui.cook.CookFixtures.SALT
 import com.asmahood.sous.ui.cook.CookFixtures.SALT_BATCH_A
 import com.asmahood.sous.ui.cook.CookFixtures.SALT_BATCH_B
 import com.asmahood.sous.ui.cook.CookFixtures.SALT_LINE
+import com.asmahood.sous.ui.cook.CookFixtures.SHALLOT
+import com.asmahood.sous.ui.cook.CookFixtures.SHALLOT_LINE
+import com.asmahood.sous.ui.cook.CookFixtures.SOUP
 import com.asmahood.sous.ui.cook.CookFixtures.SOUR_CREAM_LINE
 import com.asmahood.sous.ui.cook.CookFixtures.STEW
 import com.asmahood.sous.ui.cook.CookFixtures.TODAY
 import com.asmahood.sous.ui.cook.CookFixtures.TOMATO_LINE
 import com.asmahood.sous.ui.navigation.MarkCooked
+import com.asmahood.sous.ui.plan.FakePlanRepository
 import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import com.asmahood.sous.data.note.FakeCookNoteRepository
-import com.asmahood.sous.engine.model.DishRole
-import com.asmahood.sous.engine.model.MealDish
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -78,6 +86,9 @@ class MarkCookedViewModelTest {
     private val fakeNotes = FakeCookNoteRepository()
     private val fakePlans = FakePlanRepository()
     private val trialStore = TrialSeasoningStore()
+    private val sessionClock = Clock.fixed(Instant.parse("2026-12-12T17:00:00Z"), ZoneOffset.UTC)
+    private val sessions = FakeCookSessionStore(sessionClock)
+    private val reminders = FakeCookReminderScheduler(sessions, sessionClock)
     private val received = mutableListOf<MarkCookedEvent>()
 
     /** The fakes, once the work queued so far has run: what they recorded after the last call. */
@@ -116,6 +127,7 @@ class MarkCookedViewModelTest {
             fakeNotes,
             fakePlans,
             trialStore,
+            reminders,
         )
         backgroundScope.launch { viewModel.uiState.collect {} }
         backgroundScope.launch { viewModel.events.collect { received += it } }
@@ -536,6 +548,61 @@ class MarkCookedViewModelTest {
         viewModel.onNoteChange("Good with soup")
         viewModel.onConfirm()
         assertEquals(listOf(FakeCookNoteRepository.Added(STEW, "Good with soup", 7)), notes.added)
+    }
+
+    /** A cook session of [key] with a reminder still to fire, as cook mode leaves it (#395). */
+    private suspend fun sessionWithReminder(key: String, target: CookTimerTarget) {
+        val now = sessionClock.instant()
+        sessions.update(key) {
+            CookSessionRecord(key, target, now.toEpochMilli(), routeEatAt = null, eatAtMillis = now.plusSeconds(3600).toEpochMilli())
+        }
+        reminders.replace(key, listOf(CookReminderSpec(now.plusSeconds(600), recipeId = SOUP, dishes = listOf("Soup"))))
+    }
+
+    @Test
+    fun `cooking a planned meal ends its cook session, so no reminder fires after`() = runTest(mainDispatcherRule.dispatcher) {
+        val (meal, _, slot) = CookFixtures.plannedStew(id = 7, portions = 2)
+        val dishes = listOf(
+            MealDish(id = 1, mealId = 7, recipeId = STEW, recipeName = "Stew", role = DishRole.MAIN),
+            MealDish(id = 2, mealId = 7, recipeId = SOUP, recipeName = "Soup", role = DishRole.SIDE),
+        )
+        sessionWithReminder("meal:7", CookTimerTarget(mealId = 7))
+        sessionWithReminder("meal:8", CookTimerTarget(mealId = 8))
+        cooks.results += CookFixtures.cooked(mealId = 7)
+        val viewModel = viewModel(
+            route = MarkCooked(mealId = 7),
+            state = CookFixtures.state(meals = listOf(meal), mealDishes = dishes, planSlots = listOf(slot)),
+        )
+
+        viewModel.onConfirm()
+        settle()
+
+        assertEquals(listOf("meal:7"), reminders.cleared)
+        assertEquals(setOf("meal:8"), sessions.stored.value.keys)
+    }
+
+    @Test
+    fun `cooking a meal off the plan ends the session of its main and sides`() = runTest(mainDispatcherRule.dispatcher) {
+        sessionWithReminder("cook:$STEW:$SOUP", CookTimerTarget(recipeId = STEW, sideRecipeIds = listOf(SOUP)))
+        val viewModel = viewModel(route = MarkCooked(recipeId = STEW, portions = 4, sideRecipeIds = listOf(SOUP)))
+
+        viewModel.onConfirm()
+        settle()
+
+        assertTrue(sessions.stored.value.isEmpty())
+    }
+
+    @Test
+    fun `a cook that isn't saved leaves the session and its reminders`() = runTest(mainDispatcherRule.dispatcher) {
+        sessionWithReminder("cook:$STEW:", CookTimerTarget(recipeId = STEW))
+        cooks.results += MarkCookedResult.Stale
+        val viewModel = viewModel()
+
+        viewModel.onConfirm()
+        settle()
+
+        assertTrue(reminders.cleared.isEmpty())
+        assertEquals(1, sessions.stored.value.getValue("cook:$STEW:").reminders.size)
     }
 
     @Test

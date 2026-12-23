@@ -11,6 +11,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.asmahood.sous.data.cook.CookRepository
 import com.asmahood.sous.data.cook.CookUndoStore
+import com.asmahood.sous.data.cook.sessionKey
+import com.asmahood.sous.notifications.reminder.CookReminderScheduler
+import com.asmahood.sous.notifications.timer.CookTimerTarget
+import java.io.IOException
 import com.asmahood.sous.data.cook.Leftovers
 import com.asmahood.sous.data.cook.MarkCooked as MarkCookedRequest
 import com.asmahood.sous.data.cook.MarkCookedResult
@@ -129,6 +133,9 @@ private data class Transient(
  * off the plan the choice is kept here ([SeasoningOverrides]) and cooked with; for a planned meal it
  * is saved to the meal ([PlanRepository.setSeasoning]).
  *
+ * Once the meal is cooked, its cook session (#395) ends, so no reminder to start a dish of it fires
+ * after: whichever screen opened the review.
+ *
  * An optional note for next time (#45 AC1, AC2) is saved once the cook is, to the recipe cooked
  * (a planned meal's main, else its first side) and linked to the cooked meal. The cook stands if
  * the note can't be saved; the shell's snackbar says so.
@@ -144,6 +151,7 @@ class MarkCookedViewModel @Inject constructor(
     private val notes: CookNoteRepository,
     private val plans: PlanRepository,
     private val trials: TrialSeasoningStore,
+    private val reminders: CookReminderScheduler,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<MarkCookedRoute>()
@@ -387,6 +395,16 @@ class MarkCookedViewModel @Inject constructor(
         }
     }
 
+    /** Ends the cook session (#395) of what was cooked: its reminders go. A failure leaves them to expire. */
+    private suspend fun endCookSession() {
+        val key = CookTimerTarget(recipeId = route.recipeId, mealId = route.mealId, sideRecipeIds = route.sideRecipeIds).sessionKey()
+        try {
+            reminders.clear(key)
+        } catch (e: IOException) {
+            // The cook stands; the session expires after 12 hours.
+        }
+    }
+
     /** Fills [CookDialog.SlotTaken]'s other meal type and saves again. */
     fun onUseOtherSlot() {
         val dialog = transient.value.dialog as? CookDialog.SlotTaken ?: return
@@ -408,6 +426,7 @@ class MarkCookedViewModel @Inject constructor(
     private suspend fun onResult(result: MarkCookedResult, target: CookTarget) {
         when (result) {
             is MarkCookedResult.Cooked -> {
+                endCookSession()
                 val noteFailed = !saveNote(target, result.mealId)
                 undoStore.offer(PendingCookUndo(target.title, result, noteFailed, made = target.made))
                 kitchen.state.value?.let { trials.offer(trialsOf(it, target)) }

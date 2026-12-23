@@ -13,18 +13,32 @@ import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.asmahood.sous.data.cook.CookSessionStore
+import com.asmahood.sous.data.cook.sessionKey
+import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.notifications.digest.opensDigest
+import com.asmahood.sous.notifications.reminder.cookModeOpenTab
 import com.asmahood.sous.notifications.nudge.opensPlanWeek
 import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.notifications.timer.cookModeTarget
 import com.asmahood.sous.ui.navigation.SousNavHost
 import com.asmahood.sous.ui.theme.SousTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val startViewModel: StartViewModel by viewModels()
+
+    @Inject
+    lateinit var cookSessions: CookSessionStore
+
+    @Inject
+    @ApplicationScope
+    lateinit var appScope: CoroutineScope
 
     /**
      * True while a tap on the digest notification waits to open the digest screen. Read from the
@@ -53,7 +67,7 @@ class MainActivity : ComponentActivity() {
         val tapped = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         if (tapped && intent.opensDigest()) openDigest = true
         if (tapped && intent.opensPlanWeek()) openPlanWeek = true
-        if (tapped) openCookMode = intent.cookModeTarget()
+        if (tapped) openCookMode = intent.openedCookMode()
         openImport = if (tapped) intent.sharedText() else savedInstanceState?.getString(KEY_OPEN_IMPORT)
         holdSplashUntilFirstScreenIsReady(
             splash,
@@ -91,8 +105,20 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.opensDigest()) openDigest = true
         if (intent.opensPlanWeek()) openPlanWeek = true
-        intent.cookModeTarget()?.let { openCookMode = it }
+        intent.openedCookMode()?.let { openCookMode = it }
         intent.sharedText()?.let { openImport = it }
+    }
+
+    /**
+     * The cook mode a timer's or reminder's tap opens. A reminder's (#395) also asks its cook session
+     * to show the reminder's dish, which cook mode picks up whether it's opening or already open.
+     */
+    private fun Intent.openedCookMode(): CookTimerTarget? {
+        val target = cookModeTarget() ?: return null
+        cookModeOpenTab()?.let { tab ->
+            appScope.launch { cookSessions.update(target.sessionKey()) { it?.copy(openTab = tab) } }
+        }
+        return target
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

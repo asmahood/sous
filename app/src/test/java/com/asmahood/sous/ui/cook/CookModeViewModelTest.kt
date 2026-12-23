@@ -8,6 +8,8 @@ import com.asmahood.sous.ui.plan.FakePlanRepository
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.recipe.RecipeExtras
 import com.asmahood.sous.engine.cook.CookStep
+import com.asmahood.sous.engine.cook.StartTimes
+import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealDish
@@ -16,6 +18,8 @@ import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.notifications.reminder.FakeCookReminderScheduler
+import com.asmahood.sous.notifications.reminder.FakeCookSessionStore
 import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.notifications.timer.FakeCookTimerScheduler
 import com.asmahood.sous.notifications.timer.FakeCookTimerStore
@@ -40,6 +44,7 @@ import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalTime
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -84,6 +89,8 @@ class CookModeViewModelTest {
     private val timerStore = FakeCookTimerStore()
     private val plans = FakePlanRepository()
     private val timerScheduler = FakeCookTimerScheduler(timerStore, clock)
+    private val sessions = FakeCookSessionStore(clock)
+    private val reminders = FakeCookReminderScheduler(sessions, clock)
 
     /** Runs the ViewModel work queued so far. */
     private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
@@ -96,7 +103,9 @@ class CookModeViewModelTest {
         handle: SavedStateHandle = handleOf(route),
     ): CookModeViewModel {
         kitchen.state.value = state
-        val viewModel = CookModeViewModel(handle, kitchen, recipes, timerScheduler, timerStore, clock, mainDispatcherRule.dispatcher, plans)
+        val viewModel = CookModeViewModel(
+            handle, kitchen, recipes, timerScheduler, timerStore, clock, mainDispatcherRule.dispatcher, plans, sessions, reminders, backgroundScope,
+        )
         backgroundScope.launch { viewModel.uiState.collect {} }
         backgroundScope.launch { viewModel.timers.collect {} }
         testScheduler.runCurrent()
@@ -112,6 +121,7 @@ class CookModeViewModelTest {
             route.seasoningId?.let { "seasoningId" to it },
             route.sideRecipeIds.takeIf { it.isNotEmpty() }?.let { "sideRecipeIds" to it.toLongArray() },
             route.sideSeasoningIds.takeIf { it.isNotEmpty() }?.let { "sideSeasoningIds" to it.toLongArray() },
+            route.eatAt?.let { "eatAt" to it },
         ).toMap(),
     )
 
@@ -704,5 +714,227 @@ class CookModeViewModelTest {
     fun `an unseasoned dish has no seasoning row`() = runTest(mainDispatcherRule.dispatcher) {
         assertNull(viewModel().loaded.tabs.single().seasoning)
     }
-}
 
+    // ---- Start times, reminders and the cook session (#395) ----
+
+    private fun minutes(n: Long): Instant = t0.plus(Duration.ofMinutes(n))
+
+    /** The stew (10 + 50 min), rice (5 + 20) and a glaze (5), with [stock]. */
+    private fun timed(stock: List<InventoryItem>? = null) = CookFixtures.state(
+        stock = stock,
+        recipes = listOf(
+            recipe(STEW, "Stew", RecipeType.MAIN, 2).copy(prepMinutes = 10, cookMinutes = 50),
+            recipe(RUB, "Cajun rub", RecipeType.SPICE_RUB, 1),
+            recipe(SOUP, "Soup", RecipeType.MAIN, 2),
+            recipe(RICE, "Rice", RecipeType.SIDE, 2).copy(prepMinutes = 5, cookMinutes = 20),
+            recipe(GLAZE, "Honey butter glaze", RecipeType.GLAZE, 2).copy(prepMinutes = 5),
+        ),
+    )
+
+    /** The stew with rice off the plan, to eat at [eatAt]. */
+    private fun stewAndRice(eatAt: Instant? = minutes(90), sideSeasoningIds: List<Long> = emptyList()) =
+        CookMode(recipeId = STEW, portions = 4, sideRecipeIds = listOf(RICE), sideSeasoningIds = sideSeasoningIds, eatAt = eatAt?.toEpochMilli())
+
+    private val CookModeViewModel.startTimes: StartTimesView get() = loaded.startTimes!!
+
+    private val key = "cook:$STEW:$RICE"
+
+    private val stored get() = sessions.stored.value[key]
+
+    @Test
+    fun `several dishes start so they're ready together, with a reminder at each later start`() = runTest(mainDispatcherRule.dispatcher) {
+        reminders.exact = false
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+
+        val strip = viewModel.startTimes
+        assertEquals(minutes(90), strip.readyAt)
+        assertFalse(strip.shifted)
+        assertEquals(listOf(STEW to minutes(30), RICE to minutes(65)), strip.dishes.map { it.recipeId to it.startAt })
+        assertEquals(listOf(0, 1), strip.dishes.map { it.tab })
+        assertEquals(listOf(60, 25), strip.dishes.map { it.minutes })
+        val session = stored!!
+        assertEquals(t0, session.startedAt)
+        assertEquals(minutes(90), session.eatAt)
+        assertEquals(listOf(minutes(30) to listOf("Stew"), minutes(65) to listOf("Rice")), session.reminders.map { it.at to it.dishes })
+        assertEquals(listOf(STEW, RICE), session.reminders.map { it.recipeId })
+        assertTrue(viewModel.exactPrompt.value)
+    }
+
+    @Test
+    fun `a single dish has no strip, no session and no reminders`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = CookMode(recipeId = STEW, portions = 4, eatAt = minutes(90).toEpochMilli()), state = timed())
+
+        assertNull(viewModel.loaded.startTimes)
+        assertTrue(sessions.stored.value.isEmpty())
+        assertTrue(reminders.replaced.isEmpty())
+    }
+
+    @Test
+    fun `eating now starts the longest now and the meal is ready about later`() = runTest(mainDispatcherRule.dispatcher) {
+        val strip = viewModel(route = stewAndRice(eatAt = t0), state = timed()).startTimes
+
+        assertTrue(strip.shifted)
+        assertEquals(minutes(60), strip.readyAt)
+        assertEquals(listOf(t0, minutes(35)), strip.dishes.map { it.startAt })
+        assertEquals(listOf(minutes(35)), stored!!.reminders.map { it.at })
+    }
+
+    @Test
+    fun `a side's glaze adds its minutes to the side's`() = runTest(mainDispatcherRule.dispatcher) {
+        val strip = viewModel(route = stewAndRice(sideSeasoningIds = listOf(GLAZE)), state = timed()).startTimes
+
+        assertEquals(30, strip.of(RICE)!!.minutes)
+        assertEquals(minutes(60), strip.of(RICE)!!.startAt)
+    }
+
+    @Test
+    fun `a dish with no times asks how long it takes and starts with the first`() = runTest(mainDispatcherRule.dispatcher) {
+        val route = CookMode(recipeId = STEW, portions = 4, sideRecipeIds = listOf(SOUP), eatAt = minutes(90).toEpochMilli())
+
+        val soup = viewModel(route = route, state = timed()).startTimes.of(SOUP)!!
+
+        assertTrue(soup.unknown)
+        assertNull(soup.minutes)
+        assertEquals(minutes(30), soup.startAt)
+    }
+
+    @Test
+    fun `a side made ahead is only reheated`() = runTest(mainDispatcherRule.dispatcher) {
+        val stock = CookFixtures.defaultStock() + CookFixtures.prepared(900, RICE, "Rice")
+
+        val rice = viewModel(route = stewAndRice(), state = timed(stock)).startTimes.of(RICE)!!
+
+        assertTrue(rice.madeAhead)
+        assertEquals(StartTimes.REHEAT_MINUTES, rice.minutes)
+        assertEquals(minutes(80), rice.startAt)
+    }
+
+    @Test
+    fun `a planned meal of several dishes eats at its slot's meal time`() = runTest(mainDispatcherRule.dispatcher) {
+        val (meal, dish, slot) = CookFixtures.plannedStew(MEAL, 2)
+        val state = timed().let { base ->
+            base.copy(
+                snapshot = base.snapshot.copy(
+                    settings = base.snapshot.settings.copy(dinnerTime = LocalTime.of(19, 30)),
+                    meals = listOf(meal),
+                    mealDishes = listOf(dish, MealDish(id = 99, mealId = MEAL, recipeId = RICE, recipeName = "Rice", role = DishRole.SIDE)),
+                    planSlots = listOf(slot),
+                ),
+            )
+        }
+
+        val viewModel = viewModel(route = CookMode(mealId = MEAL), state = state)
+
+        assertEquals(Instant.parse("2026-12-08T19:30:00Z"), stored(key = "meal:$MEAL")!!.eatAt)
+        assertEquals(2, viewModel.startTimes.dishes.size)
+    }
+
+    private fun stored(key: String) = sessions.stored.value[key]
+
+    @Test
+    fun `reopening restores the eat time and the minutes changed`() = runTest(mainDispatcherRule.dispatcher) {
+        val first = viewModel(route = stewAndRice(), state = timed())
+        first.onDishMinutesChange(RICE, 40)
+        settle()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(Duration.ofMinutes(10).toMillis())
+
+        val again = viewModel(route = stewAndRice(), state = timed())
+
+        assertEquals(t0, stored!!.startedAt)
+        val rice = again.startTimes.of(RICE)!!
+        assertTrue(rice.edited)
+        assertEquals(40, rice.minutes)
+        assertEquals(minutes(50), rice.startAt)
+    }
+
+    @Test
+    fun `a new eat time from Compose starts a new session, cancelling the old reminders`() = runTest(mainDispatcherRule.dispatcher) {
+        viewModel(route = stewAndRice(), state = timed()).onDishMinutesChange(RICE, 40)
+        settle()
+
+        val again = viewModel(route = stewAndRice(eatAt = minutes(120)), state = timed())
+
+        assertEquals(listOf(key), reminders.cleared)
+        assertEquals(minutes(120), stored!!.eatAt)
+        assertEquals(25, again.startTimes.of(RICE)!!.minutes)
+    }
+
+    @Test
+    fun `changing the eat time plans again from now and moves the reminders`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+
+        viewModel.onEatAtChange(LocalTime.of(23, 30))
+
+        val strip = viewModel.startTimes
+        assertEquals(minutes(90), strip.eatAt)
+        viewModel.onEatAtChange(LocalTime.of(0, 0))
+        assertEquals(Instant.parse("2026-12-13T00:00:00Z"), viewModel.startTimes.eatAt)
+        assertEquals(listOf(minutes(60), minutes(95)), stored!!.reminders.map { it.at })
+    }
+
+    @Test
+    fun `a dish's minutes plan the others again, and clearing them goes back to the recipe`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+
+        viewModel.onDishMinutesChange(STEW, 30)
+        assertEquals(listOf(STEW to minutes(60), RICE to minutes(65)), viewModel.startTimes.dishes.map { it.recipeId to it.startAt })
+        assertEquals(listOf(minutes(60), minutes(65)), stored!!.reminders.map { it.at })
+
+        viewModel.onDishMinutesChange(STEW, null)
+        assertEquals(minutes(30), viewModel.startTimes.of(STEW)!!.startAt)
+        assertFalse(viewModel.startTimes.of(STEW)!!.edited)
+
+        viewModel.onDishMinutesChange(STEW, -1)
+        assertTrue(stored!!.minutes.isEmpty())
+    }
+
+    @Test
+    fun `Stop cooking ends the session and its reminders, and it doesn't start again`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+
+        viewModel.onStopCooking()
+        settle()
+        viewModel.onTabChange(1)
+        settle()
+
+        assertEquals(listOf(key), reminders.cleared)
+        assertNull(stored)
+    }
+
+    @Test
+    fun `Done ends the session`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+
+        viewModel.markCookedRoute()
+        settle()
+
+        assertNull(stored)
+    }
+
+    @Test
+    fun `a reminder's tap shows its dish's tab, once`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+
+        sessions.update(key) { it?.copy(openTab = RICE) }
+
+        assertEquals(1, viewModel.loaded.tab)
+        assertNull(stored!!.openTab)
+        viewModel.onTabChange(0)
+        assertEquals(0, viewModel.loaded.tab)
+    }
+
+    @Test
+    fun `a side's seasoning changed here goes with a timer and the session, so they reopen with it (#402)`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+        viewModel.onOpenSeasoningPicker(RICE)
+        viewModel.onChooseSeasoning(GLAZE)
+        settle()
+
+        viewModel.onStartTimer(tab = 0, step = 1, duration = viewModel.durations(step = 1).single())
+        settle()
+
+        val expected = CookTimerTarget(recipeId = STEW, portions = 4, sideRecipeIds = listOf(RICE), sideSeasoningIds = listOf(GLAZE), eatAt = minutes(90).toEpochMilli())
+        assertEquals(expected, timerScheduler.started.single().target)
+        assertEquals(expected, stored!!.target)
+    }
+}
