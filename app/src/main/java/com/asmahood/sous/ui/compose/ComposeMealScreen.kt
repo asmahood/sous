@@ -536,10 +536,8 @@ private fun EatAtChoices(eatAt: EatAt, onChange: (EatAt) -> Boolean, modifier: M
         )
     }
     if (picking) {
-        // Starts at the time chosen, else an hour from now, rounded up to 5 minutes.
-        val initial = (eatAt as? EatAt.At)?.time ?: LocalTime.now().plusHours(1).let { t ->
-            t.withSecond(0).withNano(0).plusMinutes(((5 - t.minute % 5) % 5).toLong())
-        }
+        // Starts at the time chosen, else about an hour from now.
+        val initial = (eatAt as? EatAt.At)?.time ?: pickTimeStart(LocalTime.now())
         val state = rememberTimePickerState(initial.hour, initial.minute, DateFormat.is24HourFormat(LocalContext.current))
         var refused by remember { mutableStateOf(false) }
         TimePickerDialog(
@@ -567,6 +565,20 @@ private fun EatAtChoices(eatAt: EatAt, onChange: (EatAt) -> Boolean, modifier: M
         }
     }
 }
+
+/**
+ * Where Pick a time starts from [now]: an hour later, rounded up to 5 minutes, but no later than
+ * 23:55, so late in the evening it still starts on a time later today.
+ */
+internal fun pickTimeStart(now: LocalTime): LocalTime {
+    val seconds = now.toSecondOfDay() + SECONDS_PER_HOUR
+    val rounded = (seconds + FIVE_MINUTES - 1) / FIVE_MINUTES * FIVE_MINUTES
+    return if (rounded > LATEST_PICK_START.toSecondOfDay()) LATEST_PICK_START else LocalTime.ofSecondOfDay(rounded.toLong())
+}
+
+private const val SECONDS_PER_HOUR = 3_600
+private const val FIVE_MINUTES = 300
+private val LATEST_PICK_START: LocalTime = LocalTime.of(23, 55)
 
 /** "7:30 pm", or "19:30" on a 24-hour device. */
 @Composable

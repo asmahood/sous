@@ -41,6 +41,7 @@ import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
@@ -444,5 +445,15 @@ class ComposeMealScreenTest {
 
         composeRule.onNodeWithContentDescription("Close").performClick()
         assertEquals(1, closed.size)
+    }
+
+    @Test
+    fun `pick a time starts an hour from now, rounded up to 5 minutes, and no later than 23_55`() {
+        assertEquals(LocalTime.of(18, 0), pickTimeStart(LocalTime.of(17, 0)))
+        assertEquals(LocalTime.of(18, 35), pickTimeStart(LocalTime.of(17, 31, 10)))
+        assertEquals(LocalTime.of(23, 55), pickTimeStart(LocalTime.of(22, 55)))
+        assertEquals(LocalTime.of(23, 55), pickTimeStart(LocalTime.of(22, 56)))
+        assertEquals(LocalTime.of(23, 55), pickTimeStart(LocalTime.of(23, 36)))
+        assertEquals(LocalTime.of(23, 55), pickTimeStart(LocalTime.of(23, 59, 59)))
     }
 }
