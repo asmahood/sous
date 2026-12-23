@@ -19,4 +19,7 @@ enum class AiTask {
 
     /** A cooking chat about the kitchen (#353); cloud providers only. */
     CHAT,
+
+    /** A timed plan for cooking a meal of several dishes now (#396); cloud providers only. */
+    COOK_PLAN,
 }

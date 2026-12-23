@@ -175,3 +175,35 @@ class PhotoExtractRequest(
     /** JPEG bytes of each page, in order, already downscaled. */
     val pages: List<ByteArray>,
 )
+
+/**
+ * A dish of a meal cooked now, for an AI cooking plan (#396): [ref] is a short reference ("D1") AI
+ * answers with, never a database id. [ingredients] are its checklist lines as text ("200 g rice");
+ * [steps] its own steps; [seasonings] the rub, marinade, glaze and so on whose steps come first.
+ */
+data class CookPlanDish(
+    val ref: String,
+    val name: String,
+    val role: DishRole,
+    val ingredients: List<String>,
+    val steps: List<String>,
+    val prepMinutes: Int?,
+    val cookMinutes: Int?,
+    /** Minutes the user said the dish takes, for this meal only, in place of the recipe's; null when not said. */
+    val enteredMinutes: Int? = null,
+    /** Made ahead or a leftover: only reheated. */
+    val reheatOnly: Boolean = false,
+    val seasonings: List<CookPlanSeasoning> = emptyList(),
+)
+
+/** A dish's seasoning in a [CookPlanDish]: its [kind] as prompts write it ("marinade"), [name] and [steps]. */
+data class CookPlanSeasoning(val kind: String, val name: String, val steps: List<String>)
+
+/**
+ * An AI cooking plan for [dishes] (#396, design section 4): a short timed plan so everything is
+ * ready together in [minutesUntilEat] minutes (0 when eating now).
+ */
+data class CookPlanRequest(
+    val dishes: List<CookPlanDish>,
+    val minutesUntilEat: Int,
+)

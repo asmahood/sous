@@ -51,6 +51,10 @@ interface AiProvider {
     suspend fun chat(request: ChatRequest): AiResult<ChatReply> =
         AiResult.Unavailable(AiAvailability.Unavailable(AiAvailability.Reason.NotSupported))
 
+    /** A cooking plan for a meal (#396). Only providers with [AiTask.COOK_PLAN] in [tasks] answer. */
+    suspend fun cookPlan(request: CookPlanRequest): AiResult<List<AiCookPlanLine>> =
+        AiResult.Unavailable(AiAvailability.Unavailable(AiAvailability.Reason.NotSupported))
+
     /** Where the model runs. On-device providers are tried first: private and free. */
     enum class Kind { ON_DEVICE, CLOUD }
 }

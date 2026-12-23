@@ -66,11 +66,38 @@ data class CookSessionRecord(
     val shown: List<Int> = emptyList(),
     /** The dish (tab recipe id) a reminder's tap asked cook mode to show; cook mode consumes it. */
     val openTab: Long? = null,
+    /**
+     * The AI cooking plan the strip shows in place of the simple start times (#396), with its
+     * reminders; null for the simple ones. It goes with the session.
+     */
+    val aiPlan: CookAiPlan? = null,
 ) {
     val startedAt: Instant get() = Instant.ofEpochMilli(startedAtMillis)
     val plannedAt: Instant get() = Instant.ofEpochMilli(plannedAtMillis)
     val eatAt: Instant get() = Instant.ofEpochMilli(eatAtMillis)
 }
+
+/**
+ * An AI cooking plan (#396): [lines] earliest first, each [CookAiPlanLine.minutesBefore] the
+ * session's eat time. Like the simple start times, it is timed from the eat time as planned at
+ * [plannedAtMillis] (when it was made, or the eat time last changed): when its first line falls
+ * before then, the whole plan moves later.
+ */
+@Serializable
+data class CookAiPlan(
+    val plannedAtMillis: Long,
+    val lines: List<CookAiPlanLine>,
+) {
+    val plannedAt: Instant get() = Instant.ofEpochMilli(plannedAtMillis)
+}
+
+/** A line of a [CookAiPlan]: [text], [minutesBefore] the eat time, about dish [recipeId] (a tab's) or none. */
+@Serializable
+data class CookAiPlanLine(
+    val minutesBefore: Int,
+    val text: String,
+    val recipeId: Long? = null,
+)
 
 /**
  * A reminder of a cook session (#395): at [atMillis], "Time to start [dishes]", or [text] when set

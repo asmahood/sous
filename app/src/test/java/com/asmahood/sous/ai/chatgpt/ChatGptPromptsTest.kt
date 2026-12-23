@@ -1,5 +1,8 @@
 package com.asmahood.sous.ai.chatgpt
 
+import com.asmahood.sous.ai.CookPlanDish
+import com.asmahood.sous.ai.CookPlanRequest
+import com.asmahood.sous.ai.CookPlanSeasoning
 import com.asmahood.sous.ai.IngredientAmount
 import com.asmahood.sous.ai.InventoryLine
 import com.asmahood.sous.ai.LibrarySeasoning
@@ -194,5 +197,51 @@ class ChatGptPromptsTest {
         assertTrue(ideas(RecipeType.MAIN).contains(ask))
         assertTrue(ideas(RecipeType.SIDE).contains(ask))
         assertFalse(ideas(RecipeType.SNACK).contains(ask))
+    }
+
+    private fun cookPlanRequest() = CookPlanRequest(
+        dishes = listOf(
+            CookPlanDish(
+                ref = "D1",
+                name = "Roast chicken",
+                role = DishRole.MAIN,
+                ingredients = listOf("1 whole chicken", "2 tbsp olive oil"),
+                steps = listOf("Roast at 220°C for 1 hour.", "Rest 10 minutes."),
+                prepMinutes = 15,
+                cookMinutes = 70,
+                seasonings = listOf(CookPlanSeasoning("rub", "Smoky rub", listOf("Mix the spices.", "Rub them in."))),
+            ),
+            CookPlanDish(
+                ref = "D2",
+                name = "Rice",
+                role = DishRole.SIDE,
+                ingredients = listOf("200 g rice"),
+                steps = listOf("Simmer 20 minutes."),
+                prepMinutes = null,
+                cookMinutes = null,
+                enteredMinutes = 25,
+            ),
+            CookPlanDish("D3", "Carrots", DishRole.SIDE, emptyList(), emptyList(), null, 10, reheatOnly = true),
+        ),
+        minutesUntilEat = 45,
+    )
+
+    @Test
+    fun `a cooking plan carries each dish by reference with its times, steps and seasoning, and the time until eating`() {
+        val prompt = ChatGptPrompts.cookPlan(cookPlanRequest())
+        val text = prompt.text
+
+        assertEquals(ChatGptPrompts.INSTRUCTIONS, prompt.instructions)
+        assertTrue(text.contains("We eat in 45 minutes."))
+        assertTrue(text.contains("D1: Roast chicken (main)"))
+        assertTrue(text.contains("Times: prep 15 minutes, cook 70 minutes"))
+        assertTrue(text.contains("Ingredients: 1 whole chicken; 2 tbsp olive oil"))
+        assertTrue(text.contains("Its rub, Smoky rub, made first:\n  1. Mix the spices.\n  2. Rub them in."))
+        assertTrue(text.contains("Steps:\n  1. Roast at 220°C for 1 hour.\n  2. Rest 10 minutes."))
+        assertTrue(text.contains("D2: Rice (side)\nTimes: not given\nI expect it to take 25 minutes in all this time."))
+        assertTrue(text.contains("Times: cook 10 minutes\nMade ahead: it only needs reheating."))
+        assertTrue(text.contains("Write 5 to 12 short lines, grouped by moment"))
+        assertTrue(text.contains("nothing comes after it"))
+        assertTrue(text.contains("""{"lines": [{"minutes_before": 45, "dish": "D1", "text": """))
     }
 }

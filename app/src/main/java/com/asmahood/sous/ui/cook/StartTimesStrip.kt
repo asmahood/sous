@@ -5,10 +5,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +59,10 @@ import kotlinx.coroutines.delay
  * the eat time couldn't be met) with Change, then each dish's start, earliest first: "now", or its
  * clock time with a countdown. A dish with no times asks how long it takes. Tapping a dish opens
  * its minutes; Change opens a time picker for the eat time.
+ *
+ * Under the dishes, Plan it with AI (#396) when a cloud AI is set up ([planWithAi]). With an AI
+ * plan the strip lists its lines instead, each with its clock time; tapping one about a dish opens
+ * that dish's tab ([onOpenTab]), and Back to simple start times goes back to the dishes.
  */
 @Composable
 internal fun StartTimesStrip(
@@ -61,6 +72,10 @@ internal fun StartTimesStrip(
     onEatAtChange: (LocalTime) -> Unit,
     onDishMinutesChange: (Long, Int?) -> Unit,
     modifier: Modifier = Modifier,
+    planWithAi: PlanWithAiView = PlanWithAiView(),
+    onPlanWithAi: () -> Unit = {},
+    onBackToSimpleTimes: () -> Unit = {},
+    onOpenTab: (Int) -> Unit = {},
 ) {
     var pickingEatAt by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -68,15 +83,24 @@ internal fun StartTimesStrip(
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.ic_schedule), contentDescription = null)
-                val ready = formatClock(startTimes.readyAt, zone)
+                val ready = formatClock(startTimes.shownReadyAt, zone)
                 Text(
-                    stringResource(if (startTimes.shifted) R.string.cook_mode_ready_about else R.string.cook_mode_ready_at, ready),
+                    stringResource(if (startTimes.shownShifted) R.string.cook_mode_ready_about else R.string.cook_mode_ready_at, ready),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 TextButton(onClick = { pickingEatAt = true }) { Text(stringResource(R.string.cook_mode_ready_change)) }
             }
-            startTimes.dishes.forEach { row -> StartRow(row, now, zone, onClick = { editing = row.recipeId }) }
+            val ai = startTimes.ai
+            if (ai != null) {
+                Column(Modifier.heightIn(max = AI_PLAN_MAX_HEIGHT).verticalScroll(rememberScrollState())) {
+                    ai.lines.forEach { line -> AiPlanRow(line, now, zone, onClick = line.tab?.let { tab -> { onOpenTab(tab) } }) }
+                }
+                TextButton(onClick = onBackToSimpleTimes) { Text(stringResource(R.string.cook_mode_ai_back)) }
+            } else {
+                startTimes.dishes.forEach { row -> StartRow(row, now, zone, onClick = { editing = row.recipeId }) }
+                if (planWithAi.shown) PlanWithAiRow(planWithAi, onPlanWithAi)
+            }
         }
     }
     if (pickingEatAt) {
@@ -100,6 +124,67 @@ internal fun StartTimesStrip(
         )
     }
 }
+
+/** Plan it with AI, "Planning with AI…" while it asks, and "Couldn't make an AI plan" after a failure. */
+@Composable
+private fun PlanWithAiRow(view: PlanWithAiView, onClick: () -> Unit) {
+    Column {
+        if (view.asking) {
+            Row(
+                Modifier.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Text(stringResource(R.string.cook_mode_ai_asking), style = MaterialTheme.typography.labelLarge)
+            }
+        } else {
+            TextButton(onClick = onClick) {
+                Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.cook_mode_ai_plan))
+            }
+        }
+        if (view.failed) {
+            Text(
+                stringResource(R.string.cook_mode_ai_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
+    }
+}
+
+/**
+ * A line of the AI plan: its time ("now", or "6:15 PM (in 12 min)") and dish over its text; dimmed
+ * once its time has passed. [onClick] opens its dish's tab; null for a line about no dish.
+ */
+@Composable
+private fun AiPlanRow(line: AiPlanLineView, now: Instant, zone: ZoneId, onClick: (() -> Unit)?) {
+    val past = line.at.isBefore(now)
+    val base = Modifier.fillMaxWidth()
+    Column(
+        (if (onClick != null) base.clickable(role = Role.Button, onClick = onClick) else base).padding(vertical = 6.dp),
+    ) {
+        val time = if (past) formatClock(line.at, zone) else startText(line.at, now, zone)
+        Text(
+            line.dishName?.let { stringResource(R.string.cook_mode_ai_line_dish, time, it) } ?: time,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (past) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            line.text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (past) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** The AI plan's list scrolls past this, so the steps below stay in view. */
+private val AI_PLAN_MAX_HEIGHT = 240.dp
 
 @Composable
 private fun StartRow(row: StartTimeRow, now: Instant, zone: ZoneId, onClick: () -> Unit) {

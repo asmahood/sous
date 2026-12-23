@@ -91,6 +91,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.gemini.GeminiNoticeDialog
 import com.asmahood.sous.engine.cook.CookStep
 import com.asmahood.sous.engine.cook.StepDuration
 import com.asmahood.sous.engine.match.TonightCaveat
@@ -148,6 +149,7 @@ fun CookModeScreen(
     AskAiSeasoningHost(askAiViewModel, onChoose = viewModel::onChooseSeasoning)
     val timers by viewModel.timers.collectAsStateWithLifecycle()
     val exactPrompt by viewModel.exactPrompt.collectAsStateWithLifecycle()
+    val planWithAi by viewModel.planWithAi.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Notifications are asked for once per screen; the system stops asking after two denials anyway.
     var askedNotifications by rememberSaveable { mutableStateOf(false) }
@@ -158,7 +160,7 @@ fun CookModeScreen(
     }
     val askExactAlarms = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     // A meal with a dish to start later sets reminders (#395): they need notifications, asked as for a timer.
-    val laterStart = (state as? CookModeUiState.Loaded)?.startTimes?.dishes?.any { it.startAt.isAfter(viewModel.clock.instant()) } == true
+    val laterStart = (state as? CookModeUiState.Loaded)?.startTimes?.anyLater(viewModel.clock.instant()) == true
     LaunchedEffect(laterStart) {
         if (!laterStart || askedNotifications) return@LaunchedEffect
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -204,7 +206,12 @@ fun CookModeScreen(
                 viewModel.onStopCooking()
                 onClose()
             },
+            onPlanWithAi = viewModel::onPlanWithAi,
+            onAiNoticeAccept = viewModel::onAiNoticeAccept,
+            onAiNoticeDismiss = viewModel::onAiNoticeDismiss,
+            onBackToSimpleTimes = viewModel::onBackToSimpleTimes,
         ),
+        planWithAi = planWithAi,
         timers = timers,
         clock = viewModel.clock,
         modifier = modifier,
@@ -265,6 +272,14 @@ internal data class CookModeActions(
     val onDishMinutesChange: (Long, Int?) -> Unit = { _, _ -> },
     /** Stop cooking in the overflow (#395): the session and its reminders end, and cook mode closes. */
     val onStopCooking: () -> Unit = {},
+    /** Plan it with AI in the strip (#396). */
+    val onPlanWithAi: () -> Unit = {},
+    /** Turn on in Gemini's data notice, shown before the first plan: accept it and ask. */
+    val onAiNoticeAccept: () -> Unit = {},
+    /** Not now in Gemini's data notice: nothing is sent. */
+    val onAiNoticeDismiss: () -> Unit = {},
+    /** Back to simple start times, from an AI plan (#396). */
+    val onBackToSimpleTimes: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -275,9 +290,11 @@ internal fun CookModeScreen(
     modifier: Modifier = Modifier,
     timers: List<CookTimerView> = emptyList(),
     clock: Clock = Clock.systemUTC(),
+    planWithAi: PlanWithAiView = PlanWithAiView(),
 ) {
     KeepScreenOnFullScreen()
     val loaded = state as? CookModeUiState.Loaded
+    if (planWithAi.notice) GeminiNoticeDialog(onTurnOn = actions.onAiNoticeAccept, onNotNow = actions.onAiNoticeDismiss)
     loaded?.seasoningPicker?.let {
         SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker, onAskAi = actions.onAskAi)
     }
@@ -324,11 +341,21 @@ internal fun CookModeScreen(
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
             val now = if (startTimes != null) rememberMinuteTicks(clock) else null
             if (startTimes != null && now != null) {
-                StartTimesStrip(startTimes, now, clock.zone, actions.onEatAtChange, actions.onDishMinutesChange)
+                StartTimesStrip(
+                    startTimes,
+                    now,
+                    clock.zone,
+                    actions.onEatAtChange,
+                    actions.onDishMinutesChange,
+                    planWithAi = planWithAi,
+                    onPlanWithAi = actions.onPlanWithAi,
+                    onBackToSimpleTimes = actions.onBackToSimpleTimes,
+                    onOpenTab = actions.onTabChange,
+                )
             }
             if (loaded.tabs.size > 1) {
                 // A dish whose start hasn't come yet is Later (#395).
-                val later = startTimes?.dishes.orEmpty().filter { now != null && it.startAt.isAfter(now) }.map { it.tab }.toSet()
+                val later = if (startTimes != null && now != null) startTimes.laterTabs(now) else emptySet()
                 DishTabs(loaded.tabs, loaded.tab, actions.onTabChange, later)
             }
             RunningTimersBar(timers, clock, actions.onCancelTimer)

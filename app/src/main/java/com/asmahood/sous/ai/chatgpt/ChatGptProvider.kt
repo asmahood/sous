@@ -21,6 +21,8 @@ import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
 import com.asmahood.sous.ai.SeasoningIdeasRequest
+import com.asmahood.sous.ai.CookPlanRequest
+import com.asmahood.sous.ai.AiCookPlanLine
 import com.asmahood.sous.ai.AiSeasoningOption
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.ai.keepAsked
@@ -207,6 +209,9 @@ class ChatGptProvider @Inject constructor(
             is AiResult.Success -> AiResult.Success(result.value.fitTo(request.kitchen))
             else -> result
         }
+
+    override suspend fun cookPlan(request: CookPlanRequest): AiResult<List<AiCookPlanLine>> =
+        run(AiTask.COOK_PLAN, ChatGptPrompts.cookPlan(request), AiDraftParser::parseCookPlan)
 
     // ---- ChatGptAccount ----
 

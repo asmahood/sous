@@ -67,6 +67,20 @@ object AiDraftParser {
     }
 
     /**
+     * A cooking plan (#396): lines of `minutes_before` (or `minutes`), `text` and an optional `dish`
+     * reference, kept as written for the caller to check. A line without text or a time is dropped;
+     * times are rounded to the minute.
+     */
+    fun parseCookPlan(text: String): AiResult<List<AiCookPlanLine>> =
+        parseList(text, listKey = "lines", itemKey = "text", ::readCookPlanLine)
+
+    private fun readCookPlanLine(item: JsonObject): AiCookPlanLine? {
+        val line = item.string("text") ?: item.string("instruction") ?: return null
+        val minutes = (item["minutes_before"] ?: item["minutes"])?.number()?.takeIf { it in -MAX_PLAN_MINUTES..MAX_PLAN_MINUTES } ?: return null
+        return AiCookPlanLine(Math.round(minutes).toInt(), item.string("dish"), line)
+    }
+
+    /**
      * A chat reply (#354): `text` and up to [ChatReply.MAX_CARDS] cards. A card of an unknown kind or
      * without its essentials is dropped (a seasoning that isn't a rub, marinade, seasoning, glaze,
      * dressing or sauce too; an untyped one is a rub). A seasoning card keeps the kind AI wrote (#367). Prose with no JSON at all is the text with no cards. Blank output, or JSON with
@@ -289,6 +303,9 @@ object AiDraftParser {
 
     /** A leading amount: "1 1/2", "1/2", "0.5" or "2". */
     private val AMOUNT = Regex("""^\s*(?:(?:(\d+)\s+)?(\d+)\s*/\s*(\d+)|(\d+(?:\.\d+)?))""")
+
+    /** Beyond this many minutes either way a cooking plan's time is nonsense (a week). */
+    private const val MAX_PLAN_MINUTES = 7.0 * 24 * 60
 
     private val BAD_OUTPUT = AiResult.Failed(AiFailure.BadOutput)
 }

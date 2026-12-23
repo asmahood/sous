@@ -5,6 +5,10 @@ import com.asmahood.sous.ai.AiAvailability.Reason
 import com.asmahood.sous.ai.AiFailure
 import com.asmahood.sous.ai.AiProgress
 import com.asmahood.sous.ai.AiResult
+import com.asmahood.sous.ai.chatgpt.ChatGptPrompts
+import com.asmahood.sous.ai.AiCookPlanLine
+import com.asmahood.sous.ai.CookPlanDish
+import com.asmahood.sous.ai.CookPlanRequest
 import com.asmahood.sous.ai.AiTask
 import com.asmahood.sous.ai.ChatCard
 import com.asmahood.sous.ai.ChatReply
@@ -189,6 +193,20 @@ class GeminiProviderTest {
     }
 
     @Test
+    fun `a cooking plan uses its own schema and the shared prompt`() = test { gemini ->
+        client.reply("""{"lines": [{"minutes_before": 30, "dish": "D1", "text": "Start the stew."}]}""")
+        val request = CookPlanRequest(listOf(CookPlanDish("D1", "Stew", DishRole.MAIN, emptyList(), emptyList(), 10, 20)), minutesUntilEat = 30)
+
+        val result = gemini.cookPlan(request)
+
+        assertEquals(AiResult.Success(listOf(AiCookPlanLine(30, "D1", "Start the stew."))), result)
+        val call = client.calls.single()
+        assertEquals(GeminiShape.COOK_PLAN, call.shape)
+        assertEquals(GeminiModel.FLASH_LITE_3_5, call.model)
+        assertEquals(ChatGptPrompts.cookPlan(request).text, call.prompt.text)
+    }
+
+    @Test
     fun `rubs keep only the kind asked for`() = test { gemini ->
         client.reply("""{"recipes": [{"name": "Herb rub", "type": "rub", "ingredients": ["1 tsp thyme"]},
             {"name": "Lemon marinade", "type": "marinade", "ingredients": ["1 lemon"]}]}""")
@@ -238,6 +256,7 @@ class GeminiProviderTest {
         assertEquals(lite, GeminiProvider.CHAINS[AiTask.RECIPES])
         assertEquals(lite, GeminiProvider.CHAINS[AiTask.SUBSTITUTES])
         assertEquals(lite, GeminiProvider.CHAINS[AiTask.RUBS])
+        assertEquals(lite, GeminiProvider.CHAINS[AiTask.COOK_PLAN])
         assertEquals(
             listOf(GeminiModel.FLASH_3_8, GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1),
             GeminiProvider.CHAINS[AiTask.PHOTO_EXTRACT],

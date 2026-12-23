@@ -45,6 +45,12 @@ import com.asmahood.sous.engine.model.RecipeType
  *   {"recipe": {…, "type": "marinade"}, "reason": "…", "marinate_hours": 4}]}
  * ```
  *
+ * A cooking plan (#396): timed lines, each [minutes_before] the eat time, about one dish by its
+ * reference ("D1") or none:
+ * ```
+ * {"lines": [{"minutes_before": 45, "dish": "D1", "text": "Preheat the oven to 220°C."}]}
+ * ```
+ *
  * A chat reply (#354, see AiChat.kt), its recipes in the recipe shape above:
  * ```
  * {"text": "…", "cards": [{"kind": "my_recipe", "name": "…"}, {"kind": "new_recipe", "recipe": {…}},
@@ -93,6 +99,12 @@ sealed interface AiSeasoningOption {
     /** A new seasoning, [draft], with [marinateHours] for this dish when AI suggested some (above zero). */
     data class New(val draft: AiRecipeDraft, override val reason: String?, val marinateHours: Double? = null) : AiSeasoningOption
 }
+
+/**
+ * A line of an AI cooking plan (#396): [text] to do [minutesBefore] minutes before the eat time
+ * (negative when AI put it after), about dish [dish] as the request referred to it ("D1"), or none.
+ */
+data class AiCookPlanLine(val minutesBefore: Int, val dish: String?, val text: String)
 
 /** A field of an [AiRecipeDraft] the model can rate its confidence in. */
 enum class DraftField(val key: String) {

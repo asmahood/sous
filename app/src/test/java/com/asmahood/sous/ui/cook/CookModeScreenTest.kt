@@ -463,7 +463,7 @@ class CookModeScreenTest {
     private val stripCalls = mutableListOf<String>()
 
     /** Shows [initial] on a clock that moves with the compose clock, which only moves when told (the strip ticks forever). */
-    private fun showStrip(initial: CookModeUiState.Loaded) {
+    private fun showStrip(initial: CookModeUiState.Loaded, planWithAi: PlanWithAiView = PlanWithAiView()) {
         state = initial
         composeRule.mainClock.autoAdvance = false
         val start = composeRule.mainClock.currentTime
@@ -476,8 +476,13 @@ class CookModeScreenTest {
                         onEatAtChange = { stripCalls += "eat at $it" },
                         onDishMinutesChange = { id, minutes -> stripCalls += "minutes $id $minutes" },
                         onStopCooking = { stripCalls += "stop" },
+                        onPlanWithAi = { stripCalls += "plan with AI" },
+                        onBackToSimpleTimes = { stripCalls += "back to simple" },
+                        onAiNoticeAccept = { stripCalls += "notice accepted" },
+                        onTabChange = { stripCalls += "tab $it" },
                     ),
                     clock = clock,
+                    planWithAi = planWithAi,
                 )
             }
         }
@@ -569,6 +574,99 @@ class CookModeScreenTest {
         composeRule.mainClock.advanceTimeByFrame()
 
         assertEquals(listOf("stop"), stripCalls)
+    }
+
+    // ---- Plan it with AI (#396) ----
+
+    /** The oven on at 22:10 (no dish), the rice started at 22:28, ready at 23:00. */
+    private fun withAiPlan() = withStartTimes().let { loaded ->
+        loaded.copy(
+            startTimes = loaded.startTimes!!.copy(
+                ai = AiPlanView(
+                    readyAt = t0.plusSeconds(3600),
+                    shifted = false,
+                    lines = listOf(
+                        AiPlanLineView(t0.plusSeconds(10 * 60), "Preheat the oven."),
+                        AiPlanLineView(t0.plusSeconds(28 * 60), "Start the rice.", tab = 1, dishName = "Rice"),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `Plan it with AI shows only when AI is set up, and asks`() {
+        showStrip(withStartTimes(), PlanWithAiView(shown = true))
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_plan)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        assertEquals(listOf("plan with AI"), stripCalls)
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_failed)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `without AI there's no Plan it with AI`() {
+        showStrip(withStartTimes())
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_plan)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `while it asks it says so`() {
+        showStrip(withStartTimes(), PlanWithAiView(shown = true, asking = true))
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_asking)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_plan)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a failure keeps the start times and says it couldn't make a plan`() {
+        showStrip(withStartTimes(), PlanWithAiView(shown = true, failed = true))
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_failed)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_plan)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_start_now)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `an AI plan lists its lines with clock times, and a dish's line opens its tab`() {
+        showStrip(withAiPlan(), PlanWithAiView(shown = true))
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ready_at, clockText(23, 0))).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_start_at, clockText(22, 10), "in 10 min")).assertIsDisplayed()
+        val riceTime = string(R.string.cook_mode_start_at, clockText(22, 28), "in 28 min")
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_line_dish, riceTime, "Rice")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_plan)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.cook_mode_start_now)).assertDoesNotExist()
+        // The rice's first line is later; the chicken has none.
+        composeRule.onAllNodesWithText(string(R.string.cook_mode_later)).assertCountEquals(1)
+
+        composeRule.onNodeWithText("Start the rice.").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithText("Preheat the oven.").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        assertEquals(listOf("tab 1"), stripCalls)
+    }
+
+    @Test
+    fun `Back to simple start times leaves the AI plan`() {
+        showStrip(withAiPlan())
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ai_back)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        assertEquals(listOf("back to simple"), stripCalls)
+    }
+
+    @Test
+    fun `Gemini's notice shows when asked for, and Turn on accepts it`() {
+        showStrip(withStartTimes(), PlanWithAiView(shown = true, notice = true))
+
+        composeRule.onNodeWithText(string(R.string.gemini_notice_turn_on)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        assertEquals(listOf("notice accepted"), stripCalls)
     }
 
     @Test

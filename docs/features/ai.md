@@ -35,7 +35,7 @@ Gemini uses several models and moves to the next when one reaches its free daily
 
 | Task | Gemini models, in order |
 | --- | --- |
-| Recipe ideas, substitutes, Suggest a rub (or marinade, seasoning, glaze, dressing, sauce), Ask AI in the seasoning picker, Ask Sous | Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite → Gemini 3.8 Flash |
+| Recipe ideas, substitutes, Suggest a rub (or marinade, seasoning, glaze, dressing, sauce), Ask AI in the seasoning picker, Ask Sous, Plan it with AI in cook mode | Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite → Gemini 3.8 Flash |
 | Recipe from photos | Gemini 3.8 Flash → Gemini 3.5 Flash Lite → Gemini 3.1 Flash Lite |
 
 Settings > AI shows which model answered last ("Last answered by Gemini 3.5 Flash Lite"). For
@@ -84,6 +84,16 @@ Dessert), **Max time**, **Portions**, and anything it **Must use**. Snacks and d
 snack-sized servings, and smoothies and shakes count as snacks; What can I make filtered to Snacks
 or Desserts opens it with that type. **Add** opens a recipe as a new recipe to check and
 save; **Discard** drops it. Recipe ideas need a cloud AI.
+
+**Cooking plan.** In cook mode for a meal of several dishes, **Plan it with AI** in the Start
+times strip asks for a short timed plan so everything is ready together. It sends each dish's
+name, whether it's the main or a side, its ingredients and steps, its rub, glaze or sauce's steps,
+its prep and cook time (or the minutes you set for this meal), and how many minutes until you
+eat. AI answers with about 5 to 12 lines, each so many minutes before you eat and about one dish
+or none. Lines about a dish Sous didn't send or after the eat time are left out. One tap is one
+request: AI isn't asked again by itself, not even when you change the eat time. This needs a
+cloud AI: the button is hidden with only Gemini Nano, or when AI can't run (off, offline or out
+of its limit). See [cooking.md](cooking.md#cook-mode).
 
 **Recipe from photos.** **New recipe > From photos** reads a recipe from photos of a book or
 card, one per page. The draft opens next to your photos, with anything AI wasn't sure of

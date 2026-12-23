@@ -5,6 +5,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.gemini.GeminiAccount
 import com.asmahood.sous.data.cook.CookSessionRecord
 import com.asmahood.sous.data.cook.CookSessionStore
 import com.asmahood.sous.data.cook.sessionKey
@@ -61,6 +63,7 @@ import java.time.LocalTime
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -80,6 +83,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -112,6 +116,10 @@ import kotlinx.coroutines.sync.withLock
  * reminder's tap, restores it; a route with another eat time starts a new one. The Start times
  * strip ([CookModeUiState.Loaded.startTimes]) shows [StartTimes]' plan of it. Stop cooking and Done
  * end it.
+ *
+ * Plan it with AI (#396, [planWithAi]) asks [AiCookPlan] once per tap; a plan is kept in the
+ * session and shown, with its reminders, in place of the simple start times until Back to simple
+ * start times. No plan keeps the simple ones and says so.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -129,6 +137,8 @@ class CookModeViewModel @Inject constructor(
     private val reminders: CookReminderScheduler,
     /** Ends the session when the screen is closing, so the end isn't cancelled with it. */
     @ApplicationScope private val appScope: CoroutineScope,
+    private val aiCookPlan: AiCookPlan,
+    private val gemini: GeminiAccount,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<CookMode>()
@@ -195,6 +205,18 @@ class CookModeViewModel @Inject constructor(
         }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    /** Plan it with AI's own state (#396): asking, failed, the notice up. Not saved: a call ends with the screen. */
+    private val aiAsk = MutableStateFlow(PlanWithAiView())
+
+    private var aiJob: Job? = null
+
+    /** Plan it with AI in the strip (#396): whether it shows, and the call's state. */
+    val planWithAi: StateFlow<PlanWithAiView> = combine(aiCookPlan.availability(), aiAsk) { availability, ask ->
+        ask.copy(shown = availability == AiAvailability.Available || availability == AiAvailability.NeedsConsent)
+    }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), PlanWithAiView())
 
     private val _exactPrompt = MutableStateFlow(false)
 
@@ -314,7 +336,66 @@ class CookModeViewModel @Inject constructor(
         val now = clock.instant()
         val today = LocalDate.now(clock).atTime(time).atZone(clock.zone).toInstant()
         val eatAt = if (today.isBefore(now.minus(Duration.ofHours(12)))) today.plus(Duration.ofDays(1)) else today
-        updateSession { it.copy(eatAtMillis = eatAt.toEpochMilli(), plannedAtMillis = now.toEpochMilli()) }
+        updateSession { session ->
+            session.copy(
+                eatAtMillis = eatAt.toEpochMilli(),
+                plannedAtMillis = now.toEpochMilli(),
+                aiPlan = session.aiPlan?.copy(plannedAtMillis = now.toEpochMilli()),
+            )
+        }
+    }
+
+    /**
+     * Plan it with AI (#396): one call. With Gemini's data notice not yet accepted, the notice
+     * shows first and nothing is sent. Does nothing while a call runs.
+     */
+    fun onPlanWithAi() {
+        if (aiJob?.isActive == true || ended) return
+        aiJob = viewModelScope.launch {
+            if (aiCookPlan.availability().first() == AiAvailability.NeedsConsent) {
+                aiAsk.update { it.copy(notice = true, failed = false) }
+            } else {
+                askAi()
+            }
+        }
+    }
+
+    /** Turn on in Gemini's notice: accepts it (remembered, as in Settings > AI) and asks. */
+    fun onAiNoticeAccept() {
+        aiAsk.update { it.copy(notice = false) }
+        if (aiJob?.isActive == true || ended) return
+        aiJob = viewModelScope.launch {
+            gemini.setAccepted(true)
+            askAi()
+        }
+    }
+
+    /** Not now in Gemini's notice: nothing is sent. */
+    fun onAiNoticeDismiss() {
+        aiAsk.update { it.copy(notice = false) }
+    }
+
+    /** Back to simple start times (#396): the AI plan and its reminders go; the simple ones come back. */
+    fun onBackToSimpleTimes() {
+        aiAsk.update { it.copy(failed = false) }
+        updateSession { it.copy(aiPlan = null) }
+    }
+
+    private suspend fun askAi() {
+        val loaded = uiState.value as? CookModeUiState.Loaded
+        val startTimes = loaded?.startTimes
+        val snapshot = kitchen.state.value?.snapshot
+        if (loaded == null || startTimes == null || snapshot == null) return
+        aiAsk.update { it.copy(asking = true, failed = false) }
+        try {
+            when (val outcome = aiCookPlan.plan(loaded.tabs, startTimes, snapshot)) {
+                is AiCookPlan.Outcome.Planned -> updateSession { it.copy(aiPlan = outcome.plan) }
+                AiCookPlan.Outcome.NeedsConsent -> aiAsk.update { it.copy(notice = true) }
+                AiCookPlan.Outcome.Failed -> aiAsk.update { it.copy(failed = true) }
+            }
+        } finally {
+            aiAsk.update { it.copy(asking = false) }
+        }
     }
 
     /**
@@ -377,7 +458,13 @@ class CookModeViewModel @Inject constructor(
             loaded.tabs.indexOfFirst { it.recipeId == openTab }.takeIf { it >= 0 }?.let { onTabChange(it) }
         }
         val startTimes = loaded.startTimes ?: return@withLock
-        val specs = startTimes.groups().map { group ->
+        val specs = startTimes.ai?.let { ai ->
+            // An AI plan's lines at the same moment are one reminder, opening the first one's dish (#396).
+            ai.lines.groupBy { it.at }.map { (at, group) ->
+                val recipeId = group.firstNotNullOfOrNull { line -> line.tab?.let { loaded.tabs[it].recipeId } }
+                CookReminderSpec(at = at, recipeId = recipeId, text = group.joinToString(AI_LINE_SEPARATOR) { it.text })
+            }
+        } ?: startTimes.groups().map { group ->
             CookReminderSpec(at = group.first().startAt, recipeId = group.first().recipeId, dishes = group.map { it.name })
         }
         reminders.replace(sessionKey, specs)
@@ -646,6 +733,16 @@ class CookModeViewModel @Inject constructor(
             now = session.plannedAt,
         )
         val unknown = plan.unknown.toSet()
+        val ai = session.aiPlan?.timed(session.eatAt)?.let { timed ->
+            AiPlanView(
+                readyAt = timed.readyAt,
+                shifted = timed.shifted,
+                lines = timed.lines.map { (at, line) ->
+                    val index = line.recipeId?.let { id -> tabs.indexOfFirst { it.recipeId == id } }?.takeIf { it >= 0 }
+                    AiPlanLineView(at, line.text, index, index?.let { tabs[it].name })
+                },
+            )
+        }
         return StartTimesView(
             eatAt = session.eatAt,
             readyAt = plan.readyAt,
@@ -664,6 +761,7 @@ class CookModeViewModel @Inject constructor(
                     madeAhead = session.minutes[start.dishId] == null && start.dishId in madeAhead,
                 )
             },
+            ai = ai,
         )
     }
 
@@ -697,6 +795,9 @@ class CookModeViewModel @Inject constructor(
 
         /** The most minutes a dish can be given in the Start times strip: a day. */
         const val MAX_DISH_MINUTES = 24 * 60
+
+        /** Between an AI plan's lines that share a reminder (#396). */
+        const val AI_LINE_SEPARATOR = " · "
 
         /** Where the ticked recipe line ids are kept. */
         const val TICKED_KEY = "ticked"
