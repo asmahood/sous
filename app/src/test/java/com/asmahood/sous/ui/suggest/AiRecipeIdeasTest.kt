@@ -39,7 +39,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -236,9 +235,10 @@ class AiRecipeIdeasTest {
     }
 
     @Test
-    fun `a meal is asked for with suggestMeals, snacks and desserts with suggest`() {
-        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { subject.suggest(meal) } }
-        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { subject.suggestMeals(snack) } }
+    fun `a meal is asked for with suggestMeals, snacks and desserts with suggest`() = runTest(dispatcher) {
+        assertTrue(runCatching { subject.suggest(meal) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { subject.suggestMeals(snack) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(provider.requests.isEmpty())
     }
 
     // ---- Meals (#398) ----
