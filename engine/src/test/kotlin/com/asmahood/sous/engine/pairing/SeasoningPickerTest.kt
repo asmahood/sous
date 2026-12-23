@@ -395,6 +395,73 @@ class SeasoningPickerTest {
         defaultPick(k, base).shouldBeNull()
     }
 
+    // ---- From your library (#389) ----
+
+    private fun library(k: KitchenSnapshot, base: Recipe) =
+        SeasoningPicker.library(k, PlanSimulator.simulate(k), base.id, 4).map { it.option.recipe.name to it.suits }
+
+    @Test
+    fun `the library lists those suiting the protein first, then the rest, hiding none`() {
+        lateinit var base: Recipe
+        val k = kitchen {
+            base = chicken()
+            rub("Steak rub", Protein.BEEF)
+            rub("Cajun rub", Protein.CHICKEN)
+            rub("House rub")
+        }
+        library(k, base) shouldBe listOf("Cajun rub" to true, "House rub" to true, "Steak rub" to false)
+    }
+
+    @Test
+    fun `the library leaves out what was used before and what it comes with`() {
+        lateinit var base: Recipe
+        val k = kitchen {
+            val own = rub("Cookbook rub")
+            val cajun = rub("Cajun rub")
+            rub("Jerk rub")
+            base = recipe("Roast chicken", protein = Protein.CHICKEN, seasoning = Seasoning.RUBBED, defaultSeasoning = own)
+            cooked(base, on = today.minusDays(2), seasonings = listOf(cajun))
+        }
+        library(k, base) shouldBe listOf("Jerk rub" to true)
+    }
+
+    @Test
+    fun `the library never offers a trial or a discarded one`() {
+        lateinit var base: Recipe
+        val k = kitchen {
+            base = chicken()
+            rub("Cajun rub")
+            recipe("AI rub", type = RecipeType.SPICE_RUB, libraryStatus = LibraryStatus.TRIAL)
+            recipe("Old AI rub", type = RecipeType.SPICE_RUB, libraryStatus = LibraryStatus.DISCARDED)
+        }
+        library(k, base) shouldBe listOf("Cajun rub" to true)
+    }
+
+    @Test
+    fun `a side without a protein ranks by vegetables, a main without one counts every option as suiting`() {
+        lateinit var side: Recipe
+        lateinit var main: Recipe
+        val k = kitchen {
+            side = recipe("Roast carrots", type = RecipeType.SIDE, seasoning = Seasoning.SEASONED)
+            main = chicken(protein = null)
+            rub("Steak rub", Protein.BEEF)
+            rub("Veg rub", Protein.VEGETABLES)
+        }
+        library(k, side) shouldBe listOf("Veg rub" to true, "Steak rub" to false)
+        library(k, main) shouldBe listOf("Steak rub" to true, "Veg rub" to true)
+    }
+
+    @Test
+    fun `an unseasoned or unknown base has no library`() {
+        lateinit var plain: Recipe
+        val k = kitchen {
+            plain = chicken(seasoning = Seasoning.NONE)
+            rub("Cajun rub")
+        }
+        library(k, plain).shouldBeEmpty()
+        SeasoningPicker.library(k, PlanSimulator.simulate(k), baseId = 99, portions = 4).shouldBeEmpty()
+    }
+
     // ---- Sauces (#387) ----
 
     @Test
