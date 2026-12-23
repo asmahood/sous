@@ -61,7 +61,7 @@ object ChatGptPrompts {
         val kinds = dish.kind.plural
         val marinade = dish.kind == SeasoningKind.MARINADE
         val text = buildString {
-            appendLine("Suggest a $kind for one dish: up to $MAX_SEASONING_OPTIONS options, from my $kinds or new ones.")
+            appendLine("Suggest a $kind for one dish: give $MAX_SEASONING_OPTIONS options, from my $kinds or new ones.")
             appendLine()
             appendLine("The dish: ${dish.name}")
             dish.protein?.takeIf { it != Protein.NONE }?.let { appendLine("Protein: ${it.name.lowercase()}") }
@@ -90,14 +90,20 @@ object ChatGptPrompts {
                 "Each option is either one of my $kinds, by its reference, or a new $kind. Only suggest a $kind that " +
                     "suits this dish's cut, cuisine and cooking method: read the name and the steps for how it's cut " +
                     "and cooked. For example, a tandoori marinade is for pieces cooked hot and fast, not for a whole " +
-                    "roast chicken. Prefer my $kinds when one fits; fewer than $MAX_SEASONING_OPTIONS good options " +
-                    "is better than a poor one, and no options at all is a fine answer.",
+                    "roast chicken. Give $MAX_SEASONING_OPTIONS clearly different options. Prefer my $kinds when " +
+                    "they fit; when fewer than $MAX_SEASONING_OPTIONS of mine fit, make up the rest with new ones " +
+                    "from what is in stock. Give fewer than $MAX_SEASONING_OPTIONS only when neither my $kinds nor " +
+                    "the stock can make a good one: a poor option is worse than a missing one.",
             )
             appendLine(
                 "A new $kind is made mostly from what is in stock. Write each ingredient with its common name " +
                     "(as in the stock list when it is there), one amount and one ingredient per line " +
                     "(\"1 tsp smoked paprika\"), at most $MAX_SEASONING_LINES lines, amounts for the portions above. " +
                     "\"steps\" are 1 to 3 short steps. \"type\" is $kind.",
+            )
+            appendLine(
+                "A new $kind's name describes what is in it: only name a flavour or ingredient (citrus, lemon, " +
+                    "lime, honey, ginger, ...) that is in its ingredients.",
             )
             appendLine("\"reason\" says in one short sentence why it suits this dish.")
             if (marinade && !dish.hasMarinateTime) {

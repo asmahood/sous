@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Plan it with AI covers every dish in the meal: if the AI leaves a dish out, the plan adds that dish's start time instead of skipping its cooking.
 - Suggest something new keeps to the cuisine you pick, sides included (your own sides only when they fit it), gives realistic cooking times and reasons specific to each dish, and remembers your last cuisine and kind while the app is open. A new seasoning says it's saved as a trial only when you save the meal.
+- Ask AI in the seasoning picker gives up to three options again instead of just one, and a new idea's name matches what's in it (no more citrus marinades without any citrus).
 
 ## [2.7.0] - 2026-12-23
 
