@@ -47,6 +47,7 @@ class ChatGptModelsTest {
     @Test
     fun `recipe ideas use the top-ranked general model at its default`() {
         assertEquals(ModelChoice("gpt-top", null), ChatGptModels.automatic(models, AiTask.RECIPES))
+        assertEquals(ModelChoice("gpt-top", null), ChatGptModels.automatic(models, AiTask.COOK_PLAN))
     }
 
     @Test

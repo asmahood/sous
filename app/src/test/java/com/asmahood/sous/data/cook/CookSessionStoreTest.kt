@@ -7,6 +7,7 @@ import com.asmahood.sous.testing.SousTestRunner
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -27,6 +28,9 @@ class CookSessionStoreTest {
 
     private val t0: Instant = Instant.parse("2026-12-22T17:00:00Z")
     private val clock = MutableClock(t0)
+
+    /** As the store reads its JSON. */
+    private val lenient = Json { ignoreUnknownKeys = true }
     private val file get() = folder.root.resolve("cook_sessions.preferences_pb")
 
     private fun TestScope.store() = testCookSessionStore(backgroundScope, file, clock)
@@ -47,12 +51,23 @@ class CookSessionStoreTest {
             reminders = listOf(CookReminder(1, t0.plusSeconds(600).toEpochMilli(), 5, listOf("Rice"))),
             shown = listOf(9),
             openTab = 5,
+            aiPlan = CookAiPlan(t0.toEpochMilli(), listOf(CookAiPlanLine(40, "Preheat the oven.", 3), CookAiPlanLine(0, "Serve."))),
         )
         val store = store()
         store.update("cook:3:5") { stored }
 
         assertEquals(stored, store.session("cook:3:5").first())
         assertEquals(listOf(stored), store.all())
+    }
+
+    @Test
+    fun `a session stored before AI plans reads back without one`() {
+        val json = """{"key":"meal:7","target":{"mealId":7},"startedAtMillis":1,"routeEatAt":null,"eatAtMillis":2}"""
+
+        val session = lenient.decodeFromString<CookSessionRecord>(json)
+
+        assertNull(session.aiPlan)
+        assertEquals(2L, session.eatAtMillis)
     }
 
     @Test

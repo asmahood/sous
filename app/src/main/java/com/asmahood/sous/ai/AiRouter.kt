@@ -85,6 +85,10 @@ class AiRouter @Inject constructor(
     suspend fun chat(request: ChatRequest): AiResult<ChatReply> =
         route(AiTask.CHAT) { it.chat(request) }
 
+    /** A cooking plan for a meal (#396), from the cloud providers in the usual order. */
+    suspend fun cookPlan(request: CookPlanRequest): AiResult<List<AiCookPlanLine>> =
+        route(AiTask.COOK_PLAN) { it.cookPlan(request) }
+
     private suspend fun <T> route(task: AiTask, call: suspend (AiProvider) -> AiResult<T>): AiResult<T> {
         if (!enabled.first()) return AiResult.Unavailable(OFF)
         val outcomes = mutableListOf<AiResult<T>>()

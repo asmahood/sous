@@ -18,6 +18,8 @@ import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
 import com.asmahood.sous.ai.SeasoningIdeasRequest
+import com.asmahood.sous.ai.CookPlanRequest
+import com.asmahood.sous.ai.AiCookPlanLine
 import com.asmahood.sous.ai.AiSeasoningOption
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.ai.chatgpt.ChatGptPrompt
@@ -253,6 +255,9 @@ class GeminiProvider @Inject constructor(
             else -> result
         }
 
+    override suspend fun cookPlan(request: CookPlanRequest): AiResult<List<AiCookPlanLine>> =
+        run(AiTask.COOK_PLAN, ChatGptPrompts.cookPlan(request), GeminiShape.COOK_PLAN, AiDraftParser::parseCookPlan)
+
     // ---- GeminiAccount ----
 
     override suspend fun setUp(config: GeminiConfig) = withContext(io) {
@@ -418,6 +423,7 @@ class GeminiProvider @Inject constructor(
                 AiTask.SEASONING_IDEAS to lite,
                 AiTask.PHOTO_EXTRACT to listOf(GeminiModel.FLASH_3_8, GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1),
                 AiTask.CHAT to lite,
+                AiTask.COOK_PLAN to lite,
             )
         }
 

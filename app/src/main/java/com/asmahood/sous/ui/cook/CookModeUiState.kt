@@ -45,13 +45,65 @@ data class StartTimesView(
     val shifted: Boolean,
     /** Every dish, earliest start first. */
     val dishes: List<StartTimeRow>,
+    /** The AI cooking plan shown in place of [dishes] (#396); null for the simple start times. */
+    val ai: AiPlanView? = null,
 ) {
     /** The dishes starting together, earliest first: a reminder each. */
     fun groups(): List<List<StartTimeRow>> = dishes.groupBy { it.startAt }.values.toList()
 
     /** Dish [recipeId]'s row; null if it has none. */
     fun of(recipeId: Long): StartTimeRow? = dishes.firstOrNull { it.recipeId == recipeId }
+
+    /** When the meal is ready, as the strip shows it: the AI plan's, else the simple one's. */
+    val shownReadyAt: Instant get() = ai?.readyAt ?: readyAt
+
+    /** Whether the strip says "Ready about" rather than "Ready at". */
+    val shownShifted: Boolean get() = ai?.shifted ?: shifted
+
+    /**
+     * The tabs whose dish starts after [now], shown as Later: by the simple start times, or with
+     * an AI plan by the dish's first line (a dish without a line of its own isn't Later).
+     */
+    fun laterTabs(now: Instant): Set<Int> = if (ai == null) {
+        dishes.filter { it.startAt.isAfter(now) }.map { it.tab }.toSet()
+    } else {
+        ai.lines.filter { it.tab != null }.groupBy { it.tab!! }
+            .filterValues { lines -> lines.minOf { it.at }.isAfter(now) }.keys
+    }
+
+    /** Whether anything is still to start after [now], so reminders will fire. */
+    fun anyLater(now: Instant): Boolean = ai?.lines?.any { it.at.isAfter(now) } ?: dishes.any { it.startAt.isAfter(now) }
 }
+
+/**
+ * An AI cooking plan in the strip (#396): ready at [readyAt] ("Ready about" when [shifted]: its
+ * first line was already past, so it moved later), and its [lines], earliest first.
+ */
+data class AiPlanView(
+    val readyAt: Instant,
+    val shifted: Boolean,
+    val lines: List<AiPlanLineView>,
+)
+
+/** A line of an AI plan: [text] at [at], about tab [tab]'s dish ([dishName]) or none. */
+data class AiPlanLineView(
+    val at: Instant,
+    val text: String,
+    val tab: Int? = null,
+    val dishName: String? = null,
+)
+
+/**
+ * Plan it with AI in the strip (#396): [shown] when a cloud AI can plan, or can once Gemini's data
+ * notice is accepted; [asking] while the one call runs; [failed] after it gave no plan ("Couldn't
+ * make an AI plan"); [notice] while Gemini's data notice is up.
+ */
+data class PlanWithAiView(
+    val shown: Boolean = false,
+    val asking: Boolean = false,
+    val failed: Boolean = false,
+    val notice: Boolean = false,
+)
 
 /**
  * A dish's start in the strip: tab [tab] ([name]) starts at [startAt]. [minutes] are what it was

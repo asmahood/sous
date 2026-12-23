@@ -399,4 +399,41 @@ class AiDraftParserTest {
             assertNull(recipe.component)
         }
     }
+
+    @Test
+    fun `a cooking plan reads its lines, in a wrapper or bare, with numbers as text`() {
+        val text = """Here you go:
+            ```json
+            {"lines": [{"minutes_before": "45 min", "dish": "D1", "text": "Preheat the oven."},
+              {"minutes": 20, "text": " Start the rice. "}, {"minutes_before": 0, "dish": " ", "text": "Serve."}]}
+            ```"""
+
+        assertEquals(
+            AiResult.Success(
+                listOf(
+                    AiCookPlanLine(45, "D1", "Preheat the oven."),
+                    AiCookPlanLine(20, null, "Start the rice."),
+                    AiCookPlanLine(0, null, "Serve."),
+                ),
+            ),
+            AiDraftParser.parseCookPlan(text),
+        )
+        assertEquals(
+            AiResult.Success(listOf(AiCookPlanLine(-5, null, "Rest."))),
+            AiDraftParser.parseCookPlan("""[{"minutes_before": -5, "text": "Rest."}]"""),
+        )
+    }
+
+    @Test
+    fun `a cooking plan drops lines without text or a time, and nothing readable is bad output`() {
+        assertEquals(
+            AiResult.Success(listOf(AiCookPlanLine(10, null, "Toss the salad."))),
+            AiDraftParser.parseCookPlan(
+                """{"lines": [{"text": "No time."}, {"minutes_before": 5}, {"minutes_before": 99999, "text": "Far off."}, {"minutes_before": 10, "text": "Toss the salad."}]}""",
+            ),
+        )
+        assertEquals(AiResult.Success(emptyList<AiCookPlanLine>()), AiDraftParser.parseCookPlan("""{"lines": []}"""))
+        assertEquals(AiResult.Failed(AiFailure.BadOutput), AiDraftParser.parseCookPlan("""{"lines": [{"text": "No time."}]}"""))
+        assertEquals(AiResult.Failed(AiFailure.BadOutput), AiDraftParser.parseCookPlan("no plan today"))
+    }
 }

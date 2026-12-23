@@ -43,4 +43,10 @@
     <string name="cook_mode_minutes_use_recipe">Use recipe time</string>
     <string name="cook_mode_more">More options</string>
     <string name="cook_mode_stop_cooking">Stop cooking</string>
+    <!-- Plan it with AI in the Start times strip (#396). -->
+    <string name="cook_mode_ai_plan">Plan it with AI</string>
+    <string name="cook_mode_ai_asking">Planning with AI…</string>
+    <string name="cook_mode_ai_failed">Couldn’t make an AI plan</string>
+    <string name="cook_mode_ai_back">Back to simple start times</string>
+    <string name="cook_mode_ai_line_dish">%1$s · %2$s</string>
 </resources>

@@ -13,6 +13,7 @@ internal object GeminiSchemas {
         GeminiShape.SUBSTITUTES -> substitutes
         GeminiShape.CHAT -> chat
         GeminiShape.SEASONING_OPTIONS -> seasoningOptions
+        GeminiShape.COOK_PLAN -> cookPlan
     }
 
     private val score = Schema.double(description = "How clearly this was read, 0 to 1", minimum = 0.0, maximum = 1.0)
@@ -115,5 +116,22 @@ internal object GeminiSchemas {
             "cards" to Schema.array(card, description = "At most 3; may be empty"),
         ),
         optionalProperties = listOf("cards"),
+    )
+
+    /** A cooking plan (#396): timed lines, earliest first. */
+    private val cookPlan = Schema.obj(
+        mapOf(
+            "lines" to Schema.array(
+                Schema.obj(
+                    properties = mapOf(
+                        "minutes_before" to Schema.integer(description = "Whole minutes before we eat; 0 is when we eat"),
+                        "dish" to Schema.string(description = "The reference of the dish the line is mainly about, e.g. D1"),
+                        "text" to Schema.string(description = "One short instruction"),
+                    ),
+                    optionalProperties = listOf("dish"),
+                ),
+                description = "5 to 12 lines, earliest first",
+            ),
+        ),
     )
 }

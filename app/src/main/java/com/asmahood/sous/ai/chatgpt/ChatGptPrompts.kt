@@ -1,6 +1,7 @@
 package com.asmahood.sous.ai.chatgpt
 
 import com.asmahood.sous.ai.ChatTurn
+import com.asmahood.sous.ai.CookPlanRequest
 import com.asmahood.sous.ai.InventoryLine
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
@@ -108,6 +109,71 @@ object ChatGptPrompts {
                 """{"options": [{"library": "L1", "reason": "Why it suits the dish."}, """ +
                     """{"recipe": {"name": "Name", "type": "$kind", "ingredients": ["1 tbsp A", "1 tsp B"], """ +
                     """"steps": ["Step."], "cuisine": "Cuisine"}, "reason": "Why it suits the dish."$hours}]}""",
+            )
+        }
+        return ChatGptPrompt(INSTRUCTIONS, text)
+    }
+
+    /** The fewest lines a cooking plan asks for (#396). */
+    const val MIN_PLAN_LINES = 5
+
+    /** The most lines a cooking plan asks for, and keeps (#396). */
+    const val MAX_PLAN_LINES = 12
+
+    /**
+     * An AI cooking plan for a meal cooked now (#396, design section 4), for Gemini and ChatGPT
+     * alike: [MIN_PLAN_LINES] to [MAX_PLAN_LINES] timed lines, grouped by moment, so every dish is
+     * ready when we eat. Times are minutes before eating; each line names its dish by reference.
+     */
+    fun cookPlan(request: CookPlanRequest): ChatGptPrompt {
+        val text = buildString {
+            appendLine(
+                "Plan when to do what so a meal of several dishes is all ready together when we eat. " +
+                    "We eat in ${request.minutesUntilEat} minutes.",
+            )
+            appendLine()
+            appendLine("The dishes (reference: name):")
+            request.dishes.forEach { dish ->
+                appendLine()
+                val role = dish.role.name.lowercase()
+                appendLine("${dish.ref}: ${dish.name} ($role)")
+                val times = listOfNotNull(
+                    dish.prepMinutes?.let { "prep $it minutes" },
+                    dish.cookMinutes?.let { "cook $it minutes" },
+                )
+                appendLine("Times: ${times.joinToString(", ").ifEmpty { "not given" }}")
+                dish.enteredMinutes?.let { appendLine("I expect it to take $it minutes in all this time.") }
+                if (dish.reheatOnly) appendLine("Made ahead: it only needs reheating.")
+                if (dish.ingredients.isNotEmpty()) appendLine("Ingredients: ${dish.ingredients.joinToString("; ")}")
+                dish.seasonings.forEach { seasoning ->
+                    appendLine("Its ${seasoning.kind}, ${seasoning.name}, made first:")
+                    seasoning.steps.forEachIndexed { index, step -> appendLine("  ${index + 1}. $step") }
+                }
+                if (dish.steps.isNotEmpty()) {
+                    appendLine("Steps:")
+                    dish.steps.forEachIndexed { index, step -> appendLine("  ${index + 1}. $step") }
+                }
+            }
+            appendLine()
+            appendLine(
+                "Write $MIN_PLAN_LINES to $MAX_PLAN_LINES short lines, grouped by moment, not a minute-by-minute script: " +
+                    "the moments that matter, such as preheating the oven once for every dish that needs it, starting " +
+                    "a dish while another cooks, and finishing touches. One line may cover several dishes.",
+            )
+            appendLine(
+                "\"minutes_before\" is a whole number of minutes before we eat: 0 is when we eat, and nothing comes " +
+                    "after it. Everything is ready at 0. If there isn't enough time, plan as if there were; the app " +
+                    "moves the plan later.",
+            )
+            appendLine(
+                "\"dish\" is the reference of the dish the line is mainly about, or leave it out for a line about " +
+                    "none or all of them. \"text\" is one short instruction.",
+            )
+            appendLine()
+            appendLine("Answer with JSON only, in this shape, earliest line first, where D1 stands for a reference from the list:")
+            append(
+                """{"lines": [{"minutes_before": 45, "dish": "D1", "text": "Preheat the oven to 220°C."}, """ +
+                    """{"minutes_before": 5, "text": "Warm the plates."}]}""",
             )
         }
         return ChatGptPrompt(INSTRUCTIONS, text)

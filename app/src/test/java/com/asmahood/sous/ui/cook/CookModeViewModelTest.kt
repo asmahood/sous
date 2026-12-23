@@ -1,6 +1,19 @@
 package com.asmahood.sous.ui.cook
 
 import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.ai.AiAvailability
+import com.asmahood.sous.ai.AiCookPlanLine
+import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.ai.AiProvider
+import com.asmahood.sous.ai.AiResult
+import com.asmahood.sous.ai.AiRouter
+import com.asmahood.sous.ai.CloudAi
+import com.asmahood.sous.ai.CookPlanRequest
+import com.asmahood.sous.ai.FakeAiProvider
+import com.asmahood.sous.ai.gemini.FakeGeminiAccount
+import com.asmahood.sous.ai.gemini.GeminiAccount
+import com.asmahood.sous.data.settings.Settings
+import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.ui.compose.SeasoningUi
 import com.asmahood.sous.engine.model.PlanSlot
@@ -92,6 +105,23 @@ class CookModeViewModelTest {
     private val sessions = FakeCookSessionStore(clock)
     private val reminders = FakeCookReminderScheduler(sessions, clock)
 
+    /** The cloud AI Plan it with AI asks (#396): not set up unless a test says so. */
+    private val ai = FakeAiProvider(
+        name = "Gemini",
+        kind = AiProvider.Kind.CLOUD,
+        cloud = CloudAi.GEMINI,
+        initial = AiAvailability.Unavailable(AiAvailability.Reason.NotSetUp),
+    )
+    private val fakeGemini = FakeGeminiAccount()
+
+    /** Accepting Gemini's notice makes it available, as the real provider does. */
+    private val gemini = object : GeminiAccount by fakeGemini {
+        override suspend fun setAccepted(accepted: Boolean) {
+            fakeGemini.setAccepted(accepted)
+            if (accepted) ai.availability.value = AiAvailability.Available
+        }
+    }
+
     /** Runs the ViewModel work queued so far. */
     private fun settle() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
@@ -105,8 +135,11 @@ class CookModeViewModelTest {
         kitchen.state.value = state
         val viewModel = CookModeViewModel(
             handle, kitchen, recipes, timerScheduler, timerStore, clock, mainDispatcherRule.dispatcher, plans, sessions, reminders, backgroundScope,
+            AiCookPlan(AiRouter(FakeSettingsRepository(Settings()), setOf(ai)), clock),
+            gemini,
         )
         backgroundScope.launch { viewModel.uiState.collect {} }
+        backgroundScope.launch { viewModel.planWithAi.collect {} }
         backgroundScope.launch { viewModel.timers.collect {} }
         testScheduler.runCurrent()
         return viewModel
@@ -886,6 +919,174 @@ class CookModeViewModelTest {
 
         viewModel.onDishMinutesChange(STEW, -1)
         assertTrue(stored!!.minutes.isEmpty())
+    }
+
+    // ---- Plan it with AI (#396) ----
+
+    private fun line(minutesBefore: Int, dish: String?, text: String) = AiCookPlanLine(minutesBefore, dish, text)
+
+    /** Stew (D1) browned 70 minutes before, the oven on then too, rice (D2) at 25, served at 0. */
+    private val aiLines = listOf(
+        line(70, "D1", "Brown the chicken."),
+        line(70, null, "Preheat the oven."),
+        line(25, "D2", "Start the rice."),
+        line(0, null, "Serve."),
+    )
+
+    @Test
+    fun `Plan it with AI shows only when a cloud AI is set up, or only needs its notice`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+        assertFalse(viewModel.planWithAi.value.shown)
+
+        ai.availability.value = AiAvailability.Available
+        settle()
+        assertTrue(viewModel.planWithAi.value.shown)
+
+        ai.availability.value = AiAvailability.NeedsConsent
+        settle()
+        assertTrue(viewModel.planWithAi.value.shown)
+
+        ai.availability.value = AiAvailability.Unavailable(AiAvailability.Reason.Offline)
+        settle()
+        assertFalse(viewModel.planWithAi.value.shown)
+    }
+
+    @Test
+    fun `an AI plan replaces the start times and their reminders, lines at one moment sharing one`() = runTest(mainDispatcherRule.dispatcher) {
+        ai.availability.value = AiAvailability.Available
+        ai.cookPlanLines = AiResult.Success(aiLines)
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+
+        viewModel.onPlanWithAi()
+        settle()
+
+        val request = ai.requests.single() as CookPlanRequest
+        assertEquals(90, request.minutesUntilEat)
+        assertEquals(listOf("D1" to "Stew", "D2" to "Rice"), request.dishes.map { it.ref to it.name })
+        assertEquals(listOf("Brown the chicken.", "Simmer 20 minutes."), request.dishes[0].steps)
+        val plan = viewModel.startTimes.ai!!
+        assertEquals(minutes(90), plan.readyAt)
+        assertFalse(plan.shifted)
+        assertEquals(
+            listOf(
+                Triple(minutes(20), "Brown the chicken.", 0),
+                Triple(minutes(20), "Preheat the oven.", null),
+                Triple(minutes(65), "Start the rice.", 1),
+                Triple(minutes(90), "Serve.", null),
+            ),
+            plan.lines.map { Triple(it.at, it.text, it.tab) },
+        )
+        assertEquals("Rice", plan.lines[2].dishName)
+        assertEquals(setOf(0, 1), viewModel.startTimes.laterTabs(t0))
+        assertEquals(
+            listOf(
+                Triple(minutes(20), "Brown the chicken. · Preheat the oven.", STEW),
+                Triple(minutes(65), "Start the rice.", RICE),
+                Triple(minutes(90), "Serve.", null),
+            ),
+            stored!!.reminders.map { Triple(it.at, it.text, it.recipeId) },
+        )
+        assertFalse(viewModel.planWithAi.value.asking)
+        assertFalse(viewModel.planWithAi.value.failed)
+    }
+
+    @Test
+    fun `Back to simple start times brings back their reminders`() = runTest(mainDispatcherRule.dispatcher) {
+        ai.availability.value = AiAvailability.Available
+        ai.cookPlanLines = AiResult.Success(aiLines)
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+        viewModel.onPlanWithAi()
+        settle()
+
+        viewModel.onBackToSimpleTimes()
+        settle()
+
+        assertNull(viewModel.startTimes.ai)
+        assertNull(stored!!.aiPlan)
+        assertEquals(listOf(minutes(30) to listOf("Stew"), minutes(65) to listOf("Rice")), stored!!.reminders.map { it.at to it.dishes })
+        assertTrue(stored!!.reminders.all { it.text == null })
+    }
+
+    @Test
+    fun `no usable AI plan keeps the simple start times and says so`() = runTest(mainDispatcherRule.dispatcher) {
+        ai.availability.value = AiAvailability.Available
+        ai.cookPlanLines = AiResult.Success(listOf(line(30, "D9", "Start the soup."), line(-5, "D1", "Rest the stew.")))
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+        val before = stored!!.reminders
+
+        viewModel.onPlanWithAi()
+        settle()
+
+        assertTrue(viewModel.planWithAi.value.failed)
+        assertNull(viewModel.startTimes.ai)
+        assertNull(stored!!.aiPlan)
+        assertEquals(before, stored!!.reminders)
+
+        ai.cookPlanLines = AiResult.Failed(AiFailure.BadOutput)
+        viewModel.onPlanWithAi()
+        settle()
+        assertTrue(viewModel.planWithAi.value.failed)
+        assertNull(stored!!.aiPlan)
+        assertEquals(2, ai.requests.size)
+    }
+
+    @Test
+    fun `an AI plan that would start before now moves later and is ready about then`() = runTest(mainDispatcherRule.dispatcher) {
+        ai.availability.value = AiAvailability.Available
+        ai.cookPlanLines = AiResult.Success(listOf(line(120, null, "Preheat the oven."), line(60, "D1", "Brown the chicken.")))
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+
+        viewModel.onPlanWithAi()
+        settle()
+
+        val plan = viewModel.startTimes.ai!!
+        assertTrue(plan.shifted)
+        assertEquals(minutes(120), plan.readyAt)
+        assertEquals(listOf(t0, minutes(60)), plan.lines.map { it.at })
+        assertEquals(minutes(120), viewModel.startTimes.shownReadyAt)
+    }
+
+    @Test
+    fun `Gemini's notice shows before the first plan, and accepting it asks`() = runTest(mainDispatcherRule.dispatcher) {
+        ai.availability.value = AiAvailability.NeedsConsent
+        ai.cookPlanLines = AiResult.Success(aiLines)
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+
+        viewModel.onPlanWithAi()
+        settle()
+        assertTrue(viewModel.planWithAi.value.notice)
+        assertTrue(ai.requests.isEmpty())
+
+        viewModel.onAiNoticeDismiss()
+        settle()
+        assertFalse(viewModel.planWithAi.value.notice)
+        assertTrue(ai.requests.isEmpty())
+
+        viewModel.onPlanWithAi()
+        settle()
+        viewModel.onAiNoticeAccept()
+        settle()
+
+        assertFalse(viewModel.planWithAi.value.notice)
+        assertEquals(1, ai.requests.size)
+        assertEquals(4, viewModel.startTimes.ai!!.lines.size)
+    }
+
+    @Test
+    fun `changing the eat time times the AI plan again`() = runTest(mainDispatcherRule.dispatcher) {
+        ai.availability.value = AiAvailability.Available
+        ai.cookPlanLines = AiResult.Success(aiLines)
+        val viewModel = viewModel(route = stewAndRice(), state = timed())
+        viewModel.onPlanWithAi()
+        settle()
+
+        viewModel.onEatAtChange(LocalTime.of(0, 0))
+        settle()
+
+        val plan = viewModel.startTimes.ai!!
+        assertEquals(minutes(120), plan.readyAt)
+        assertEquals(listOf(minutes(50), minutes(50), minutes(95), minutes(120)), plan.lines.map { it.at })
+        assertEquals(listOf(minutes(50), minutes(95), minutes(120)), stored!!.reminders.map { it.at })
     }
 
     @Test

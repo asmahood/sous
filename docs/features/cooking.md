@@ -29,6 +29,15 @@ full-screen view that keeps the screen on.
     meal, or a reminder, brings back your eat time and changes.
   - **Stop cooking** (in the ⋮ menu), **Done**, or marking the meal cooked anywhere cancels the
     reminders. A cook left for 12 hours is dropped.
+  - **Plan it with AI** (under the dishes, when Gemini or ChatGPT is set up) asks AI once for a
+    short timed plan: about 5 to 12 lines grouped by moment, such as preheating the oven for both
+    dishes or starting the rice while the chicken roasts. The strip then lists the plan's lines
+    with their clock times, each with its own reminder; tap a line about a dish to open its tab.
+    If the plan would start before now, the whole plan moves later and the strip says "Ready
+    about". Changing the eat time re-times the plan. **Back to simple start times** goes back to
+    the start times and their reminders. If AI can't make a plan, the strip says "Couldn't make an
+    AI plan" and keeps the start times. The plan is kept with the cook and goes when it ends. See
+    [ai.md](ai.md#what-ai-can-do).
 - **Done** on the last step takes you to Mark as cooked.
 
 ## Mark as cooked

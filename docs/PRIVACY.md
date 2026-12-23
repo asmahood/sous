@@ -45,6 +45,7 @@ Each request sends only what that feature needs:
 | Rubs and marinades | The protein, the cuisine, the names of what you have, the portions, and the names of your own rubs or marinades so it doesn't repeat them. |
 | Recipe ideas | The kind of dish, cuisine, time limit, portions and anything you asked it to use, what you have in stock with amounts (marking what to use soon), and your recipes' names so it doesn't repeat them. |
 | Recipe from photos | The page photos you chose. |
+| Cooking plan (Plan it with AI in cook mode) | Each dish of the meal by name, whether it's the main or a side, its ingredient lines, steps, prep and cook minutes (or the minutes you set), its rub, glaze or sauce's name and steps, and how many minutes until you eat. Dishes go as D1, D2, never ids. |
 | Ask Sous | Your chat messages and a short summary of your kitchen: item names and amounts, your recipes' names, types and cuisines, and the cuisine list. No ids, dates, ratings, history or anything about you. |
 
 Nothing personal is sent: no name, no account, no location and no history. Sous keeps an Ask Sous
