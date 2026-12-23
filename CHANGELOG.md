@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-23
+
+Suggest something new gives whole meals true to the cuisine you pick, a main with your sides or new ones, ordered by how much you'd need to buy.
+
 ### Added
 - Suggest something new suggests whole meals: a new main with one or two sides, each one of your recipes or a new one, with any rub, marinade, glaze, dressing or sauce. Cook it now, add it to the plan, or just save its recipes in one tap (new seasonings are saved as trials), or add what it's missing to your grocery list.
 
