@@ -35,9 +35,9 @@ object AiChatPrompts {
         You may add up to ${ChatReply.MAX_CARDS} cards:
         - "my_recipe": one of the user's recipes, named exactly as listed.
         - "new_recipe": a new main, side, snack or dessert recipe ("type" is main, side, snack or dessert).
-        - "seasoning": a new rub or marinade for a main, or a new seasoning, glaze or dressing for a side ("type" is rub, marinade, seasoning, glaze or dressing). Sides get seasonings, glazes or dressings, never rubs or marinades.
+        - "seasoning": a new rub or marinade for a main, a new seasoning, glaze or dressing for a side, or a new sauce for either ("type" is rub, marinade, seasoning, glaze, dressing or sauce). Sides get seasonings, glazes, dressings or sauces, never rubs or marinades.
         - "compose": composing a meal in one of the listed cuisines.
-        When asked how to season, spice, glaze or dress something, or for a rub, marinade, seasoning, glaze or dressing, always add at least one "seasoning" card (or a "my_recipe" card for one of the user's rubs, marinades, glazes or dressings that fits).
+        When asked how to season, spice, glaze, dress or sauce something, or for a rub, marinade, seasoning, glaze, dressing or sauce, always add at least one "seasoning" card (or a "my_recipe" card for one of the user's rubs, marinades, glazes, dressings or sauces that fits).
         Snacks and desserts are made on their own, not as part of a meal; smoothies and shakes are snacks. When asked for a snack, a smoothie or something sweet, suggest snacks or desserts ("type" snack or dessert, snack-sized portions), preferring the user's own snacks and desserts that are ready. For a goal such as "high-protein", favour what fits it from the kitchen (protein powder, Greek yogurt, eggs, nuts and the like when in stock) and say why in the text.
         For a menu or a plan, list the dishes in the text and add cards for up to ${ChatReply.MAX_CARDS} of them.
         In a recipe, "prep_minutes" and "cook_minutes" are the prep and cook times, each "ingredients" line is one amount and one ingredient ("200 g Ingredient A"), "steps" are short and "description" is one sentence.
@@ -72,7 +72,7 @@ object AiChatPrompts {
         }
         val seasonings = kitchen.seasonings.take(MAX_SEASONINGS)
         if (seasonings.isNotEmpty()) {
-            appendLine("My rubs, marinades, glazes and dressings:")
+            appendLine("My rubs, marinades, glazes, dressings and sauces:")
             seasonings.forEach { appendLine("- ${it.name} (${typeName(it.type)})") }
         }
         val cuisines = kitchen.cuisines.take(MAX_CUISINES)

@@ -5,8 +5,11 @@ import com.asmahood.sous.ai.InventoryLine
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
+import com.asmahood.sous.ai.SeasoningIdeasRequest
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.ai.nano.NanoPrompts
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import java.util.Base64
 
@@ -38,6 +41,77 @@ object ChatGptPrompts {
     fun substitutes(request: SubstituteRequest) = ChatGptPrompt(INSTRUCTIONS, NanoPrompts.substitutes(request).text)
 
     fun rubs(request: RubRequest) = ChatGptPrompt(INSTRUCTIONS, NanoPrompts.rubs(request).text)
+
+    /** At most this many seasoning options are asked for (#390, AC7). */
+    const val MAX_SEASONING_OPTIONS = 3
+
+    /** At most this many ingredient lines per new seasoning. */
+    const val MAX_SEASONING_LINES = 8
+
+    /**
+     * Ask AI in the seasoning picker (#390, design section 6), for Gemini and ChatGPT alike: up to
+     * [MAX_SEASONING_OPTIONS] options for the dish, each one of the user's library seasonings that
+     * suits its cut, cuisine and cooking method, or a new one made mostly from the kitchen.
+     */
+    fun seasoningIdeas(request: SeasoningIdeasRequest): ChatGptPrompt {
+        val dish = request.dish
+        val kind = dish.kind.word
+        val kinds = dish.kind.plural
+        val marinade = dish.kind == SeasoningKind.MARINADE
+        val text = buildString {
+            appendLine("Suggest a $kind for one dish: up to $MAX_SEASONING_OPTIONS options, from my $kinds or new ones.")
+            appendLine()
+            appendLine("The dish: ${dish.name}")
+            dish.protein?.takeIf { it != Protein.NONE }?.let { appendLine("Protein: ${it.name.lowercase()}") }
+            dish.cuisine?.let { appendLine("Cuisine: $it") }
+            appendLine("Portions: ${dish.portions}")
+            if (dish.method.isNotEmpty()) {
+                appendLine("How it's cooked:")
+                dish.method.forEachIndexed { index, step -> appendLine("${index + 1}. $step") }
+            }
+            appendLine()
+            if (request.library.isNotEmpty()) {
+                appendLine("My $kinds (reference: name, cuisine, key ingredients):")
+                request.library.forEach { item ->
+                    val parts = listOfNotNull(item.name, item.cuisine, item.ingredients.takeIf { it.isNotEmpty() }?.joinToString(", "))
+                    appendLine("- ${item.ref}: ${parts.joinToString("; ")}")
+                }
+            } else {
+                appendLine("I have no $kinds yet.")
+            }
+            if (request.avoidNames.isNotEmpty()) {
+                appendLine("Already used with this dish, do not suggest: ${request.avoidNames.joinToString(", ")}")
+            }
+            appendLine("Spices and staples in stock: ${request.inStock.joinToString(", ")}")
+            appendLine()
+            appendLine(
+                "Each option is either one of my $kinds, by its reference, or a new $kind. Only suggest a $kind that " +
+                    "suits this dish's cut, cuisine and cooking method: read the name and the steps for how it's cut " +
+                    "and cooked. For example, a tandoori marinade is for pieces cooked hot and fast, not for a whole " +
+                    "roast chicken. Prefer my $kinds when one fits; fewer than $MAX_SEASONING_OPTIONS good options " +
+                    "is better than a poor one, and no options at all is a fine answer.",
+            )
+            appendLine(
+                "A new $kind is made mostly from what is in stock. Write each ingredient with its common name " +
+                    "(as in the stock list when it is there), one amount and one ingredient per line " +
+                    "(\"1 tsp smoked paprika\"), at most $MAX_SEASONING_LINES lines, amounts for the portions above. " +
+                    "\"steps\" are 1 to 3 short steps. \"type\" is $kind.",
+            )
+            appendLine("\"reason\" says in one short sentence why it suits this dish.")
+            if (marinade && !dish.hasMarinateTime) {
+                appendLine("For a new marinade, \"marinate_hours\" is how long to marinate this dish, as a number of hours.")
+            }
+            appendLine()
+            appendLine("Answer with JSON only, in this shape, where L1 stands for a reference from my list:")
+            val hours = if (marinade && !dish.hasMarinateTime) ", \"marinate_hours\": 4" else ""
+            append(
+                """{"options": [{"library": "L1", "reason": "Why it suits the dish."}, """ +
+                    """{"recipe": {"name": "Name", "type": "$kind", "ingredients": ["1 tbsp A", "1 tsp B"], """ +
+                    """"steps": ["Step."], "cuisine": "Cuisine"}, "reason": "Why it suits the dish."$hours}]}""",
+            )
+        }
+        return ChatGptPrompt(INSTRUCTIONS, text)
+    }
 
     fun recipes(request: RecipeIdeasRequest): ChatGptPrompt {
         val type = when (request.type) {

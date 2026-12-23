@@ -20,6 +20,8 @@ import com.asmahood.sous.ai.IngredientAmount
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
+import com.asmahood.sous.ai.SeasoningIdeasRequest
+import com.asmahood.sous.ai.AiSeasoningOption
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.ai.keepAsked
 import com.asmahood.sous.data.settings.SettingsRepository
@@ -182,6 +184,12 @@ class ChatGptProvider @Inject constructor(
     override suspend fun suggestRubs(request: RubRequest): AiResult<List<AiRecipeDraft>> =
         when (val result = run(AiTask.RUBS, ChatGptPrompts.rubs(request), AiDraftParser::parseRecipes)) {
             is AiResult.Success -> AiResult.Success(request.keepAsked(result.value))
+            else -> result
+        }
+
+    override suspend fun suggestSeasonings(request: SeasoningIdeasRequest): AiResult<List<AiSeasoningOption>> =
+        when (val result = run(AiTask.SEASONING_IDEAS, ChatGptPrompts.seasoningIdeas(request), AiDraftParser::parseSeasoningOptions)) {
+            is AiResult.Success -> AiResult.Success(result.value.take(ChatGptPrompts.MAX_SEASONING_OPTIONS))
             else -> result
         }
 

@@ -72,6 +72,9 @@ class AiRouter @Inject constructor(
     suspend fun suggestRubs(request: RubRequest): AiResult<List<AiRecipeDraft>> =
         route(AiTask.RUBS) { it.suggestRubs(request) }
 
+    suspend fun suggestSeasonings(request: SeasoningIdeasRequest): AiResult<List<AiSeasoningOption>> =
+        route(AiTask.SEASONING_IDEAS) { it.suggestSeasonings(request) }
+
     suspend fun generateRecipes(request: RecipeIdeasRequest): AiResult<List<AiRecipeDraft>> =
         route(AiTask.RECIPES) { it.generateRecipes(request) }
 

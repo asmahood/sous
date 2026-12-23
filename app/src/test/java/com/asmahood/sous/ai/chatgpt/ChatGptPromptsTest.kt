@@ -2,11 +2,16 @@ package com.asmahood.sous.ai.chatgpt
 
 import com.asmahood.sous.ai.IngredientAmount
 import com.asmahood.sous.ai.InventoryLine
+import com.asmahood.sous.ai.LibrarySeasoning
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
+import com.asmahood.sous.ai.SeasoningDish
+import com.asmahood.sous.ai.SeasoningIdeasRequest
+import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.ai.nano.NanoPrompts
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousJUnitRunner
 import org.junit.Assert.assertEquals
@@ -52,6 +57,69 @@ class ChatGptPromptsTest {
         assertTrue(text.contains("\"name\": \"Name\""))
         assertTrue(text.contains("\"200 g A\""))
         assertTrue(prompt.images.isEmpty())
+    }
+
+    private fun seasoningRequest(kind: SeasoningKind = SeasoningKind.MARINADE, hasTime: Boolean = false, library: Boolean = true) =
+        SeasoningIdeasRequest(
+            dish = SeasoningDish(
+                name = "Whole roast chicken",
+                protein = Protein.CHICKEN,
+                cuisine = "British",
+                kind = kind,
+                portions = 4,
+                method = listOf("Heat the oven to 200C.", "Roast the whole bird 90 minutes."),
+                hasMarinateTime = hasTime,
+            ),
+            library = if (library) {
+                listOf(
+                    LibrarySeasoning("L1", "Lemon herb marinade", "Mediterranean", listOf("Lemon", "Thyme")),
+                    LibrarySeasoning("L2", "Tandoori marinade", null, emptyList()),
+                )
+            } else {
+                emptyList()
+            },
+            inStock = listOf("Paprika", "Garlic"),
+            avoidNames = listOf("Garlic butter marinade"),
+        )
+
+    @Test
+    fun `seasoning ideas carry the dish, its method, the library by reference, the kitchen and what to avoid`() {
+        val text = ChatGptPrompts.seasoningIdeas(seasoningRequest()).text
+        assertTrue(text.contains("Suggest a marinade for one dish: up to 3 options"))
+        assertTrue(text.contains("The dish: Whole roast chicken"))
+        assertTrue(text.contains("Protein: chicken"))
+        assertTrue(text.contains("Cuisine: British"))
+        assertTrue(text.contains("Portions: 4"))
+        assertTrue(text.contains("1. Heat the oven to 200C.\n2. Roast the whole bird 90 minutes."))
+        assertTrue(text.contains("- L1: Lemon herb marinade; Mediterranean; Lemon, Thyme"))
+        assertTrue(text.contains("- L2: Tandoori marinade\n"))
+        assertTrue(text.contains("do not suggest: Garlic butter marinade"))
+        assertTrue(text.contains("Spices and staples in stock: Paprika, Garlic"))
+        // The rules: suit the cut, cuisine and method, with the tandoori example; common names so lines link.
+        assertTrue(text.contains("suits this dish's cut, cuisine and cooking method"))
+        assertTrue(text.contains("not for a whole roast chicken"))
+        assertTrue(text.contains("common name"))
+        assertTrue(text.contains("no options at all is a fine answer"))
+        assertTrue(text.contains("\"library\": \"L1\""))
+        assertTrue(text.contains("\"type\": \"marinade\""))
+        // A marinade for a dish with no time asks for hours.
+        assertTrue(text.contains("\"marinate_hours\": 4"))
+        assertTrue(text.contains("how long to marinate this dish"))
+    }
+
+    @Test
+    fun `seasoning ideas ask for no hours when the dish has a time or it isn't a marinade`() {
+        assertFalse(ChatGptPrompts.seasoningIdeas(seasoningRequest(hasTime = true)).text.contains("marinate_hours"))
+        val sauce = ChatGptPrompts.seasoningIdeas(seasoningRequest(kind = SeasoningKind.SAUCE)).text
+        assertFalse(sauce.contains("marinate_hours"))
+        assertTrue(sauce.contains("My sauces (reference: name, cuisine, key ingredients):"))
+        assertTrue(sauce.contains("\"type\": \"sauce\""))
+    }
+
+    @Test
+    fun `seasoning ideas with an empty library say so`() {
+        val text = ChatGptPrompts.seasoningIdeas(seasoningRequest(kind = SeasoningKind.RUB, library = false)).text
+        assertTrue(text.contains("I have no spice rubs yet."))
     }
 
     private fun ideas(type: RecipeType) = ChatGptPrompts.recipes(

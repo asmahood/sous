@@ -42,9 +42,32 @@ object AiDraftParser {
     }
 
     /**
+     * Seasoning options for a dish (#390): each `{"library": "L3"}` or `{"recipe": {…}}`, with an
+     * optional `reason` and, for a new one, `marinate_hours` (dropped unless above zero). An option
+     * with neither, or a recipe without its essentials, is dropped; a library reference is kept as
+     * written, for the caller to check against what it sent.
+     */
+    fun parseSeasoningOptions(text: String): AiResult<List<AiSeasoningOption>> =
+        parseList(text, listKey = "options", itemKey = "reason", ::readSeasoningOption)
+
+    private fun readSeasoningOption(item: JsonObject): AiSeasoningOption? {
+        val reason = item.string("reason") ?: item.string("why")
+        val ref = item.string("library") ?: item.string("ref")
+        val recipe = item["recipe"] as? JsonObject
+        return when {
+            ref != null -> AiSeasoningOption.Library(ref, reason)
+            recipe != null -> readRecipe(recipe)?.let { draft ->
+                val hours = (item["marinate_hours"] ?: recipe["marinate_hours"])?.number()?.takeIf { it > 0 && it.isFinite() }
+                AiSeasoningOption.New(draft, reason, hours)
+            }
+            else -> null
+        }
+    }
+
+    /**
      * A chat reply (#354): `text` and up to [ChatReply.MAX_CARDS] cards. A card of an unknown kind or
-     * without its essentials is dropped (a seasoning that isn't a rub, marinade, seasoning, glaze or
-     * dressing too; an untyped one is a rub). A seasoning card keeps the kind AI wrote (#367). Prose with no JSON at all is the text with no cards. Blank output, or JSON with
+     * without its essentials is dropped (a seasoning that isn't a rub, marinade, seasoning, glaze,
+     * dressing or sauce too; an untyped one is a rub). A seasoning card keeps the kind AI wrote (#367). Prose with no JSON at all is the text with no cards. Blank output, or JSON with
      * no readable `text` and no cards, is [AiFailure.BadOutput].
      */
     fun parseChatReply(text: String): AiResult<ChatReply> = try {

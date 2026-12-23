@@ -17,6 +17,8 @@ import com.asmahood.sous.ai.InventoryLine
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.RubRequest
+import com.asmahood.sous.ai.SeasoningIdeasRequest
+import com.asmahood.sous.ai.AiSeasoningOption
 import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.ai.chatgpt.ChatGptPrompt
 import com.asmahood.sous.ai.chatgpt.ChatGptPrompts
@@ -223,6 +225,19 @@ class GeminiProvider @Inject constructor(
             else -> result
         }
 
+    override suspend fun suggestSeasonings(request: SeasoningIdeasRequest): AiResult<List<AiSeasoningOption>> =
+        when (
+            val result = run(
+                AiTask.SEASONING_IDEAS,
+                ChatGptPrompts.seasoningIdeas(request),
+                GeminiShape.SEASONING_OPTIONS,
+                AiDraftParser::parseSeasoningOptions,
+            )
+        ) {
+            is AiResult.Success -> AiResult.Success(result.value.take(ChatGptPrompts.MAX_SEASONING_OPTIONS))
+            else -> result
+        }
+
     override suspend fun generateRecipes(request: RecipeIdeasRequest): AiResult<List<AiRecipeDraft>> =
         when (val result = run(AiTask.RECIPES, ChatGptPrompts.recipes(request), GeminiShape.RECIPES, AiDraftParser::parseRecipes)) {
             is AiResult.Success -> AiResult.Success(result.value.take(ChatGptPrompts.MAX_IDEAS))
@@ -400,6 +415,7 @@ class GeminiProvider @Inject constructor(
                 AiTask.RECIPES to lite,
                 AiTask.SUBSTITUTES to lite,
                 AiTask.RUBS to lite,
+                AiTask.SEASONING_IDEAS to lite,
                 AiTask.PHOTO_EXTRACT to listOf(GeminiModel.FLASH_3_8, GeminiModel.FLASH_LITE_3_5, GeminiModel.FLASH_LITE_3_1),
                 AiTask.CHAT to lite,
             )

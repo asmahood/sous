@@ -39,7 +39,7 @@ class AiChatPromptsTest {
             - Fried rice (main, Chinese, ready)
             - Stew (main, Irish, missing 2)
             - Slaw (side)
-            My rubs, marinades, glazes and dressings:
+            My rubs, marinades, glazes, dressings and sauces:
             - Smoky rub (rub)
             - Lime marinade (marinade)
             - Honey glaze (glaze)
@@ -115,15 +115,15 @@ class AiChatPromptsTest {
     @Test
     fun `seasoning questions come with a seasoning card, and menus with cards for some dishes`() {
         val rules = AiChatPrompts.RULES
-        assertTrue(rules.contains("When asked how to season, spice, glaze or dress something, or for a rub, marinade, seasoning, glaze or dressing, always add at least one \"seasoning\" card"))
+        assertTrue(rules.contains("When asked how to season, spice, glaze, dress or sauce something, or for a rub, marinade, seasoning, glaze, dressing or sauce, always add at least one \"seasoning\" card"))
         assertTrue(rules.contains("For a menu or a plan, list the dishes in the text and add cards for up to ${ChatReply.MAX_CARDS} of them."))
     }
 
     @Test
-    fun `sides get seasonings, glazes or dressings, not rubs or marinades (#367)`() {
+    fun `sides get seasonings, glazes, dressings or sauces, not rubs or marinades (#367, #390)`() {
         val rules = AiChatPrompts.RULES
-        assertTrue(rules.contains("a new seasoning, glaze or dressing for a side (\"type\" is rub, marinade, seasoning, glaze or dressing)"))
-        assertTrue(rules.contains("Sides get seasonings, glazes or dressings, never rubs or marinades."))
+        assertTrue(rules.contains("a new seasoning, glaze or dressing for a side, or a new sauce for either (\"type\" is rub, marinade, seasoning, glaze, dressing or sauce)"))
+        assertTrue(rules.contains("Sides get seasonings, glazes, dressings or sauces, never rubs or marinades."))
     }
 
     @Test
