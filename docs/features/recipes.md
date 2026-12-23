@@ -44,7 +44,7 @@ A recipe shows its photo, type, servings and times, then:
 There are three ways to add one.
 
 **By hand.** Tap **New recipe** (or **New recipe > Type it in**). Fill in the **Name**, **Type**
-(**Main**, **Side**, **Spice rub**, **Marinade**, **Glaze**, **Dressing**, **Snack** or **Dessert**), what it makes, prep and cook times, ingredients
+(**Main**, **Side**, **Spice rub**, **Marinade**, **Glaze**, **Dressing**, **Sauce**, **Snack** or **Dessert**), what it makes, prep and cook times, ingredients
 (one per line, like "2 cloves garlic, minced"), steps, cuisine, main protein and tags. Add a photo
 from the gallery or the camera. Sous links each ingredient line to its catalog; check the ones it
 highlights before you save.
@@ -59,19 +59,30 @@ book or card: **Take photo** or **Choose photos**, one per page in order (up to 
 recipe**. The draft opens as a new recipe with your photos beside it, and highlights what to check
 against them. If it can't read the photos, **Enter it myself**. See [ai.md](ai.md).
 
-## Rubs, marinades, glazes, dressings and pairings
+## Rubs, marinades, glazes, dressings, sauces and pairings
 
-Rubs, marinades, glazes and dressings are recipes too, of type **Spice rub**, **Marinade**,
-**Glaze** or **Dressing**. A marinade has a time: **Marinate at least** and **No more than** some
-hours. Glazes and dressings have none.
+Rubs, marinades, glazes, dressings and sauces are recipes too, of type **Spice rub**, **Marinade**,
+**Glaze**, **Dressing** or **Sauce**.
 
 A recipe's **Seasoning** says what it's paired with:
 
-- a main is **None**, **Rubbed** or **Marinated**;
+- a main is **None**, **Rubbed**, **Marinated** or **Sauced**;
 - a side is **None**, **Seasoned** (it uses your spice rubs, so one blend can do a steak and the
-  carrots), **Glazed** or **Dressed**.
+  carrots), **Glazed**, **Dressed** or **Sauced**.
 
 Changing the type resets a Seasoning the new type can't have.
+
+A **Marinated** main has its own marinating time: **Marinate at least** and **No more than** some
+hours. The time belongs to the dish, not the marinade, so one marinade can take 1 hour on chicken
+and 4 on beef. A marinated dish without a time says **Marinate time not set** and gets no too-late
+warning. Rubbed dishes have no wait: a rub is dry spices used straight away (an oil-based rub left
+to sit is a marinade).
+
+A seasoned main or side can say what it **Comes with**: its own rub, marinade or sauce, like the
+one a cookbook recipe gives. Tap **Comes with** to choose one of yours of that kind (those that suit
+the dish's protein come first), **None**, or **New marinade** (or rub, glaze, dressing or sauce) to
+write it there and then; saving it brings you back with it chosen. Changing the Seasoning clears a
+Comes with of the wrong kind. The recipe shows **Comes with: …**; tap it to open that recipe.
 
 A seasoned main or side has a slot named for it: **Rub**, **Marinade**, **Seasoning**, **Glaze** or
 **Dressing**. Sous picks one that suits the main protein (a side without one: vegetables) and that
@@ -79,6 +90,9 @@ you can make; tap **Change** to choose another (or **None this time**). The pick
 it with this dish ("Not tried with this" if you haven't) and whether you have what it needs. Its
 ingredients are listed with the recipe's, and a planned marinade adds a "Start marinating…"
 reminder to the plan.
+
+A seasoning AI made up for one meal is a **trial**: it isn't in your recipe list yet. Its recipe
+page has **Save to library** to keep it.
 
 A rub, glaze or dressing you made ahead and kept in the kitchen is used as a **Made-ahead batch**
 instead of its ingredients. Each one's **Cook history** lists the mains and sides you've **Paired
