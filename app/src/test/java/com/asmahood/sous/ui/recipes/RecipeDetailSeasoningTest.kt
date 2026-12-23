@@ -70,8 +70,9 @@ class RecipeDetailSeasoningTest {
     fun setUp() = runTest(main.dispatcher) {
         f.seed()
         f.setSettings { it.copy(dinnerPortions = 2, lunchPortions = 1) }
-        edit(f.garlicChicken) { it.copy(seasoning = Seasoning.RUBBED) }
-        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.RUBBED }
+        // Comes with the Cajun rub, its default (#387).
+        edit(f.garlicChicken) { it.copy(seasoning = Seasoning.RUBBED, defaultSeasoningId = f.cajunRub) }
+        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.defaultSeasoningId == f.cajunRub }
     }
 
     @After
@@ -241,12 +242,15 @@ class RecipeDetailSeasoningTest {
     }
 
     @Test
-    fun `a marinade says how long to marinate`() = runTest(main.dispatcher) {
-        edit(f.garlicChicken) { it.copy(seasoning = Seasoning.MARINATED) }
+    fun `a marinade says how long the dish marinates`() = runTest(main.dispatcher) {
         val id = f.recipe("Yogurt marinade", RecipeType.MARINADE)
         f.lines(id, Line(f.inventory.salt, null))
-        edit(id) { it.copy(marinateMinHours = 4.0, marinateMaxHours = 24.0) }
-        f.awaitState { it.snapshot.recipe(id)?.marinateMinHours == 4.0 && it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.MARINATED }
+        // The time is the dish's (#387); the marinade's own is not read.
+        edit(id) { it.copy(marinateMinHours = 12.0) }
+        edit(f.garlicChicken) {
+            it.copy(seasoning = Seasoning.MARINATED, marinateMinHours = 4.0, marinateMaxHours = 24.0, defaultSeasoningId = id)
+        }
+        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.defaultSeasoningId == id }
         val vm = viewModel()
         withState(vm) {
             val slot = vm.awaitLoaded { it.recipe.seasoning?.marinate != null }.recipe.seasoning!!
@@ -308,15 +312,15 @@ class RecipeDetailSeasoningTest {
     fun `opened from a planned meal it shows the meal's rub, and a change is saved to the meal`() = runTest(main.dispatcher) {
         val salt = saltRub()
         val mealId = planned(f.garlicChicken)
-        // The salt rub is ready, so planning pre-selected it.
-        assertEquals(listOf<Long?>(salt), seasonings(mealId))
+        // Planning pre-selected the rub the chicken comes with.
+        assertEquals(listOf<Long?>(f.cajunRub), seasonings(mealId))
         val vm = viewModel(SavedStateHandle(mapOf("recipeId" to f.garlicChicken, "mealId" to mealId)))
         withState(vm) {
-            vm.awaitLoaded { it.seasoningId == salt }
-
-            vm.onChooseSeasoning(f.cajunRub)
             vm.awaitLoaded { it.seasoningId == f.cajunRub }
-            assertEquals(listOf<Long?>(f.cajunRub), seasonings(mealId))
+
+            vm.onChooseSeasoning(salt)
+            vm.awaitLoaded { it.seasoningId == salt }
+            assertEquals(listOf<Long?>(salt), seasonings(mealId))
 
             vm.onChooseSeasoning(null)
             val none = vm.awaitLoaded { it.seasoningId == null }
@@ -328,14 +332,13 @@ class RecipeDetailSeasoningTest {
     @Test
     fun `a planned marinade chosen too late says so`() = runTest(main.dispatcher) {
         val overnight = run {
-            edit(f.garlicChicken) { it.copy(seasoning = Seasoning.MARINATED) }
-            f.awaitState { it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.MARINATED }
+            // Tomorrow's dinner is 30 h away, and the chicken marinates 31 h (#387: the dish's time).
+            edit(f.garlicChicken) { it.copy(seasoning = Seasoning.MARINATED, marinateMinHours = 31.0, defaultSeasoningId = null) }
+            f.awaitState { it.snapshot.recipe(f.garlicChicken)?.marinateMinHours == 31.0 }
             val mealId = planned(f.garlicChicken)
             val id = f.recipe("Overnight marinade", RecipeType.MARINADE)
             f.lines(id, Line(f.inventory.salt, null))
-            // Tomorrow's dinner is 30 h away.
-            edit(id) { it.copy(marinateMinHours = 31.0) }
-            f.awaitState { it.snapshot.recipe(id)?.marinateMinHours == 31.0 }
+            f.awaitState { it.snapshot.recipe(id) != null }
             mealId to id
         }
         val (mealId, marinade) = overnight
@@ -396,10 +399,10 @@ class RecipeDetailSeasoningTest {
     private suspend fun glazedSide(): Pair<Long, Long> {
         val side = f.recipe("Roast carrots", RecipeType.SIDE)
         f.lines(side, Line(f.inventory.salt, null))
-        edit(side) { it.copy(seasoning = Seasoning.GLAZED) }
         val glaze = f.recipe("Honey glaze", RecipeType.GLAZE)
         f.lines(glaze, Line(f.inventory.salt, null))
-        f.awaitState { it.snapshot.recipe(glaze) != null && it.snapshot.recipe(side)?.seasoning == Seasoning.GLAZED }
+        edit(side) { it.copy(seasoning = Seasoning.GLAZED, defaultSeasoningId = glaze) }
+        f.awaitState { it.snapshot.recipe(glaze) != null && it.snapshot.recipe(side)?.defaultSeasoningId == glaze }
         return side to glaze
     }
 

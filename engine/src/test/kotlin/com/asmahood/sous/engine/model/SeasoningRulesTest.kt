@@ -11,16 +11,16 @@ import org.junit.jupiter.api.Test
 class SeasoningRulesTest {
 
     @Test
-    fun `a main is None, Rubbed or Marinated and a side None, Seasoned, Glazed or Dressed`() {
+    fun `a main is None, Rubbed, Marinated or Sauced and a side None, Seasoned, Glazed, Dressed or Sauced`() {
         SeasoningRules.choicesFor(RecipeType.MAIN) shouldContainExactly
-            listOf(Seasoning.NONE, Seasoning.RUBBED, Seasoning.MARINATED)
+            listOf(Seasoning.NONE, Seasoning.RUBBED, Seasoning.MARINATED, Seasoning.SAUCED)
         SeasoningRules.choicesFor(RecipeType.SIDE) shouldContainExactly
-            listOf(Seasoning.NONE, Seasoning.SEASONED, Seasoning.GLAZED, Seasoning.DRESSED)
+            listOf(Seasoning.NONE, Seasoning.SEASONED, Seasoning.GLAZED, Seasoning.DRESSED, Seasoning.SAUCED)
     }
 
     @Test
-    fun `rubs, marinades, glazes and dressings are only None`() {
-        for (type in listOf(RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING)) {
+    fun `rubs, marinades, glazes, dressings and sauces are only None`() {
+        for (type in listOf(RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING, RecipeType.SAUCE)) {
             SeasoningRules.choicesFor(type) shouldContainExactly listOf(Seasoning.NONE)
             SeasoningRules.isSeasoningType(type).shouldBeTrue()
         }
@@ -54,6 +54,7 @@ class SeasoningRulesTest {
         SeasoningRules.pairedType(Seasoning.MARINATED) shouldBe RecipeType.MARINADE
         SeasoningRules.pairedType(Seasoning.GLAZED) shouldBe RecipeType.GLAZE
         SeasoningRules.pairedType(Seasoning.DRESSED) shouldBe RecipeType.DRESSING
+        SeasoningRules.pairedType(Seasoning.SAUCED) shouldBe RecipeType.SAUCE
     }
 
     @Test
@@ -65,6 +66,9 @@ class SeasoningRulesTest {
         SeasoningRules.normalise(RecipeType.MAIN, Seasoning.SEASONED) shouldBe Seasoning.RUBBED
         SeasoningRules.normalise(RecipeType.MAIN, Seasoning.DRESSED) shouldBe Seasoning.NONE
         SeasoningRules.normalise(RecipeType.GLAZE, Seasoning.RUBBED) shouldBe Seasoning.NONE
+        SeasoningRules.normalise(RecipeType.MAIN, Seasoning.SAUCED) shouldBe Seasoning.SAUCED
+        SeasoningRules.normalise(RecipeType.SIDE, Seasoning.SAUCED) shouldBe Seasoning.SAUCED
+        SeasoningRules.normalise(RecipeType.SAUCE, Seasoning.SAUCED) shouldBe Seasoning.NONE
     }
 
     // ---- Which dish a seasoning goes with ----

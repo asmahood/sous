@@ -618,8 +618,8 @@ class ScorerTest {
         }
 
         private val marinated = kitchen {
-            recipe("Jerk chicken", seasoning = Seasoning.MARINATED)
-            recipe("Jerk marinade", type = RecipeType.MARINADE, marinateMinHours = 4.0)
+            recipe("Jerk chicken", seasoning = Seasoning.MARINATED, marinateMinHours = 4.0)
+            recipe("Jerk marinade", type = RecipeType.MARINADE)
         }
 
         @Test

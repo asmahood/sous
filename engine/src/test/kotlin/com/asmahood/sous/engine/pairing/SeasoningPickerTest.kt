@@ -2,6 +2,7 @@ package com.asmahood.sous.engine.pairing
 
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
@@ -19,7 +20,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
-/** [SeasoningPicker] (#14 AC2, AC4; #38 AC1). */
+/** [SeasoningPicker] (#14 AC2, AC4; #38 AC1; #387 AC5). */
 class SeasoningPickerTest {
 
     private val today = FIXTURE_TODAY
@@ -235,65 +236,181 @@ class SeasoningPickerTest {
         options(k, base, portions = 2, forMealId = mealId).single().match.bucket shouldBe Bucket.READY
     }
 
-    // ---- Default pick ----
+    // ---- Default pick (#387 AC5: no rotation) ----
+
+    private fun usedBefore(k: KitchenSnapshot, base: Recipe) =
+        SeasoningPicker.usedBefore(k, PlanSimulator.simulate(k), base.id, 4)
 
     @Test
-    fun `the default is the first option`() {
+    fun `a base never used with a seasoning and coming with none has no default`() {
         lateinit var base: Recipe
         val k = kitchen {
             base = chicken()
             rub("Cajun rub")
             rub("Jerk rub")
         }
-        defaultPick(k, base)?.recipe?.name shouldBe "Cajun rub"
+        defaultPick(k, base).shouldBeNull()
     }
 
     @Test
-    fun `the default skips the rub used the last time the base was cooked`() {
+    fun `the default is the rub used the last time, never a different one`() {
         lateinit var base: Recipe
         val k = kitchen {
             base = chicken()
             val cajun = rub("Cajun rub")
             val jerk = rub("Jerk rub")
             cooked(base, on = today.minusDays(9), seasonings = listOf(jerk), seasoningRating = Rating.UP)
-            cooked(base, on = today.minusDays(2), seasonings = listOf(cajun), seasoningRating = Rating.UP)
+            cooked(base, on = today.minusDays(2), seasonings = listOf(cajun), seasoningRating = Rating.DOWN)
         }
-        names(k, base) shouldBe listOf("Cajun rub", "Jerk rub")
+        defaultPick(k, base)?.recipe?.name shouldBe "Cajun rub"
+    }
+
+    @Test
+    fun `a planned meal counts as a use, by its day`() {
+        lateinit var base: Recipe
+        val k = kitchen {
+            base = chicken()
+            val cajun = rub("Cajun rub")
+            val jerk = rub("Jerk rub")
+            cooked(base, on = today.minusDays(2), seasonings = listOf(cajun))
+            planned(base, on = today.plusDays(3), seasonings = listOf(jerk))
+        }
         defaultPick(k, base)?.recipe?.name shouldBe "Jerk rub"
     }
 
     @Test
-    fun `the default keeps the last rub when it's the only one`() {
+    fun `the last use beats the one it comes with, which is the fallback`() {
         lateinit var base: Recipe
+        lateinit var fresh: Recipe
         val k = kitchen {
-            base = chicken()
+            val own = rub("Cookbook rub")
             val cajun = rub("Cajun rub")
+            base = recipe("Spice-rubbed chicken", protein = Protein.CHICKEN, seasoning = Seasoning.RUBBED, defaultSeasoning = own)
+            fresh = recipe("Rubbed pork", protein = Protein.PORK, seasoning = Seasoning.RUBBED, defaultSeasoning = own)
             cooked(base, on = today.minusDays(2), seasonings = listOf(cajun))
         }
         defaultPick(k, base)?.recipe?.name shouldBe "Cajun rub"
+        defaultPick(k, fresh)?.recipe?.name shouldBe "Cookbook rub"
     }
 
     @Test
-    fun `a last cook without a rub skips nothing`() {
+    fun `the default doesn't need to suit the protein`() {
+        lateinit var base: Recipe
+        val k = kitchen {
+            val beef = rub("Steak rub", Protein.BEEF)
+            base = recipe("Roast chicken", protein = Protein.CHICKEN, seasoning = Seasoning.RUBBED, defaultSeasoning = beef)
+        }
+        defaultPick(k, base)?.recipe?.name shouldBe "Steak rub"
+    }
+
+    @Test
+    fun `a seasoning of another kind than the base's now is never picked`() {
+        lateinit var base: Recipe
+        val k = kitchen {
+            val cajun = rub("Cajun rub")
+            val yogurt = marinade("Yogurt marinade")
+            base = recipe("Roast chicken", protein = Protein.CHICKEN, seasoning = Seasoning.MARINATED, defaultSeasoning = cajun)
+            cooked(base, on = today.minusDays(2), seasonings = listOf(cajun))
+            cooked(base, on = today.minusDays(9), seasonings = listOf(yogurt))
+        }
+        defaultPick(k, base)?.recipe?.name shouldBe "Yogurt marinade"
+        usedBefore(k, base).map { it.option.recipe.name } shouldBe listOf("Yogurt marinade")
+    }
+
+    @Test
+    fun `a discarded trial is never picked, offered or used before`() {
         lateinit var base: Recipe
         val k = kitchen {
             base = chicken()
             val cajun = rub("Cajun rub")
-            rub("Jerk rub")
+            val trial = recipe("AI rub", type = RecipeType.SPICE_RUB, libraryStatus = LibraryStatus.DISCARDED)
             cooked(base, on = today.minusDays(9), seasonings = listOf(cajun))
-            cooked(base, on = today.minusDays(2))
+            cooked(base, on = today.minusDays(2), seasonings = listOf(trial))
         }
+        defaultPick(k, base)?.recipe?.name shouldBe "Cajun rub"
+        names(k, base) shouldBe listOf("Cajun rub")
+        usedBefore(k, base).map { it.option.recipe.name } shouldBe listOf("Cajun rub")
+    }
+
+    @Test
+    fun `a trial is used before with its dish but never offered from the library`() {
+        lateinit var base: Recipe
+        val k = kitchen {
+            base = chicken()
+            rub("Cajun rub")
+            val trial = recipe("AI rub", type = RecipeType.SPICE_RUB, libraryStatus = LibraryStatus.TRIAL)
+            planned(base, on = today.plusDays(1), seasonings = listOf(trial))
+        }
+        names(k, base) shouldBe listOf("Cajun rub")
+        usedBefore(k, base).map { it.option.recipe.name } shouldBe listOf("AI rub")
+        defaultPick(k, base)?.recipe?.name shouldBe "AI rub"
+    }
+
+    @Test
+    fun `used before lists what it comes with first, then the rest newest first, each once`() {
+        lateinit var base: Recipe
+        val k = kitchen {
+            val own = rub("Cookbook rub")
+            val cajun = rub("Cajun rub")
+            val jerk = rub("Jerk rub")
+            rub("Never used rub")
+            base = recipe("Roast chicken", protein = Protein.CHICKEN, seasoning = Seasoning.RUBBED, defaultSeasoning = own)
+            cooked(base, on = today.minusDays(20), seasonings = listOf(cajun))
+            cooked(base, on = today.minusDays(9), seasonings = listOf(jerk), seasoningRating = Rating.UP)
+            cooked(base, on = today.minusDays(5), seasonings = listOf(own))
+            cooked(base, on = today.minusDays(2), seasonings = listOf(cajun))
+        }
+        usedBefore(k, base).map { Triple(it.option.recipe.name, it.lastUsed, it.comesWith) } shouldBe listOf(
+            Triple("Cookbook rub", today.minusDays(5), true),
+            Triple("Cajun rub", today.minusDays(2), false),
+            Triple("Jerk rub", today.minusDays(9), false),
+        )
+        usedBefore(k, base)[2].option.pairingRating shouldBe Rating.UP
         defaultPick(k, base)?.recipe?.name shouldBe "Cajun rub"
     }
 
     @Test
-    fun `no options means no default`() {
+    fun `what it comes with is listed though never used`() {
         lateinit var base: Recipe
         val k = kitchen {
-            base = chicken()
-            rub("Steak rub", Protein.BEEF)
+            val own = rub("Cookbook rub")
+            base = recipe("Roast chicken", protein = Protein.CHICKEN, seasoning = Seasoning.RUBBED, defaultSeasoning = own)
         }
+        usedBefore(k, base).single().run {
+            option.recipe.name shouldBe "Cookbook rub"
+            lastUsed.shouldBeNull()
+            comesWith shouldBe true
+        }
+    }
+
+    @Test
+    fun `a base that isn't seasoned has nothing used before and no default`() {
+        lateinit var base: Recipe
+        val k = kitchen {
+            val cajun = rub("Cajun rub")
+            base = chicken(seasoning = Seasoning.NONE)
+            cooked(base, on = today.minusDays(2), seasonings = listOf(cajun))
+        }
+        usedBefore(k, base).shouldBeEmpty()
         defaultPick(k, base).shouldBeNull()
+    }
+
+    // ---- Sauces (#387) ----
+
+    @Test
+    fun `a sauced main or side gets sauces`() {
+        lateinit var wings: Recipe
+        lateinit var greens: Recipe
+        val k = kitchen {
+            wings = recipe("Chicken wings", protein = Protein.CHICKEN, seasoning = Seasoning.SAUCED)
+            greens = recipe("Greens", type = RecipeType.SIDE, seasoning = Seasoning.SAUCED)
+            recipe("Honey garlic sauce", type = RecipeType.SAUCE)
+            recipe("Tahini sauce", type = RecipeType.SAUCE, suits = setOf(Protein.VEGETABLES))
+            rub("Cajun rub")
+        }
+        names(k, wings) shouldBe listOf("Honey garlic sauce")
+        names(k, wings, suitsOnly = false) shouldBe listOf("Honey garlic sauce", "Tahini sauce")
+        names(k, greens) shouldBe listOf("Honey garlic sauce", "Tahini sauce")
     }
 
     // ---- Sides (#364) ----
@@ -367,7 +484,7 @@ class SeasoningPickerTest {
     }
 
     @Test
-    fun `a side's options rank by how they went with that side, and the default skips its last one`() {
+    fun `a side's options rank by how they went with that side, and the default is its last one`() {
         lateinit var carrots: Recipe
         val k = kitchen {
             carrots = side("Roast carrots", Seasoning.GLAZED)
@@ -384,7 +501,7 @@ class SeasoningPickerTest {
             "Honey glaze" to null,
             "Orange glaze" to Rating.DOWN,
         )
-        // Honey glaze went with the carrots last; Maple is next best.
-        defaultPick(k, carrots)!!.recipe.name shouldBe "Maple glaze"
+        // Honey glaze went with the carrots last.
+        defaultPick(k, carrots)!!.recipe.name shouldBe "Honey glaze"
     }
 }

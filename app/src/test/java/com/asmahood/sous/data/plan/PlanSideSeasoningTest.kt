@@ -39,8 +39,8 @@ class PlanSideSeasoningTest {
         f.setSettings { it.copy(dinnerPortions = 2, lunchPortions = 1) }
         honeyGlaze = glaze("Honey glaze")
         mapleGlaze = glaze("Maple glaze")
-        season(f.garlicChicken, Seasoning.RUBBED)
-        season(f.garlicBread, Seasoning.GLAZED)
+        season(f.garlicChicken, Seasoning.RUBBED, comesWith = f.cajunRub)
+        season(f.garlicBread, Seasoning.GLAZED, comesWith = honeyGlaze)
     }
 
     @After
@@ -53,9 +53,10 @@ class PlanSideSeasoningTest {
         return id
     }
 
-    private suspend fun season(recipeId: Long, seasoning: Seasoning) {
-        f.db.recipeDao().update(dao.getRecipes(listOf(recipeId)).single().copy(seasoning = seasoning))
-        f.awaitState { it.snapshot.recipe(recipeId)?.seasoning == seasoning }
+    /** Seasons [recipeId] as [seasoning], coming with [comesWith] (its default, #387). */
+    private suspend fun season(recipeId: Long, seasoning: Seasoning, comesWith: Long) {
+        f.db.recipeDao().update(dao.getRecipes(listOf(recipeId)).single().copy(seasoning = seasoning, defaultSeasoningId = comesWith))
+        f.awaitState { it.snapshot.recipe(recipeId)?.defaultSeasoningId == comesWith }
     }
 
     private suspend fun addWithBread(): AddMealResult.Added =
@@ -120,7 +121,7 @@ class PlanSideSeasoningTest {
         val mealId = addWithBread().mealId
         val bread = dishes(mealId).single { it.role == DishRole.SIDE }
         val carrots = f.recipe("Roast carrots", RecipeType.SIDE)
-        season(carrots, Seasoning.GLAZED)
+        season(carrots, Seasoning.GLAZED, comesWith = honeyGlaze)
         val plain = f.recipe("Green salad", RecipeType.SIDE)
         f.awaitState { it.snapshot.recipe(plain) != null }
 

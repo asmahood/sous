@@ -284,8 +284,10 @@ internal fun buildSlotDetail(
  * for a meal without a marinade with a minimum time.
  */
 private fun marinateFits(mealId: Long, target: SlotRef, snapshot: KitchenSnapshot): Boolean {
-    val marinade = MarinadeTiming.forMeal(snapshot, mealId)?.let { snapshot.recipe(it.marinadeId) } ?: return true
-    return MarinadeTiming.of(snapshot.settings, snapshot.zone, target.date, target.mealType, marinade)?.tooLate(snapshot.now) != true
+    val timing = MarinadeTiming.forMeal(snapshot, mealId) ?: return true
+    val marinade = snapshot.recipe(timing.marinadeId) ?: return true
+    val dish = snapshot.recipe(timing.dishId) ?: return true
+    return MarinadeTiming.of(snapshot.settings, snapshot.zone, target.date, target.mealType, marinade, dish)?.tooLate(snapshot.now) != true
 }
 
 /**

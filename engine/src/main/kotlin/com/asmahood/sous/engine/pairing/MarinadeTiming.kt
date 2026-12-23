@@ -5,6 +5,8 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.baseOf
 import com.asmahood.sous.engine.snapshot.KitchenSettings
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
 import java.time.Duration
@@ -16,9 +18,10 @@ import java.time.ZonedDateTime
 import kotlin.math.roundToLong
 
 /**
- * When marinade [marinadeId] has to start (#15 AC3, AC5): the meal is eaten at [mealAt], so the
- * marinade starts [marinateMinHours] before it, and no earlier than [marinateMaxHours] before it
- * when the marinade sets a maximum.
+ * When marinade [marinadeId] has to start for dish [dishId] (#15 AC3, AC5; #387): the meal is
+ * eaten at [mealAt], so the dish goes into the marinade [marinateMinHours] before it, and no
+ * earlier than [marinateMaxHours] before it when the dish sets a maximum. The hours are the
+ * dish's, not the marinade's: one marinade can take 1 hour on chicken and 4 on beef.
  *
  * Times are in the kitchen's zone; hours are counted as elapsed time, so a clock change in the
  * window doesn't shift them. Fractional hours are rounded to whole minutes.
@@ -26,10 +29,12 @@ import kotlin.math.roundToLong
 data class MarinadeTiming(
     /** The marinade recipe. */
     val marinadeId: Long,
+    /** The marinated main whose hours these are. */
+    val dishId: Long,
     /** The planned day at the meal's time ([mealTime]). */
     val mealAt: ZonedDateTime,
     val marinateMinHours: Double,
-    /** Null when the marinade has no maximum. */
+    /** Null when the dish has no maximum. */
     val marinateMaxHours: Double?,
 ) {
     init {
@@ -59,9 +64,10 @@ data class MarinadeTiming(
         }
 
         /**
-         * The timing of [marinade] for the [mealType] on [date] in [zone]; null unless it's a
-         * [RecipeType.MARINADE] with a usable minimum marinating time (finite, not negative). A
-         * maximum below the minimum is ignored.
+         * The timing of [marinade] on [dish] for the [mealType] on [date] in [zone]; null unless
+         * [marinade] is a [RecipeType.MARINADE] and [dish] has a usable minimum marinating time
+         * (finite, not negative). With no time set on the dish there is no lead time: Sous never
+         * guesses ([hoursNotSet]). A maximum below the minimum is ignored.
          */
         fun of(
             settings: KitchenSettings,
@@ -69,31 +75,46 @@ data class MarinadeTiming(
             date: LocalDate,
             mealType: MealType,
             marinade: Recipe,
+            dish: Recipe,
         ): MarinadeTiming? {
             if (marinade.type != RecipeType.MARINADE) return null
-            val minHours = marinade.marinateMinHours?.takeIf { it.isFinite() && it >= 0 } ?: return null
+            val minHours = minHoursOf(dish) ?: return null
             return MarinadeTiming(
                 marinadeId = marinade.id,
+                dishId = dish.id,
                 mealAt = date.atTime(mealTime(settings, mealType)).atZone(zone),
                 marinateMinHours = minHours,
-                marinateMaxHours = marinade.marinateMaxHours?.takeIf { it.isFinite() && it >= minHours },
+                marinateMaxHours = dish.marinateMaxHours?.takeIf { it.isFinite() && it >= minHours },
             )
         }
 
         /**
-         * The marinade timing of planned meal [mealId]: its marinade (the first seasoning dish
-         * that is a marinade with a minimum time) on the day and meal of its cook slot. Null for a
-         * meal that isn't planned, isn't on the plan, or has no such marinade.
+         * Whether [dish] is a [Seasoning.MARINATED] main with no usable marinate time: "Marinate
+         * time not set" (#387 AC3). Such a dish has no lead time and no too-late warning.
+         */
+        fun hoursNotSet(dish: Recipe): Boolean = dish.seasoning == Seasoning.MARINATED && minHoursOf(dish) == null
+
+        /**
+         * The marinade timing of planned meal [mealId]: its first marinade dish (by dish id) whose
+         * base dish ([baseOf]) has a minimum time, on the day and meal of its cook slot. Null for
+         * a meal that isn't planned, isn't on the plan, or has no such marinade.
          */
         fun forMeal(kitchen: KitchenSnapshot, mealId: Long): MarinadeTiming? {
             val meal = kitchen.meals.firstOrNull { it.id == mealId } ?: return null
             if (meal.status != MealStatus.PLANNED) return null
             val slot = kitchen.cookSlotOf(mealId) ?: return null
-            return kitchen.dishesOf(mealId).asSequence()
+            val dishes = kitchen.dishesOf(mealId)
+            return dishes.asSequence()
                 .filter { it.role == DishRole.SEASONING }
-                .mapNotNull { dish -> dish.recipeId?.let { kitchen.recipe(it) } }
-                .firstNotNullOfOrNull { of(kitchen.settings, kitchen.zone, slot.date, slot.mealType, it) }
+                .sortedBy { it.id }
+                .firstNotNullOfOrNull { dish ->
+                    val marinade = dish.recipeId?.let { kitchen.recipe(it) } ?: return@firstNotNullOfOrNull null
+                    val base = baseOf(dish, dishes)?.recipeId?.let { kitchen.recipe(it) } ?: return@firstNotNullOfOrNull null
+                    of(kitchen.settings, kitchen.zone, slot.date, slot.mealType, marinade, base)
+                }
         }
+
+        private fun minHoursOf(dish: Recipe): Double? = dish.marinateMinHours?.takeIf { it.isFinite() && it >= 0 }
 
         private fun hours(hours: Double): Duration = Duration.ofMinutes((hours * MINUTES_PER_HOUR).roundToLong())
     }

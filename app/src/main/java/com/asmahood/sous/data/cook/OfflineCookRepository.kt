@@ -494,6 +494,7 @@ class OfflineCookRepository @Inject constructor(
         val keepDays = when (recipe.type) {
             RecipeType.GLAZE -> RecipeDefaults.GLAZE_KEEP_DAYS
             RecipeType.DRESSING -> RecipeDefaults.DRESSING_KEEP_DAYS
+            RecipeType.SAUCE -> RecipeDefaults.SAUCE_KEEP_DAYS
             RecipeType.MARINADE -> RecipeDefaults.MARINADE_KEEP_DAYS
             else -> RecipeDefaults.RUB_KEEP_DAYS
         }

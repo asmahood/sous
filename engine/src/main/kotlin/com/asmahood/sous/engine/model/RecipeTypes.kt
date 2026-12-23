@@ -4,7 +4,7 @@ package com.asmahood.sous.engine.model
  * The one place that says what each [RecipeType] is for (#368):
  * - [PLANNABLE]: mains and sides, the only types plan slots, Plan my week, Compose a meal and
  *   Today's dinner suggestions take;
- * - [SeasoningRules.SEASONING_TYPES]: rubs, marinades, glazes and dressings, which season a main
+ * - [SeasoningRules.SEASONING_TYPES]: rubs, marinades, glazes, dressings and sauces, which season a main
  *   or side;
  * - [OFF_PLAN]: snacks and desserts, made on their own and never planned.
  */
@@ -26,7 +26,8 @@ object RecipeTypes {
     fun roleOf(type: RecipeType): DishRole = when (type) {
         RecipeType.MAIN -> DishRole.MAIN
         RecipeType.SIDE -> DishRole.SIDE
-        RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING -> DishRole.SEASONING
+        RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING, RecipeType.SAUCE,
+        -> DishRole.SEASONING
         RecipeType.SNACK -> DishRole.SNACK
         RecipeType.DESSERT -> DishRole.DESSERT
     }

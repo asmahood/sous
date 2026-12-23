@@ -19,6 +19,7 @@ import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Rating
@@ -41,7 +42,9 @@ import org.junit.runner.RunWith
  * when it is deleted. From version 2: every row survives and the buy-original table is added. From
  * version 3: every row survives, slot portions included, and the slot portions table is added. From
  * version 4: every row survives and no substitution becomes a one-off. From version 5: every row
- * survives, sides get their own seasoning choices and every pairing and rating is kept.
+ * survives, sides get their own seasoning choices and every pairing and rating is kept. From
+ * version 6: every row survives, marinate times move onto the marinated mains, and every recipe is
+ * in the library with nothing it comes with.
  */
 @RunWith(SousTestRunner::class)
 class MigrationTest {
@@ -564,6 +567,98 @@ class MigrationTest {
         val planned = db.planDao().getDishes(2)
         assertEquals(listOf(null, null), planned.map { it.forDishId })
         assertEquals(1L, snapshot.baseOf(snapshot.dishesOf(2).single { it.role == DishRole.SEASONING })?.recipeId)
+    }
+
+    // ---- Version 6 to 7 ----
+
+    /** Every table version 6 has rows in: version 5's. */
+    private val v6Tables = v5Tables
+
+    /**
+     * Creates a populated version 6 database and returns each table's rows, as [rows] reads them.
+     * On top of version 3's rows (Tray bake, a plain main, and the Cajun rub suiting chicken and
+     * pork): marinated mains Pork chops (used the Lemon marinade, then later the Yogurt one), Chicken
+     * thighs (never marinated; only the Lemon marinade suits chicken), Beef skewers (has its own 3 h)
+     * and Lamb (never marinated, no marinade suits lamb), and a planned meal of the chicken whose
+     * dish links its marinade to the side, not the main. Marinades: Lemon 2 to 6 h suiting chicken,
+     * Yogurt 5 h suiting pork.
+     */
+    private fun createVersion6(): Map<String, List<Map<String, Any?>>> =
+        helper.createDatabase(TEST_DB, 6).use { db ->
+            fillVersion3Tables(db)
+            db.execSQL(
+                "INSERT INTO recipe (id, name, type, servings, main_protein, freezes_well, seasoning, marinate_min_hours, " +
+                    "marinate_max_hours, source, created_at, updated_at) VALUES " +
+                    "(3, 'Pork chops', 'MAIN', 4, 'PORK', 0, 'MARINATED', NULL, NULL, 'MANUAL', 1000, 2000), " +
+                    "(4, 'Lemon marinade', 'MARINADE', 4, NULL, 0, 'NONE', 2.0, 6.0, 'MANUAL', 1000, 2000), " +
+                    "(5, 'Yogurt marinade', 'MARINADE', 4, NULL, 0, 'NONE', 5.0, NULL, 'MANUAL', 1000, 2000), " +
+                    "(6, 'Chicken thighs', 'MAIN', 4, 'CHICKEN', 0, 'MARINATED', NULL, NULL, 'MANUAL', 1000, 2000), " +
+                    "(7, 'Beef skewers', 'MAIN', 4, 'BEEF', 0, 'MARINATED', 3.0, NULL, 'MANUAL', 1000, 2000), " +
+                    "(8, 'Lamb', 'MAIN', 4, 'LAMB', 0, 'MARINATED', NULL, NULL, 'MANUAL', 1000, 2000), " +
+                    "(9, 'Rice', 'SIDE', 4, NULL, 0, 'NONE', NULL, NULL, 'MANUAL', 1000, 2000)",
+            )
+            db.execSQL("INSERT INTO recipe_suits (recipe_id, protein) VALUES (4, 'CHICKEN'), (5, 'PORK')")
+            db.execSQL(
+                "INSERT INTO meal (id, status, portions, leftover_portions, cooked_at, rating_dismissed, created_at) VALUES " +
+                    "(3, 'COOKED', 4, 0, 1728000000, 0, 1000), (4, 'COOKED', 4, 0, 1728100000, 0, 1000), " +
+                    "(5, 'PLANNED', 4, NULL, NULL, 0, 1000)",
+            )
+            db.execSQL(
+                "INSERT INTO meal_dish (id, meal_id, recipe_id, recipe_name, role, rating, rated_at, for_dish_id) VALUES " +
+                    "(4, 3, 3, 'Pork chops', 'MAIN', NULL, NULL, NULL), (5, 3, 4, 'Lemon marinade', 'SEASONING', 'UP', 9000, NULL), " +
+                    "(6, 4, 3, 'Pork chops', 'MAIN', NULL, NULL, NULL), (7, 4, 5, 'Yogurt marinade', 'SEASONING', NULL, NULL, 6), " +
+                    "(8, 5, 8, 'Lamb', 'MAIN', NULL, NULL, NULL), (9, 5, 9, 'Rice', 'SIDE', NULL, NULL, NULL), " +
+                    "(10, 5, 5, 'Yogurt marinade', 'SEASONING', NULL, NULL, 9)",
+            )
+            db.execSQL(
+                "INSERT INTO plan_slot (date, meal_type, kind, meal_id, portions, consumed_at) VALUES " +
+                    "(20000, 'DINNER', 'COOK', 3, NULL, NULL), (20001, 'DINNER', 'COOK', 4, NULL, NULL), " +
+                    "(20800, 'DINNER', 'COOK', 5, NULL, NULL)",
+            )
+            v6Tables.associateWith { db.rows(it, orderBy = "rowid") }
+        }
+
+    @Test
+    fun `migrating version 6 to 7 moves marinate times onto marinated mains and keeps every other row`() {
+        val before = createVersion6()
+
+        helper.runMigrationsAndValidate(TEST_DB, 7, true, MIGRATION_6_7).use { db ->
+            for (table in v6Tables - "recipe") {
+                assertEquals("$table changed", before.getValue(table), db.rows(table, orderBy = "rowid"))
+            }
+            // Pork: the marinade it used last. Chicken: the only one suiting it. Beef keeps its own;
+            // Lamb's marinade went with the rice, and nothing suits lamb, so it stays not set.
+            val hours = mapOf(3L to (5.0 to null), 6L to (2.0 to 6.0))
+            val expected = before.getValue("recipe").map { row ->
+                val moved = hours[row["id"]]?.let { (min, max) -> row + ("marinate_min_hours" to min) + ("marinate_max_hours" to max) } ?: row
+                moved + ("default_seasoning_id" to null) + ("library_status" to "LIBRARY")
+            }
+            assertEquals(expected, db.rows("recipe", orderBy = "rowid"))
+            assertEquals(3.0, db.rows("recipe").single { it["id"] == 7L }["marinate_min_hours"])
+            assertNull(db.rows("recipe").single { it["id"] == 8L }["marinate_min_hours"])
+            // The marinades keep their old hours.
+            assertEquals(2.0, db.rows("recipe").single { it["id"] == 4L }["marinate_min_hours"])
+        }
+    }
+
+    @Test
+    fun `the app opens a migrated version 6 database, reads the dish's hours and clears a comes-with when it is deleted`() = runTest {
+        createVersion6()
+
+        val db = SousDatabase.build(context, TEST_DB)
+        helper.closeWhenFinished(db)
+
+        val today = LocalDate.ofEpochDay(20790)
+        val snapshot = KitchenEngine.snapshot(db.kitchenStateDao().load(today), Settings(), Instant.ofEpochSecond(1_796_000_000), ZoneOffset.UTC)
+        assertEquals(5.0, snapshot.recipe(3)?.marinateMinHours)
+        assertEquals(LibraryStatus.LIBRARY, snapshot.recipe(3)?.libraryStatus)
+        assertNull(snapshot.recipe(3)?.defaultSeasoningId)
+
+        val pork = db.recipeDao().getById(3)!!
+        db.recipeDao().update(pork.copy(defaultSeasoningId = 5))
+        assertEquals(5L, db.recipeDao().getById(3)?.defaultSeasoningId)
+        db.recipeDao().delete(5)
+        assertNull(db.recipeDao().getById(3)?.defaultSeasoningId)
     }
 
     private companion object {

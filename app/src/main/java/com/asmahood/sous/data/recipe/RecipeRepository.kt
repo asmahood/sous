@@ -1,6 +1,7 @@
 package com.asmahood.sous.data.recipe
 
 import com.asmahood.sous.engine.model.CookNote
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
@@ -37,10 +38,17 @@ data class RecipeDraft(
     val suits: Set<Protein> = emptySet(),
     /** Main and Side only: how it's seasoned, one of [SeasoningRules.choicesFor] its type. */
     val seasoning: Seasoning = Seasoning.NONE,
-    /** Marinade only: the shortest time to marinate, in hours; null for no lead time. */
+    /** Marinated main only (#387): the shortest time it marinates, in hours; null for "not set" (no lead time). */
     val marinateMinHours: Double? = null,
-    /** Marinade only: the longest time to marinate, in hours; null for no limit. Needs [marinateMinHours]. */
+    /** Marinated main only: the longest time it marinates, in hours; null for no limit. Needs [marinateMinHours]. */
     val marinateMaxHours: Double? = null,
+    /**
+     * Seasoned main or side only (#387): the recipe it comes with ("Comes with"), of the type its
+     * [seasoning] pairs with ([SeasoningRules.pairedType]); null for none.
+     */
+    val defaultSeasoningId: Long? = null,
+    /** Whether it is in the library or an AI trial (#387); [LibraryStatus.LIBRARY] unless saved as a trial. */
+    val libraryStatus: LibraryStatus = LibraryStatus.LIBRARY,
     /** Where the recipe came from: [RecipeSource.MANUAL] unless it was imported. Kept by [RecipeRepository.updateRecipe]. */
     val source: RecipeSource = RecipeSource.MANUAL,
     /**
@@ -141,6 +149,9 @@ object RecipeDefaults {
     /** Days a dressing made ahead keeps in the fridge: about a week for a homemade dressing. */
     const val DRESSING_KEEP_DAYS = 7
 
+    /** Days a sauce made ahead keeps in the fridge (#387): about a week, like a glaze or dressing. */
+    const val SAUCE_KEEP_DAYS = 7
+
     /**
      * Days a snack made ahead keeps in the fridge (#368): most homemade snacks (protein balls,
      * energy bites, muffins) keep 3 to 5 days; a recipe can set its own (a smoothie, 1).
@@ -159,8 +170,12 @@ object RecipeDefaults {
     /** Whether recipes of [type] have a seasoning choice ([SeasoningRules.choicesFor]): mains and sides do. */
     fun hasSeasoning(type: RecipeType): Boolean = SeasoningRules.choicesFor(type).size > 1
 
-    /** Whether recipes of [type] have a marinating time: only marinades do. */
-    fun hasMarinateHours(type: RecipeType): Boolean = type == RecipeType.MARINADE
+    /**
+     * Whether a recipe of [type] seasoned [seasoning] has a marinating time (#387): only a
+     * [Seasoning.MARINATED] main does. The time belongs to the dish, not to its marinade.
+     */
+    fun hasMarinateHours(type: RecipeType, seasoning: Seasoning): Boolean =
+        type == RecipeType.MAIN && SeasoningRules.normalise(type, seasoning) == Seasoning.MARINATED
 
     /**
      * Whether recipes of [type] have leftovers: mains and sides do, and so do snacks and desserts
@@ -184,11 +199,23 @@ interface RecipeRepository {
     fun observeRecipeSummaries(): Flow<List<RecipeSummary>>
 
     /**
+     * The recipes in the library ([LibraryStatus.LIBRARY]), by name ignoring case, for the recipe
+     * list (#387): no AI trial and nothing discarded. Re-emits whenever recipes change.
+     */
+    fun observeLibrarySummaries(): Flow<List<RecipeSummary>>
+
+    /**
+     * Moves recipe [id] to [status] (#387): [LibraryStatus.LIBRARY] keeps an AI trial,
+     * [LibraryStatus.DISCARDED] hides it but keeps its meals' history. False if it doesn't exist.
+     */
+    suspend fun setLibraryStatus(id: Long, status: LibraryStatus): Boolean
+
+    /**
      * Saves [draft] as a new recipe, with its ingredient lines and steps, in one transaction.
      *
      * Nothing is saved, and the result is [SaveRecipeResult.Invalid], when the name is blank,
      * the type is null, servings are missing or not positive, no ingredient row has anything in
-     * it, or a row has text but no linked ingredient or one that no longer exists. A marinade is
+     * it, or a row has text but no linked ingredient or one that no longer exists. A marinated main is
      * also invalid when a marinating time isn't positive, its maximum is below its minimum, or it
      * has a maximum but no minimum ([RecipeField.MARINATE_MIN_HOURS] is then missing).
      *
@@ -202,8 +229,12 @@ interface RecipeRepository {
      * - Mains and sides store [RecipeDraft.mainProtein] and no suits; rubs and marinades store
      *   [RecipeDraft.suits] and no main protein.
      * - The seasoning is stored when the type can have it ([SeasoningRules.choicesFor]: a main
-     *   None, Rubbed or Marinated, a side None, Seasoned, Glazed or Dressed), else [Seasoning.NONE].
-     *   Marinades store the marinating hours; other types store none.
+     *   None, Rubbed, Marinated or Sauced, a side None, Seasoned, Glazed, Dressed or Sauced), else
+     *   [Seasoning.NONE]. Only a Marinated main stores the marinating hours ([RecipeDefaults.hasMarinateHours]).
+     * - [RecipeDraft.defaultSeasoningId] is stored when it names a recipe, other than this one and
+     *   not discarded, of the type the stored seasoning pairs with; any other ("Comes with" left
+     *   from a seasoning since changed, or a deleted recipe) is stored as null.
+     * - [RecipeDraft.libraryStatus] is stored as given.
      * - [RecipeDraft.source] is stored as given, and [RecipeDraft.sourceUrl] normalised with
      *   [com.asmahood.sous.engine.importer.SourceUrl.normalise] so [findBySourceUrl] can match it; a blank URL is stored as null.
      * - Cuisines and tags aren't part of the draft: save them through the tag repository with the

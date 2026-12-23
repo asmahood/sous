@@ -40,6 +40,7 @@ import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.NutritionSource
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.RecipeSource
@@ -401,6 +402,10 @@ data class RecipeRow(
     @SerialName("seasoning") val seasoning: String,
     @SerialName("marinate_min_hours") val marinateMinHours: Double?,
     @SerialName("marinate_max_hours") val marinateMaxHours: Double?,
+    /** Added in database version 7 (#387): what a main or side comes with; absent in older files. */
+    @SerialName("default_seasoning_id") val defaultSeasoningId: Long? = null,
+    /** Added in database version 7 (#387): [LibraryStatus] by name; older files hold only library recipes. */
+    @SerialName("library_status") val libraryStatus: String = "LIBRARY",
     @SerialName("source") val source: String,
     @SerialName("source_url") val sourceUrl: String?,
     @Serializable(with = InstantSerializer::class)
@@ -424,6 +429,8 @@ fun RecipeEntity.toRow() = RecipeRow(
     seasoning = seasoning.name,
     marinateMinHours = marinateMinHours,
     marinateMaxHours = marinateMaxHours,
+    defaultSeasoningId = defaultSeasoningId,
+    libraryStatus = libraryStatus.name,
     source = source.name,
     sourceUrl = sourceUrl,
     createdAt = createdAt,
@@ -446,6 +453,8 @@ fun RecipeRow.toEntity(photosDir: File) = RecipeEntity(
     seasoning = SeasoningRules.normalise(RecipeType.valueOf(type), Seasoning.valueOf(seasoning)),
     marinateMinHours = marinateMinHours,
     marinateMaxHours = marinateMaxHours,
+    defaultSeasoningId = defaultSeasoningId,
+    libraryStatus = LibraryStatus.valueOf(libraryStatus),
     source = RecipeSource.valueOf(source),
     sourceUrl = sourceUrl,
     createdAt = createdAt,

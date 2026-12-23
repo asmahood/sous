@@ -88,9 +88,9 @@ class KitchenStateRepositoryTest {
     @Test
     fun `a rubbed main is matched and suggested with its pre-selected rub`() = runTest(dispatcher) {
         val chicken = f.db.planDao().getRecipes(listOf(f.garlicChicken)).single()
-        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED))
+        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED, defaultSeasoningId = f.cajunRub))
 
-        val state = f.awaitState { it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.RUBBED }
+        val state = f.awaitState { it.snapshot.recipe(f.garlicChicken)?.defaultSeasoningId == f.cajunRub }
 
         val match = state.suggestion(f.garlicChicken)!!.match
         assertSame(match, state.matches.getValue(f.garlicChicken))
@@ -101,15 +101,25 @@ class KitchenStateRepositoryTest {
     }
 
     @Test
-    fun `a rub's suits are loaded, and a rub that doesn't suit the main isn't picked`() = runTest(dispatcher) {
+    fun `a rub's suits are loaded, and the rub a main comes with is kept whatever it suits (#387)`() = runTest(dispatcher) {
         val chicken = f.db.planDao().getRecipes(listOf(f.garlicChicken)).single()
-        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED, mainProtein = Protein.CHICKEN))
+        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED, mainProtein = Protein.CHICKEN, defaultSeasoningId = f.cajunRub))
         f.awaitState { it.matches.getValue(f.garlicChicken).seasoning != null }
 
         f.db.recipeDao().insertSuits(listOf(RecipeSuitsEntity(f.cajunRub, Protein.BEEF)))
 
         val state = f.awaitState { it.snapshot.suitsOf(f.cajunRub).isNotEmpty() }
         assertEquals(setOf(Protein.BEEF), state.snapshot.suitsOf(f.cajunRub))
+        assertEquals(f.cajunRub, state.matches.getValue(f.garlicChicken).seasoning?.recipe?.id)
+    }
+
+    @Test
+    fun `a rubbed main never used and coming with nothing is matched alone (#387)`() = runTest(dispatcher) {
+        val chicken = f.db.planDao().getRecipes(listOf(f.garlicChicken)).single()
+        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED))
+
+        val state = f.awaitState { it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.RUBBED }
+
         assertNull(state.matches.getValue(f.garlicChicken).seasoning)
         assertEquals(Bucket.READY, state.bucketOf(f.garlicChicken))
     }

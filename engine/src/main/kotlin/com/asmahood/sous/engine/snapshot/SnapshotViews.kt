@@ -160,6 +160,18 @@ data class BasePairing(
 )
 
 /**
+ * The latest use of seasoning [seasoningId] with a base (#387): its SEASONING dish in meal
+ * [mealId], cooked or planned, on [date] (null for a planned meal with no cook slot), rated
+ * [rating] (the pairing rating; null if not rated).
+ */
+data class SeasoningUse(
+    val seasoningId: Long,
+    val mealId: Long,
+    val date: LocalDate?,
+    val rating: Rating?,
+)
+
+/**
  * The base a rub, marinade, glaze or dressing was paired with, for its history (#242): [baseName]
  * (the dish it went with, by the name it was last cooked under), recipe [baseId] (null once deleted),
  * [timesPaired] cooked meals together, the last on [lastPairedOn], and the pairing rating of the

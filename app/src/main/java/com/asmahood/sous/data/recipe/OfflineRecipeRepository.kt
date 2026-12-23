@@ -11,6 +11,7 @@ import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.engine.importer.SourceUrl
 import com.asmahood.sous.engine.model.CookNote
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
@@ -38,6 +39,11 @@ class OfflineRecipeRepository @Inject constructor(
 
     override fun observeRecipeSummaries(): Flow<List<RecipeSummary>> = recipeDao.observeSummaries()
 
+    override fun observeLibrarySummaries(): Flow<List<RecipeSummary>> = recipeDao.observeSummariesWithStatus(LibraryStatus.LIBRARY)
+
+    override suspend fun setLibraryStatus(id: Long, status: LibraryStatus): Boolean =
+        recipeDao.setLibraryStatus(id, status, clock.instant()) > 0
+
     override suspend fun createRecipe(draft: RecipeDraft): SaveRecipeResult {
         checkValues(draft)
         return db.withTransaction {
@@ -60,6 +66,8 @@ class OfflineRecipeRepository @Inject constructor(
                     seasoning = valid.seasoning,
                     marinateMinHours = valid.marinateMinHours,
                     marinateMaxHours = valid.marinateMaxHours,
+                    defaultSeasoningId = comesWith(draft, valid, recipeId = null),
+                    libraryStatus = draft.libraryStatus,
                     source = draft.source,
                     sourceUrl = draft.sourceUrl?.takeIf { it.isNotBlank() }?.let(SourceUrl::normalise),
                     createdAt = now,
@@ -101,6 +109,8 @@ class OfflineRecipeRepository @Inject constructor(
             seasoning = recipe.seasoning,
             marinateMinHours = recipe.marinateMinHours,
             marinateMaxHours = recipe.marinateMaxHours,
+            defaultSeasoningId = recipe.defaultSeasoningId,
+            libraryStatus = recipe.libraryStatus,
             source = recipe.source,
             sourceUrl = recipe.sourceUrl,
         )
@@ -145,6 +155,7 @@ class OfflineRecipeRepository @Inject constructor(
                     seasoning = valid.seasoning,
                     marinateMinHours = valid.marinateMinHours,
                     marinateMaxHours = valid.marinateMaxHours,
+                    defaultSeasoningId = comesWith(draft, valid, recipeId = id),
                     updatedAt = clock.instant(),
                 ),
             )
@@ -263,7 +274,7 @@ class OfflineRecipeRepository @Inject constructor(
             val suits: Set<Protein>,
             /** One [SeasoningRules.choicesFor] the type: [Seasoning.NONE] for rubs, marinades, glazes and dressings. */
             val seasoning: Seasoning,
-            /** Null for everything but marinades. */
+            /** Null for everything but marinated mains. */
             val marinateMinHours: Double?,
             val marinateMaxHours: Double?,
         ) : Checked {
@@ -299,7 +310,7 @@ class OfflineRecipeRepository @Inject constructor(
         val linked = recipeDao.getLinkedIngredients(rows.mapNotNull { it.value.ingredientId }.distinct())
             .associate { it.id to it.name }
         val unlinked = rows.filter { it.value.ingredientId !in linked }.map { it.index }
-        val hasHours = type != null && RecipeDefaults.hasMarinateHours(type)
+        val hasHours = type != null && RecipeDefaults.hasMarinateHours(type, draft.seasoning)
         val minHours = draft.marinateMinHours.takeIf { hasHours }
         val maxHours = draft.marinateMaxHours.takeIf { hasHours }
         val hoursMissing = if (maxHours != null && minHours == null) setOf(RecipeField.MARINATE_MIN_HOURS) else emptySet()
@@ -326,6 +337,19 @@ class OfflineRecipeRepository @Inject constructor(
             marinateMinHours = minHours,
             marinateMaxHours = maxHours,
         )
+    }
+
+    /**
+     * The "Comes with" to store for [draft] (#387): its [RecipeDraft.defaultSeasoningId] when that
+     * recipe exists, isn't the recipe itself ([recipeId]) or discarded, and is of the type the
+     * stored seasoning pairs with; else null, which also clears one left from a seasoning since
+     * changed. Must run in the saving transaction.
+     */
+    private suspend fun comesWith(draft: RecipeDraft, valid: Checked.Valid, recipeId: Long?): Long? {
+        val id = draft.defaultSeasoningId ?: return null
+        val type = SeasoningRules.pairedType(valid.seasoning) ?: return null
+        val seasoning = recipeDao.getById(id) ?: return null
+        return id.takeIf { it != recipeId && seasoning.type == type && seasoning.libraryStatus != LibraryStatus.DISCARDED }
     }
 
     private fun leftoversKeepDays(draft: RecipeDraft, type: RecipeType): Int? =

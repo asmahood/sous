@@ -344,8 +344,8 @@ class SlotDetailMappingTest {
         plan.cook(1, 3, DINNER)
         val kitchen = plan.kitchen(
             recipes = listOf(
-                recipe(100, "Bulgogi").copy(seasoning = Seasoning.MARINATED),
-                recipe(300, "Soy-pear marinade", RecipeType.MARINADE).copy(marinateMinHours = 30.0),
+                recipe(100, "Bulgogi").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 30.0),
+                recipe(300, "Soy-pear marinade", RecipeType.MARINADE),
             ),
         )
 
@@ -366,8 +366,9 @@ class SlotDetailMappingTest {
         plan.cook(1, 0, DINNER)
         val kitchen = plan.kitchen(
             recipes = listOf(
-                recipe(100, "Bulgogi").copy(seasoning = Seasoning.MARINATED),
-                recipe(300, "Soy-pear marinade", RecipeType.MARINADE).copy(marinateMinHours = 24.0 * 15), // longer than the two weeks
+                // Longer than the two weeks.
+                recipe(100, "Bulgogi").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 24.0 * 15),
+                recipe(300, "Soy-pear marinade", RecipeType.MARINADE),
             ),
         )
 

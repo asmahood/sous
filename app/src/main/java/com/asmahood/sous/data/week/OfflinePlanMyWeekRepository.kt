@@ -196,15 +196,18 @@ class OfflinePlanMyWeekRepository @Inject constructor(
                 }
                 planDao.insertSlot(slot(leftover.date, leftover.mealType, SlotKind.LEFTOVERS, mealId, leftover.portions))
             }
-            seasonings[main.id]?.let { seasoning -> tooLate(seasoning, session.date, settings) }?.let { tooLate += it }
+            seasonings[main.id]?.let { seasoning -> tooLate(seasoning, main, session.date, settings) }?.let { tooLate += it }
             mealIds[session.date] = mealId
         }
         return AcceptResult.Accepted(mealIds, skipped, kept.sortedWith(SLOT_REF_ORDER), tooLate)
     }
 
-    /** [seasoning] for the dinner on [date] when it's a marinade already too late to start; else null. */
-    private fun tooLate(seasoning: RecipeEntity, date: LocalDate, settings: KitchenSettings?): TooLateMeal? {
-        val timing = MarinadeTiming.of(settings ?: return null, clock.zone, date, MealType.DINNER, seasoning.toModel())
+    /**
+     * [seasoning] on [base] for the dinner on [date] when it's a marinade already too late to start
+     * for [base]'s marinating time (#387); else null.
+     */
+    private fun tooLate(seasoning: RecipeEntity, base: RecipeEntity, date: LocalDate, settings: KitchenSettings?): TooLateMeal? {
+        val timing = MarinadeTiming.of(settings ?: return null, clock.zone, date, MealType.DINNER, seasoning.toModel(), base.toModel())
             ?.takeIf { it.tooLate(clock.instant()) } ?: return null
         return TooLateMeal(SlotRef(date, MealType.DINNER), seasoning.name, timing.marinateMinHours)
     }

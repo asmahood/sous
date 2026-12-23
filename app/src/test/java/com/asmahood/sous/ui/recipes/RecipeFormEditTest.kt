@@ -198,24 +198,26 @@ class RecipeFormEditTest {
     }
 
     @Test
-    fun `a main loads its seasoning and a marinade its hours`() = runTest {
+    fun `a main loads its seasoning, and a marinated main its hours and what it comes with (#387)`() = runTest {
         val main = editing(saved.copy(seasoning = Seasoning.RUBBED))
         assertEquals(Seasoning.RUBBED, main.uiState.form.seasoning)
         assertFalse(main.uiState.isDirty)
 
-        val marinade = editing(
-            saved.copy(type = RecipeType.MARINADE, mainProtein = null, leftoversKeepDays = null, marinateMinHours = 4.0, marinateMaxHours = 1.5),
+        val marinated = editing(
+            saved.copy(seasoning = Seasoning.MARINATED, marinateMinHours = 4.0, marinateMaxHours = 1.5, defaultSeasoningId = 9),
         )
-        assertEquals("4", marinade.uiState.form.marinateMinHours)
-        assertEquals("1.5", marinade.uiState.form.marinateMaxHours)
-        assertFalse(marinade.uiState.isDirty)
-        marinade.onMarinateMaxHoursChange("")
-        assertTrue(marinade.uiState.isDirty)
-        marinade.save()
+        assertTrue(marinated.uiState.form.hasMarinateHours)
+        assertEquals("4", marinated.uiState.form.marinateMinHours)
+        assertEquals("1.5", marinated.uiState.form.marinateMaxHours)
+        assertFalse(marinated.uiState.isDirty)
+        marinated.onMarinateMaxHoursChange("")
+        assertTrue(marinated.uiState.isDirty)
+        marinated.save()
         advanceUntilIdle()
         val (_, draft) = repository.updatedDrafts.single()
         assertEquals(4.0, draft.marinateMinHours)
         assertNull(draft.marinateMaxHours)
+        assertEquals(9L, draft.defaultSeasoningId)
     }
 
     @Test

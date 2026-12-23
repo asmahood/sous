@@ -9,6 +9,7 @@ import com.asmahood.sous.engine.model.IngredientUnit
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Meal
 import com.asmahood.sous.engine.model.MealDish
@@ -274,6 +275,8 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
         marinateMinHours: Double? = null,
         marinateMaxHours: Double? = null,
         suits: Set<Protein> = emptySet(),
+        defaultSeasoning: Recipe? = null,
+        libraryStatus: LibraryStatus = LibraryStatus.LIBRARY,
         lines: RecipeBuilder.() -> Unit = {},
     ): Recipe {
         val recipe = Recipe(
@@ -289,6 +292,8 @@ class KitchenBuilder internal constructor(val today: LocalDate, time: LocalTime)
             seasoning = seasoning,
             marinateMinHours = marinateMinHours,
             marinateMaxHours = marinateMaxHours,
+            defaultSeasoningId = defaultSeasoning?.id,
+            libraryStatus = libraryStatus,
             source = RecipeSource.MANUAL,
             createdAt = now,
             updatedAt = now,

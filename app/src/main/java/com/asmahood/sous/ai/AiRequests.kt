@@ -46,7 +46,7 @@ enum class SeasoningKind(val type: RecipeType, val word: String, val plural: Str
     val forSide: Boolean get() = this == SEASONING || this == GLAZE || this == DRESSING
 
     companion object {
-        /** The kind a dish seasoned as [seasoning] asks for; null for [Seasoning.NONE]. */
+        /** The kind a dish seasoned as [seasoning] asks for; null for [Seasoning.NONE] and [Seasoning.SAUCED]. */
         fun of(seasoning: Seasoning): SeasoningKind? = when (seasoning) {
             Seasoning.NONE -> null
             Seasoning.RUBBED -> RUB
@@ -54,15 +54,17 @@ enum class SeasoningKind(val type: RecipeType, val word: String, val plural: Str
             Seasoning.SEASONED -> SEASONING
             Seasoning.GLAZED -> GLAZE
             Seasoning.DRESSED -> DRESSING
+            // Asking AI for a sauce comes with the new AI flow.
+            Seasoning.SAUCED -> null
         }
 
-        /** The kind for a recipe of [type] (a rub is a [RUB]); null for a main, side, snack or dessert. */
+        /** The kind for a recipe of [type] (a rub is a [RUB]); null for a main, side, snack, dessert or sauce. */
         fun of(type: RecipeType): SeasoningKind? = when (type) {
             RecipeType.SPICE_RUB -> RUB
             RecipeType.MARINADE -> MARINADE
             RecipeType.GLAZE -> GLAZE
             RecipeType.DRESSING -> DRESSING
-            RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT -> null
+            RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT, RecipeType.SAUCE -> null
         }
 
         /** The kind AI wrote as [word] ("glaze", "dry rub", "Dressings"); null if it names none. */

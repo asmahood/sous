@@ -783,7 +783,7 @@ class PlanViewModelTest {
     fun `a marinade too late to marinate raises the warning, which can go back to the picker or keep it`() = runWithState {
         planRubbed()
         val mealAt = TODAY.plusDays(1).atTime(18, 0).atZone(ZoneOffset.UTC)
-        plan.setSeasoningResult = SetSeasoningResult.Set(tooLate = MarinadeTiming(320, mealAt, 36.0, null))
+        plan.setSeasoningResult = SetSeasoningResult.Set(tooLate = MarinadeTiming(320, dishId = 0, mealAt = mealAt, marinateMinHours = 36.0, marinateMaxHours = null))
         viewModel.onSlotClick(ref(1, DINNER))
 
         viewModel.onChooseSeasoning(320)
@@ -805,7 +805,7 @@ class PlanViewModelTest {
     fun `the warning goes with the detail`() = runWithState {
         planRubbed()
         val mealAt = TODAY.plusDays(1).atTime(18, 0).atZone(ZoneOffset.UTC)
-        plan.setSeasoningResult = SetSeasoningResult.Set(tooLate = MarinadeTiming(320, mealAt, 36.0, null))
+        plan.setSeasoningResult = SetSeasoningResult.Set(tooLate = MarinadeTiming(320, dishId = 0, mealAt = mealAt, marinateMinHours = 36.0, marinateMaxHours = null))
         viewModel.onSlotClick(ref(1, DINNER))
         viewModel.onChooseSeasoning(320)
 

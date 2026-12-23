@@ -11,6 +11,7 @@ import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.kitchenState
@@ -54,8 +55,8 @@ fun digestKitchen(): KitchenState {
 }
 
 /**
- * A kitchen whose digest has only a marinade: "Teriyaki marinade" (recipe 8, at least [minHours] h,
- * at most [maxHours]) for tomorrow's dinner of "Salmon" (meal 7). Dinner is at 6 pm, so 21 h
+ * A kitchen whose digest has only a marinade: "Teriyaki marinade" (recipe 8) for tomorrow's dinner
+ * of "Salmon" (meal 7), which marinates at least [minHours] h, at most [maxHours] (#387: the dish's time). Dinner is at 6 pm, so 21 h
  * starts it tonight at 9 pm.
  */
 fun marinadeDigestKitchen(minHours: Double = 21.0, maxHours: Double? = null): KitchenState {
@@ -64,8 +65,8 @@ fun marinadeDigestKitchen(minHours: Double = 21.0, maxHours: Double? = null): Ki
     return base.copy(
         snapshot = base.snapshot.copy(
             recipes = listOf(
-                recipe(6, "Salmon"),
-                recipe(8, "Teriyaki marinade", type = RecipeType.MARINADE).copy(marinateMinHours = minHours, marinateMaxHours = maxHours),
+                recipe(6, "Salmon").copy(seasoning = Seasoning.MARINATED, marinateMinHours = minHours, marinateMaxHours = maxHours),
+                recipe(8, "Teriyaki marinade", type = RecipeType.MARINADE),
             ),
             meals = listOf(Meal(id = 7, status = MealStatus.PLANNED, portions = 2, createdAt = now)),
             mealDishes = listOf(

@@ -544,6 +544,7 @@ internal fun seasoningLabel(seasoning: Seasoning): Int = when (seasoning) {
     Seasoning.SEASONED -> R.string.recipe_seasoning_seasoned
     Seasoning.GLAZED -> R.string.recipe_seasoning_glazed
     Seasoning.DRESSED -> R.string.recipe_seasoning_dressed
+    Seasoning.SAUCED -> R.string.recipe_seasoning_sauced
 }
 
 /** A marinade's "at least N h" and optional "no more than N h". */

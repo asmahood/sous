@@ -240,10 +240,9 @@ class RecipeFormScreenTest {
     }
 
     @Test
-    fun `a marinade sets its marinating time, and has no seasoning`() {
-        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.MARINADE, marinateMinHours = "4")))
+    fun `a marinated main sets its marinating time (#387)`() {
+        show(RecipeFormUiState(form = RecipeFormFields(seasoning = Seasoning.MARINATED, marinateMinHours = "4")))
 
-        composeRule.onNodeWithText(string(R.string.recipe_form_seasoning), ignoreCase = true).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.recipe_form_optional)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("4").performTextReplacement("6")
         composeRule.onNodeWithText(string(R.string.recipe_form_marinate_max)).performTextReplacement("24")
@@ -260,8 +259,16 @@ class RecipeFormScreenTest {
     }
 
     @Test
+    fun `a marinade has neither seasoning nor marinating time, the dish has the time (#387)`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.MARINADE, marinateMinHours = "4")))
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_seasoning), ignoreCase = true).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_form_marinate_min)).assertDoesNotExist()
+    }
+
+    @Test
     fun `a maximum below the minimum says so`() {
-        val form = RecipeFormFields(type = RecipeType.MARINADE, marinateMinHours = "8", marinateMaxHours = "4")
+        val form = RecipeFormFields(seasoning = Seasoning.MARINATED, marinateMinHours = "8", marinateMaxHours = "4")
         show(RecipeFormUiState(form = form, outOfRange = setOf(RecipeField.MARINATE_MAX_HOURS)))
 
         composeRule.onNodeWithText(string(R.string.recipe_form_marinate_max_below_min)).performScrollTo().assertIsDisplayed()
@@ -270,14 +277,14 @@ class RecipeFormScreenTest {
 
     @Test
     fun `hours that aren't positive say so`() {
-        val form = RecipeFormFields(type = RecipeType.MARINADE, marinateMinHours = "0", marinateMaxHours = "0")
+        val form = RecipeFormFields(seasoning = Seasoning.MARINATED, marinateMinHours = "0", marinateMaxHours = "0")
         show(RecipeFormUiState(form = form, outOfRange = setOf(RecipeField.MARINATE_MIN_HOURS, RecipeField.MARINATE_MAX_HOURS)))
         composeRule.onAllNodesWithText(string(R.string.recipe_form_marinate_positive)).assertCountEquals(2)
     }
 
     @Test
     fun `a maximum without a minimum marks the minimum required`() {
-        val form = RecipeFormFields(type = RecipeType.MARINADE, marinateMaxHours = "4")
+        val form = RecipeFormFields(seasoning = Seasoning.MARINATED, marinateMaxHours = "4")
         show(RecipeFormUiState(form = form, missing = setOf(RecipeField.MARINATE_MIN_HOURS)))
         composeRule.onNodeWithText(string(R.string.recipe_form_required)).performScrollTo().assertIsDisplayed()
     }

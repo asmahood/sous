@@ -6,6 +6,7 @@ import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.plan.PlanSimulator
 import com.asmahood.sous.engine.snapshot.FIXTURE_TODAY
 import com.asmahood.sous.engine.snapshot.KitchenBuilder
@@ -239,8 +240,8 @@ class MatcherSeasoningTest {
         lateinit var marinade: Recipe
         // 16:00 now, dinner at 18:00.
         val k = kitchen {
-            kebabs = recipe("Kebabs")
-            marinade = recipe("Yogurt marinade", type = RecipeType.MARINADE, marinateMinHours = 4.0)
+            kebabs = recipe("Kebabs", seasoning = Seasoning.MARINATED, marinateMinHours = 4.0)
+            marinade = recipe("Yogurt marinade", type = RecipeType.MARINADE)
             prepared(marinade, location = Location.FRIDGE)
         }
         val m = match(k, kebabs, marinade)

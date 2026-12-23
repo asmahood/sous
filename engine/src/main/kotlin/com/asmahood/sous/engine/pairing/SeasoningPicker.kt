@@ -2,6 +2,7 @@ package com.asmahood.sous.engine.pairing
 
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.match.RecipeMatch
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.Rating
 import com.asmahood.sous.engine.model.Recipe
@@ -10,10 +11,12 @@ import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.plan.PlanSimulation
 import com.asmahood.sous.engine.snapshot.KitchenSnapshot
+import com.asmahood.sous.engine.snapshot.SeasoningUse
+import java.time.LocalDate
 
-/** A rub, marinade, glaze or dressing offered for a base, matched with it. */
+/** A rub, marinade, glaze, dressing or sauce offered for a base, matched with it. */
 data class SeasoningOption(
-    /** The rub, marinade, glaze or dressing. */
+    /** The rub, marinade, glaze, dressing or sauce. */
     val recipe: Recipe,
     /** The base and this seasoning matched as one ([Matcher.match] with its seasoning). */
     val match: RecipeMatch,
@@ -22,15 +25,27 @@ data class SeasoningOption(
 )
 
 /**
- * Offers the rubs, marinades, glazes or dressings for a base and pre-selects one (#14 AC2, AC4;
- * #38 AC1; #364 AC2, AC3).
+ * A seasoning used before with a base, for the picker's "Used before" (#387 AC6): [option] matched
+ * with the base, last used on [lastUsed] (null if never used: only the base's own, [comesWith]),
+ * and whether it is the one the base comes with ([Recipe.defaultSeasoningId]).
+ */
+data class UsedSeasoningOption(
+    val option: SeasoningOption,
+    val lastUsed: LocalDate?,
+    val comesWith: Boolean,
+)
+
+/**
+ * Offers the rubs, marinades, glazes, dressings or sauces for a base and pre-selects one (#14 AC2,
+ * AC4; #38 AC1; #364 AC2, AC3; #387 AC5).
  *
- * Which options:
- * - Recipes of the type the base's seasoning pairs with ([SeasoningRules.pairedType]): a
- *   [Seasoning.RUBBED] main or [Seasoning.SEASONED] side gets [RecipeType.SPICE_RUB] recipes, a
- *   [Seasoning.MARINATED] main [RecipeType.MARINADE] recipes, a [Seasoning.GLAZED] side
- *   [RecipeType.GLAZE] and a [Seasoning.DRESSED] side [RecipeType.DRESSING] recipes. A base with
- *   [Seasoning.NONE] gets none.
+ * Which options ([options], the library):
+ * - Recipes in the library ([LibraryStatus.LIBRARY]; never a trial or a discarded one) of the type
+ *   the base's seasoning pairs with ([SeasoningRules.pairedType]): a [Seasoning.RUBBED] main or
+ *   [Seasoning.SEASONED] side gets [RecipeType.SPICE_RUB] recipes, a [Seasoning.MARINATED] main
+ *   [RecipeType.MARINADE] recipes, a [Seasoning.GLAZED] side [RecipeType.GLAZE], a
+ *   [Seasoning.DRESSED] side [RecipeType.DRESSING] and a [Seasoning.SAUCED] main or side
+ *   [RecipeType.SAUCE] recipes. A base with [Seasoning.NONE] gets none.
  * - With `suitsOnly`, only those whose Suits include the base's main protein, plus those with no
  *   Suits set ("goes with anything"). A side without a main protein (unset or [Protein.NONE]) is
  *   filtered by [Protein.VEGETABLES]; a main without one has nothing to filter by, so all are
@@ -43,14 +58,17 @@ data class SeasoningOption(
  *    with a made-ahead batch first.
  * 3. By name, then id.
  *
+ * Which is pre-selected ([defaultPick]): the one last used with this base, else the one it comes
+ * with, else none. Sous never picks a different one on its own.
+ *
  * Each option is matched at the base's portions against [PlanSimulation]; for planned meal
  * `forMealId`, what it has reserved counts as available. Nothing is random.
  */
 object SeasoningPicker {
 
     /**
-     * The options for base [baseId] at [portions], best first; empty for an unknown base or one
-     * with [Seasoning.NONE].
+     * The library options for base [baseId] at [portions], best first; empty for an unknown base
+     * or one with [Seasoning.NONE].
      */
     fun options(
         kitchen: KitchenSnapshot,
@@ -67,37 +85,92 @@ object SeasoningPicker {
             ?: Protein.VEGETABLES.takeIf { base.type == RecipeType.SIDE }
         val ratings = latestRatings(kitchen, baseId)
         return kitchen.recipes
-            .filter { it.type == type && it.id != baseId }
+            .filter { it.type == type && it.id != baseId && it.libraryStatus == LibraryStatus.LIBRARY }
             .filter { seasoning ->
                 val suits = kitchen.suitsOf(seasoning.id)
                 !suitsOnly || protein == null || suits.isEmpty() || protein in suits
             }
-            .map { seasoning ->
-                SeasoningOption(
-                    recipe = seasoning,
-                    match = Matcher.match(kitchen, simulation, baseId, portions, forMealId, seasoningId = seasoning.id)!!,
-                    pairingRating = ratings[seasoning.id],
-                )
-            }
+            .map { option(kitchen, simulation, baseId, portions, forMealId, it, ratings) }
             .sortedWith(ORDER)
     }
 
     /**
-     * The option to pre-select for base [baseId]: the first of [options], skipping the one used
-     * the last time the base was cooked when another is offered; null if there are no options.
+     * The seasonings used before with base [baseId] at [portions] (#387 AC6): the one it comes with
+     * first (used or not), then the others it was cooked or planned with, newest first
+     * ([KitchenSnapshot.seasoningsUsedWith]). Only those of the type its seasoning pairs with now,
+     * and never a discarded trial. Empty for an unknown base or one with [Seasoning.NONE].
+     */
+    fun usedBefore(
+        kitchen: KitchenSnapshot,
+        simulation: PlanSimulation,
+        baseId: Long,
+        portions: Int,
+        forMealId: Long? = null,
+    ): List<UsedSeasoningOption> {
+        require(portions > 0) { "portions must be positive, was $portions" }
+        val history = history(kitchen, baseId) ?: return emptyList()
+        val ratings = latestRatings(kitchen, baseId)
+        val ids = listOfNotNull(history.comesWith) + history.uses.map { it.seasoningId }.filter { it != history.comesWith }
+        val lastUsed = history.uses.associate { it.seasoningId to it.date }
+        return ids.map { id ->
+            UsedSeasoningOption(
+                option = option(kitchen, simulation, baseId, portions, forMealId, kitchen.recipe(id)!!, ratings),
+                lastUsed = lastUsed[id],
+                comesWith = id == history.comesWith,
+            )
+        }
+    }
+
+    /**
+     * The option to pre-select for base [baseId] (#387 AC5): the seasoning last used with it
+     * (cooked or planned, of the type its seasoning pairs with now), else the one it comes with,
+     * else null ("Choose a rub"). It never rotates to a different one.
      */
     fun defaultPick(
         kitchen: KitchenSnapshot,
         simulation: PlanSimulation,
         baseId: Long,
         portions: Int,
-        suitsOnly: Boolean = true,
         forMealId: Long? = null,
     ): SeasoningOption? {
-        val options = options(kitchen, simulation, baseId, portions, suitsOnly, forMealId)
-        val lastUsed = kitchen.pairingsOf(baseId).firstOrNull()?.seasoningId
-        return options.firstOrNull { it.recipe.id != lastUsed } ?: options.firstOrNull()
+        require(portions > 0) { "portions must be positive, was $portions" }
+        val history = history(kitchen, baseId) ?: return null
+        val id = history.uses.firstOrNull()?.seasoningId ?: history.comesWith ?: return null
+        return option(kitchen, simulation, baseId, portions, forMealId, kitchen.recipe(id)!!, latestRatings(kitchen, baseId))
     }
+
+    /** Base [baseId]'s usable seasoning uses, newest first, and the one it comes with. */
+    private class History(val uses: List<SeasoningUse>, val comesWith: Long?)
+
+    /**
+     * [History] of base [baseId], keeping only recipes of the type its seasoning pairs with now
+     * that aren't discarded; null for an unknown base or one with [Seasoning.NONE].
+     */
+    private fun history(kitchen: KitchenSnapshot, baseId: Long): History? {
+        val base = kitchen.recipe(baseId) ?: return null
+        val type = SeasoningRules.pairedType(base.seasoning) ?: return null
+        val usable = { id: Long ->
+            kitchen.recipe(id)?.let { it.type == type && it.id != baseId && it.libraryStatus != LibraryStatus.DISCARDED } == true
+        }
+        return History(
+            uses = kitchen.seasoningsUsedWith(baseId).filter { usable(it.seasoningId) },
+            comesWith = base.defaultSeasoningId?.takeIf(usable),
+        )
+    }
+
+    private fun option(
+        kitchen: KitchenSnapshot,
+        simulation: PlanSimulation,
+        baseId: Long,
+        portions: Int,
+        forMealId: Long?,
+        seasoning: Recipe,
+        ratings: Map<Long, Rating>,
+    ) = SeasoningOption(
+        recipe = seasoning,
+        match = Matcher.match(kitchen, simulation, baseId, portions, forMealId, seasoningId = seasoning.id)!!,
+        pairingRating = ratings[seasoning.id],
+    )
 
     /** Each seasoning's latest pairing rating with the base. */
     private fun latestRatings(kitchen: KitchenSnapshot, baseId: Long): Map<Long, Rating> {
