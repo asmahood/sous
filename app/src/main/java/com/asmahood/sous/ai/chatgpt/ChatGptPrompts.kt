@@ -202,6 +202,7 @@ object ChatGptPrompts {
                 "A $type is made on its own, not as part of a meal: each portion is one snack-sized serving" +
                     (if (request.kind == IdeaKind.SNACK) "; smoothies and shakes count as snacks, and a scoop of protein powder is a fine amount." else "."),
             )
+            if (request.kind == IdeaKind.DESSERT) appendLine(DESSERT)
             appendLine()
             choices(request, "Every idea")
             existing(request, "${type}s")
@@ -361,7 +362,11 @@ object ChatGptPrompts {
     internal const val TIMES =
         "The times are honest for a home cook doing every step: cooking rice, soaking, resting, chilling, frying, " +
             "soaking in syrup and cooling all count. Marinating counts only in \"marinate_hours\". Don't round down " +
-            "to look quick."
+            "to look quick. Give each step that takes time its duration (\"Fry for 4-5 minutes.\", \"Chill for 1 hour.\")."
+
+    /** A dessert is sweet (#406). */
+    internal const val DESSERT =
+        "Every dessert is a sweet dish eaten as a dessert, never a savoury one (no savoury pancakes or fritters)."
 
     /** Specific reasons (#406). */
     internal const val WHY =

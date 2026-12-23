@@ -262,6 +262,16 @@ class ChatGptPromptsTest {
         assertTrue(ChatGptPrompts.TIMES.contains("cooking rice, soaking, resting, chilling, frying, soaking in syrup and cooling all count"))
         assertTrue(ChatGptPrompts.WHY.contains("never a generic phrase like \"uses ingredients from your kitchen\""))
         assertTrue(meal.contains("The dish's own \"ingredients\" never repeat its seasoning's lines"))
+        // Durations in the steps, so Sous can raise a total below them.
+        assertTrue(ChatGptPrompts.TIMES.contains("Give each step that takes time its duration (\"Fry for 4-5 minutes.\""))
+    }
+
+    @Test
+    fun `a dessert idea is a sweet dish, never a savoury one (#406)`() {
+        assertTrue(ideas(IdeaKind.DESSERT).contains(ChatGptPrompts.DESSERT))
+        assertTrue(ChatGptPrompts.DESSERT.contains("Every dessert is a sweet dish"))
+        assertFalse(ideas(IdeaKind.SNACK).contains(ChatGptPrompts.DESSERT))
+        assertFalse(ChatGptPrompts.recipes(mealRequest()).text.contains(ChatGptPrompts.DESSERT))
     }
 
     @Test
