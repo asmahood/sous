@@ -1,5 +1,6 @@
 package com.asmahood.sous.ai
 
+import com.asmahood.sous.engine.importer.ImportedComponent
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
@@ -363,5 +364,39 @@ class AiDraftParserTest {
         assertEquals(RecipeType.SAUCE, SeasoningKind.SAUCE.type)
         assertEquals(false, SeasoningKind.SAUCE.forSide)
         assertNull(SeasoningKind.of(Seasoning.NONE))
+    }
+
+    // ---- A recipe's own seasoning (#391) ----
+
+    @Test
+    fun `a recipe keeps its own seasoning, named after the dish when unnamed`() {
+        val recipe = AiDraftParser.parseRecipe(
+            """{"recipes": [{"name": "Tandoori chicken", "type": "main", "ingredients": ["1 kg chicken"],
+               "component": {"kind": "marinade", "ingredients": ["200 g yoghurt", " ", "1 lemon"], "steps": ["Mix."], "marinate_hours": 4}}]}""",
+        ).value()
+        assertEquals(
+            ImportedComponent(RecipeType.MARINADE, "Tandoori chicken marinade", listOf("200 g yoghurt", "1 lemon"), listOf("Mix."), 4.0),
+            recipe.component,
+        )
+        val named = AiDraftParser.parseRecipe(
+            """{"recipes": [{"name": "Wings", "ingredients": ["1 kg wings"],
+               "component": {"kind": "sauce", "name": "Honey garlic sauce", "ingredients": ["3 tbsp honey"], "marinate_hours": 0}}]}""",
+        ).value().component
+        assertEquals(ImportedComponent(RecipeType.SAUCE, "Honey garlic sauce", listOf("3 tbsp honey")), named)
+    }
+
+    @Test
+    fun `an own seasoning of an unknown kind or without ingredients is dropped, the recipe kept`() {
+        listOf(
+            """{"kind": "salsa", "ingredients": ["1 tomato"]}""",
+            """{"kind": "rub", "ingredients": []}""",
+            """"a rub"""",
+        ).forEach { component ->
+            val recipe = AiDraftParser.parseRecipe(
+                """{"recipes": [{"name": "Steak", "ingredients": ["2 steaks"], "component": $component}]}""",
+            ).value()
+            assertEquals("Steak", recipe.name)
+            assertNull(recipe.component)
+        }
     }
 }

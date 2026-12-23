@@ -39,6 +39,7 @@ internal object PhotoDraftMapping {
             steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
             imageUrl = null,
             sourceUrl = "",
+            component = draft.component,
         )
         val cuisine = draft.cuisine?.trim()?.let { name -> cuisines.firstOrNull { it.equals(name, ignoreCase = true) } }
         return ImportedRecipeEntry(

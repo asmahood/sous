@@ -1,5 +1,6 @@
 package com.asmahood.sous.ai
 
+import com.asmahood.sous.engine.importer.ImportedComponent
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 
@@ -20,6 +21,10 @@ import com.asmahood.sous.engine.model.RecipeType
  *   "confidence": {"name": 0.9, "times": 0.5, "portions": 0.4, "ingredients": [0.9, 0.3]}
  * }]}
  * ```
+ * A main or side whose source lists its own rub, marinade, sauce, glaze or dressing apart (#391) may
+ * also carry it, its lines left out of `ingredients`:
+ * `"component": {"kind": "marinade", "name": "…", "ingredients": […], "steps": […], "marinate_hours": 2}`.
+ *
  * `type` is one of main, side, rub, marinade. Times come as `prep_minutes` and `cook_minutes`, or as
  * `minutes` (the total) when a source gives only a total. `confidence` is optional: 0..1 per field,
  * `times` for the times as a whole, and for `ingredients` a list parallel to the lines.
@@ -69,6 +74,8 @@ data class AiRecipeDraft(
     val confidence: Map<DraftField, Double> = emptyMap(),
     /** How sure the model is of each ingredient line, parallel to [ingredientLines]; null where not rated. */
     val lineConfidence: List<Double?> = ingredientLines.map { null },
+    /** Its own rub, marinade, sauce, glaze or dressing, listed apart (#391); null for none. */
+    val component: ImportedComponent? = null,
 ) {
     /** The total time: [minutes], else prep and cook added up; null when no time is given. */
     fun totalMinutes(): Int? =

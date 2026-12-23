@@ -300,6 +300,7 @@ class SuggestRecipeViewModel @Inject constructor(
             steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
             imageUrl = null,
             sourceUrl = "",
+            component = draft.component,
         )
         val token = store.put(
             ImportedRecipeEntry(recipe = recipe, photoPath = null, type = ask.type, cuisine = cuisine, source = RecipeSource.AI),

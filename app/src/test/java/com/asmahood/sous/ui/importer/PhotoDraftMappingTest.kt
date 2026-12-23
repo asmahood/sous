@@ -3,6 +3,7 @@ package com.asmahood.sous.ui.importer
 import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.DraftField
 import com.asmahood.sous.data.importer.UnsureField
+import com.asmahood.sous.engine.importer.ImportedComponent
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
@@ -115,5 +116,12 @@ class PhotoDraftMappingTest {
         assertTrue(entry.recipe.ingredientLines.isEmpty())
         assertNull(entry.source)
         assertEquals(pages, entry.pages)
+    }
+
+    @Test
+    fun `the page's own seasoning goes to the form (#391)`() {
+        val own = ImportedComponent(RecipeType.SAUCE, "Gravy", listOf("2 tbsp flour"))
+        assertEquals(own, PhotoDraftMapping.toEntry(draft.copy(component = own), pages, emptyList()).recipe.component)
+        assertNull(PhotoDraftMapping.toEntry(draft, pages, emptyList()).recipe.component)
     }
 }

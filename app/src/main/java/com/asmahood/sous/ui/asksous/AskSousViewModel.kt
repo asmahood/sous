@@ -298,6 +298,7 @@ class AskSousViewModel @Inject constructor(
             steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
             imageUrl = null,
             sourceUrl = "",
+            component = draft.component,
         )
 
         /**

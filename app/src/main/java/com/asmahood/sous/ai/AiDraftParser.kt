@@ -1,5 +1,7 @@
 package com.asmahood.sous.ai
 
+import com.asmahood.sous.engine.importer.ImportedComponent
+import com.asmahood.sous.engine.importer.SeasoningComponents
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import kotlinx.serialization.json.Json
@@ -206,6 +208,25 @@ object AiDraftParser {
             cuisine = item.string("cuisine"),
             confidence = confidence?.let { fieldConfidence(it) }.orEmpty(),
             lineConfidence = kept.map { lineConfidence?.getOrNull(it)?.number()?.let(::unitInterval) },
+            component = (item["component"] as? JsonObject)?.let { readComponent(it, name) },
+        )
+    }
+
+    /**
+     * A recipe's own seasoning (#391): its kind a seasoning word, its ingredients not empty, else
+     * dropped (the recipe is kept). Unnamed, it's named after the dish ("Wings sauce").
+     */
+    private fun readComponent(item: JsonObject, dishName: String): ImportedComponent? {
+        val kind = item.string("kind") ?: item.string("type") ?: return null
+        val type = SeasoningKind.fromWord(kind)?.type ?: return null
+        val lines = item["ingredients"].list().mapNotNull { it.text() }
+        if (lines.isEmpty()) return null
+        return ImportedComponent(
+            type = type,
+            name = item.string("name") ?: SeasoningComponents.nameFor(dishName, kind),
+            ingredientLines = lines,
+            steps = item["steps"].list().mapNotNull { it.text() },
+            marinateHours = item["marinate_hours"]?.number()?.takeIf { it > 0 && it.isFinite() },
         )
     }
 
