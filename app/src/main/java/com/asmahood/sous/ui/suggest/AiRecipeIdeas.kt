@@ -31,6 +31,7 @@ import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.pairing.SeasoningPicker
 import com.asmahood.sous.ui.recipes.AiDraftLines
+import com.asmahood.sous.ui.recipes.DraftCheck
 import com.asmahood.sous.ui.recipes.DraftLine
 import com.asmahood.sous.ui.recipes.SeasoningIdea
 import java.time.Duration
@@ -159,7 +160,10 @@ sealed interface MealSide {
  *   by a reference that wasn't sent, or that isn't a side, is dropped, and sides beyond what was
  *   asked are cut; a meal left with none is main-only. A seasoning that doesn't fit its dish, names
  *   a reference that wasn't sent or (new) has a required line that doesn't link is dropped, the dish
- *   kept.
+ *   kept. With a cuisine picked (#406), a dish AI says is of another ([fitsCuisine]) is dropped (a
+ *   main drops its meal), and only library sides of that cuisine or none are sent. A dish's lines
+ *   that repeat its new seasoning's are dropped, and its time is at least what its steps state
+ *   ([StepTimes]).
  * - **Order:** by the whole idea's missing count, fewest first, ties in AI's order; at most [MAX_IDEAS].
  */
 class AiRecipeIdeas @Inject constructor(
@@ -192,7 +196,8 @@ class AiRecipeIdeas @Inject constructor(
                 val checker = AiDraftLines.of(state, catalog)
                 val taken = Names(state.snapshot.recipes.filter { it.type in IDEA_TYPES }.map { it.name })
                 val ideas = result.value
-                    .filter { taken.add(it.name) }
+                    .filter { fitsCuisine(it.cuisine, ask.cuisine) && taken.add(it.name) }
+                    .map { StepTimes.floor(it) }
                     .map { draft ->
                         val portions = draft.portions?.takeIf { it > 0 } ?: ask.portions
                         val check = checker.check(draft.name, type, draft.ingredientLines, portions)
@@ -228,7 +233,11 @@ class AiRecipeIdeas @Inject constructor(
             }
         }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
         val library = snapshot.recipes.filter { it.libraryStatus == LibraryStatus.LIBRARY }
-        val sideRefs = library.filter { it.type == RecipeType.SIDE }.sortedWith(cuisineFirst).take(MAX_LIBRARY_SIDES)
+        // With a cuisine picked, only its sides and untagged ones: one of another cuisine never fits (#406).
+        val sideRefs = library
+            .filter { it.type == RecipeType.SIDE }
+            .filter { side -> ask.cuisine == null || cuisineOf(side.id).let { it.isEmpty() || it.any { name -> name.equals(ask.cuisine, ignoreCase = true) } } }
+            .sortedWith(cuisineFirst).take(MAX_LIBRARY_SIDES)
             .mapIndexed { index, recipe -> "S${index + 1}" to recipe }.toMap()
         val seasoningRefs = library.filter { SeasoningKind.of(it.type) != null }.sortedWith(cuisineFirst).take(MAX_LIBRARY_SEASONINGS)
             .mapIndexed { index, recipe -> "L${index + 1}" to recipe }.toMap()
@@ -307,13 +316,13 @@ class AiRecipeIdeas @Inject constructor(
         private val takenSeasonings = mutableMapOf<RecipeType, Names>()
 
         fun check(meal: AiMealDraft): MealIdea? {
-            if (!taken.add(meal.main.name)) return null
+            if (!fitsCuisine(meal.main.cuisine, ask.cuisine) || !taken.add(meal.main.name)) return null
             val main = newDish(meal.main, RecipeType.MAIN, meal.mainSeasoning, meal.marinateHours)
             val chosen = mutableSetOf<Long>()
             val sides = meal.sides.mapNotNull { side ->
                 when (side) {
                     is AiSideDraft.Existing -> yours(side, chosen)
-                    is AiSideDraft.New -> if (taken.add(side.draft.name)) {
+                    is AiSideDraft.New -> if (fitsCuisine(side.draft.cuisine, ask.cuisine) && taken.add(side.draft.name)) {
                         MealSide.New(newDish(side.draft, RecipeType.SIDE, side.seasoning, hours = null), side.reason?.trim())
                     } else {
                         null
@@ -347,10 +356,13 @@ class AiRecipeIdeas @Inject constructor(
         private fun newDish(draft: AiRecipeDraft, type: RecipeType, seasoning: AiDishSeasoningDraft?, hours: Double?): NewDish {
             val portions = draft.portions?.takeIf { it > 0 } ?: ask.portions
             val name = draft.name.trim()
-            val check = checker.check(name, type, draft.ingredientLines, portions)
             val seasoned = seasoning?.let { seasoningOf(it, type, portions, hours) }
+            val check = checker.check(name, type, draft.ingredientLines, portions).let { full ->
+                val own = (seasoned?.first?.idea as? SeasoningIdea.New)?.let { repeats(full, it) }.orEmpty()
+                if (own.isEmpty()) full else checker.check(name, type, full.texts.filterIndexed { index, _ -> index !in own }, portions)
+            }
             return NewDish(
-                draft = draft.copy(name = name, type = type, portions = portions, ingredientLines = check.texts),
+                draft = StepTimes.floor(draft).copy(name = name, type = type, portions = portions, ingredientLines = check.texts),
                 lines = check.lines,
                 seasoning = seasoned?.first,
                 marinateHours = hours?.takeIf { seasoned?.first?.kind == SeasoningKind.MARINADE },
@@ -358,6 +370,21 @@ class AiRecipeIdeas @Inject constructor(
                 links = check.links,
             )
         }
+
+        /**
+         * The lines of a dish's [check] that repeat a line of its new [seasoning] (#406): the same
+         * text, or the same ingredient in the same amount. Garlic in both, in different amounts, stays.
+         */
+        private fun repeats(check: DraftCheck, seasoning: SeasoningIdea.New): Set<Int> {
+            val texts = seasoning.save.map { tidy(it.originalText) }.toSet()
+            val amounts = seasoning.save.map { Triple(it.ingredientId, it.amount, it.unit?.lowercase()) }.toSet()
+            return check.texts.indices.filterTo(mutableSetOf()) { index ->
+                val link = check.links.getOrNull(index)
+                tidy(check.texts[index]) in texts || (link != null && Triple(link.ingredientId, link.amount, link.unit?.lowercase()) in amounts)
+            }
+        }
+
+        private fun tidy(text: String) = text.trim().lowercase().replace(Regex("\\s+"), " ")
 
         /** [seasoning] checked for a dish of [type]: what it is and what it's missing; null when dropped. */
         private fun seasoningOf(
@@ -462,6 +489,16 @@ class AiRecipeIdeas @Inject constructor(
          * plural ending ("Kimchi pancakes" and "kimchi pancake", "Tomatoes" and "tomato").
          */
         fun sameName(a: String, b: String): Boolean = variants(a).any { it in variants(b) }
+
+        /**
+         * Whether a dish AI says is of [stated] cuisine fits the [picked] one (#406): always with no
+         * cuisine picked, or none stated (not trusted to be wrong); else when it names the picked
+         * cuisine as a word, ignoring case ("Korean", "korean street food"), not another ("Japanese").
+         */
+        fun fitsCuisine(stated: String?, picked: String?): Boolean {
+            if (picked.isNullOrBlank() || stated.isNullOrBlank()) return true
+            return Regex("\\b${Regex.escape(picked.trim().lowercase())}\\b").containsMatchIn(stated.lowercase())
+        }
 
         /** [name] lowercased with its spacing tidied, and that without a plural "s" or "es". */
         private fun variants(name: String): Set<String> {

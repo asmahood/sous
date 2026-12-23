@@ -651,10 +651,12 @@ private fun NutritionHidesAll(onClear: () -> Unit) {
  * that scrolls sideways; the selected chip is scrolled into view, also when restored.
  */
 /** The type Suggest something new starts with from What can I make filtered by [filter] (#371). */
-internal fun suggestKind(filter: RecipeTypeFilter): IdeaKind = when (filter) {
+internal fun suggestKind(filter: RecipeTypeFilter): IdeaKind? = when (filter) {
     RecipeTypeFilter.SNACKS -> IdeaKind.SNACK
     RecipeTypeFilter.DESSERTS -> IdeaKind.DESSERT
-    RecipeTypeFilter.MAINS, RecipeTypeFilter.SIDES, RecipeTypeFilter.ALL -> IdeaKind.MEAL
+    RecipeTypeFilter.MAINS, RecipeTypeFilter.SIDES -> IdeaKind.MEAL
+    // All: the kind last asked for this session, else a meal (#406).
+    RecipeTypeFilter.ALL -> null
 }
 
 @Composable

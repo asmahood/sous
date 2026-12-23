@@ -96,6 +96,17 @@ The first three save the new dishes (main, new sides, new seasoning as trial) **
 - Ingredient lines that don't link to the catalog are handled as today.
 - An empty or failed response shows the existing error.
 
+## 2.7.1 fixes (#406)
+
+Found with real Gemini runs:
+- **Cuisine check:** with a cuisine picked, the prompt says every dish (the main, new sides, a snack or dessert) is of that cuisine and asks the AI to state each dish's cuisine. Sous drops a dish whose stated cuisine doesn't name the picked one (a main drops its meal). A dish with no stated cuisine is kept.
+- **Spread vs cuisine:** the spread never bends the cuisine. If nothing true to it is cookable now, the first idea is the true one that needs the fewest purchases.
+- **Your sides:** with a cuisine picked, only your sides of that cuisine or with no cuisine are sent. The prompt uses an untagged one only when it's a usual side in the cuisine (plain steamed rice).
+- **Times:** the prompt asks for honest totals (every step counts, marinating apart). Sous raises a dish's time to the durations its steps state when those add up to more (marinating and "meanwhile" steps don't count).
+- **Reasons:** they must name something about the dish, never a generic phrase.
+- **Seasoning repeats:** a dish's lines that repeat its new seasoning's (same text, or the same ingredient and amount) are dropped.
+- **Sheet:** remembers the last kind, cuisine and sides while the app is open. Today's All filter and the Recipes screen open on the last kind; Mains, Sides, Snacks and Desserts still choose it.
+
 ## Constraints
 
 - Shares the Compose/cook-now wiring from 2.6 and the seasoning model from 2.5, so it runs after both, as **2.7**.

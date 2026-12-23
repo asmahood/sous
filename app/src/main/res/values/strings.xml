@@ -741,7 +741,7 @@
     <!-- A dish's seasoning on a meal card; %1$s is how it's seasoned ("Marinated"), %2$s the seasoning's name. -->
     <string name="suggest_new_seasoning">%1$s · %2$s</string>
     <!-- %1$s is how it's seasoned ("Marinated"), %2$s the new seasoning's name. -->
-    <string name="suggest_new_seasoning_new">%1$s · %2$s (new, saved as a trial)</string>
+    <string name="suggest_new_seasoning_new">%1$s · %2$s (new, saved as a trial when you save the meal)</string>
     <!-- %1$s is the hours ("4"). -->
     <string name="suggest_new_marinate_hours">Marinate %1$s h</string>
     <string name="suggest_new_cook_now">Cook now</string>

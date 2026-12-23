@@ -228,6 +228,53 @@ class ChatGptPromptsTest {
     }
 
     @Test
+    fun `every idea is of the picked cuisine and says so, the spread never bending it (#406)`() {
+        listOf(IdeaKind.SNACK, IdeaKind.DESSERT).forEach { kind ->
+            val text = ideas(kind)
+            assertTrue(text.contains("Every idea is a Korean dish that a Korean cook would recognise: no fusion, and nothing from another cuisine."))
+            assertTrue(text.contains("Give \"cuisine\" for every dish: \"Korean\" when it is one."))
+        }
+        val meal = ChatGptPrompts.recipes(mealRequest()).text
+        assertTrue(meal.contains("Every dish (the main and every new side) is a Korean dish that a Korean cook would recognise"))
+        assertTrue(ChatGptPrompts.SPREAD.contains("The spread never bends the cuisine"))
+        assertTrue(ChatGptPrompts.SPREAD.contains("the first idea is the true one that needs the fewest items bought"))
+        // With Any cuisine there's no cuisine rule.
+        val any = ChatGptPrompts.recipes(mealRequest().copy(cuisine = null)).text
+        assertFalse(any.contains("cook would recognise"))
+    }
+
+    @Test
+    fun `a library side is used only when it suits the cuisine, else a new side of it is written (#406)`() {
+        val text = ChatGptPrompts.recipes(mealRequest()).text
+        assertTrue(text.contains("Use one of mine only when a cook from the cuisine would serve it with this main"))
+        assertTrue(text.contains("one with no cuisine only when it is a usual side in this cuisine, like plain steamed rice"))
+        assertTrue(text.contains("Otherwise write a new side of the cuisine."))
+        assertFalse(text.contains("Use one of mine when it genuinely suits"))
+    }
+
+    @Test
+    fun `times are honest totals, reasons specific, and a dish's lines never repeat its seasoning's (#406)`() {
+        val meal = ChatGptPrompts.recipes(mealRequest()).text
+        listOf(meal, ideas(IdeaKind.DESSERT), ideas(IdeaKind.SNACK)).forEach { text ->
+            assertTrue(text.contains(ChatGptPrompts.TIMES))
+            assertTrue(text.contains(ChatGptPrompts.WHY))
+        }
+        assertTrue(ChatGptPrompts.TIMES.contains("cooking rice, soaking, resting, chilling, frying, soaking in syrup and cooling all count"))
+        assertTrue(ChatGptPrompts.WHY.contains("never a generic phrase like \"uses ingredients from your kitchen\""))
+        assertTrue(meal.contains("The dish's own \"ingredients\" never repeat its seasoning's lines"))
+        // Durations in the steps, so Sous can raise a total below them.
+        assertTrue(ChatGptPrompts.TIMES.contains("Give each step that takes time its duration (\"Fry for 4-5 minutes.\""))
+    }
+
+    @Test
+    fun `a dessert idea is a sweet dish, never a savoury one (#406)`() {
+        assertTrue(ideas(IdeaKind.DESSERT).contains(ChatGptPrompts.DESSERT))
+        assertTrue(ChatGptPrompts.DESSERT.contains("Every dessert is a sweet dish"))
+        assertFalse(ideas(IdeaKind.SNACK).contains(ChatGptPrompts.DESSERT))
+        assertFalse(ChatGptPrompts.recipes(mealRequest()).text.contains(ChatGptPrompts.DESSERT))
+    }
+
+    @Test
     fun `photos send every page as an image and ask for confidence`() {
         val pages = listOf(byteArrayOf(1), byteArrayOf(2))
         val prompt = ChatGptPrompts.photos(PhotoExtractRequest(pages))
