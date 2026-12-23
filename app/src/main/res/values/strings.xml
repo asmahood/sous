@@ -372,6 +372,20 @@
     <string name="recipe_form_comes_with_new_glaze">New glaze</string>
     <string name="recipe_form_comes_with_new_dressing">New dressing</string>
     <string name="recipe_form_comes_with_new_sauce">New sauce</string>
+    <string name="recipe_form_comes_with_own_value">%1$s (new)</string>
+    <string name="recipe_form_comes_with_own_hint">From this recipe. Save offers to save it as its own recipe</string>
+    <string name="recipe_form_own_title">Save its %1$s too?</string>
+    <plurals name="recipe_form_own_text">
+        <item quantity="one">This recipe has its own %1$s, “%3$s” (%2$d ingredient). Save it as its own recipe so Sous uses it with this dish.</item>
+        <item quantity="other">This recipe has its own %1$s, “%3$s” (%2$d ingredients). Save it as its own recipe so Sous uses it with this dish.</item>
+    </plurals>
+    <string name="recipe_form_own_save">Save %1$s</string>
+    <string name="recipe_form_own_keep">Keep in this recipe</string>
+    <string name="recipe_form_own_kind_rub">spice rub</string>
+    <string name="recipe_form_own_kind_marinade">marinade</string>
+    <string name="recipe_form_own_kind_glaze">glaze</string>
+    <string name="recipe_form_own_kind_dressing">dressing</string>
+    <string name="recipe_form_own_kind_sauce">sauce</string>
     <string name="recipe_form_marinate_min">Marinate at least</string>
     <string name="recipe_form_marinate_max">No more than</string>
     <string name="recipe_form_hours_suffix">h</string>

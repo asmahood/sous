@@ -92,6 +92,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -114,6 +115,7 @@ import androidx.lifecycle.withResumed
 import com.asmahood.sous.R
 import com.asmahood.sous.data.importer.UnsureField
 import com.asmahood.sous.data.recipe.RecipeField
+import com.asmahood.sous.engine.importer.ImportedComponent
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
@@ -143,6 +145,8 @@ fun RecipeFormScreen(
     onGone: () -> Unit = onClose,
     /** Comes with › New (#388): opens a new recipe of this type suiting this protein, which returns its id when saved. */
     onNewSeasoning: (RecipeType, Protein?) -> Unit = { _, _ -> },
+    /** An import's own seasoning (#391): opens it in a new recipe form, which returns its id like [onNewSeasoning]. */
+    onOwnSeasoning: (OwnSeasoningForm) -> Unit = {},
     viewModel: RecipeFormViewModel = hiltViewModel(),
 ) {
     val state = viewModel.uiState
@@ -162,6 +166,13 @@ fun RecipeFormScreen(
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    val currentOnOwnSeasoning by rememberUpdatedState(onOwnSeasoning)
+    LaunchedEffect(viewModel) {
+        viewModel.ownSeasoningForms.collect {
+            lifecycle.withResumed {}
+            currentOnOwnSeasoning(it)
+        }
+    }
     LaunchedEffect(viewModel) {
         viewModel.saveFailures.collect {
             launch { snackbarHostState.showSnackbar(resources.getString(R.string.recipe_msg_save_failed)) }
@@ -255,6 +266,10 @@ fun RecipeFormScreen(
             onLineScrolled = viewModel::onLineScrolled,
             onSaveAnyway = viewModel::onSaveAnyway,
             onDismissDuplicate = viewModel::onDismissDuplicate,
+            onComesWithOwn = viewModel::onComesWithOwn,
+            onSaveOwnSeasoning = viewModel::onSaveOwnSeasoning,
+            onKeepOwnSeasoning = viewModel::onKeepOwnSeasoning,
+            onDismissOwnSeasoning = viewModel::onDismissOwnSeasoning,
             onAddNewIngredient = { name ->
                 viewModel.onAddNewIngredient()
                 onAddNewIngredient(name)
@@ -284,6 +299,13 @@ internal data class RecipeFormActions(
     val onComesWithChange: (Long?) -> Unit = {},
     /** Comes with › New: a new recipe of this type, suiting this protein. */
     val onNewComesWith: (RecipeType, Protein?) -> Unit = { _, _ -> },
+    /** Comes with › the import's own seasoning (#391). */
+    val onComesWithOwn: () -> Unit = {},
+    /** Save's offer (#391): save the import's own seasoning as its own recipe first. */
+    val onSaveOwnSeasoning: () -> Unit = {},
+    /** Save's offer (#391): put its lines back in this recipe instead. */
+    val onKeepOwnSeasoning: () -> Unit = {},
+    val onDismissOwnSeasoning: () -> Unit = {},
     val onMarinateMinHoursChange: (String) -> Unit = {},
     val onMarinateMaxHoursChange: (String) -> Unit = {},
     val onAddLine: () -> Unit = {},
@@ -376,6 +398,10 @@ internal fun RecipeFormScreen(
                 TextButton(onClick = actions.onDismissDuplicate) { Text(stringResource(R.string.action_cancel)) }
             },
         )
+    }
+
+    if (state.ownSeasoningOffer) {
+        state.pendingOwnSeasoning?.let { own -> OwnSeasoningDialog(own, actions) }
     }
 
     state.picker?.let { picker ->
@@ -575,7 +601,10 @@ private fun SeasoningChoice(choices: List<Seasoning>, selected: Seasoning, onSel
  */
 @Composable
 private fun ComesWithField(state: RecipeFormUiState, onOpen: () -> Unit) {
-    val value = state.comesWith?.name ?: stringResource(R.string.recipe_form_comes_with_none)
+    val own = state.pendingOwnSeasoning
+    val value = state.comesWith?.name
+        ?: own?.let { stringResource(R.string.recipe_form_comes_with_own_value, it.name) }
+        ?: stringResource(R.string.recipe_form_comes_with_none)
     val label = stringResource(R.string.recipe_form_comes_with)
     val description = stringResource(R.string.recipe_form_comes_with_value, value)
     Box {
@@ -585,7 +614,9 @@ private fun ComesWithField(state: RecipeFormUiState, onOpen: () -> Unit) {
             readOnly = true,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(label) },
-            supportingText = { Text(stringResource(R.string.recipe_form_comes_with_hint)) },
+            supportingText = {
+                Text(stringResource(if (own != null) R.string.recipe_form_comes_with_own_hint else R.string.recipe_form_comes_with_hint))
+            },
             trailingIcon = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
             singleLine = true,
         )
@@ -611,6 +642,8 @@ private fun ComesWithField(state: RecipeFormUiState, onOpen: () -> Unit) {
 @Composable
 private fun ComesWithSheet(state: RecipeFormUiState, type: RecipeType, actions: RecipeFormActions) {
     val selected = state.comesWith?.id
+    val own = state.ownSeasoning?.takeIf { it.type == type }
+    val ownSelected = state.pendingOwnSeasoning != null
     ModalBottomSheet(
         onDismissRequest = actions.onDismissComesWith,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -630,9 +663,16 @@ private fun ComesWithSheet(state: RecipeFormUiState, type: RecipeType, actions: 
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .semantics { heading() },
             )
+            if (own != null) {
+                ComesWithRow(
+                    text = stringResource(R.string.recipe_form_comes_with_own_value, own.name),
+                    selected = ownSelected,
+                    onClick = actions.onComesWithOwn,
+                )
+            }
             ComesWithRow(
                 text = stringResource(R.string.recipe_form_comes_with_none),
-                selected = selected == null,
+                selected = selected == null && !ownSelected,
                 onClick = { actions.onComesWithChange(null) },
             )
             ListItem(
@@ -645,6 +685,37 @@ private fun ComesWithSheet(state: RecipeFormUiState, type: RecipeType, actions: 
             }
         }
     }
+}
+
+/**
+ * Save's offer for an import's own seasoning (#391): save it as its own recipe and link it, or keep
+ * its lines in this recipe.
+ */
+@Composable
+private fun OwnSeasoningDialog(own: ImportedComponent, actions: RecipeFormActions) {
+    val kind = stringResource(seasoningKindWord(own.type))
+    val count = own.ingredientLines.size
+    AlertDialog(
+        onDismissRequest = actions.onDismissOwnSeasoning,
+        title = { Text(stringResource(R.string.recipe_form_own_title, kind)) },
+        text = { Text(pluralStringResource(R.plurals.recipe_form_own_text, count, kind, count, own.name)) },
+        confirmButton = {
+            TextButton(onClick = actions.onSaveOwnSeasoning) { Text(stringResource(R.string.recipe_form_own_save, kind)) }
+        },
+        dismissButton = {
+            TextButton(onClick = actions.onKeepOwnSeasoning) { Text(stringResource(R.string.recipe_form_own_keep)) }
+        },
+    )
+}
+
+/** "marinade" and so on: the kind of seasoning a recipe of [type] is, in a sentence. */
+internal fun seasoningKindWord(type: RecipeType): Int = when (type) {
+    RecipeType.MARINADE -> R.string.recipe_form_own_kind_marinade
+    RecipeType.GLAZE -> R.string.recipe_form_own_kind_glaze
+    RecipeType.DRESSING -> R.string.recipe_form_own_kind_dressing
+    RecipeType.SAUCE -> R.string.recipe_form_own_kind_sauce
+    RecipeType.SPICE_RUB, RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT ->
+        R.string.recipe_form_own_kind_rub
 }
 
 /** The Comes with sheet's list, for tests. */

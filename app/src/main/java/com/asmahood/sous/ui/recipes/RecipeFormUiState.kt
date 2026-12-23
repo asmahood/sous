@@ -6,6 +6,7 @@ import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.data.recipe.RecipeDraft
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.data.recipe.RecipeSummary
+import com.asmahood.sous.engine.importer.ImportedComponent
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Ingredient
@@ -419,6 +420,16 @@ data class RecipeFormUiState(
     val seasoningRecipes: List<SeasoningRecipeOption> = emptyList(),
     /** Whether the Comes with sheet is open. */
     val comesWithSheetOpen: Boolean = false,
+    /**
+     * The import's own rub, marinade, sauce, glaze or dressing (#391), its lines taken out of the
+     * dish's: Save offers to save it as its own recipe and link it. Null once saved or kept in the
+     * recipe, and for any other form.
+     */
+    val ownSeasoning: ImportedComponent? = null,
+    /** Whether the dish comes with [ownSeasoning]: true until another Comes with (or None) is picked. */
+    val ownSeasoningPicked: Boolean = false,
+    /** Whether Save is asking to save [ownSeasoning] first. */
+    val ownSeasoningOffer: Boolean = false,
 ) {
     /** Whether this form edits a saved recipe rather than creating one. */
     val isEdit: Boolean get() = recipeId != null
@@ -457,6 +468,13 @@ data class RecipeFormUiState(
                 .filter { it.type == type && (it.inLibrary || it.id == form.defaultSeasoningId) }
                 .sortedBy { protein == null || protein !in it.suits }
         }
+
+    /**
+     * The import's own seasoning while the dish comes with it (#391): picked, nothing else
+     * linked, and of the type its Seasoning pairs with. Shown as Comes with, and Save offers it.
+     */
+    val pendingOwnSeasoning: ImportedComponent?
+        get() = ownSeasoning?.takeIf { ownSeasoningPicked && form.defaultSeasoningId == null && it.type == comesWithType }
 
     /** The recipe the dish comes with, while it's of the right type and known; null for none. */
     val comesWith: SeasoningRecipeOption?
