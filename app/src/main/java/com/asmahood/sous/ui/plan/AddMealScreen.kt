@@ -57,6 +57,9 @@ import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.ui.recipes.AskAiSeasoning
+import com.asmahood.sous.ui.recipes.AskAiSeasoningHost
+import com.asmahood.sous.ui.recipes.AskAiSeasoningViewModel
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
 import com.asmahood.sous.ui.recipes.SeasoningChoiceRow
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
@@ -76,8 +79,11 @@ fun AddMealScreen(
     onFinished: (MealAdded?) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: AddMealViewModel = hiltViewModel(),
+    askAiViewModel: AskAiSeasoningViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val canAskAi by askAiViewModel.available.collectAsStateWithLifecycle()
+    AskAiSeasoningHost(askAiViewModel, onChoose = viewModel::onChooseSeasoning)
     val snackbarHostState = remember { SnackbarHostState() }
     val currentOnFinished by rememberUpdatedState(onFinished)
     val resources = LocalResources.current
@@ -122,6 +128,7 @@ fun AddMealScreen(
             onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onChooseSeasoning = viewModel::onChooseSeasoning,
+            onAskAi = if (canAskAi) askAiViewModel::open else null,
             onMoveTo = viewModel::onMoveTo,
         ),
         snackbarHostState = snackbarHostState,
@@ -156,6 +163,8 @@ internal data class AddMealActions(
     /** Closes the seasoning picker (back to the too-late warning from its own). */
     val onDismissSeasoningPicker: () -> Unit = {},
     val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
+    /** Ask AI in the seasoning picker (#390); null hides it (no cloud AI set up). */
+    val onAskAi: ((AskAiSeasoning) -> Unit)? = null,
     val onMoveTo: (SlotRef) -> Unit = {},
 )
 
@@ -243,7 +252,7 @@ internal fun AddMealScreen(
             TooLateDialog(it, form.today, onMove = actions.onTooLateMove, onOtherMarinade = actions.onTooLateOtherMarinade, onKeep = actions.onTooLateKeep)
         }
         form.seasoningPicker?.let {
-            SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker)
+            SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker, onAskAi = actions.onAskAi)
         }
         form.moveTargets?.let { MoveDialog(it, form.today, onDismiss = actions.onDismissTooLateChoice, onMove = actions.onMoveTo) }
     }

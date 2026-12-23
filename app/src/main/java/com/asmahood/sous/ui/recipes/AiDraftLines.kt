@@ -48,14 +48,20 @@ data class DraftLine(val text: String, val status: DraftLineStatus)
 /**
  * An AI draft's ingredient lines checked against the kitchen: [texts] (trimmed, repeats merged),
  * each one's [lines] status, the names of what's [missing] (required lines only, each once), and
- * whether any line [linked] to a catalog ingredient.
+ * whether any line [linked] to a catalog ingredient. [links] is each text's line as it would save,
+ * parallel to [texts], null where it links to nothing (#390).
  */
 data class DraftCheck(
     val texts: List<String>,
     val lines: List<DraftLine>,
     val missing: List<String>,
     val linked: Boolean,
-)
+    val links: List<RecipeIngredient?> = texts.map { null },
+) {
+    /** Whether every line that isn't optional links to a catalog ingredient, so it can save without the form. */
+    val requiredLinked: Boolean
+        get() = texts.indices.all { links[it] != null || IngredientLineParser.parse(texts[it]).optional }
+}
 
 /**
  * Checks AI drafts' ingredient lines against the kitchen [state] with the app's own matching, so
@@ -114,7 +120,7 @@ class AiDraftLines private constructor(
             .filter { index -> statuses[index].status.countsAsMissing && linked[index]?.optional != true }
             .map { index -> linked[index]?.ingredient?.name ?: IngredientLineParser.parse(texts[index]).ingredient.ifBlank { texts[index] } }
             .distinctBy { it.lowercase() }
-        return DraftCheck(texts, statuses, missing, linked = linked.any { it != null })
+        return DraftCheck(texts, statuses, missing, linked = linked.any { it != null }, links = linked.map { it?.line })
     }
 
     /**

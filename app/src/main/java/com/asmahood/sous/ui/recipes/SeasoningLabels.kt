@@ -88,7 +88,7 @@ internal val Seasoning.words: SeasoningWords
     }
 
 /**
- * The words for Suggest a rub, marinade, seasoning, glaze or dressing (#51, #367): the button's
+ * The words for Suggest a rub, marinade, seasoning, glaze, dressing or sauce (#51, #367, #390): the button's
  * [entry], the sheet's [title], an idea's type [label] ("Glaze") and what to say when AI can't
  * suggest that kind now ([unavailable]).
  */
@@ -130,6 +130,12 @@ internal val SeasoningKind.suggestWords: SuggestWords
             title = R.string.recipe_ai_rub_title_dressing,
             label = R.string.recipe_type_dressing,
             unavailable = R.string.recipe_ai_rub_unavailable_dressing,
+        )
+        SeasoningKind.SAUCE -> SuggestWords(
+            entry = R.string.recipe_ai_rub_entry_sauce,
+            title = R.string.recipe_ai_rub_title_sauce,
+            label = R.string.recipe_type_sauce,
+            unavailable = R.string.recipe_ai_rub_unavailable_sauce,
         )
     }
 

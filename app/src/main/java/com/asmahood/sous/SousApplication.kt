@@ -7,6 +7,7 @@ import android.util.Log
 import com.asmahood.sous.data.backup.Importer
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.plan.DayRolloverRunner
+import com.asmahood.sous.data.recipe.TrialCleanup
 import com.asmahood.sous.data.seed.SeedMerger
 import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.di.IoDispatcher
@@ -56,6 +57,9 @@ class SousApplication : Application() {
     @field:IoDispatcher
     lateinit var ioDispatcher: CoroutineDispatcher
 
+    @Inject
+    lateinit var trialCleanup: Lazy<TrialCleanup>
+
     override fun onCreate() {
         super.onCreate()
         warmUpKitchenState()
@@ -77,6 +81,17 @@ class SousApplication : Application() {
         nudgeScheduler.start()
         // Takes a posted nudge away once the week gets fully planned.
         nudgeDismisser.start()
+        // Deletes AI trial seasonings unused for 30 days (#390).
+        appScope.launch(ioDispatcher) {
+            try {
+                trialCleanup.get().run()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Tried again on the next start.
+                Log.e(TAG, "Trial clean-up failed", e)
+            }
+        }
         // The catalog fills in as soon as the merge commits; screens observe it through Flows.
         appScope.launch(ioDispatcher) {
             try {

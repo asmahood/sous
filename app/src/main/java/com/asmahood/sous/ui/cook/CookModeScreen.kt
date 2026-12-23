@@ -95,6 +95,9 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.navigation.MarkCooked
 import com.asmahood.sous.ui.compose.SeasoningUi
+import com.asmahood.sous.ui.recipes.AskAiSeasoning
+import com.asmahood.sous.ui.recipes.AskAiSeasoningHost
+import com.asmahood.sous.ui.recipes.AskAiSeasoningViewModel
 import com.asmahood.sous.ui.recipes.SeasoningChoiceRow
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.recipes.DetailLine
@@ -134,8 +137,11 @@ fun CookModeScreen(
     onDone: (MarkCooked) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: CookModeViewModel = hiltViewModel(),
+    askAiViewModel: AskAiSeasoningViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val canAskAi by askAiViewModel.available.collectAsStateWithLifecycle()
+    AskAiSeasoningHost(askAiViewModel, onChoose = viewModel::onChooseSeasoning)
     val timers by viewModel.timers.collectAsStateWithLifecycle()
     val exactPrompt by viewModel.exactPrompt.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -176,6 +182,7 @@ fun CookModeScreen(
             onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onChooseSeasoning = viewModel::onChooseSeasoning,
+            onAskAi = if (canAskAi) askAiViewModel::open else null,
         ),
         timers = timers,
         clock = viewModel.clock,
@@ -229,6 +236,8 @@ internal data class CookModeActions(
     val onDismissSeasoningPicker: () -> Unit = {},
     /** The picker's choice: a seasoning's id, null for None this time. */
     val onChooseSeasoning: (Long?) -> Unit = {},
+    /** Ask AI in the seasoning picker (#390); null hides it (no cloud AI set up). */
+    val onAskAi: ((AskAiSeasoning) -> Unit)? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -243,7 +252,7 @@ internal fun CookModeScreen(
     KeepScreenOnFullScreen()
     val loaded = state as? CookModeUiState.Loaded
     loaded?.seasoningPicker?.let {
-        SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker)
+        SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker, onAskAi = actions.onAskAi)
     }
     Scaffold(
         modifier = modifier,

@@ -656,11 +656,13 @@
     <string name="recipe_ai_rub_entry_seasoning">Suggest a seasoning</string>
     <string name="recipe_ai_rub_entry_glaze">Suggest a glaze</string>
     <string name="recipe_ai_rub_entry_dressing">Suggest a dressing</string>
+    <string name="recipe_ai_rub_entry_sauce">Suggest a sauce</string>
     <string name="recipe_ai_rub_title_rub">Suggest a rub</string>
     <string name="recipe_ai_rub_title_marinade">Suggest a marinade</string>
     <string name="recipe_ai_rub_title_seasoning">Suggest a seasoning</string>
     <string name="recipe_ai_rub_title_glaze">Suggest a glaze</string>
     <string name="recipe_ai_rub_title_dressing">Suggest a dressing</string>
+    <string name="recipe_ai_rub_title_sauce">Suggest a sauce</string>
     <!-- %s is the base: its protein and cuisine ("chicken · Mexican"). -->
     <string name="recipe_ai_rub_for">For %1$s</string>
     <string name="recipe_ai_rub_protein">Protein</string>
@@ -688,6 +690,7 @@
     <string name="recipe_ai_rub_unavailable_seasoning">AI can’t suggest seasonings right now.</string>
     <string name="recipe_ai_rub_unavailable_glaze">AI can’t suggest glazes right now.</string>
     <string name="recipe_ai_rub_unavailable_dressing">AI can’t suggest dressings right now.</string>
+    <string name="recipe_ai_rub_unavailable_sauce">AI can’t suggest sauces right now.</string>
     <string name="suggest_new_entry">Suggest something new</string>
     <string name="suggest_new_title">Suggest something new</string>
     <string name="suggest_new_type">Type</string>
@@ -790,6 +793,28 @@
     <string name="recipe_seasoning_from_library">From your library</string>
     <string name="recipe_seasoning_ask_ai">Ask AI</string>
     <string name="recipe_seasoning_ask_ai_detail">Ideas for this dish from your library or your kitchen</string>
+    <string name="recipe_ask_ai_title">Ask AI: %1$s</string>
+    <string name="recipe_ask_ai_asking">Asking %1$s what suits this dish…</string>
+    <string name="recipe_ask_ai_asking_ai">Asking AI what suits this dish…</string>
+    <string name="recipe_ask_ai_from_library">From your library</string>
+    <string name="recipe_ask_ai_new_idea">New idea · tried on this meal first</string>
+    <string name="recipe_ask_ai_use">Use this</string>
+    <string name="recipe_ask_ai_hours_suggested">Suggested marinate time: %1$s</string>
+    <string name="recipe_ask_ai_hours_dish_wins">AI suggests %1$s; your dish’s own marinate time is used.</string>
+    <string name="recipe_ask_ai_disclaimer">Suggested by AI. A new idea stays out of your library until you keep it after cooking.</string>
+    <string name="recipe_ask_ai_none">No ideas that suit this dish this time.</string>
+    <string name="recipe_ask_ai_all_dropped">AI’s ideas this time couldn’t be used: they named ingredients Sous doesn’t know or ones you’ve already used.</string>
+    <string name="recipe_ask_ai_failed">Couldn’t get ideas this time.</string>
+    <string name="recipe_ask_ai_unavailable">AI can’t suggest anything right now.</string>
+    <string name="recipe_ask_ai_save_failed">Couldn’t save that idea. Try again.</string>
+    <string name="recipe_ask_ai_hours_title">Marinate %1$s for %2$s?</string>
+    <string name="recipe_ask_ai_hours_body">Sous saves this as the dish’s marinate time, so it plans the marinating ahead. You can change it on the recipe any time.</string>
+    <string name="recipe_ask_ai_hours_field">Hours</string>
+    <string name="recipe_ask_ai_hours_skip">Skip</string>
+    <plurals name="recipe_ask_ai_hours">
+        <item quantity="one">%1$s hour</item>
+        <item quantity="other">%1$s hours</item>
+    </plurals>
     <string name="recipe_seasoning_comes_with_label">Comes with this recipe</string>
     <string name="recipe_seasoning_last_used">Last used %1$s</string>
     <string name="recipe_seasoning_not_used_yet">Not used yet</string>

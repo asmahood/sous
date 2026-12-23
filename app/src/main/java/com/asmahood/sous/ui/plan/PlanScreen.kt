@@ -59,6 +59,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.ui.recipes.AskAiSeasoningHost
+import com.asmahood.sous.ui.recipes.AskAiSeasoningViewModel
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -86,8 +88,11 @@ fun PlanScreen(
     /** Opens Plan my week's setup (#37). */
     onPlanWeek: () -> Unit = {},
     viewModel: PlanViewModel = hiltViewModel(),
+    askAiViewModel: AskAiSeasoningViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val canAskAi by askAiViewModel.available.collectAsStateWithLifecycle()
+    AskAiSeasoningHost(askAiViewModel, onChoose = viewModel::onChooseSeasoning)
     var message by remember { mutableStateOf<PlanMessage?>(null) }
     LaunchedEffect(viewModel) { viewModel.messages.collect { message = it } }
     PlanScreen(
@@ -130,6 +135,7 @@ fun PlanScreen(
             onSetBuyOriginal = viewModel::onSetBuyOriginal,
             onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
             onChooseSeasoning = viewModel::onChooseSeasoning,
+            onAskAi = if (canAskAi) askAiViewModel::open else null,
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onDismissTooLate = viewModel::onDismissTooLate,
             onTooLateOtherMarinade = viewModel::onTooLateOtherMarinade,

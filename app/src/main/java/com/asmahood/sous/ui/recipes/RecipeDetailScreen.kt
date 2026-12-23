@@ -156,8 +156,11 @@ fun RecipeDetailScreen(
     onOpenRecipe: (Long) -> Unit = {},
     viewModel: RecipeDetailViewModel = hiltViewModel(),
     suggestRubViewModel: SuggestRubViewModel = hiltViewModel(),
+    askAiViewModel: AskAiSeasoningViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val canAskAi by askAiViewModel.available.collectAsStateWithLifecycle()
+    AskAiSeasoningHost(askAiViewModel, onChoose = viewModel::onChooseSeasoning)
     val canSuggestRub by suggestRubViewModel.available.collectAsStateWithLifecycle()
     SuggestRubHost(suggestRubViewModel, onOpenRecipeForm)
     val aiSheet by viewModel.aiSheet.collectAsStateWithLifecycle()
@@ -256,6 +259,7 @@ fun RecipeDetailScreen(
             onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onChooseSeasoning = viewModel::onChooseSeasoning,
+            onAskAi = if (canAskAi) askAiViewModel::open else null,
             onAddNote = viewModel::onAddNote,
             onEditNote = viewModel::onEditNote,
             onDeleteNote = viewModel::onDeleteNote,
@@ -313,6 +317,8 @@ internal data class RecipeDetailActions(
     val onDismissSeasoningPicker: () -> Unit = {},
     /** The picker's choice: a rub or marinade's id, null for None this time. */
     val onChooseSeasoning: (Long?) -> Unit = {},
+    /** Ask AI in the seasoning picker (#390); null hides it (no cloud AI set up). */
+    val onAskAi: ((AskAiSeasoning) -> Unit)? = null,
     /** A new note's text, and the meal of the cook it's linked to (null for none). */
     val onAddNote: (String, Long?) -> Unit = { _, _ -> },
     /** An edited note: its id and new text. */
@@ -422,6 +428,7 @@ internal fun RecipeDetailScreen(
                 picker = picker,
                 onChoose = actions.onChooseSeasoning,
                 onDismiss = actions.onDismissSeasoningPicker,
+                onAskAi = actions.onAskAi,
                 onSuggest = suggestRub?.let { suggest ->
                     {
                         actions.onDismissSeasoningPicker()

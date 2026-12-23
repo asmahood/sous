@@ -86,6 +86,9 @@ import com.asmahood.sous.ui.plan.dishesText
 import com.asmahood.sous.ui.plan.listText
 import com.asmahood.sous.ui.plan.shortDate
 import com.asmahood.sous.ui.plan.slotRefLabel
+import com.asmahood.sous.ui.recipes.AskAiSeasoning
+import com.asmahood.sous.ui.recipes.AskAiSeasoningHost
+import com.asmahood.sous.ui.recipes.AskAiSeasoningViewModel
 import com.asmahood.sous.ui.recipes.SeasoningChoiceRow
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
@@ -116,6 +119,8 @@ internal data class PlanWeekDraftActions(
     val onDismissSeasoningPicker: () -> Unit = {},
     /** The picker's choice: a seasoning's id, null for None this time. */
     val onChooseSeasoning: (Long?) -> Unit = {},
+    /** Ask AI in the seasoning picker (#390); null hides it (no cloud AI set up). */
+    val onAskAi: ((AskAiSeasoning) -> Unit)? = null,
 )
 
 /** A snackbar the draft screen shows. */
@@ -140,8 +145,11 @@ fun PlanWeekDraftScreen(
     onAccepted: (WeekAccepted) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PlanWeekDraftViewModel = hiltViewModel(),
+    askAiViewModel: AskAiSeasoningViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val canAskAi by askAiViewModel.available.collectAsStateWithLifecycle()
+    AskAiSeasoningHost(askAiViewModel, onChoose = viewModel::chooseSeasoning)
     val currentOnAccepted by rememberUpdatedState(onAccepted)
     var message by remember { mutableStateOf<DraftMessage?>(null) }
     LaunchedEffect(viewModel) {
@@ -179,6 +187,7 @@ fun PlanWeekDraftScreen(
             onOpenSeasoningPicker = viewModel::openSeasoningPicker,
             onDismissSeasoningPicker = viewModel::dismissSeasoningPicker,
             onChooseSeasoning = viewModel::chooseSeasoning,
+            onAskAi = if (canAskAi) askAiViewModel::open else null,
         ),
         modifier = modifier,
         message = message,
@@ -327,7 +336,7 @@ private fun DraftList(state: PlanWeekDraftUiState.Ready, actions: PlanWeekDraftA
     }
     state.sidePicker?.let { SidesSheet(it, actions) }
     state.seasoningPicker?.let {
-        SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker)
+        SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker, onAskAi = actions.onAskAi)
     }
     state.leftoverPick?.let { LeftoverPickSheet(it, state.today, state.busy, actions) }
     swapping?.let { epochDay ->

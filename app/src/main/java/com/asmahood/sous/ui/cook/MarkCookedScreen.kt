@@ -76,6 +76,9 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.ui.ingredient.locationLabel
 import com.asmahood.sous.ui.kitchen.useByText
+import com.asmahood.sous.ui.recipes.AskAiSeasoning
+import com.asmahood.sous.ui.recipes.AskAiSeasoningHost
+import com.asmahood.sous.ui.recipes.AskAiSeasoningViewModel
 import com.asmahood.sous.ui.recipes.SeasoningChoiceRow
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.recipes.SubstituteChoices
@@ -97,8 +100,11 @@ fun MarkCookedScreen(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: MarkCookedViewModel = hiltViewModel(),
+    askAiViewModel: AskAiSeasoningViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val canAskAi by askAiViewModel.available.collectAsStateWithLifecycle()
+    AskAiSeasoningHost(askAiViewModel, onChoose = viewModel::onChooseSeasoning)
     val currentOnDone by rememberUpdatedState(onDone)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val snackbarHostState = remember { SnackbarHostState() }
@@ -143,6 +149,7 @@ fun MarkCookedScreen(
             onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onChooseSeasoning = viewModel::onChooseSeasoning,
+            onAskAi = if (canAskAi) askAiViewModel::open else null,
             onSwitchSubstitute = viewModel::onSwitchSubstitute,
             onConfirm = viewModel::onConfirm,
             onUseOtherSlot = viewModel::onUseOtherSlot,
@@ -184,6 +191,8 @@ internal data class MarkCookedActions(
     val onDismissSeasoningPicker: () -> Unit = {},
     /** The picker's choice: a seasoning's id, null for None this time. */
     val onChooseSeasoning: (Long?) -> Unit = {},
+    /** Ask AI in the seasoning picker (#390); null hides it (no cloud AI set up). */
+    val onAskAi: ((AskAiSeasoning) -> Unit)? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -209,7 +218,7 @@ internal fun MarkCookedScreen(
         }
     }
     loaded?.seasoningPicker?.let {
-        SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker)
+        SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker, onAskAi = actions.onAskAi)
     }
     Scaffold(
         modifier = modifier,
