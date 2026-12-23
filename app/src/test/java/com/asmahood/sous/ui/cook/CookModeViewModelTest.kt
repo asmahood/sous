@@ -1033,7 +1033,9 @@ class CookModeViewModelTest {
     @Test
     fun `an AI plan that would start before now moves later and is ready about then`() = runTest(mainDispatcherRule.dispatcher) {
         ai.availability.value = AiAvailability.Available
-        ai.cookPlanLines = AiResult.Success(listOf(line(120, null, "Preheat the oven."), line(60, "D1", "Brown the chicken.")))
+        ai.cookPlanLines = AiResult.Success(
+            listOf(line(120, null, "Preheat the oven."), line(60, "D1", "Brown the chicken."), line(25, "D2", "Start the rice.")),
+        )
         val viewModel = viewModel(route = stewAndRice(), state = timed())
 
         viewModel.onPlanWithAi()
@@ -1042,7 +1044,7 @@ class CookModeViewModelTest {
         val plan = viewModel.startTimes.ai!!
         assertTrue(plan.shifted)
         assertEquals(minutes(120), plan.readyAt)
-        assertEquals(listOf(t0, minutes(60)), plan.lines.map { it.at })
+        assertEquals(listOf(t0, minutes(60), minutes(95)), plan.lines.map { it.at })
         assertEquals(minutes(120), viewModel.startTimes.shownReadyAt)
     }
 
