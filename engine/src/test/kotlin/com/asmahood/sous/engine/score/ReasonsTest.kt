@@ -167,8 +167,8 @@ class ReasonsTest {
         @Test
         fun `marinade won't fit tonight only`() {
             val k = kitchen {
-                recipe("Jerk chicken", seasoning = Seasoning.MARINATED)
-                recipe("Jerk marinade", type = RecipeType.MARINADE, marinateMinHours = 4.0)
+                recipe("Jerk chicken", seasoning = Seasoning.MARINATED, marinateMinHours = 4.0)
+                recipe("Jerk marinade", type = RecipeType.MARINADE)
             }
             reasons(k, seasoningId = 2).drawbacks shouldBe listOf(Drawback.MarinadeWontFit(-30.0))
             reasons(k, date = today.plusDays(1), seasoningId = 2).drawbacks.shouldBeEmpty()
