@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Suggest something new suggests whole meals: a new main with one or two sides, each one of your recipes or a new one, with any rub, marinade, glaze, dressing or sauce. Cook it now, add it to the plan, or just save its recipes in one tap (new seasonings are saved as trials), or add what it's missing to your grocery list.
+
 ### Changed
+- Suggest something new asks for a Meal, Snack or Dessert (with 1, 2 or any sides for a meal) instead of a Main, Side, Snack or Dessert. Today's Mains, Sides and All filters open it on Meal.
 - Suggest something new stays true to the cuisine you pick instead of bending to what's in your kitchen, lists what you'd need to buy, and orders its ideas from fewest to most items to buy. Ideas are clearly different from recipes you already have.
 
 ## [2.6.0] - 2026-12-23

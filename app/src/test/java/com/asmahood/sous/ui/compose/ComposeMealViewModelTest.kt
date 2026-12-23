@@ -280,6 +280,19 @@ class ComposeMealViewModelTest {
     }
 
     @Test
+    fun `a suggested meal starts with its sides and portions (#399)`() {
+        fakePlan.defaultPortions = { _, _ -> 4 }
+        runWithState(ComposeMeal(mainId = 100, cookNow = true, sideIds = listOf(203, 200, 203), portions = 3).copy(date = tonight.date.toString(), mealType = tonight.mealType.name)) {
+            assertEquals("Spaghetti", ready.main?.name)
+            assertEquals(listOf("Polenta", "Garlic bread"), ready.chosenSides.map { it.name })
+            assertEquals(listOf(203L, 200L), ready.composed?.sideIds)
+            // The meal's portions, not the main's default.
+            assertEquals(3, ready.portions)
+            assertTrue(ready.cookNow)
+        }
+    }
+
+    @Test
     fun `clearing the main goes back to the mains`() = runWithState(ComposeMeal(tonight, mainId = 100)) {
         viewModel.onToggleSide(200)
         viewModel.onClearMain()

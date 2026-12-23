@@ -66,6 +66,7 @@ import com.asmahood.sous.ui.importer.PhotoImportHost
 import com.asmahood.sous.ui.importer.PhotoImportViewModel
 import com.asmahood.sous.ui.nutrition.NutritionBadgeRow
 import com.asmahood.sous.ui.suggest.SuggestRecipeButton
+import com.asmahood.sous.ui.suggest.MealAction
 import com.asmahood.sous.ui.suggest.SuggestRecipeHost
 import com.asmahood.sous.ui.suggest.SuggestRecipeViewModel
 import com.asmahood.sous.ui.suggest.SuggestStart
@@ -88,6 +89,8 @@ fun RecipesScreen(
     onComposeMeal: (() -> Unit)? = null,
     /** The recipe form, filled from the [com.asmahood.sous.data.importer.ImportedRecipeStore] token: a rub or marinade idea saved (#51 AC4). */
     onOpenRecipeForm: (String) -> Unit = {},
+    /** A suggested meal saved (#399): cook it, plan it, or edit one of its recipes. */
+    onMealAction: (MealAction) -> Unit = {},
     viewModel: RecipesViewModel = hiltViewModel(),
     suggestRubViewModel: SuggestRubViewModel = hiltViewModel(),
     suggestRecipeViewModel: SuggestRecipeViewModel = hiltViewModel(),
@@ -99,7 +102,7 @@ fun RecipesScreen(
     val canSuggestRub by suggestRubViewModel.available.collectAsStateWithLifecycle()
     val canSuggestNew by suggestRecipeViewModel.available.collectAsStateWithLifecycle()
     SuggestRubHost(suggestRubViewModel, onOpenRecipeForm)
-    SuggestRecipeHost(suggestRecipeViewModel, onOpenRecipeForm)
+    SuggestRecipeHost(suggestRecipeViewModel, onOpenRecipeForm, onMealAction)
     val query by viewModel.query.collectAsStateWithLifecycle()
     val ingredientSearch by viewModel.ingredientSearch.collectAsStateWithLifecycle()
     val ingredientQuery by viewModel.ingredientQuery.collectAsStateWithLifecycle()

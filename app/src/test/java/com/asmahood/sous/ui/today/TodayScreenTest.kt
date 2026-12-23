@@ -27,13 +27,13 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
+import com.asmahood.sous.ai.IdeaKind
 import com.asmahood.sous.R
 import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Rating
-import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.suggest.ReasonUi
@@ -1008,12 +1008,12 @@ class TodayScreenTest {
     }
 
     @Test
-    fun `Suggest something new starts as the type the filter shows (#371)`() {
-        assertEquals(RecipeType.MAIN, suggestType(RecipeTypeFilter.MAINS))
-        assertEquals(RecipeType.MAIN, suggestType(RecipeTypeFilter.ALL))
-        assertEquals(RecipeType.SIDE, suggestType(RecipeTypeFilter.SIDES))
-        assertEquals(RecipeType.SNACK, suggestType(RecipeTypeFilter.SNACKS))
-        assertEquals(RecipeType.DESSERT, suggestType(RecipeTypeFilter.DESSERTS))
+    fun `Suggest something new opens on Meal for Mains, Sides and All, else on the snack or dessert shown (#371, #399)`() {
+        assertEquals(IdeaKind.MEAL, suggestKind(RecipeTypeFilter.MAINS))
+        assertEquals(IdeaKind.MEAL, suggestKind(RecipeTypeFilter.ALL))
+        assertEquals(IdeaKind.MEAL, suggestKind(RecipeTypeFilter.SIDES))
+        assertEquals(IdeaKind.SNACK, suggestKind(RecipeTypeFilter.SNACKS))
+        assertEquals(IdeaKind.DESSERT, suggestKind(RecipeTypeFilter.DESSERTS))
     }
 
     @Test

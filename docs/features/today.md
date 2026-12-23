@@ -58,7 +58,8 @@ Compose a meal to cook now, where you pick the main, its sides and their seasoni
 **Eat at** (**Now**, **In 1 hour** or a time later today) and tap **Start cooking** (see
 [plan.md](plan.md#compose-a-meal)).
 
-With AI turned on, **Suggest something new** (for mains and sides) asks AI for a new recipe from what you have (see
+With AI turned on, **Suggest something new** asks AI for new meal ideas (a main with sides) true
+to the cuisine you pick; filtered to Snacks or Desserts, for a snack or dessert (see
 [ai.md](ai.md)).
 
 How suggestions are ranked follows your settings: cook time limits for weeknights and weekends,

@@ -348,6 +348,14 @@ The design is in [docs/design/suggest-a-meal.md](design/suggest-a-meal.md).
     is main-only. A seasoning that doesn't fit its dish, or (new) has a required line that doesn't
     link to the catalog, is dropped, the dish kept.
   - Ideas are sorted by Sous's missing count, fewest first, ties in AI's order.
+- **Meal actions** (`SuggestedMeals`, #399): Cook now, Add to plan and Save recipes only save the
+  new dishes directly (`RecipeRepository.createRecipe`, no form): only the lines `AiDraftLines`
+  linked confidently are saved, the rest left out and listed on the sheet's Saved step, never
+  added to the catalog. A new seasoning is saved first as a trial (`saveSeasoningTrial`, shared
+  with Ask AI) and set as the dish's Comes with, so Compose and Add meal pre-select it; the user's
+  sides go by id. Cook now opens `ComposeMeal(mainId, cookNow, sideIds, portions)`, Add to plan
+  `AddToPlan`. Add missing saves nothing: the user's recipes' shortfall through `GroceryAdds`, new
+  dishes' linked shortfall as ingredient items and unlinked lines as text items.
 
 ### Gemini
 

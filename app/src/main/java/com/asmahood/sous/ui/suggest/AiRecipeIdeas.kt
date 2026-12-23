@@ -26,6 +26,7 @@ import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.pairing.SeasoningPicker
@@ -84,7 +85,9 @@ data class MealIdea(
 /**
  * A dish AI wrote for a meal idea (#398): [draft] (typed main or side, ingredient lines as checked),
  * its [lines] with their status, its [seasoning] if any, [marinateHours] for a marinated main (null
- * when AI gave none: Sous never guesses), and what it's [missing], its seasoning's included.
+ * when AI gave none: Sous never guesses), and what it's [missing], its seasoning's included. [links]
+ * is each line as it would save, parallel to [lines], null where it links to no catalog ingredient
+ * (#399: left out when the dish is saved).
  */
 data class NewDish(
     val draft: AiRecipeDraft,
@@ -92,8 +95,12 @@ data class NewDish(
     val seasoning: MealSeasoning?,
     val marinateHours: Double?,
     val missing: List<String>,
+    val links: List<RecipeIngredient?> = lines.map { null },
 ) {
     val name: String get() = draft.name
+
+    /** The lines that link to nothing, as AI wrote them: left out when the dish is saved (#399). */
+    val leftOut: List<String> get() = lines.indices.filter { links.getOrNull(it) == null }.map { lines[it].text }
 }
 
 /**
@@ -115,7 +122,8 @@ sealed interface MealSide {
 
     /**
      * The user's side [recipeId] ("Yours"), seasoned with its 2.5 default pick [seasoningId] (last
-     * used, else the one it comes with; null for none).
+     * used, else the one it comes with; null for none), named [seasoningName], taking [minutes]
+     * (prep and cook; null when not set).
      */
     data class Yours(
         val recipeId: Long,
@@ -123,6 +131,8 @@ sealed interface MealSide {
         override val reason: String?,
         val seasoningId: Long?,
         override val missing: List<String>,
+        val seasoningName: String? = null,
+        val minutes: Int? = null,
     ) : MealSide
 
     /** A new side ("New"). */
@@ -329,6 +339,8 @@ class AiRecipeIdeas @Inject constructor(
                 reason = side.reason?.trim(),
                 seasoningId = seasoningId,
                 missing = match?.missing.orEmpty().map { it.name },
+                seasoningName = seasoningId?.let { snapshot.recipe(it)?.name },
+                minutes = recipe.prepMinutes.plusOrNull(recipe.cookMinutes),
             )
         }
 
@@ -343,6 +355,7 @@ class AiRecipeIdeas @Inject constructor(
                 seasoning = seasoned?.first,
                 marinateHours = hours?.takeIf { seasoned?.first?.kind == SeasoningKind.MARINADE },
                 missing = (check.missing + seasoned?.second.orEmpty()).distinctBy { it.lowercase() },
+                links = check.links,
             )
         }
 
@@ -457,3 +470,6 @@ class AiRecipeIdeas @Inject constructor(
         }
     }
 }
+
+/** This and [other] added up; null when neither is set. */
+private fun Int?.plusOrNull(other: Int?): Int? = if (this == null && other == null) null else (this ?: 0) + (other ?: 0)

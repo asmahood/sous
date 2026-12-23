@@ -70,11 +70,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
+import com.asmahood.sous.ai.IdeaKind
 import com.asmahood.sous.data.inventory.UseSoonCount
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Rating
-import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.ui.components.RecipeThumbnail
 import com.asmahood.sous.ui.components.UndoSnackbarEffect
@@ -90,6 +90,7 @@ import com.asmahood.sous.ui.recipes.NutritionFilterSheet
 import com.asmahood.sous.ui.suggest.ReasonChips
 import com.asmahood.sous.ui.suggest.ReasonUi
 import com.asmahood.sous.ui.suggest.SuggestRecipeButton
+import com.asmahood.sous.ui.suggest.MealAction
 import com.asmahood.sous.ui.suggest.SuggestRecipeHost
 import com.asmahood.sous.ui.suggest.SuggestRecipeViewModel
 import com.asmahood.sous.ui.suggest.SuggestStart
@@ -142,6 +143,8 @@ fun TodayScreen(
     onOpenRecipeForm: (String) -> Unit = {},
     /** What can I make's Cook a meal (#394): Compose a meal, to cook now. */
     onCookAMeal: () -> Unit = {},
+    /** A suggested meal saved (#399): cook it, plan it, or edit one of its recipes. */
+    onMealAction: (MealAction) -> Unit = {},
     viewModel: TodayViewModel = hiltViewModel(),
     digestViewModel: DigestCardViewModel = hiltViewModel(),
     aiViewModel: AiSubstitutesViewModel = hiltViewModel(),
@@ -150,7 +153,7 @@ fun TodayScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val aiSubstitutes by aiViewModel.available.collectAsStateWithLifecycle()
     val canSuggestNew by suggestViewModel.available.collectAsStateWithLifecycle()
-    SuggestRecipeHost(suggestViewModel, onOpenRecipeForm)
+    SuggestRecipeHost(suggestViewModel, onOpenRecipeForm, onMealAction)
     val digest by digestViewModel.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(digestViewModel) {
         digestViewModel.onResume()
@@ -268,7 +271,7 @@ fun TodayScreen(
         onCookAMeal = onCookAMeal,
         onSuggestNew = if (canSuggestNew) {
             { filter, portions ->
-                suggestViewModel.open(SuggestStart(type = suggestType(filter), portions = portions))
+                suggestViewModel.open(SuggestStart(kind = suggestKind(filter), portions = portions))
             }
         } else {
             null
@@ -648,11 +651,10 @@ private fun NutritionHidesAll(onClear: () -> Unit) {
  * that scrolls sideways; the selected chip is scrolled into view, also when restored.
  */
 /** The type Suggest something new starts with from What can I make filtered by [filter] (#371). */
-internal fun suggestType(filter: RecipeTypeFilter): RecipeType = when (filter) {
-    RecipeTypeFilter.SIDES -> RecipeType.SIDE
-    RecipeTypeFilter.SNACKS -> RecipeType.SNACK
-    RecipeTypeFilter.DESSERTS -> RecipeType.DESSERT
-    RecipeTypeFilter.MAINS, RecipeTypeFilter.ALL -> RecipeType.MAIN
+internal fun suggestKind(filter: RecipeTypeFilter): IdeaKind = when (filter) {
+    RecipeTypeFilter.SNACKS -> IdeaKind.SNACK
+    RecipeTypeFilter.DESSERTS -> IdeaKind.DESSERT
+    RecipeTypeFilter.MAINS, RecipeTypeFilter.SIDES, RecipeTypeFilter.ALL -> IdeaKind.MEAL
 }
 
 @Composable
