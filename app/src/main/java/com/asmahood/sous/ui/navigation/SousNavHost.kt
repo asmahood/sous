@@ -29,6 +29,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.navigation.NavController
 import androidx.navigation.NavDeepLink
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -48,6 +49,7 @@ import com.asmahood.sous.engine.compose.ComposedMeal
 import com.asmahood.sous.notifications.timer.CookTimerTarget
 import com.asmahood.sous.ui.catalog.CatalogScreen
 import com.asmahood.sous.ui.compose.ComposeMealScreen
+import com.asmahood.sous.ui.suggest.MealAction
 import com.asmahood.sous.ui.compose.ComposeMealUiState
 import com.asmahood.sous.ui.compose.ComposeMealViewModel
 import com.asmahood.sous.data.cook.sessionKey
@@ -227,6 +229,9 @@ fun SousNavHost(
                         onOpenSettings = dropUnlessResumed { navController.navigate(Settings) },
                         onOpenAskSous = dropUnlessResumed { navController.navigate(AskSous) },
                         onCookAMeal = dropUnlessResumed { navController.navigate(ComposeMeal(cookNow = true)) },
+                        onMealAction = { action ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openMealAction(action)
+                        },
                         onCookedIt = { id, portions, seasoningId ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 // Cooked with the rub or marinade the card shows (#389).
@@ -309,6 +314,9 @@ fun SousNavHost(
                         },
                         onComposeMeal = dropUnlessResumed { navController.navigate(ComposeMeal()) },
                         onOpenRecipeForm = { token -> navController.navigate(RecipeForm(importToken = token)) },
+                        onMealAction = { action ->
+                            if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.openMealAction(action)
+                        },
                     )
                 }
             }
@@ -864,6 +872,19 @@ internal fun NavHostController.openMarkCooked(
             sideRecipeIds = sides,
         ),
     )
+}
+
+/**
+ * Goes on from a suggested meal saved (#399): Compose a meal with its main, sides and portions, to
+ * cook now (Eat at, Start cooking); Add to plan's day and slot picker with them; or the recipe form
+ * for one of its recipes.
+ */
+private fun NavController.openMealAction(action: MealAction) {
+    when (action) {
+        is MealAction.Cook -> navigate(ComposeMeal(mainId = action.mainId, cookNow = true, sideIds = action.sideIds, portions = action.portions))
+        is MealAction.Plan -> navigate(AddToPlan(action.mainId, action.sideIds, action.portions))
+        is MealAction.Edit -> navigate(RecipeForm(recipeId = action.recipeId))
+    }
 }
 
 /**

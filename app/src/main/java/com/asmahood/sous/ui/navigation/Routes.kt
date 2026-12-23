@@ -279,6 +279,8 @@ data class AddMeal(
  *
  * @param date ISO-8601 local date (`2026-11-30`), set with [mealType].
  * @param mealType a [MealType] name.
+ * @param sideIds the sides to start with, with [mainId] (a suggested meal, #399).
+ * @param portions the portions to start at, with [mainId]; null for the main's default.
  */
 @Serializable
 data class ComposeMeal(
@@ -287,6 +289,8 @@ data class ComposeMeal(
     val date: String? = null,
     val mealType: String? = null,
     val cookNow: Boolean = false,
+    val sideIds: List<Long> = emptyList(),
+    val portions: Int? = null,
 ) {
     /** The slot it was opened from; null unless both [date] and [mealType] are set. */
     val slot: SlotRef?

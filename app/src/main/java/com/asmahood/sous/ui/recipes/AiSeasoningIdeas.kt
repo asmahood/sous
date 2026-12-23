@@ -211,29 +211,8 @@ class AiSeasoningIdeas @Inject constructor(
      */
     suspend fun saveTrial(ask: AskAiSeasoning, idea: SeasoningIdea.New): Long? {
         val kind = SeasoningKind.of(ask.kind) ?: return null
-        val protein = kitchen.computeNow().snapshot.recipe(ask.baseId)?.mainProtein?.takeIf { it != Protein.NONE }
-        val draft = RecipeDraft(
-            name = idea.name,
-            type = kind.type,
-            servings = ask.portions.coerceAtLeast(1),
-            lines = idea.save,
-            steps = idea.draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
-            suits = idea.draft.suits.filterTo(mutableSetOf()) { it != Protein.NONE }.ifEmpty { setOfNotNull(protein) },
-            libraryStatus = LibraryStatus.TRIAL,
-            source = RecipeSource.AI,
-        )
-        val id = (recipes.createRecipe(draft) as? SaveRecipeResult.Saved)?.id ?: return null
-        val cuisine = idea.draft.cuisine?.trim()?.let { name -> tags.observeCuisines().first().firstOrNull { it.name.equals(name, ignoreCase = true) } }
-        if (cuisine != null) {
-            try {
-                tags.setRecipeCuisines(id, setOf(cuisine.id))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The trial is saved; a missing cuisine doesn't stop it.
-            }
-        }
-        return id
+        val protein = kitchen.computeNow().snapshot.recipe(ask.baseId)?.mainProtein
+        return saveSeasoningTrial(recipes, tags, idea, kind, ask.portions, protein)
     }
 
     /** Sets dish [baseId]'s marinate time to [hours] (#390): the time AI suggested, as confirmed. False if it couldn't. */
@@ -257,4 +236,41 @@ class AiSeasoningIdeas @Inject constructor(
         /** Each step is cut to this many characters. */
         const val MAX_STEP_CHARS = 200
     }
+}
+
+/**
+ * Saves new seasoning [idea] of [kind] as a trial (#390, #399): out of the library until kept,
+ * source AI, amounts for [portions], suiting what AI said (else [protein], the dish's), in AI's
+ * cuisine when it's one of the user's. Returns its id; null when it couldn't be saved.
+ */
+internal suspend fun saveSeasoningTrial(
+    recipes: RecipeRepository,
+    tags: TagRepository,
+    idea: SeasoningIdea.New,
+    kind: SeasoningKind,
+    portions: Int,
+    protein: Protein?,
+): Long? {
+    val draft = RecipeDraft(
+        name = idea.name,
+        type = kind.type,
+        servings = portions.coerceAtLeast(1),
+        lines = idea.save,
+        steps = idea.draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
+        suits = idea.draft.suits.filterTo(mutableSetOf()) { it != Protein.NONE }.ifEmpty { setOfNotNull(protein?.takeIf { it != Protein.NONE }) },
+        libraryStatus = LibraryStatus.TRIAL,
+        source = RecipeSource.AI,
+    )
+    val id = (recipes.createRecipe(draft) as? SaveRecipeResult.Saved)?.id ?: return null
+    val cuisine = idea.draft.cuisine?.trim()?.let { name -> tags.observeCuisines().first().firstOrNull { it.name.equals(name, ignoreCase = true) } }
+    if (cuisine != null) {
+        try {
+            tags.setRecipeCuisines(id, setOf(cuisine.id))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The trial is saved; a missing cuisine doesn't stop it.
+        }
+    }
+    return id
 }

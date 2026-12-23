@@ -79,11 +79,31 @@ that leaves nothing, the sheet says so with **Try again**. Ask AI needs a cloud 
 ChatGPT): it's hidden with only Gemini Nano.
 
 **Recipe ideas.** **Suggest something new** (on Today, and on the Recipes tab when you filter by
-ingredient) asks for new recipes from your kitchen. Choose the **Type** (Main, Side, Snack or
-Dessert), **Max time**, **Portions**, and anything it **Must use**. Snacks and desserts come in
-snack-sized servings, and smoothies and shakes count as snacks; What can I make filtered to Snacks
-or Desserts opens it with that type. **Add** opens a recipe as a new recipe to check and
-save; **Discard** drops it. Recipe ideas need a cloud AI.
+ingredient) asks for new ideas true to the cuisine you pick, even when you'd need to buy things.
+Choose a **Meal**, **Snack** or **Dessert**; for a meal, how many **Sides** (1, 2 or Any). Then
+pick the **Cuisine**, **Max time** (for a meal, the whole meal), **Portions**, and anything it
+**Must use**. What can I make opens it on Meal for Mains, Sides and All, and on Snack or Dessert
+for those filters. You get up to three ideas, from cookable now to worth a shop, ordered by how
+many items Sous finds you'd need to buy, fewest first, with **Ready**, **Almost** or **Needs
+shopping** and what's missing. New dishes are clearly different from recipes you already have.
+
+A meal is a new main with one or two sides. Each side is one of your recipes (marked **Yours**) or
+a new one (marked **New**). A dish can come with a rub, marinade, glaze, dressing or sauce: one of
+yours or a new one. A new marinated main says how long it marinates. Open a meal to see every dish
+in full, then:
+
+- **Cook now** opens Compose a meal with the meal's dishes, to say when you want to eat and start
+  cooking.
+- **Add to plan** opens the day and slot picker with the meal's dishes.
+- **Save recipes only** just saves them.
+- **Add missing to grocery** puts what the meal is missing on your grocery list and saves nothing.
+
+The first three save the new dishes straight into your recipes, without a recipe form for each.
+A new rub, marinade, glaze, dressing or sauce is saved as a trial, and the dish comes with it. Your
+own sides are used as they are. Sous lists what it saved, each with **Edit**. An ingredient line
+that matches nothing in your catalog is left out of the saved recipe, and the list says which;
+Edit to add it. A snack or dessert idea opens with **Save**, as a new recipe to check and save;
+**Discard** drops the ideas. Recipe ideas need a cloud AI.
 
 **Cooking plan.** In cook mode for a meal of several dishes, **Plan it with AI** in the Start
 times strip asks for a short timed plan so everything is ready together. It sends each dish's

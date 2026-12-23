@@ -14,7 +14,9 @@ import com.asmahood.sous.ai.AiWait
 import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.ExistingRecipe
 import com.asmahood.sous.ai.FakeAiProvider
+import com.asmahood.sous.ai.AiSideDraft
 import com.asmahood.sous.ai.IdeaKind
+import com.asmahood.sous.ai.SidesWanted
 import com.asmahood.sous.ai.RecipeIdeasRequest
 import com.asmahood.sous.ai.gemini.FakeGeminiAccount
 import com.asmahood.sous.ai.gemini.GeminiState
@@ -22,6 +24,7 @@ import com.asmahood.sous.data.importer.ImportedRecipeStore
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.Cuisine
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.MainDispatcherRule
@@ -30,6 +33,9 @@ import com.asmahood.sous.ui.catalog.FakeCatalogRepository
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import com.asmahood.sous.ui.recipes.DraftLine
 import com.asmahood.sous.ui.recipes.DraftLineStatus
+import com.asmahood.sous.ui.recipes.FakeRecipeRepository
+import com.asmahood.sous.ui.grocery.FakeGroceryRepository
+import com.asmahood.sous.data.grocery.FakeGroceryAdds
 import com.asmahood.sous.ui.tags.FakeTagRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.ingredient
@@ -56,7 +62,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The Suggest something new sheet (#49 AC1-AC7): constraints, asking, ideas, the notice, and Save to the form. */
+/**
+ * The Suggest something new sheet (#49 AC1-AC7, #399): constraints, asking, meal and snack ideas,
+ * the notice, Save to the form, and a meal's Cook now, Add to plan, Save recipes only and Add missing.
+ */
 @RunWith(SousJUnitRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SuggestRecipeViewModelTest {
@@ -69,11 +78,15 @@ class SuggestRecipeViewModelTest {
     private val settings = FakeSettingsRepository(Settings(dinnerPortions = 3))
     private val store = ImportedRecipeStore()
     private val gemini = FakeGeminiAccount(GeminiState.SetUp(accepted = true))
+    private val recipes = FakeRecipeRepository()
+    private val grocery = FakeGroceryRepository()
+    private val groceryAdds = FakeGroceryAdds()
 
     /** Created once Main is set (its scope reads Main when built). */
     private val viewModel by lazy {
         SuggestRecipeViewModel(
             AiRecipeIdeas(AiRouter(FakeSettingsRepository(Settings()), setOf(provider)), FakeCatalogRepository(), kitchen, tags),
+            SuggestedMeals(kitchen, FakeCatalogRepository(), recipes, tags, grocery, groceryAdds),
             tags,
             settings,
             store,
@@ -84,8 +97,8 @@ class SuggestRecipeViewModelTest {
     @Before
     fun setUp() {
         tags.cuisines.tryEmit(listOf(Cuisine(1, "Korean"), Cuisine(2, "Mexican")))
-        val state = kitchenState(emptyList(), others = listOf(recipe(9, "Old stew", RecipeType.MAIN)))
-        kitchen.state.value = state.copy(snapshot = state.snapshot.copy(ingredients = listOf(ingredient(1, "Paprika"))))
+        val state = kitchenState(emptyList(), others = listOf(recipe(9, "Old stew", RecipeType.MAIN), recipe(7, "Steamed rice", RecipeType.SIDE, cookMinutes = 20)))
+        kitchen.state.value = state.copy(snapshot = state.snapshot.copy(ingredients = listOf(ingredient(1, "Paprika"), ingredient(2, "Cucumber"))))
         val smoky = AiRecipeDraft(
             name = "Smoky beans",
             description = " Beans with paprika. ",
@@ -100,8 +113,20 @@ class SuggestRecipeViewModelTest {
         provider.meals = meals(smoky)
     }
 
-    /** Until the meal sheet (#399), Main and Side ask for meals and show each one's main. */
     private fun meals(vararg mains: AiRecipeDraft) = AiResult.Success(mains.map { AiMealDraft(main = it) })
+
+    private val cucumberSalad = AiRecipeDraft(name = "Cucumber salad", minutes = 10, ingredientLines = listOf("1 cucumber"), steps = listOf("Slice."))
+
+    /** Smoky beans with the user's steamed rice and a new cucumber salad. */
+    private fun mealWithSides() = AiResult.Success(
+        listOf(
+            AiMealDraft(
+                main = provider.meals.let { (it as AiResult.Success).value.single().main },
+                sides = listOf(AiSideDraft.Existing("S1", "Soaks it up."), AiSideDraft.New(cucumberSalad, reason = "Fresh.")),
+                why = "Smoky and quick.",
+            ),
+        ),
+    )
 
     private fun TestScope.openAndSuggest(start: SuggestStart = SuggestStart()) {
         viewModel.open(start)
@@ -112,12 +137,12 @@ class SuggestRecipeViewModelTest {
 
     @Test
     fun `opening shows the constraints pre-filled from where it was chosen`() = runTest(main.dispatcher) {
-        viewModel.open(SuggestStart(RecipeType.SIDE, portions = 2, mustUse = listOf("Paprika", "paprika")))
+        viewModel.open(SuggestStart(IdeaKind.SNACK, portions = 2, mustUse = listOf("Paprika", "paprika")))
         advanceUntilIdle()
 
         assertEquals(
             SuggestRecipeSheet.Setup(
-                type = RecipeType.SIDE,
+                kind = IdeaKind.SNACK,
                 cuisines = listOf("Korean", "Mexican"),
                 cuisine = null,
                 maxMinutes = null,
@@ -132,9 +157,10 @@ class SuggestRecipeViewModelTest {
 
     @Test
     fun `the constraints picked are what's asked, portions defaulting to the household's dinner`() = runTest(main.dispatcher) {
-        viewModel.open(SuggestStart())
+        viewModel.open(SuggestStart(IdeaKind.DESSERT))
         advanceUntilIdle()
-        viewModel.onTypeChange(RecipeType.SIDE)
+        viewModel.onKindChange(IdeaKind.MEAL)
+        viewModel.onSidesChange(SidesWanted.TWO)
         viewModel.onCuisineChange("Mexican")
         viewModel.onMaxMinutesChange(45)
         viewModel.onPortionsChange(5)
@@ -145,19 +171,19 @@ class SuggestRecipeViewModelTest {
         advanceUntilIdle()
 
         val request = provider.requests.single() as RecipeIdeasRequest
-        // Until the meal sheet (#399), a side asks for a meal.
         assertEquals(IdeaKind.MEAL, request.kind)
+        assertEquals(SidesWanted.TWO, request.sides)
         assertEquals("Mexican", request.cuisine)
         assertEquals(45, request.maxMinutes)
         assertEquals(5, request.portions)
         assertEquals(listOf("Beans"), request.mustUse)
-        assertEquals(listOf(ExistingRecipe("Old stew", null)), request.existing)
+        assertEquals(listOf(ExistingRecipe("Old stew", null), ExistingRecipe("Steamed rice", null)), request.existing)
     }
 
     @Test
-    fun `Suggest shows the request running, then the ideas with the app's readiness, and one opens`() = runTest(main.dispatcher) {
+    fun `Suggest shows the request running, then the snack ideas with the app's readiness, and one opens`() = runTest(main.dispatcher) {
         provider.gate = CompletableDeferred()
-        viewModel.open(SuggestStart())
+        viewModel.open(SuggestStart(IdeaKind.SNACK))
         advanceUntilIdle()
         viewModel.onSuggest()
         runCurrent()
@@ -282,7 +308,7 @@ class SuggestRecipeViewModelTest {
         assertFalse(viewModel.notice.value)
         assertEquals(GeminiState.SetUp(accepted = true), gemini.state.value)
         assertEquals(1, provider.requests.size)
-        assertTrue(viewModel.sheet.value is SuggestRecipeSheet.Ideas)
+        assertTrue(viewModel.sheet.value is SuggestRecipeSheet.Meals)
     }
 
     @Test
@@ -300,8 +326,8 @@ class SuggestRecipeViewModelTest {
     }
 
     @Test
-    fun `Save hands the idea to the recipe form as a main from AI, and closes the sheet`() = runTest(main.dispatcher) {
-        openAndSuggest()
+    fun `Save hands a snack idea to the recipe form as a snack from AI, and closes the sheet`() = runTest(main.dispatcher) {
+        openAndSuggest(SuggestStart(IdeaKind.SNACK))
 
         viewModel.openForm.test {
             viewModel.onSave(0)
@@ -311,7 +337,7 @@ class SuggestRecipeViewModelTest {
             assertEquals(30, entry.recipe.totalMinutes)
             assertEquals(listOf("1 tbsp paprika", "1 tsp sumac"), entry.recipe.ingredientLines)
             assertEquals(listOf("Simmer."), entry.recipe.steps)
-            assertEquals(RecipeType.MAIN, entry.type)
+            assertEquals(RecipeType.SNACK, entry.type)
             // AI's cuisine, as the catalog spells it.
             assertEquals("Korean", entry.cuisine)
             assertEquals(RecipeSource.AI, entry.source)
@@ -323,7 +349,7 @@ class SuggestRecipeViewModelTest {
     @Test
     fun `opened as a snack or dessert, it asks for that type and saves the idea as it (#371)`() = runTest(main.dispatcher) {
         listOf(RecipeType.SNACK to IdeaKind.SNACK, RecipeType.DESSERT to IdeaKind.DESSERT).forEach { (type, kind) ->
-            openAndSuggest(SuggestStart(type))
+            openAndSuggest(SuggestStart(kind))
 
             assertEquals(kind, (provider.requests.last() as RecipeIdeasRequest).kind)
             viewModel.openForm.test {
@@ -336,17 +362,9 @@ class SuggestRecipeViewModelTest {
     }
 
     @Test
-    fun `a seasoning type to start with opens as a main (#371)`() = runTest(main.dispatcher) {
-        viewModel.open(SuggestStart(RecipeType.SPICE_RUB))
-        advanceUntilIdle()
-
-        assertEquals(RecipeType.MAIN, (viewModel.sheet.value as SuggestRecipeSheet.Setup).type)
-    }
-
-    @Test
     fun `an idea with prep and cook times shows their total and saves them apart`() = runTest(main.dispatcher) {
-        provider.meals = meals(AiRecipeDraft(name = "Slow beans", prepMinutes = 15, cookMinutes = 45, ingredientLines = listOf("1 tbsp paprika")))
-        openAndSuggest()
+        provider.recipes = AiResult.Success(listOf(AiRecipeDraft(name = "Slow beans", prepMinutes = 15, cookMinutes = 45, ingredientLines = listOf("1 tbsp paprika"))))
+        openAndSuggest(SuggestStart(IdeaKind.DESSERT))
 
         assertEquals(60, (viewModel.sheet.value as SuggestRecipeSheet.Ideas).ideas.single().minutes)
         viewModel.openForm.test {
@@ -360,8 +378,8 @@ class SuggestRecipeViewModelTest {
 
     @Test
     fun `an idea in a cuisine the catalog doesn't have is saved with the cuisine picked`() = runTest(main.dispatcher) {
-        provider.meals = meals(AiRecipeDraft(name = "Plain beans", ingredientLines = listOf("1 tbsp paprika"), cuisine = "Martian"))
-        viewModel.open(SuggestStart(RecipeType.SIDE))
+        provider.recipes = AiResult.Success(listOf(AiRecipeDraft(name = "Plain beans", ingredientLines = listOf("1 tbsp paprika"), cuisine = "Martian")))
+        viewModel.open(SuggestStart(IdeaKind.SNACK))
         advanceUntilIdle()
         viewModel.onCuisineChange("Mexican")
         viewModel.onSuggest()
@@ -371,12 +389,183 @@ class SuggestRecipeViewModelTest {
             viewModel.onSave(0)
             val entry = store.take(awaitItem())!!
             assertEquals("Mexican", entry.cuisine)
-            // Until the meal sheet (#399), a side asks for a meal and saves its main.
-            assertEquals(RecipeType.MAIN, entry.type)
+            assertEquals(RecipeType.SNACK, entry.type)
             // No portions from AI: those asked.
             assertEquals(3, entry.recipe.servings)
             assertNull(entry.recipe.totalMinutes)
         }
+    }
+
+    // ---- Meals (#399) ----
+
+    @Test
+    fun `a meal shows as a card with its dishes marked new or yours, and opens`() = runTest(main.dispatcher) {
+        provider.meals = mealWithSides()
+        openAndSuggest()
+
+        val meal = (viewModel.sheet.value as SuggestRecipeSheet.Meals).meals.single()
+        assertEquals("Smoky beans", meal.name)
+        assertEquals("Smoky and quick.", meal.why)
+        // The longest dish.
+        assertEquals(30, meal.minutes)
+        assertEquals(3, meal.portions)
+        assertEquals(listOf("Paprika", "sumac", "Cucumber"), meal.missing)
+        assertEquals(Bucket.ALMOST, meal.bucket)
+        assertFalse(meal.noSide)
+        assertEquals(listOf("Smoky beans" to false, "Steamed rice" to true, "Cucumber salad" to false), meal.dishes.map { it.name to it.yours })
+        assertEquals(listOf(true, false, false), meal.dishes.map { it.main })
+        assertEquals("Soaks it up.", meal.dishes[1].reason)
+        assertEquals(20, meal.dishes[1].minutes)
+        assertEquals(listOf("1 tsp sumac"), meal.dishes[0].leftOut)
+        assertEquals(listOf("Simmer."), meal.dishes[0].steps)
+
+        viewModel.onOpenIdea(0)
+        assertEquals(SuggestRecipeSheet.Meal(0, meal), viewModel.sheet.value)
+        viewModel.onBackToIdeas()
+        assertTrue(viewModel.sheet.value is SuggestRecipeSheet.Meals)
+    }
+
+    @Test
+    fun `a meal whose sides were all dropped shows main-only`() = runTest(main.dispatcher) {
+        openAndSuggest()
+
+        val meal = (viewModel.sheet.value as SuggestRecipeSheet.Meals).meals.single()
+        assertTrue(meal.noSide)
+        assertEquals(listOf("Smoky beans"), meal.dishes.map { it.name })
+    }
+
+    @Test
+    fun `Save recipes only saves the new dishes with linked lines and lists them, and Done closes`() = runTest(main.dispatcher) {
+        provider.meals = mealWithSides()
+        openAndSuggest()
+        viewModel.onOpenIdea(0)
+
+        viewModel.onSaveMeal()
+        advanceUntilIdle()
+
+        assertEquals(listOf("Smoky beans", "Cucumber salad"), recipes.createdDrafts.map { it.name })
+        assertEquals(listOf(RecipeType.MAIN, RecipeType.SIDE), recipes.createdDrafts.map { it.type })
+        assertEquals(listOf(listOf(1L), listOf(2L)), recipes.createdDrafts.map { draft -> draft.lines.map { it.ingredientId } })
+        assertTrue(recipes.createdDrafts.all { it.source == RecipeSource.AI && it.libraryStatus == LibraryStatus.LIBRARY })
+        assertEquals(
+            SuggestRecipeSheet.Saved(
+                listOf(SavedDish("Smoky beans", 1, leftOut = listOf("1 tsp sumac")), SavedDish("Cucumber salad", 2)),
+                SavedNext.DONE,
+                canContinue = true,
+            ),
+            viewModel.sheet.value,
+        )
+
+        viewModel.onDismiss()
+        assertNull(viewModel.sheet.value)
+    }
+
+    @Test
+    fun `Cook now saves, then goes on with the meal's main, sides and portions`() = runTest(main.dispatcher) {
+        provider.meals = mealWithSides()
+        openAndSuggest()
+        viewModel.onOpenIdea(0)
+
+        viewModel.onCookMeal()
+        advanceUntilIdle()
+        assertEquals(SavedNext.COOK, (viewModel.sheet.value as SuggestRecipeSheet.Saved).next)
+
+        viewModel.mealActions.test {
+            viewModel.onContinue()
+            // The user's rice by id, the new salad as saved.
+            assertEquals(MealAction.Cook(mainId = 1, sideIds = listOf(7, 2), portions = 3), awaitItem())
+        }
+        assertNull(viewModel.sheet.value)
+    }
+
+    @Test
+    fun `choosing another action after saving reuses the saved dishes`() = runTest(main.dispatcher) {
+        provider.meals = mealWithSides()
+        openAndSuggest()
+        viewModel.onOpenIdea(0)
+        viewModel.onSaveMeal()
+        advanceUntilIdle()
+
+        viewModel.onBackToMeal()
+        assertTrue(viewModel.sheet.value is SuggestRecipeSheet.Meal)
+        viewModel.onPlanMeal()
+        advanceUntilIdle()
+
+        assertEquals(2, recipes.createdDrafts.size)
+        viewModel.mealActions.test {
+            viewModel.onContinue()
+            assertEquals(MealAction.Plan(mainId = 1, sideIds = listOf(7, 2), portions = 3), awaitItem())
+        }
+    }
+
+    @Test
+    fun `a main with no line in the catalog can't be saved, so the meal can't go on`() = runTest(main.dispatcher) {
+        provider.meals = meals(AiRecipeDraft(name = "Sumac beans", ingredientLines = listOf("1 tsp sumac")))
+        openAndSuggest()
+        viewModel.onOpenIdea(0)
+
+        viewModel.onCookMeal()
+        advanceUntilIdle()
+
+        assertTrue(recipes.createdDrafts.isEmpty())
+        val saved = viewModel.sheet.value as SuggestRecipeSheet.Saved
+        assertEquals(listOf(SavedDish("Sumac beans", null, leftOut = listOf("1 tsp sumac"))), saved.dishes)
+        assertFalse(saved.canContinue)
+        viewModel.mealActions.test {
+            viewModel.onContinue()
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `a save that fails says so on the meal and can be tried again`() = runTest(main.dispatcher) {
+        openAndSuggest()
+        viewModel.onOpenIdea(0)
+        recipes.nextSaveResult = { throw IllegalStateException("disk full") }
+
+        viewModel.onSaveMeal()
+        advanceUntilIdle()
+
+        val meal = viewModel.sheet.value as SuggestRecipeSheet.Meal
+        assertTrue(meal.failed)
+        assertFalse(meal.busy)
+    }
+
+    @Test
+    fun `Add missing puts the meal's shortfall on the grocery list, saving nothing, once`() = runTest(main.dispatcher) {
+        provider.meals = mealWithSides()
+        openAndSuggest()
+        viewModel.onOpenIdea(0)
+
+        viewModel.onAddMissing()
+        advanceUntilIdle()
+        viewModel.onAddMissing()
+        advanceUntilIdle()
+
+        assertTrue(recipes.createdDrafts.isEmpty())
+        assertEquals(
+            listOf(
+                "addIngredient(1,1.0,tbsp,Smoky beans,null)",
+                "addIngredient(2,1.0,null,Smoky beans,null)",
+                "addText(sumac,null,null,Smoky beans)",
+            ),
+            grocery.calls,
+        )
+        assertEquals(3, (viewModel.sheet.value as SuggestRecipeSheet.Meal).groceryAdded)
+    }
+
+    @Test
+    fun `Edit on a saved dish asks for its recipe form and keeps the sheet`() = runTest(main.dispatcher) {
+        openAndSuggest()
+        viewModel.onOpenIdea(0)
+        viewModel.onSaveMeal()
+        advanceUntilIdle()
+
+        viewModel.mealActions.test {
+            viewModel.onEditRecipe(1)
+            assertEquals(MealAction.Edit(1), awaitItem())
+        }
+        assertTrue(viewModel.sheet.value is SuggestRecipeSheet.Saved)
     }
 
     @Test

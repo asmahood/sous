@@ -7,6 +7,8 @@ import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiWait
 import com.asmahood.sous.ai.AiWaitHint
 import com.asmahood.sous.ai.IdeaKind
+import com.asmahood.sous.ai.SeasoningKind
+import com.asmahood.sous.ai.SidesWanted
 import com.asmahood.sous.ai.gemini.GeminiAccount
 import com.asmahood.sous.ai.trackWait
 import com.asmahood.sous.ai.unavailableMessage
@@ -16,10 +18,10 @@ import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.engine.importer.ImportedRecipe
 import com.asmahood.sous.engine.match.Bucket
-import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.recipes.DraftLine
+import com.asmahood.sous.ui.recipes.SeasoningIdea
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -38,32 +40,33 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Where Suggest something new was chosen (#49 AC1, AC2): the [type] to start with (a main, side, snack or dessert),
- * the [portions] (null for the household's dinner portions) and the ingredients ideas [mustUse]:
- * the ingredient searched for, or the use-soon item.
+ * Where Suggest something new was chosen (#49 AC1, AC2, #399): the [kind] to start with (a meal,
+ * snack or dessert), the [portions] (null for the household's dinner portions) and the ingredients
+ * ideas [mustUse]: the ingredient searched for, or the use-soon item.
  */
 data class SuggestStart(
-    val type: RecipeType = RecipeType.MAIN,
+    val kind: IdeaKind = IdeaKind.MEAL,
     val portions: Int? = null,
     val mustUse: List<String> = emptyList(),
 )
 
-/** The Suggest something new sheet (#49 AC2-AC7). */
+/** The Suggest something new sheet (#49 AC2-AC7, #399). */
 sealed interface SuggestRecipeSheet {
 
     /**
-     * The constraints (#49 AC2): [type] (main, side, snack or dessert), a [cuisine] among [cuisines] (null for any),
-     * [maxMinutes] (null for any), [portions], and the ingredients ideas [mustUse], more of them to
-     * pick from [inStock].
+     * The constraints (#49 AC2, #399): [kind] (meal, snack or dessert), for a meal how many [sides],
+     * a [cuisine] among [cuisines] (null for any), [maxMinutes] (null for any; a meal's whole time),
+     * [portions], and the ingredients ideas [mustUse], more of them to pick from [inStock].
      */
     data class Setup(
-        val type: RecipeType,
+        val kind: IdeaKind,
         val cuisines: List<String>,
         val cuisine: String?,
         val maxMinutes: Int?,
         val portions: Int,
         val mustUse: List<String>,
         val inStock: List<String>,
+        val sides: SidesWanted = SidesWanted.ANY,
     ) : SuggestRecipeSheet {
         /** In-stock ingredients not picked yet, to add. */
         val canAdd: List<String> get() = inStock.filter { name -> mustUse.none { it.equals(name, ignoreCase = true) } }
@@ -75,7 +78,29 @@ sealed interface SuggestRecipeSheet {
      */
     data class Asking(val model: String?, val hint: AiWaitHint = AiWaitHint.CLOUD) : SuggestRecipeSheet
 
-    /** Up to 3 ideas (#49 AC4); open one for its ingredients and steps. */
+    /** Up to 3 meal ideas (#399), fewest missing first; open one for its dishes and actions. */
+    data class Meals(val meals: List<MealIdeaView>) : SuggestRecipeSheet
+
+    /**
+     * One meal idea opened ([index] in the list): its dishes, and Cook now, Add to plan, Save
+     * recipes only and Add missing to grocery. [busy] while saving or adding; [groceryAdded] the
+     * items Add missing put on the list, once it has; [failed] when saving or adding didn't work.
+     */
+    data class Meal(
+        val index: Int,
+        val meal: MealIdeaView,
+        val busy: Boolean = false,
+        val groceryAdded: Int? = null,
+        val failed: Boolean = false,
+    ) : SuggestRecipeSheet
+
+    /**
+     * A meal idea's new dishes saved (#399): what was saved ([dishes], with what was left out), then
+     * [next]: Done, Cook now or Pick a day. [canContinue] is false when the main couldn't be saved.
+     */
+    data class Saved(val dishes: List<SavedDish>, val next: SavedNext, val canContinue: Boolean) : SuggestRecipeSheet
+
+    /** Snack or dessert: up to 3 ideas (#49 AC4); open one for its ingredients and steps. */
     data class Ideas(val ideas: List<RecipeIdeaView>) : SuggestRecipeSheet
 
     /** One idea opened ([index] in the list): its ingredients with their stock status, steps, and Save. */
@@ -91,6 +116,62 @@ sealed interface SuggestRecipeSheet {
     data class Unavailable(val reason: Int?) : SuggestRecipeSheet
 }
 
+/** What follows a meal idea's save (#399): nothing more, cooking it now, or planning it. */
+enum class SavedNext { DONE, COOK, PLAN }
+
+/** What a meal idea's action asks for once its dishes are saved (#399). */
+sealed interface MealAction {
+    /** Cook [mainId] with [sideIds] at [portions] now: Compose a meal, to cook now. */
+    data class Cook(val mainId: Long, val sideIds: List<Long>, val portions: Int) : MealAction
+
+    /** Plan [mainId] with [sideIds] at [portions]: the day and slot picker. */
+    data class Plan(val mainId: Long, val sideIds: List<Long>, val portions: Int) : MealAction
+
+    /** Edit saved recipe [recipeId] in the recipe form. */
+    data class Edit(val recipeId: Long) : MealAction
+}
+
+/**
+ * A meal idea as shown (#399): its [name] (the main's), [why] it fits, its time ([minutes]: the
+ * longest dish), [portions], the app's [bucket] and [missing] names for the whole meal, and its
+ * [dishes], main first; [noSide] when no side survived.
+ */
+data class MealIdeaView(
+    val name: String,
+    val why: String?,
+    val minutes: Int?,
+    val portions: Int,
+    val bucket: Bucket,
+    val missing: List<String>,
+    val dishes: List<DishView>,
+    val noSide: Boolean,
+)
+
+/**
+ * A dish of a meal idea as shown (#399): its [name], whether it's the [main] and the user's own
+ * ([yours]) or new, AI's [reason] for a side, its [description], [minutes], [missing] names, its
+ * seasoning ([seasoning]'s name, of [seasoningKind], [seasoningNew] when it saves as a trial) and a
+ * new marinated main's [marinateHours]; a new dish's [lines] and [steps], and a new seasoning's
+ * [seasoningLines]. Nothing a new dish [leftOut] is saved.
+ */
+data class DishView(
+    val name: String,
+    val main: Boolean,
+    val yours: Boolean,
+    val reason: String? = null,
+    val description: String? = null,
+    val minutes: Int? = null,
+    val missing: List<String> = emptyList(),
+    val seasoning: String? = null,
+    val seasoningKind: SeasoningKind? = null,
+    val seasoningNew: Boolean = false,
+    val marinateHours: Double? = null,
+    val lines: List<DraftLine> = emptyList(),
+    val steps: List<String> = emptyList(),
+    val seasoningLines: List<DraftLine> = emptyList(),
+    val leftOut: List<String> = emptyList(),
+)
+
 /** One idea as shown: the app's [bucket] and [missing] names, and its [lines] with their stock status. */
 data class RecipeIdeaView(
     val name: String,
@@ -104,21 +185,29 @@ data class RecipeIdeaView(
 )
 
 /**
- * Runs the Suggest something new sheet (#49 AC1-AC7) for What can I make, an ingredient search and a
- * use-soon item.
+ * Runs the Suggest something new sheet (#49 AC1-AC7, #399) for What can I make, an ingredient
+ * search and a use-soon item.
  *
- * [open] shows the constraints for a [SuggestStart]; Suggest asks [AiRecipeIdeas] and shows the
- * request running, then the ideas, none, or what went wrong. When the cloud AI is waiting for its
- * one-time data notice ([AiAvailability.NeedsConsent]), Suggest shows the notice instead ([notice]):
- * Turn on accepts it ([GeminiAccount.setAccepted]) and asks; Not now sends nothing. Cancel stops the
- * request and goes back to the constraints; dismissing the sheet (Discard) stops it too. Try again
- * asks again with the same constraints. Save puts the idea in [ImportedRecipeStore] as a main or
- * side with source AI, its time, portions and a catalog cuisine (AI's when it's one, else the one
- * picked), closes the sheet and emits the token on [openForm] for the recipe form (#319 path).
+ * [open] shows the constraints for a [SuggestStart]; Suggest asks [AiRecipeIdeas] (whole meals for
+ * Meal, else snacks or desserts) and shows the request running, then the ideas, none, or what went
+ * wrong. When the cloud AI is waiting for its one-time data notice ([AiAvailability.NeedsConsent]),
+ * Suggest shows the notice instead ([notice]): Turn on accepts it ([GeminiAccount.setAccepted]) and
+ * asks; Not now sends nothing. Cancel stops the request and goes back to the constraints;
+ * dismissing the sheet (Discard) stops it too. Try again asks again with the same constraints.
+ *
+ * A snack or dessert's Save puts the idea in [ImportedRecipeStore] with source AI, its time,
+ * portions and a catalog cuisine (AI's when it's one, else the one picked), closes the sheet and
+ * emits the token on [openForm] for the recipe form (#319 path).
+ *
+ * A meal idea's Cook now, Add to plan and Save recipes only save its new dishes directly with
+ * [SuggestedMeals] (once per idea: choosing again reuses them) and show what was saved
+ * ([SuggestRecipeSheet.Saved]); Cook now and Pick a day there close the sheet and emit the meal on
+ * [mealActions], as does Edit on a saved dish. Add missing to grocery saves nothing.
  */
 @HiltViewModel
 class SuggestRecipeViewModel @Inject constructor(
     private val ideas: AiRecipeIdeas,
+    private val meals: SuggestedMeals,
     private val tags: TagRepository,
     private val settings: SettingsRepository,
     private val store: ImportedRecipeStore,
@@ -143,28 +232,37 @@ class SuggestRecipeViewModel @Inject constructor(
 
     private val _openForm = Channel<String>(Channel.BUFFERED)
 
-    /** Emits an [ImportedRecipeStore] token when an idea is saved: open the recipe form with it. */
+    /** Emits an [ImportedRecipeStore] token when a snack or dessert idea is saved: open the recipe form with it. */
     val openForm: Flow<String> = _openForm.receiveAsFlow()
+
+    private val _mealActions = Channel<MealAction>(Channel.BUFFERED)
+
+    /** Emits where a saved meal idea goes next: cook it, plan it, or edit one of its recipes. */
+    val mealActions: Flow<MealAction> = _mealActions.receiveAsFlow()
 
     private var setup: SuggestRecipeSheet.Setup? = null
     private var found: List<RecipeIdea> = emptyList()
+    private var foundMeals: List<MealIdea> = emptyList()
     private var asked: IdeaAsk? = null
 
-    /** What a saved idea saves as: a meal idea's main (#398 shim) or the snack or dessert asked for. */
-    private var savedType: RecipeType = RecipeType.MAIN
+    /** Each meal idea's save, by index, once saved: choosing another action reuses it. */
+    private val savedMeals = mutableMapOf<Int, SavedMeal>()
+
+    /** The meal idea whose save is showing, by index. */
+    private var savedIndex: Int? = null
     private var job: Job? = null
 
     /** Opens the constraints for [start]. */
     fun open(start: SuggestStart) {
         job?.cancel()
-        found = emptyList()
+        clearFound()
         _notice.value = false
         job = viewModelScope.launch {
             val cuisines = orEmpty { tags.observeCuisines().first().map { it.name } }
             val inStock = orEmpty { ideas.inStockNames() }
             val portions = start.portions ?: settings.settings.first().dinnerPortions
             val shown = SuggestRecipeSheet.Setup(
-                type = start.type.takeIf { it in TYPES } ?: RecipeType.MAIN,
+                kind = start.kind,
                 cuisines = cuisines,
                 cuisine = null,
                 maxMinutes = null,
@@ -177,7 +275,9 @@ class SuggestRecipeViewModel @Inject constructor(
         }
     }
 
-    fun onTypeChange(type: RecipeType) = updateSetup { it.copy(type = type) }
+    fun onKindChange(kind: IdeaKind) = updateSetup { it.copy(kind = kind) }
+
+    fun onSidesChange(sides: SidesWanted) = updateSetup { it.copy(sides = sides) }
 
     fun onCuisineChange(cuisine: String?) = updateSetup { it.copy(cuisine = cuisine) }
 
@@ -230,41 +330,47 @@ class SuggestRecipeViewModel @Inject constructor(
     }
 
     private suspend fun ask(picked: SuggestRecipeSheet.Setup) {
-        found = emptyList()
+        clearFound()
         _sheet.value = SuggestRecipeSheet.Asking(model = null)
         val start = AiWait(orNull { ideas.answeringModel().first() }, cloud = true)
-        // Until the meal sheet (#399): Main and Side both ask for a meal and show its main.
-        val kind = when (picked.type) {
-            RecipeType.SNACK -> IdeaKind.SNACK
-            RecipeType.DESSERT -> IdeaKind.DESSERT
-            else -> IdeaKind.MEAL
-        }
         val ask = IdeaAsk(
-            kind = kind,
+            kind = picked.kind,
             cuisine = picked.cuisine,
             maxMinutes = picked.maxMinutes,
             portions = picked.portions,
             mustUse = picked.mustUse,
+            sides = picked.sides,
         )
         asked = ask
-        savedType = if (kind == IdeaKind.MEAL) RecipeType.MAIN else picked.type
-        val result = orNull {
-            trackWait(start, ::showWait) { if (kind == IdeaKind.MEAL) ideas.suggestMeals(ask).mains() else ideas.suggest(ask) }
-        }
-        _sheet.value = when (result) {
-            is AiResult.Success -> {
-                found = result.value
-                if (result.value.isEmpty()) SuggestRecipeSheet.NoIdeas else SuggestRecipeSheet.Ideas(result.value.map { it.toView() })
+        val shown: SuggestRecipeSheet? = if (ask.kind == IdeaKind.MEAL) {
+            when (val result = orNull { trackWait(start, ::showWait) { ideas.suggestMeals(ask) } }) {
+                is AiResult.Success -> {
+                    foundMeals = result.value
+                    if (result.value.isEmpty()) SuggestRecipeSheet.NoIdeas else SuggestRecipeSheet.Meals(result.value.map { it.toView() })
+                }
+                is AiResult.Unavailable -> unavailable(result, picked)
+                is AiResult.Failed, null -> SuggestRecipeSheet.Failed
             }
-            is AiResult.Unavailable -> if (result.availability == AiAvailability.NeedsConsent) {
-                _notice.value = true
-                picked
-            } else {
-                SuggestRecipeSheet.Unavailable(result.availability.unavailableMessage())
+        } else {
+            when (val result = orNull { trackWait(start, ::showWait) { ideas.suggest(ask) } }) {
+                is AiResult.Success -> {
+                    found = result.value
+                    if (result.value.isEmpty()) SuggestRecipeSheet.NoIdeas else SuggestRecipeSheet.Ideas(result.value.map { it.toView() })
+                }
+                is AiResult.Unavailable -> unavailable(result, picked)
+                is AiResult.Failed, null -> SuggestRecipeSheet.Failed
             }
-            is AiResult.Failed, null -> SuggestRecipeSheet.Failed
         }
+        _sheet.value = shown
     }
+
+    private fun unavailable(result: AiResult.Unavailable, picked: SuggestRecipeSheet.Setup): SuggestRecipeSheet =
+        if (result.availability == AiAvailability.NeedsConsent) {
+            _notice.value = true
+            picked
+        } else {
+            SuggestRecipeSheet.Unavailable(result.availability.unavailableMessage())
+        }
 
     /** Shows [wait] while the request is still showing as running. */
     private fun showWait(wait: AiWait) {
@@ -278,27 +384,42 @@ class SuggestRecipeViewModel @Inject constructor(
         _sheet.value = setup
     }
 
-    /** Opens idea [index]: its ingredients and steps. */
+    /** Opens idea [index]: a snack or dessert's ingredients and steps, or a meal's dishes and actions. */
     fun onOpenIdea(index: Int) {
+        foundMeals.getOrNull(index)?.let { meal ->
+            _sheet.value = SuggestRecipeSheet.Meal(index, meal.toView())
+            return
+        }
         val idea = found.getOrNull(index) ?: return
         _sheet.value = SuggestRecipeSheet.Idea(index, idea.toView())
     }
 
     /** Back from an idea to the list. */
     fun onBackToIdeas() {
-        if (found.isNotEmpty()) _sheet.value = SuggestRecipeSheet.Ideas(found.map { it.toView() })
+        if (job?.isActive == true && _sheet.value.let { it is SuggestRecipeSheet.Meal && it.busy }) return
+        when {
+            foundMeals.isNotEmpty() -> _sheet.value = SuggestRecipeSheet.Meals(foundMeals.map { it.toView() })
+            found.isNotEmpty() -> _sheet.value = SuggestRecipeSheet.Ideas(found.map { it.toView() })
+        }
     }
 
-    /** Discard, Close, or the sheet dismissed: stops a running request and closes it. */
+    /** Discard, Close, Done, or the sheet dismissed: stops a running request and closes it. */
     fun onDismiss() {
         job?.cancel()
         job = null
-        found = emptyList()
+        clearFound()
         _notice.value = false
         _sheet.value = null
     }
 
-    /** Save on idea [index] (#49 AC6): to the recipe form, as its type (main, side, snack or dessert) with source AI. */
+    private fun clearFound() {
+        found = emptyList()
+        foundMeals = emptyList()
+        savedMeals.clear()
+        savedIndex = null
+    }
+
+    /** Save on snack or dessert idea [index] (#49 AC6): to the recipe form, as its type with source AI. */
     fun onSave(index: Int) {
         val idea = found.getOrNull(index) ?: return
         val ask = asked ?: return
@@ -316,20 +437,137 @@ class SuggestRecipeViewModel @Inject constructor(
             sourceUrl = "",
             component = draft.component,
         )
+        val type = draft.type ?: if (ask.kind == IdeaKind.SNACK) RecipeType.SNACK else RecipeType.DESSERT
         val token = store.put(
-            ImportedRecipeEntry(recipe = recipe, photoPath = null, type = savedType, cuisine = cuisine, source = RecipeSource.AI),
+            ImportedRecipeEntry(recipe = recipe, photoPath = null, type = type, cuisine = cuisine, source = RecipeSource.AI),
         )
         onDismiss()
         _openForm.trySend(token)
     }
 
-    /** Each meal idea's main, as the single-recipe sheet shows it (#398 shim until #399). */
-    private fun AiResult<List<MealIdea>>.mains(): AiResult<List<RecipeIdea>> = when (this) {
-        is AiResult.Success -> AiResult.Success(
-            value.map { RecipeIdea(it.main.draft, it.main.lines, it.main.missing, Matcher.bucketOf(it.main.missing.size), it.why) },
+    /** The open meal idea's Cook now (#399): saves its new dishes, then shows them with Cook now. */
+    fun onCookMeal() = saveMeal(SavedNext.COOK)
+
+    /** The open meal idea's Add to plan: saves its new dishes, then shows them with Pick a day. */
+    fun onPlanMeal() = saveMeal(SavedNext.PLAN)
+
+    /** The open meal idea's Save recipes only: saves its new dishes and shows them. */
+    fun onSaveMeal() = saveMeal(SavedNext.DONE)
+
+    private fun saveMeal(next: SavedNext) {
+        val open = _sheet.value as? SuggestRecipeSheet.Meal ?: return
+        if (open.busy) return
+        val idea = foundMeals.getOrNull(open.index) ?: return
+        val ask = asked ?: return
+        savedMeals[open.index]?.let { saved ->
+            showSaved(open.index, saved, next)
+            return
+        }
+        _sheet.value = open.copy(busy = true, failed = false)
+        job = viewModelScope.launch {
+            val saved = orNull { meals.save(idea, ask) }
+            if (saved == null) {
+                _sheet.update { (it as? SuggestRecipeSheet.Meal)?.copy(busy = false, failed = true) ?: it }
+                return@launch
+            }
+            savedMeals[open.index] = saved
+            showSaved(open.index, saved, next)
+        }
+    }
+
+    private fun showSaved(index: Int, saved: SavedMeal, next: SavedNext) {
+        savedIndex = index
+        _sheet.value = SuggestRecipeSheet.Saved(saved.dishes, next, canContinue = saved.mainId != null)
+    }
+
+    /** Cook now or Pick a day on the saved list: closes the sheet and emits the meal. */
+    fun onContinue() {
+        val shown = _sheet.value as? SuggestRecipeSheet.Saved ?: return
+        val saved = savedIndex?.let { savedMeals[it] } ?: return
+        val mainId = saved.mainId ?: return
+        val action = when (shown.next) {
+            SavedNext.COOK -> MealAction.Cook(mainId, saved.sideIds, saved.portions)
+            SavedNext.PLAN -> MealAction.Plan(mainId, saved.sideIds, saved.portions)
+            SavedNext.DONE -> null
+        }
+        onDismiss()
+        action?.let { _mealActions.trySend(it) }
+    }
+
+    /** Back on the saved list: the meal idea again. */
+    fun onBackToMeal() {
+        val index = savedIndex ?: return
+        val meal = foundMeals.getOrNull(index) ?: return
+        _sheet.value = SuggestRecipeSheet.Meal(index, meal.toView())
+    }
+
+    /** Edit on a saved dish: the recipe form for [recipeId]; the sheet stays for when the form closes. */
+    fun onEditRecipe(recipeId: Long) {
+        _mealActions.trySend(MealAction.Edit(recipeId))
+    }
+
+    /** The open meal idea's Add missing to grocery: adds what it's missing, saving nothing. */
+    fun onAddMissing() {
+        val open = _sheet.value as? SuggestRecipeSheet.Meal ?: return
+        if (open.busy || open.groceryAdded != null) return
+        val idea = foundMeals.getOrNull(open.index) ?: return
+        val ask = asked ?: return
+        _sheet.value = open.copy(busy = true, failed = false)
+        job = viewModelScope.launch {
+            val added = orNull { meals.addMissing(idea, ask) }
+            _sheet.update { shown ->
+                (shown as? SuggestRecipeSheet.Meal)?.copy(busy = false, groceryAdded = added, failed = added == null) ?: shown
+            }
+        }
+    }
+
+    private fun MealIdea.toView(): MealIdeaView {
+        val portions = asked?.portions ?: 1
+        val dishes = listOf(main.toView(main = true, reason = null)) + sides.map { side ->
+            when (side) {
+                is MealSide.New -> side.dish.toView(main = false, reason = side.reason)
+                is MealSide.Yours -> DishView(
+                    name = side.name,
+                    main = false,
+                    yours = true,
+                    reason = side.reason?.takeIf { it.isNotEmpty() },
+                    minutes = side.minutes?.takeIf { it > 0 },
+                    missing = side.missing,
+                    seasoning = side.seasoningName,
+                )
+            }
+        }
+        return MealIdeaView(
+            name = main.name,
+            why = why?.takeIf { it.isNotEmpty() },
+            minutes = dishes.mapNotNull { it.minutes }.maxOrNull(),
+            portions = portions,
+            bucket = bucket,
+            missing = missing,
+            dishes = dishes,
+            noSide = noSide,
         )
-        is AiResult.Failed -> this
-        is AiResult.Unavailable -> this
+    }
+
+    private fun NewDish.toView(main: Boolean, reason: String?): DishView {
+        val seasoningIdea = seasoning?.idea
+        return DishView(
+            name = name,
+            main = main,
+            yours = false,
+            reason = reason?.takeIf { it.isNotEmpty() },
+            description = draft.description?.trim()?.takeIf { it.isNotEmpty() },
+            minutes = draft.totalMinutes()?.takeIf { it > 0 },
+            missing = missing,
+            seasoning = seasoningIdea?.name,
+            seasoningKind = seasoning?.kind,
+            seasoningNew = seasoningIdea is SeasoningIdea.New,
+            marinateHours = marinateHours,
+            lines = lines,
+            steps = draft.steps.map { it.trim() }.filter { it.isNotEmpty() },
+            seasoningLines = (seasoningIdea as? SeasoningIdea.New)?.lines.orEmpty(),
+            leftOut = leftOut,
+        )
     }
 
     private fun RecipeIdea.toView(): RecipeIdeaView = RecipeIdeaView(
@@ -354,8 +592,8 @@ class SuggestRecipeViewModel @Inject constructor(
     private suspend fun <T> orEmpty(block: suspend () -> List<T>): List<T> = orNull(block) ?: emptyList()
 
     companion object {
-        /** The types the sheet offers, in order (#371). */
-        val TYPES: List<RecipeType> = listOf(RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT)
+        /** The kinds the sheet offers, in order (#399). */
+        val KINDS: List<IdeaKind> = listOf(IdeaKind.MEAL, IdeaKind.SNACK, IdeaKind.DESSERT)
 
         /** Max time choices, in minutes (#49 AC2). */
         val MAX_MINUTES = listOf(20, 30, 45, 60)

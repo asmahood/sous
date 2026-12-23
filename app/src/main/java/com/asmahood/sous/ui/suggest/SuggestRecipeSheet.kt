@@ -1,5 +1,11 @@
 package com.asmahood.sous.ui.suggest
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.semantics.contentDescription
+import com.asmahood.sous.ai.SeasoningKind
+import com.asmahood.sous.ui.recipes.RecipeFormFields
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,7 +60,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asmahood.sous.R
 import com.asmahood.sous.ai.gemini.GeminiNoticeDialog
 import com.asmahood.sous.engine.match.Bucket
-import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ai.IdeaKind
+import com.asmahood.sous.ai.SidesWanted
 import com.asmahood.sous.ui.components.AiWaitHintText
 import com.asmahood.sous.ui.recipes.DraftLine
 import com.asmahood.sous.ui.recipes.DraftLineRow
@@ -67,7 +74,8 @@ import com.asmahood.sous.ui.today.formatDuration
 
 /** What the Suggest something new sheet's controls do. */
 internal data class SuggestRecipeActions(
-    val onTypeChange: (RecipeType) -> Unit = {},
+    val onKindChange: (IdeaKind) -> Unit = {},
+    val onSidesChange: (SidesWanted) -> Unit = {},
     val onCuisineChange: (String?) -> Unit = {},
     val onMaxMinutesChange: (Int?) -> Unit = {},
     val onPortionsChange: (Int) -> Unit = {},
@@ -85,24 +93,37 @@ internal data class SuggestRecipeActions(
     val onSave: (Int) -> Unit = {},
     val onNoticeAccept: () -> Unit = {},
     val onNoticeDismiss: () -> Unit = {},
+    /** The open meal's Cook now, Add to plan, Save recipes only and Add missing to grocery (#399). */
+    val onCookMeal: () -> Unit = {},
+    val onPlanMeal: () -> Unit = {},
+    val onSaveMeal: () -> Unit = {},
+    val onAddMissing: () -> Unit = {},
+    /** The saved list's Cook now or Pick a day, Done, Back, and a saved dish's Edit. */
+    val onContinue: () -> Unit = {},
+    val onBackToMeal: () -> Unit = {},
+    val onEditRecipe: (Long) -> Unit = {},
 )
 
 /**
  * Shows [viewModel]'s Suggest something new sheet while it's open, with the cloud AI's data notice
  * over it when it asks, and opens the recipe form with the token of an idea saved ([onOpenForm]).
+ * A saved meal idea (#399) goes on with [onMealAction]: cook it, plan it, or edit one of its recipes.
  */
 @Composable
-fun SuggestRecipeHost(viewModel: SuggestRecipeViewModel, onOpenForm: (String) -> Unit) {
+fun SuggestRecipeHost(viewModel: SuggestRecipeViewModel, onOpenForm: (String) -> Unit, onMealAction: (MealAction) -> Unit = {}) {
     val sheet by viewModel.sheet.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val currentOnOpenForm by rememberUpdatedState(onOpenForm)
+    val currentOnMealAction by rememberUpdatedState(onMealAction)
     LaunchedEffect(viewModel) { viewModel.openForm.collect { currentOnOpenForm(it) } }
+    LaunchedEffect(viewModel) { viewModel.mealActions.collect { currentOnMealAction(it) } }
     sheet?.let {
         SuggestRecipeSheetView(
             it,
             notice,
             SuggestRecipeActions(
-                onTypeChange = viewModel::onTypeChange,
+                onKindChange = viewModel::onKindChange,
+                onSidesChange = viewModel::onSidesChange,
                 onCuisineChange = viewModel::onCuisineChange,
                 onMaxMinutesChange = viewModel::onMaxMinutesChange,
                 onPortionsChange = viewModel::onPortionsChange,
@@ -116,6 +137,13 @@ fun SuggestRecipeHost(viewModel: SuggestRecipeViewModel, onOpenForm: (String) ->
                 onSave = viewModel::onSave,
                 onNoticeAccept = viewModel::onNoticeAccept,
                 onNoticeDismiss = viewModel::onNoticeDismiss,
+                onCookMeal = viewModel::onCookMeal,
+                onPlanMeal = viewModel::onPlanMeal,
+                onSaveMeal = viewModel::onSaveMeal,
+                onAddMissing = viewModel::onAddMissing,
+                onContinue = viewModel::onContinue,
+                onBackToMeal = viewModel::onBackToMeal,
+                onEditRecipe = viewModel::onEditRecipe,
             ),
         )
     }
@@ -158,7 +186,7 @@ private fun SuggestRecipeContent(sheet: SuggestRecipeSheet, actions: SuggestReci
             .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (sheet !is SuggestRecipeSheet.Idea) {
+        if (sheet !is SuggestRecipeSheet.Idea && sheet !is SuggestRecipeSheet.Meal && sheet !is SuggestRecipeSheet.Saved) {
             Text(
                 stringResource(R.string.suggest_new_title),
                 style = MaterialTheme.typography.titleLarge,
@@ -192,6 +220,17 @@ private fun SuggestRecipeContent(sheet: SuggestRecipeSheet, actions: SuggestReci
                 }
             }
             is SuggestRecipeSheet.Idea -> IdeaDetail(sheet, actions)
+            is SuggestRecipeSheet.Meals -> {
+                sheet.meals.forEachIndexed { index, meal -> MealCard(meal, onClick = { actions.onOpenIdea(index) }) }
+                Disclaimer()
+                Buttons {
+                    TextButton(onClick = actions.onDismiss) { Text(stringResource(R.string.suggest_new_discard)) }
+                    TextButton(onClick = actions.onCancel) { Text(stringResource(R.string.suggest_new_change)) }
+                    TextButton(onClick = actions.onSuggest) { Text(stringResource(R.string.recipe_ai_substitute_try_again)) }
+                }
+            }
+            is SuggestRecipeSheet.Meal -> MealDetail(sheet, actions)
+            is SuggestRecipeSheet.Saved -> SavedList(sheet, actions)
             SuggestRecipeSheet.NoIdeas -> Retry(stringResource(R.string.recipe_ai_rub_none), actions)
             SuggestRecipeSheet.Failed -> Retry(stringResource(R.string.recipe_ai_rub_failed), actions)
             is SuggestRecipeSheet.Unavailable -> {
@@ -206,15 +245,22 @@ private fun SuggestRecipeContent(sheet: SuggestRecipeSheet, actions: SuggestReci
 @Composable
 private fun Setup(sheet: SuggestRecipeSheet.Setup, actions: SuggestRecipeActions) {
     Label(stringResource(R.string.suggest_new_type))
-    val types = listOf(
-        RecipeType.MAIN to R.string.recipe_type_main,
-        RecipeType.SIDE to R.string.recipe_type_side,
-        RecipeType.SNACK to R.string.recipe_type_snack,
-        RecipeType.DESSERT to R.string.recipe_type_dessert,
+    val kinds = listOf(
+        IdeaKind.MEAL to R.string.suggest_new_kind_meal,
+        IdeaKind.SNACK to R.string.recipe_type_snack,
+        IdeaKind.DESSERT to R.string.recipe_type_dessert,
     )
-    // Chips, like Cuisine: four segments don't fit a 360 dp phone with the check mark (#371).
+    // Chips, like Cuisine (#371).
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        types.forEach { (type, label) -> Choice(stringResource(label), sheet.type == type) { actions.onTypeChange(type) } }
+        kinds.forEach { (kind, label) -> Choice(stringResource(label), sheet.kind == kind) { actions.onKindChange(kind) } }
+    }
+    if (sheet.kind == IdeaKind.MEAL) {
+        Label(stringResource(R.string.suggest_new_sides))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag(SUGGEST_SIDES_TAG)) {
+            Choice("1", sheet.sides == SidesWanted.ONE) { actions.onSidesChange(SidesWanted.ONE) }
+            Choice("2", sheet.sides == SidesWanted.TWO) { actions.onSidesChange(SidesWanted.TWO) }
+            Choice(stringResource(R.string.recipe_ai_rub_any), sheet.sides == SidesWanted.ANY) { actions.onSidesChange(SidesWanted.ANY) }
+        }
     }
     if (sheet.cuisines.isNotEmpty()) {
         Label(stringResource(R.string.recipe_ai_rub_cuisine))
@@ -223,7 +269,7 @@ private fun Setup(sheet: SuggestRecipeSheet.Setup, actions: SuggestRecipeActions
             sheet.cuisines.forEach { cuisine -> Choice(cuisine, sheet.cuisine == cuisine) { actions.onCuisineChange(cuisine) } }
         }
     }
-    Label(stringResource(R.string.suggest_new_max_time))
+    Label(stringResource(if (sheet.kind == IdeaKind.MEAL) R.string.suggest_new_max_time_meal else R.string.suggest_new_max_time))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Choice(stringResource(R.string.recipe_ai_rub_any), sheet.maxMinutes == null) { actions.onMaxMinutesChange(null) }
         SuggestRecipeViewModel.MAX_MINUTES.forEach { minutes ->
@@ -325,12 +371,15 @@ private fun IdeaCard(idea: RecipeIdeaView, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Facts(idea: RecipeIdeaView) {
+private fun Facts(idea: RecipeIdeaView) = Facts(idea.bucket, idea.minutes, idea.portions)
+
+@Composable
+private fun Facts(bucket: Bucket, minutes: Int?, portions: Int) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RecipeBucketBadge(idea.bucket)
+        RecipeBucketBadge(bucket)
         Text(
-            idea.minutes?.let { pluralStringResource(R.plurals.suggest_new_time_portions, idea.portions, formatDuration(it), idea.portions) }
-                ?: pluralStringResource(R.plurals.suggest_new_portions_only, idea.portions, idea.portions),
+            minutes?.let { pluralStringResource(R.plurals.suggest_new_time_portions, portions, formatDuration(it), portions) }
+                ?: pluralStringResource(R.plurals.suggest_new_portions_only, portions, portions),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -338,15 +387,18 @@ private fun Facts(idea: RecipeIdeaView) {
 }
 
 @Composable
-private fun Readiness(idea: RecipeIdeaView) {
+private fun Readiness(idea: RecipeIdeaView) = Readiness(idea.missing)
+
+@Composable
+private fun Readiness(missing: List<String>) {
     Text(
-        if (idea.missing.isEmpty()) {
+        if (missing.isEmpty()) {
             stringResource(R.string.recipe_ai_rub_ready)
         } else {
-            pluralStringResource(R.plurals.recipe_ai_rub_missing, idea.missing.size, idea.missing.size, idea.missing.joinToString(", ") { it.inSentence() })
+            pluralStringResource(R.plurals.recipe_ai_rub_missing, missing.size, missing.size, missing.joinToString(", ") { it.inSentence() })
         },
         style = MaterialTheme.typography.labelLarge,
-        color = if (idea.missing.isEmpty()) MaterialTheme.extendedColors.ready.color else MaterialTheme.colorScheme.error,
+        color = if (missing.isEmpty()) MaterialTheme.extendedColors.ready.color else MaterialTheme.colorScheme.error,
     )
 }
 
@@ -370,22 +422,252 @@ private fun IdeaDetail(sheet: SuggestRecipeSheet.Idea, actions: SuggestRecipeAct
     idea.lines.forEach { DraftLineRow(it) }
     if (idea.steps.isNotEmpty()) {
         Label(stringResource(R.string.suggest_new_steps))
-        idea.steps.forEachIndexed { index, step ->
-            Row {
-                Text(
-                    "${index + 1}.",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.width(24.dp),
-                )
-                Text(step, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
+        Steps(idea.steps)
     }
     Disclaimer()
     Buttons {
         TextButton(onClick = actions.onBackToIdeas) { Text(stringResource(R.string.action_back)) }
         Button(onClick = { actions.onSave(sheet.index) }) { Text(stringResource(R.string.recipe_ai_rub_save)) }
+    }
+}
+
+/** A meal idea in the list (#399): its bucket and time, each dish marked New or Yours, why, and what's missing. */
+@Composable
+private fun MealCard(meal: MealIdeaView, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Facts(meal.bucket, meal.minutes, meal.portions)
+            meal.dishes.forEach { dish ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        dish.name,
+                        style = if (dish.main) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    DishMark(dish.yours)
+                }
+                SeasoningLine(dish)
+            }
+            if (meal.noSide) {
+                Text(
+                    stringResource(R.string.suggest_new_no_side),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            meal.why?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            Readiness(meal.missing)
+        }
+    }
+}
+
+/** "New" or "Yours" beside a dish (#399). */
+@Composable
+private fun DishMark(yours: Boolean) {
+    val color = if (yours) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer
+    val onColor = if (yours) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onTertiaryContainer
+    Text(
+        stringResource(if (yours) R.string.suggest_new_yours else R.string.suggest_new_new),
+        style = MaterialTheme.typography.labelSmall,
+        color = onColor,
+        modifier = Modifier
+            .background(color, RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+/** How a dish is seasoned, and with what, in small text; nothing when it isn't. */
+@Composable
+private fun SeasoningLine(dish: DishView) {
+    val name = dish.seasoning ?: return
+    val style = dish.seasoningKind?.let { stringResource(seasonedLabel(it)) }
+    val text = when {
+        style == null -> name
+        dish.seasoningNew -> stringResource(R.string.suggest_new_seasoning_new, style, name)
+        else -> stringResource(R.string.suggest_new_seasoning, style, name)
+    }
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** How a dish seasoned with [kind] is described ("Marinated"). */
+private fun seasonedLabel(kind: SeasoningKind): Int = when (kind) {
+    SeasoningKind.RUB -> R.string.recipe_seasoning_rubbed
+    SeasoningKind.MARINADE -> R.string.recipe_seasoning_marinated
+    SeasoningKind.SEASONING -> R.string.recipe_seasoning_seasoned
+    SeasoningKind.GLAZE -> R.string.recipe_seasoning_glazed
+    SeasoningKind.DRESSING -> R.string.recipe_seasoning_dressed
+    SeasoningKind.SAUCE -> R.string.recipe_seasoning_sauced
+}
+
+/** A meal idea opened (#399): every dish in full, then Cook now, Add to plan, Save recipes only and Add missing. */
+@Composable
+private fun MealDetail(sheet: SuggestRecipeSheet.Meal, actions: SuggestRecipeActions) {
+    val meal = sheet.meal
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = actions.onBackToIdeas, enabled = !sheet.busy) {
+            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+        }
+        Text(meal.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+    }
+    meal.why?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    Facts(meal.bucket, meal.minutes, meal.portions)
+    Readiness(meal.missing)
+    meal.dishes.forEach { dish -> DishSection(dish) }
+    if (meal.noSide) {
+        Text(stringResource(R.string.suggest_new_no_side), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (meal.dishes.any { !it.yours }) {
+        Text(
+            stringResource(R.string.suggest_new_new_dishes_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+    Disclaimer()
+    when {
+        sheet.failed -> Text(stringResource(R.string.suggest_new_action_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        sheet.groceryAdded == 0 -> Text(stringResource(R.string.suggest_new_grocery_none), style = MaterialTheme.typography.bodyMedium)
+        sheet.groceryAdded != null -> Text(
+            pluralStringResource(R.plurals.suggest_new_grocery_added, sheet.groceryAdded, sheet.groceryAdded),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.extendedColors.ready.color,
+        )
+    }
+    if (sheet.busy) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp) }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Button(onClick = actions.onCookMeal, enabled = !sheet.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.suggest_new_cook_now))
+        }
+        OutlinedButton(onClick = actions.onPlanMeal, enabled = !sheet.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.suggest_new_add_to_plan))
+        }
+        OutlinedButton(onClick = actions.onSaveMeal, enabled = !sheet.busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.suggest_new_save_recipes))
+        }
+        if (meal.missing.isNotEmpty() && sheet.groceryAdded == null) {
+            TextButton(onClick = actions.onAddMissing, enabled = !sheet.busy, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.suggest_new_add_missing))
+            }
+        }
+    }
+}
+
+/** One dish of an opened meal: a new one's lines, seasoning and steps; one of the user's, why and what it's missing. */
+@Composable
+private fun DishSection(dish: DishView) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 12.dp),
+    ) {
+        Text(dish.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false).semantics { heading() })
+        DishMark(dish.yours)
+    }
+    dish.reason?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    dish.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    dish.minutes?.let {
+        Text(formatDuration(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    SeasoningLine(dish)
+    dish.marinateHours?.let { hours ->
+        Text(
+            stringResource(R.string.suggest_new_marinate_hours, RecipeFormFields.formatHours(hours)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (dish.yours) {
+        Readiness(dish.missing)
+        return
+    }
+    Label(stringResource(R.string.suggest_new_ingredients))
+    dish.lines.forEach { DraftLineRow(it) }
+    if (dish.seasoningLines.isNotEmpty()) {
+        Label(dish.seasoning.orEmpty())
+        dish.seasoningLines.forEach { DraftLineRow(it) }
+    }
+    if (dish.steps.isNotEmpty()) {
+        Label(stringResource(R.string.suggest_new_steps))
+        Steps(dish.steps)
+    }
+}
+
+/** What a meal idea's save saved (#399), each with Edit and what was left out, then the next step. */
+@Composable
+private fun SavedList(sheet: SuggestRecipeSheet.Saved, actions: SuggestRecipeActions) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = actions.onBackToMeal) {
+            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+        }
+        Text(
+            stringResource(R.string.suggest_new_saved_title),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+    }
+    if (sheet.dishes.isEmpty()) {
+        Text(stringResource(R.string.suggest_new_saved_none), style = MaterialTheme.typography.bodyMedium)
+    }
+    sheet.dishes.forEach { dish ->
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(dish.name, style = MaterialTheme.typography.titleMedium)
+                if (dish.trial) {
+                    Text(stringResource(R.string.suggest_new_saved_trial), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (dish.recipeId == null) {
+                    Text(stringResource(R.string.suggest_new_saved_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                } else if (dish.leftOut.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.suggest_new_saved_left_out, dish.leftOut.joinToString(", ")),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            dish.recipeId?.let { id ->
+                val description = stringResource(R.string.suggest_new_saved_edit_description, dish.name)
+                TextButton(onClick = { actions.onEditRecipe(id) }, modifier = Modifier.semantics { contentDescription = description }) {
+                    Text(stringResource(R.string.suggest_new_saved_edit))
+                }
+            }
+        }
+    }
+    if (!sheet.canContinue && sheet.next != SavedNext.DONE) {
+        Text(stringResource(R.string.suggest_new_saved_no_main), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+    }
+    Buttons {
+        when (sheet.next) {
+            SavedNext.DONE -> Button(onClick = actions.onDismiss) { Text(stringResource(R.string.suggest_new_done)) }
+            SavedNext.COOK, SavedNext.PLAN -> {
+                TextButton(onClick = actions.onDismiss) { Text(stringResource(R.string.suggest_new_done)) }
+                Button(onClick = actions.onContinue, enabled = sheet.canContinue) {
+                    Text(stringResource(if (sheet.next == SavedNext.COOK) R.string.suggest_new_cook_now else R.string.suggest_new_pick_a_day))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Steps(steps: List<String>) {
+    steps.forEachIndexed { index, step ->
+        Row {
+            Text(
+                "${index + 1}.",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.width(24.dp),
+            )
+            Text(step, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
@@ -439,6 +721,7 @@ private fun Buttons(content: @Composable () -> Unit) {
 }
 
 internal const val SUGGEST_PORTIONS_TAG = "suggest_portions"
+internal const val SUGGEST_SIDES_TAG = "suggest_sides"
 
 private val PREVIEW_IDEA = RecipeIdeaView(
     name = "Smoky black bean tacos",
@@ -468,5 +751,68 @@ private fun SuggestRecipeIdeasPreview() {
 private fun SuggestRecipeIdeaPreview() {
     SousTheme(darkTheme = true) {
         Column { SuggestRecipeContent(SuggestRecipeSheet.Idea(0, PREVIEW_IDEA), SuggestRecipeActions()) }
+    }
+}
+
+private val PREVIEW_MEAL = MealIdeaView(
+    name = "Gochujang pork bulgogi",
+    why = "A Korean classic, ready with a quick shop.",
+    minutes = 40,
+    portions = 2,
+    bucket = Bucket.ALMOST,
+    missing = listOf("gochujang", "scallions"),
+    dishes = listOf(
+        DishView(
+            name = "Gochujang pork bulgogi",
+            main = true,
+            yours = false,
+            minutes = 40,
+            seasoning = "Gochujang marinade",
+            seasoningKind = SeasoningKind.MARINADE,
+            seasoningNew = true,
+            marinateHours = 2.0,
+            lines = listOf(DraftLine("500 g pork shoulder", DraftLineStatus.InStock), DraftLine("2 tbsp gochujang", DraftLineStatus.NotInCatalog)),
+            steps = listOf("Marinate the pork.", "Sear it hot."),
+        ),
+        DishView(name = "Steamed rice", main = false, yours = true, reason = "Soaks up the sauce.", minutes = 20),
+        DishView(name = "Cucumber kimchi", main = false, yours = false, minutes = 15, lines = listOf(DraftLine("2 cucumbers", DraftLineStatus.Missing))),
+    ),
+    noSide = false,
+)
+
+@Preview
+@Composable
+private fun SuggestMealsPreview() {
+    SousTheme(darkTheme = true) {
+        Column { SuggestRecipeContent(SuggestRecipeSheet.Meals(listOf(PREVIEW_MEAL)), SuggestRecipeActions()) }
+    }
+}
+
+@Preview(heightDp = 1400)
+@Composable
+private fun SuggestMealPreview() {
+    SousTheme(darkTheme = true) {
+        Column { SuggestRecipeContent(SuggestRecipeSheet.Meal(0, PREVIEW_MEAL, groceryAdded = 3), SuggestRecipeActions()) }
+    }
+}
+
+@Preview
+@Composable
+private fun SuggestMealSavedPreview() {
+    SousTheme(darkTheme = true) {
+        Column {
+            SuggestRecipeContent(
+                SuggestRecipeSheet.Saved(
+                    listOf(
+                        SavedDish("Gochujang marinade", 3, trial = true),
+                        SavedDish("Gochujang pork bulgogi", 4, leftOut = listOf("2 tbsp gochujang")),
+                        SavedDish("Cucumber kimchi", null, leftOut = listOf("2 cucumbers")),
+                    ),
+                    SavedNext.COOK,
+                    canContinue = true,
+                ),
+                SuggestRecipeActions(),
+            )
+        }
     }
 }

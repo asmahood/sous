@@ -99,7 +99,14 @@ class ComposeMealViewModel internal constructor(
     ) : this(savedStateHandle.toRoute<ComposeMeal>(), kitchenState, tags, plan, dispatcher, clock)
 
     private val input = MutableStateFlow(
-        Input(cuisineId = route.cuisineId, mainId = route.mainId),
+        Input(
+            cuisineId = route.cuisineId,
+            mainId = route.mainId,
+            // A suggested meal (#399) comes with its sides and portions.
+            sideIds = route.sideIds.takeIf { route.mainId != null }.orEmpty().distinct(),
+            portions = route.portions?.takeIf { route.mainId != null }?.coerceIn(1, MAX_PORTIONS),
+            portionsEdited = route.portions != null && route.mainId != null,
+        ),
     )
 
     /** The meal's slot, fixed from the first kitchen state so it doesn't change while composing. */

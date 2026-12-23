@@ -1,9 +1,11 @@
 package com.asmahood.sous.ui.recipes
 
 import com.asmahood.sous.data.catalog.CatalogRepository
+import com.asmahood.sous.data.grocery.GroceryNeed
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.engine.match.LineStatus
 import com.asmahood.sous.engine.match.Matcher
+import com.asmahood.sous.engine.match.RecipeMatch
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeIngredient
@@ -64,6 +66,12 @@ data class DraftCheck(
 }
 
 /**
+ * What to buy for an AI draft (#399): the [needs] of its linked lines, and the [unlinked] required
+ * lines' ingredient words, for the grocery list as text items.
+ */
+data class DraftShopping(val needs: List<GroceryNeed>, val unlinked: List<String>)
+
+/**
  * Checks AI drafts' ingredient lines against the kitchen [state] with the app's own matching, so
  * nothing about readiness comes from AI. Lines are read with [IngredientLineParser], linked to a
  * catalog ingredient when the match is confident (name or alias, as [AiSubstitutes] does), and
@@ -77,8 +85,38 @@ class AiDraftLines private constructor(
 
     /** [lines] of a draft called [name], a [type], matched at [portions]. */
     fun check(name: String, type: RecipeType, lines: List<String>, portions: Int): DraftCheck {
-        val snapshot = state.snapshot
         val texts = mergeDuplicates(lines.map { it.trim() }.filter { it.isNotEmpty() })
+        val (linked, match) = matchLines(name, type, texts, portions)
+        val byLine = match?.lines.orEmpty().associateBy { it.line.source.line.id }
+        val statuses = texts.mapIndexed { index, text ->
+            val status = linked[index]?.let { line -> byLine[line.line.id]?.let { statusOf(it.status) } } ?: DraftLineStatus.NotInCatalog
+            DraftLine(text, status)
+        }
+        val missing = texts.indices
+            .filter { index -> statuses[index].status.countsAsMissing && linked[index]?.optional != true }
+            .map { index -> linked[index]?.ingredient?.name ?: ingredientWords(texts[index]) }
+            .distinctBy { it.lowercase() }
+        return DraftCheck(texts, statuses, missing, linked = linked.any { it != null }, links = linked.map { it?.line })
+    }
+
+    /**
+     * What to buy to make [lines] of a draft called [name], a [type], at [portions] (#399): the
+     * linked lines' shortfall ([GroceryShortfall]), and the required lines that link to nothing, by
+     * their ingredient words.
+     */
+    fun shopping(name: String, type: RecipeType, lines: List<String>, portions: Int): DraftShopping {
+        val texts = mergeDuplicates(lines.map { it.trim() }.filter { it.isNotEmpty() })
+        val (linked, match) = matchLines(name, type, texts, portions)
+        val unlinked = texts.indices
+            .filter { linked[it] == null && !IngredientLineParser.parse(texts[it]).optional }
+            .map { ingredientWords(texts[it]) }
+            .distinctBy { it.lowercase() }
+        return DraftShopping(match?.let(GroceryShortfall::of).orEmpty(), unlinked)
+    }
+
+    /** Each of [texts]' line when it links to a catalog ingredient, and the linked ones matched at [portions]. */
+    private fun matchLines(name: String, type: RecipeType, texts: List<String>, portions: Int): Pair<List<RecipeLine?>, RecipeMatch?> {
+        val snapshot = state.snapshot
         val now = Instant.EPOCH
         val recipe = Recipe(
             id = DRAFT_ID,
@@ -89,7 +127,6 @@ class AiDraftLines private constructor(
             createdAt = now,
             updatedAt = now,
         )
-        // Each text's line, when it links to a catalog ingredient.
         val linked = texts.mapIndexed { index, text ->
             val parsed = IngredientLineParser.parse(text)
             val match = IngredientMatcher.match(parsed.ingredient, entries)
@@ -106,22 +143,12 @@ class AiDraftLines private constructor(
             )
             RecipeLine.of(line, ingredient, snapshot.unitsOf(ingredient.id))
         }
-        val byLine = if (linked.any { it != null }) {
-            val scaled = RecipeScaler.scale(recipe, linked.filterNotNull(), recipe.servings)
-            Matcher.match(snapshot, state.simulation, scaled).lines.associateBy { it.line.source.line.id }
-        } else {
-            emptyMap()
-        }
-        val statuses = texts.mapIndexed { index, text ->
-            val status = linked[index]?.let { line -> byLine[line.line.id]?.let { statusOf(it.status) } } ?: DraftLineStatus.NotInCatalog
-            DraftLine(text, status)
-        }
-        val missing = texts.indices
-            .filter { index -> statuses[index].status.countsAsMissing && linked[index]?.optional != true }
-            .map { index -> linked[index]?.ingredient?.name ?: IngredientLineParser.parse(texts[index]).ingredient.ifBlank { texts[index] } }
-            .distinctBy { it.lowercase() }
-        return DraftCheck(texts, statuses, missing, linked = linked.any { it != null }, links = linked.map { it?.line })
+        if (linked.none { it != null }) return linked to null
+        val scaled = RecipeScaler.scale(recipe, linked.filterNotNull(), recipe.servings)
+        return linked to Matcher.match(snapshot, state.simulation, scaled)
     }
+
+    private fun ingredientWords(text: String): String = IngredientLineParser.parse(text).ingredient.ifBlank { text }
 
     /**
      * [texts] with repeated ingredients merged into the first line that names them: lines that link to

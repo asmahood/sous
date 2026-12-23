@@ -715,8 +715,8 @@
     <string name="suggest_new_add">Add</string>
     <!-- Content description of a must-use chip's remove icon; %1$s is the ingredient. -->
     <string name="suggest_new_remove">Remove %1$s</string>
-    <string name="suggest_new_asking">Asking %1$s for new recipes from what you have…</string>
-    <string name="suggest_new_asking_ai">Asking AI for new recipes from what you have…</string>
+    <string name="suggest_new_asking">Asking %1$s for new ideas…</string>
+    <string name="suggest_new_asking_ai">Asking AI for new ideas…</string>
     <!-- %1$s is the time ("30 min"), %2$d the portions. -->
     <plurals name="suggest_new_time_portions">
         <item quantity="one">%1$s · %2$d portion</item>
@@ -731,6 +731,42 @@
     <string name="suggest_new_change">Change</string>
     <string name="suggest_new_discard">Discard</string>
     <string name="suggest_new_unavailable">AI can’t suggest recipes right now.</string>
+    <!-- Suggest a meal (#399). -->
+    <string name="suggest_new_kind_meal">Meal</string>
+    <string name="suggest_new_sides">Sides</string>
+    <string name="suggest_new_max_time_meal">Max time (whole meal)</string>
+    <string name="suggest_new_new">New</string>
+    <string name="suggest_new_yours">Yours</string>
+    <string name="suggest_new_no_side">No side suggested</string>
+    <!-- A dish's seasoning on a meal card; %1$s is how it's seasoned ("Marinated"), %2$s the seasoning's name. -->
+    <string name="suggest_new_seasoning">%1$s · %2$s</string>
+    <!-- %1$s is how it's seasoned ("Marinated"), %2$s the new seasoning's name. -->
+    <string name="suggest_new_seasoning_new">%1$s · %2$s (new, saved as a trial)</string>
+    <!-- %1$s is the hours ("4"). -->
+    <string name="suggest_new_marinate_hours">Marinate %1$s h</string>
+    <string name="suggest_new_cook_now">Cook now</string>
+    <string name="suggest_new_add_to_plan">Add to plan</string>
+    <string name="suggest_new_save_recipes">Save recipes only</string>
+    <string name="suggest_new_add_missing">Add missing to grocery</string>
+    <plurals name="suggest_new_grocery_added">
+        <item quantity="one">Added %1$d item to your grocery list</item>
+        <item quantity="other">Added %1$d items to your grocery list</item>
+    </plurals>
+    <string name="suggest_new_grocery_none">Nothing to add: it’s all on hand.</string>
+    <string name="suggest_new_action_failed">That didn’t work. Try again.</string>
+    <string name="suggest_new_new_dishes_note">New dishes are saved as recipes in your library when you cook, plan or save the meal.</string>
+    <string name="suggest_new_saved_title">Saved to your recipes</string>
+    <string name="suggest_new_saved_trial">Trial seasoning</string>
+    <string name="suggest_new_saved_edit">Edit</string>
+    <!-- Content description of a saved dish's Edit; %1$s is the dish. -->
+    <string name="suggest_new_saved_edit_description">Edit %1$s</string>
+    <!-- %1$s lists the ingredient lines that weren't saved. -->
+    <string name="suggest_new_saved_left_out">Left out (not in your catalog): %1$s</string>
+    <string name="suggest_new_saved_failed">Couldn’t save: none of its ingredients are in your catalog.</string>
+    <string name="suggest_new_saved_no_main">The main couldn’t be saved, so the meal can’t go on from here.</string>
+    <string name="suggest_new_saved_none">Nothing new to save: these are all your recipes.</string>
+    <string name="suggest_new_pick_a_day">Pick a day</string>
+    <string name="suggest_new_done">Done</string>
     <string name="recipes_add_type_in">Type it in</string>
     <string name="recipes_add_from_photos">From photos</string>
     <string name="photo_import_title">Import from photos</string>
