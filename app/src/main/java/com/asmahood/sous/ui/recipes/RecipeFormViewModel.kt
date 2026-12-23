@@ -444,15 +444,16 @@ class RecipeFormViewModel @Inject constructor(
 
     /**
      * From Save's offer (#391): opens the import's own seasoning in a new recipe form of its type
-     * ([ownSeasoningForms]), filled from the import and suiting the dish. The recipe it saves comes
-     * back through [onNewSeasoning], which links it and saves the dish.
+     * ([ownSeasoningForms]), filled from the import, making the dish's servings and suiting the dish.
+     * The recipe it saves comes back through [onNewSeasoning], which links it and saves the dish.
      */
     fun onSaveOwnSeasoning() {
         val own = uiState.pendingOwnSeasoning ?: return
         val entry = ImportedRecipeEntry(
             recipe = ImportedRecipe(
                 name = own.name,
-                servings = null,
+                // Enough for the dish it comes with.
+                servings = uiState.form.servings.toIntOrNull(),
                 prepMinutes = null,
                 cookMinutes = null,
                 totalMinutes = null,

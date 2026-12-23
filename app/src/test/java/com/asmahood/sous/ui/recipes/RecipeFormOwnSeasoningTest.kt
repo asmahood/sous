@@ -157,6 +157,7 @@ class RecipeFormOwnSeasoningTest {
         open(store.take(form.token)!!, RecipeForm.newSeasoning(form.type, form.protein))
         val own = vm.uiState
         assertEquals("Tandoori chicken marinade", own.form.name)
+        assertEquals("4", own.form.servings)
         assertEquals(RecipeType.MARINADE, own.form.type)
         assertEquals(listOf("200 g yoghurt", "2 tbsp garam masala"), own.form.lines.map { it.text })
         assertEquals(listOf("Mix the marinade."), own.form.steps.map { it.text })
