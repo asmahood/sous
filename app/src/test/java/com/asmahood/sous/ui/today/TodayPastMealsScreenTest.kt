@@ -267,4 +267,5 @@ private fun noSuggest() = com.asmahood.sous.ui.suggest.SuggestRecipeViewModel(
     FakeSettingsRepository(),
     com.asmahood.sous.data.importer.ImportedRecipeStore(),
     com.asmahood.sous.ai.gemini.FakeGeminiAccount(),
+    com.asmahood.sous.ui.suggest.SuggestMemory(),
 )

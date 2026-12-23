@@ -208,10 +208,11 @@ object ChatGptPrompts {
             kitchen(request)
             appendLine()
             appendLine(PRIORITY)
+            cuisineRule(request.cuisine, "Every idea")
             appendLine(SPREAD)
             appendLine(
                 "\"type\" is $type. \"prep_minutes\" and \"cook_minutes\" are the prep and cook times; together they " +
-                    "are the total time. $FIELDS \"why\" says in one short sentence why it fits what I asked for.",
+                    "are the total time. $TIMES $FIELDS \"why\" says in one short sentence why it fits what I asked for. $WHY",
             )
             appendLine()
             appendLine("Answer with JSON only, in this shape, the $MAX_IDEAS ideas in the order above:")
@@ -254,18 +255,22 @@ object ChatGptPrompts {
         kitchen(request)
         appendLine()
         appendLine(PRIORITY)
+        cuisineRule(request.cuisine, "Every dish (the main and every new side)")
         appendLine(SPREAD)
         appendLine(
             "The main is always a new dish. Each side is either one of my side dishes, by its reference, or a new side " +
-                "recipe. Use one of mine when it genuinely suits the main and the cuisine; otherwise write a new one. " +
-                "\"reason\" says in one short sentence why the side goes with the main.",
+                "recipe. Use one of mine only when a cook from the cuisine would serve it with this main: its cuisine " +
+                "is listed, and one with no cuisine only when it is a usual side in this cuisine, like plain steamed " +
+                "rice. Otherwise write a new side of the cuisine. \"reason\" says in one short sentence why the side " +
+                "goes with this main. $WHY",
         )
         appendLine(
             "A dish may be seasoned the way it would be in this cuisine: a main with a rub, marinade or sauce; a new side " +
                 "with a seasoning, glaze, dressing or sauce (a rub can season a side too). Give it as \"seasoning\": " +
                 "{\"kind\": \"marinade\", \"library\": \"L1\"} for one of mine, or {\"kind\": \"marinade\", " +
                 "\"recipe\": {…}} for a new one, at most $MAX_SEASONING_LINES ingredient lines. Leave \"seasoning\" out " +
-                "when the dish has none, and leave the seasoning's lines out of the dish's own \"ingredients\".",
+                "when the dish has none. The dish's own \"ingredients\" never repeat its seasoning's lines: a marinated " +
+                "bulgogi lists the beef and vegetables, not the marinade's soy sauce and ginger again.",
         )
         appendLine(
             "A marinated main gives \"marinate_hours\", how long to marinate it, as a number of hours. " +
@@ -273,7 +278,7 @@ object ChatGptPrompts {
         )
         appendLine(
             "\"type\" is main or side. \"prep_minutes\" and \"cook_minutes\" are each dish's prep and cook times. " +
-                "$FIELDS \"why\" says in one short sentence why the meal fits what I asked for.",
+                "$TIMES $FIELDS \"why\" says in one short sentence why the meal fits what I asked for. $WHY",
         )
         appendLine()
         appendLine(
@@ -327,6 +332,18 @@ object ChatGptPrompts {
 
     private const val MINUTES_PER_HOUR = 60
 
+    /**
+     * When a [cuisine] is picked (#406): [every] dish is of that cuisine, and says so in "cuisine" so
+     * Sous can drop one that isn't.
+     */
+    private fun StringBuilder.cuisineRule(cuisine: String?, every: String) {
+        if (cuisine == null) return
+        appendLine(
+            "$every is a $cuisine dish that a $cuisine cook would recognise: no fusion, and nothing from another " +
+                "cuisine. Give \"cuisine\" for every dish: \"$cuisine\" when it is one.",
+        )
+    }
+
     /** What comes first (#398, AC2): the cuisine and the picks, then the kitchen. */
     internal const val PRIORITY =
         "Be true to the cuisine and my other choices first: dishes a cook from that cuisine would recognise. What is in " +
@@ -337,7 +354,19 @@ object ChatGptPrompts {
     internal const val SPREAD =
         "Make the $MAX_IDEAS ideas deliberately different in how much I'd need to buy: the first cookable with what is " +
             "in my kitchen, or as close to it as the cuisine allows; the second needing a few items; the third the best " +
-            "fit for what I asked even if it needs a shop."
+            "fit for what I asked even if it needs a shop. The spread never bends the cuisine: when no dish true to it " +
+            "is cookable now, the first idea is the true one that needs the fewest items bought."
+
+    /** Realistic times (#406): every step counts, marinating apart. */
+    internal const val TIMES =
+        "The times are honest for a home cook doing every step: cooking rice, soaking, resting, chilling, frying, " +
+            "soaking in syrup and cooling all count. Marinating counts only in \"marinate_hours\". Don't round down " +
+            "to look quick."
+
+    /** Specific reasons (#406). */
+    internal const val WHY =
+        "Name something about this dish (its flavour, technique, texture, or how it balances the meal), never a " +
+            "generic phrase like \"uses ingredients from your kitchen\" or \"quick and easy\"."
 
     private const val FIELDS =
         "Each \"ingredients\" line is one amount and one ingredient (\"200 g rice\"), amounts for the portions asked. " +

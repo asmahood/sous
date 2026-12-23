@@ -229,6 +229,8 @@ class SuggestRecipeSheetTest {
         composeRule.onNodeWithText(string(R.string.suggest_new_new)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.suggest_new_yours)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.suggest_new_seasoning_new, string(R.string.recipe_seasoning_marinated), "Gochujang marinade")).assertIsDisplayed()
+        // Nothing is saved yet: it says when it will be (#406).
+        composeRule.onNodeWithText("Gochujang marinade (new, saved as a trial when you save the meal)", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Korean and quick.").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipes_badge_almost)).assertIsDisplayed()
         composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.recipe_ai_rub_missing, 1, 1, "gochujang")).assertIsDisplayed()

@@ -41,11 +41,11 @@ import kotlinx.coroutines.launch
 
 /**
  * Where Suggest something new was chosen (#49 AC1, AC2, #399): the [kind] to start with (a meal,
- * snack or dessert), the [portions] (null for the household's dinner portions) and the ingredients
+ * snack or dessert; null for the one last asked for, else a meal, #406), the [portions] (null for the household's dinner portions) and the ingredients
  * ideas [mustUse]: the ingredient searched for, or the use-soon item.
  */
 data class SuggestStart(
-    val kind: IdeaKind = IdeaKind.MEAL,
+    val kind: IdeaKind? = null,
     val portions: Int? = null,
     val mustUse: List<String> = emptyList(),
 )
@@ -212,6 +212,7 @@ class SuggestRecipeViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val store: ImportedRecipeStore,
     private val gemini: GeminiAccount,
+    private val memory: SuggestMemory,
 ) : ViewModel() {
 
     /** Whether Suggest something new shows: AI can run, or can once the cloud notice is accepted. */
@@ -261,10 +262,12 @@ class SuggestRecipeViewModel @Inject constructor(
             val cuisines = orEmpty { tags.observeCuisines().first().map { it.name } }
             val inStock = orEmpty { ideas.inStockNames() }
             val portions = start.portions ?: settings.settings.first().dinnerPortions
+            // The last picks this session (#406); a cuisine since deleted is Any.
             val shown = SuggestRecipeSheet.Setup(
-                kind = start.kind,
+                kind = start.kind ?: memory.kind ?: IdeaKind.MEAL,
                 cuisines = cuisines,
-                cuisine = null,
+                cuisine = memory.cuisine?.let { last -> cuisines.firstOrNull { it.equals(last, ignoreCase = true) } },
+                sides = memory.sides ?: SidesWanted.ANY,
                 maxMinutes = null,
                 portions = portions.coerceIn(1, MAX_PORTIONS),
                 mustUse = start.mustUse.distinctBy { it.lowercase() },
@@ -342,6 +345,9 @@ class SuggestRecipeViewModel @Inject constructor(
             sides = picked.sides,
         )
         asked = ask
+        memory.kind = ask.kind
+        memory.cuisine = ask.cuisine
+        memory.sides = ask.sides
         val shown: SuggestRecipeSheet? = if (ask.kind == IdeaKind.MEAL) {
             when (val result = orNull { trackWait(start, ::showWait) { ideas.suggestMeals(ask) } }) {
                 is AiResult.Success -> {

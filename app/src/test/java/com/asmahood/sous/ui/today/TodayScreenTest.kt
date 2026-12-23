@@ -1008,9 +1008,9 @@ class TodayScreenTest {
     }
 
     @Test
-    fun `Suggest something new opens on Meal for Mains, Sides and All, else on the snack or dessert shown (#371, #399)`() {
+    fun `Suggest something new opens on Meal for Mains and Sides, the last kind for All, else on the snack or dessert shown (#371, #399, #406)`() {
         assertEquals(IdeaKind.MEAL, suggestKind(RecipeTypeFilter.MAINS))
-        assertEquals(IdeaKind.MEAL, suggestKind(RecipeTypeFilter.ALL))
+        assertEquals(null, suggestKind(RecipeTypeFilter.ALL))
         assertEquals(IdeaKind.MEAL, suggestKind(RecipeTypeFilter.SIDES))
         assertEquals(IdeaKind.SNACK, suggestKind(RecipeTypeFilter.SNACKS))
         assertEquals(IdeaKind.DESSERT, suggestKind(RecipeTypeFilter.DESSERTS))

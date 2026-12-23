@@ -81,6 +81,7 @@ class SuggestRecipeViewModelTest {
     private val recipes = FakeRecipeRepository()
     private val grocery = FakeGroceryRepository()
     private val groceryAdds = FakeGroceryAdds()
+    private val memory = SuggestMemory()
 
     /** Created once Main is set (its scope reads Main when built). */
     private val viewModel by lazy {
@@ -91,6 +92,7 @@ class SuggestRecipeViewModelTest {
             settings,
             store,
             gemini,
+            memory,
         )
     }
 
@@ -378,7 +380,7 @@ class SuggestRecipeViewModelTest {
 
     @Test
     fun `an idea in a cuisine the catalog doesn't have is saved with the cuisine picked`() = runTest(main.dispatcher) {
-        provider.recipes = AiResult.Success(listOf(AiRecipeDraft(name = "Plain beans", ingredientLines = listOf("1 tbsp paprika"), cuisine = "Martian")))
+        provider.recipes = AiResult.Success(listOf(AiRecipeDraft(name = "Plain beans", ingredientLines = listOf("1 tbsp paprika"), cuisine = "Mexican street food")))
         viewModel.open(SuggestStart(IdeaKind.SNACK))
         advanceUntilIdle()
         viewModel.onCuisineChange("Mexican")
@@ -394,6 +396,58 @@ class SuggestRecipeViewModelTest {
             assertEquals(3, entry.recipe.servings)
             assertNull(entry.recipe.totalMinutes)
         }
+    }
+
+    @Test
+    fun `reopening keeps the kind, cuisine and sides last asked for this session (#406)`() = runTest(main.dispatcher) {
+        viewModel.open(SuggestStart())
+        advanceUntilIdle()
+        viewModel.onKindChange(IdeaKind.DESSERT)
+        viewModel.onCuisineChange("Korean")
+        viewModel.onSuggest()
+        advanceUntilIdle()
+
+        viewModel.onDismiss()
+        viewModel.open(SuggestStart())
+        advanceUntilIdle()
+
+        val setup = viewModel.sheet.value as SuggestRecipeSheet.Setup
+        assertEquals(IdeaKind.DESSERT, setup.kind)
+        assertEquals("Korean", setup.cuisine)
+
+        // Kept across screens: another sheet shares the session's memory.
+        viewModel.onKindChange(IdeaKind.MEAL)
+        viewModel.onSidesChange(SidesWanted.ONE)
+        viewModel.onSuggest()
+        advanceUntilIdle()
+        assertEquals(SidesWanted.ONE, memory.sides)
+        assertEquals(IdeaKind.MEAL, memory.kind)
+    }
+
+    @Test
+    fun `a kind asked for by where it opens wins over the last one, and a deleted cuisine is Any (#406)`() = runTest(main.dispatcher) {
+        memory.kind = IdeaKind.DESSERT
+        memory.cuisine = "Thai"
+        memory.sides = SidesWanted.TWO
+
+        viewModel.open(SuggestStart(IdeaKind.SNACK))
+        advanceUntilIdle()
+
+        val setup = viewModel.sheet.value as SuggestRecipeSheet.Setup
+        assertEquals(IdeaKind.SNACK, setup.kind)
+        assertNull(setup.cuisine)
+        assertEquals(SidesWanted.TWO, setup.sides)
+    }
+
+    @Test
+    fun `with nothing asked yet this session it opens on a meal, any cuisine`() = runTest(main.dispatcher) {
+        viewModel.open(SuggestStart())
+        advanceUntilIdle()
+
+        val setup = viewModel.sheet.value as SuggestRecipeSheet.Setup
+        assertEquals(IdeaKind.MEAL, setup.kind)
+        assertNull(setup.cuisine)
+        assertEquals(SidesWanted.ANY, setup.sides)
     }
 
     // ---- Meals (#399) ----

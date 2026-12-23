@@ -68,6 +68,7 @@ class AiRecipeIdeasTest {
     private var limeDressing = 0L
     private var tomatoRub = 0L
     private var discardedSide = 0L
+    private var mexican = 0L
 
     @Before
     fun setUp() = runTest(dispatcher) {
@@ -88,7 +89,7 @@ class AiRecipeIdeasTest {
         f.db.recipeDao().update(bread.copy(seasoning = Seasoning.SEASONED, defaultSeasoningId = tomatoRub))
         discardedSide = f.recipe("Old slaw", RecipeType.SIDE)
         f.db.recipeDao().update(f.db.recipeDao().getById(discardedSide)!!.copy(libraryStatus = LibraryStatus.DISCARDED))
-        val mexican = tags.addCuisine("Mexican")
+        mexican = tags.addCuisine("Mexican")
         tags.setRecipeCuisines(limeDressing, setOf(mexican))
         tags.setRecipeCuisines(f.garlicChicken, setOf(mexican))
         f.awaitState { state ->
@@ -441,6 +442,115 @@ class AiRecipeIdeasTest {
 
         assertEquals(listOf("None missing", "One missing", "Also one"), ideas.map { it.main.name })
         assertEquals(listOf(0, 1, 1), ideas.map { it.missing.size })
+    }
+
+    // ---- Cuisine, repeats and times (#406) ----
+
+    private fun cuisined(name: String, cuisine: String?, vararg lines: String) = draft(name, *lines).copy(cuisine = cuisine)
+
+    @Test
+    fun `with a cuisine picked, a snack or dessert AI says is of another is dropped, one with none kept`() = runTest(dispatcher) {
+        provider.recipes = AiResult.Success(
+            listOf(
+                cuisined("Honey rice cake", "American", "salt"),
+                cuisined("Churros", "mexican", "salt"),
+                cuisined("Street corn", "Mexican street food", "salt"),
+                cuisined("Plain toast", null, "salt"),
+            ),
+        )
+
+        assertEquals(listOf("Churros", "Street corn", "Plain toast"), subject.suggest(snack).value().map { it.draft.name })
+        // With Any cuisine nothing is dropped for it.
+        assertEquals(3, subject.suggest(snack.copy(cuisine = null)).value().size)
+        assertEquals("Honey rice cake", subject.suggest(snack.copy(cuisine = null)).value().first().draft.name)
+    }
+
+    @Test
+    fun `with a cuisine picked, a meal whose main is of another is dropped, and so is a new side of another`() = runTest(dispatcher) {
+        provider.meals = AiResult.Success(
+            listOf(
+                AiMealDraft(main = cuisined("Adobo chicken", "Filipino", "salt")),
+                AiMealDraft(
+                    main = cuisined("Salsa chicken", "Mexican", "salt"),
+                    sides = listOf(
+                        AiSideDraft.New(cuisined("Roast broccoli", "American", "salt")),
+                        AiSideDraft.New(cuisined("Frijoles", "Mexican", "salt")),
+                    ),
+                ),
+            ),
+        )
+
+        val idea = subject.suggestMeals(meal).value().single()
+
+        assertEquals("Salsa chicken", idea.main.name)
+        assertEquals(listOf("Frijoles"), idea.sides.map { it.name })
+    }
+
+    @Test
+    fun `with a cuisine picked, only my sides of that cuisine or of none are sent`() = runTest(dispatcher) {
+        val korean = tags.addCuisine("Korean")
+        val kimchi = f.recipe("Kimchi", RecipeType.SIDE)
+        val rice = f.recipe("Mexican rice", RecipeType.SIDE)
+        tags.setRecipeCuisines(kimchi, setOf(korean))
+        tags.setRecipeCuisines(rice, setOf(mexican))
+        f.awaitState { state -> state.snapshot.cuisinesOf(kimchi).isNotEmpty() && state.snapshot.cuisinesOf(rice).isNotEmpty() }
+
+        subject.suggestMeals(meal)
+        subject.suggestMeals(meal.copy(cuisine = null))
+
+        val (picked, any) = provider.requests.map { (it as RecipeIdeasRequest).librarySides.map(LibraryDish::name) }
+        assertEquals(listOf("Mexican rice", "Garlic bread"), picked)
+        assertEquals(listOf("Garlic bread", "Kimchi", "Mexican rice"), any)
+    }
+
+    @Test
+    fun `a dish's lines that repeat its new seasoning's are dropped, the same ingredient in another amount kept`() = runTest(dispatcher) {
+        provider.meals = AiResult.Success(
+            listOf(
+                AiMealDraft(
+                    main = draft("Garlic pork", "200 g chicken thigh", "1 bulb garlic", " Salt", "2 tbsp soy sauce"),
+                    mainSeasoning = AiDishSeasoningDraft.New(SeasoningKind.MARINADE, draft("Soy marinade", "1 bulb garlic", "salt", "1 tbsp soy sauce")),
+                    marinateHours = 1.0,
+                ),
+            ),
+        )
+
+        val main = subject.suggestMeals(meal).value().single().main
+
+        assertEquals(listOf("200 g chicken thigh", "2 tbsp soy sauce"), main.draft.ingredientLines)
+        assertEquals(main.draft.ingredientLines, main.lines.map { it.text })
+    }
+
+    @Test
+    fun `a dish's time is at least what its steps state`() = runTest(dispatcher) {
+        val rice = draft("Soft rice", "salt").copy(
+            minutes = null,
+            prepMinutes = 5,
+            cookMinutes = 10,
+            steps = listOf("Cook the rice for 25 minutes until very soft.", "Meanwhile, toast the sesame for 5 minutes.", "Marinate for 2 hours."),
+        )
+        provider.recipes = AiResult.Success(listOf(rice))
+        provider.meals = AiResult.Success(listOf(AiMealDraft(main = rice.copy(name = "Rice bowl"))))
+
+        val idea = subject.suggest(snack.copy(cuisine = null)).value().single()
+        val dish = subject.suggestMeals(meal).value().single().main
+
+        assertEquals(5, idea.draft.prepMinutes)
+        assertEquals(25, idea.draft.totalMinutes())
+        assertEquals(25, dish.draft.totalMinutes())
+    }
+
+    @Test
+    fun `a dish fits the cuisine picked when it names it as a word`() {
+        assertTrue(AiRecipeIdeas.fitsCuisine("Korean", "Korean"))
+        assertTrue(AiRecipeIdeas.fitsCuisine("korean street food", "Korean"))
+        assertTrue(AiRecipeIdeas.fitsCuisine(null, "Korean"))
+        assertTrue(AiRecipeIdeas.fitsCuisine(" ", "Korean"))
+        assertTrue(AiRecipeIdeas.fitsCuisine("Japanese", null))
+        assertFalse(AiRecipeIdeas.fitsCuisine("Japanese", "Korean"))
+        assertFalse(AiRecipeIdeas.fitsCuisine("Fusion", "Korean"))
+        assertFalse(AiRecipeIdeas.fitsCuisine("Indian", "Indo"))
+        assertTrue(AiRecipeIdeas.fitsCuisine("Middle Eastern", "middle eastern"))
     }
 
     @Test
