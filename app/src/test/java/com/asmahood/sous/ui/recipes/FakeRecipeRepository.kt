@@ -7,11 +7,13 @@ import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.data.recipe.SaveRecipeResult
 import com.asmahood.sous.engine.model.LibraryStatus
+import com.asmahood.sous.engine.model.Protein
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 /**
@@ -36,8 +38,17 @@ class FakeRecipeRepository : RecipeRepository {
 
     override fun observeRecipeSummaries(): Flow<List<RecipeSummary>> = summaries
 
-    /** The same as [observeRecipeSummaries]: a test lists only library recipes in [summaries]. */
-    override fun observeLibrarySummaries(): Flow<List<RecipeSummary>> = summaries
+    /** Recipes in [summaries] that aren't in the library (AI trials, #388); [observeLibrarySummaries] leaves them out. */
+    val notInLibrary = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** [summaries] without [notInLibrary]. */
+    override fun observeLibrarySummaries(): Flow<List<RecipeSummary>> =
+        combine(summaries, notInLibrary) { all, hidden -> all.filter { it.id !in hidden } }
+
+    /** What [observeSuits] emits: the proteins each seasoning suits, by recipe id. */
+    val suits = MutableStateFlow<Map<Long, Set<Protein>>>(emptyMap())
+
+    override fun observeSuits(): Flow<Map<Long, Set<Protein>>> = suits
 
     /** Every [setLibraryStatus] call, in order. */
     val libraryStatusChanges = mutableListOf<Pair<Long, LibraryStatus>>()

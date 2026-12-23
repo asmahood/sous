@@ -354,6 +354,16 @@ class RecipesScreenTest {
     }
 
     @Test
+    fun `the type sheet offers Sauce (#388)`() {
+        show(filtered(RecipeFilters(), rows = rows.take(2)))
+
+        chip(FilterField.TYPE).performScrollTo().performClick()
+        composeRule.onNodeWithText(text(R.string.recipe_type_sauce)).performClick()
+
+        assertEquals(listOf(RecipeFilters(types = setOf(RecipeType.SAUCE))), filterChanges)
+    }
+
+    @Test
     fun `the max time sheet picks one limit`() {
         show(filtered(RecipeFilters(maxMinutes = 30)))
 

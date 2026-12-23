@@ -336,6 +336,19 @@ data class RecipeFormFields(
     }
 }
 
+/**
+ * A rub, marinade, glaze, dressing or sauce a seasoned dish can come with (#388): its [type] and
+ * the proteins it [suits]. [inLibrary] is false for an AI trial (or a discarded one), which is
+ * listed only while the dish already comes with it.
+ */
+data class SeasoningRecipeOption(
+    val id: Long,
+    val name: String,
+    val type: RecipeType,
+    val suits: Set<Protein> = emptySet(),
+    val inLibrary: Boolean = true,
+)
+
 /** What the New recipe and Edit recipe screens show. */
 data class RecipeFormUiState(
     /** The saved recipe being edited; null on New recipe. */
@@ -402,6 +415,10 @@ data class RecipeFormUiState(
     val savedId: Long? = null,
     /** True once the edited recipe is found missing (deleted elsewhere); the screen then closes. */
     val recipeGone: Boolean = false,
+    /** Every rub, marinade, glaze, dressing and sauce, by name, for Comes with (#388). */
+    val seasoningRecipes: List<SeasoningRecipeOption> = emptyList(),
+    /** Whether the Comes with sheet is open. */
+    val comesWithSheetOpen: Boolean = false,
 ) {
     /** Whether this form edits a saved recipe rather than creating one. */
     val isEdit: Boolean get() = recipeId != null
@@ -415,4 +432,33 @@ data class RecipeFormUiState(
 
     /** Whether [mainProtein] is the suggestion rather than the user's pick. */
     val followsSuggestion: Boolean get() = form.mainProtein == null
+
+    /** The type of recipe the dish comes with, for its Seasoning; null when it isn't seasoned (no Comes with). */
+    val comesWithType: RecipeType?
+        get() = if (form.hasSeasoning) SeasoningRules.pairedType(form.effectiveSeasoning) else null
+
+    /**
+     * The protein the dish's seasonings should suit: its main protein, or Vegetables for a side
+     * without one (as the seasoning picker does, #364 AC2); null for a main without one.
+     */
+    val suitsProtein: Protein?
+        get() = mainProtein.takeIf { it != Protein.NONE } ?: Protein.VEGETABLES.takeIf { form.type == RecipeType.SIDE }
+
+    /**
+     * What the dish can come with (#388): the library's recipes of [comesWithType], those that
+     * suit [suitsProtein] first and then the rest, each by name; plus the one it comes with now
+     * if that isn't in the library (an AI trial). Empty when it isn't seasoned.
+     */
+    val comesWithOptions: List<SeasoningRecipeOption>
+        get() {
+            val type = comesWithType ?: return emptyList()
+            val protein = suitsProtein
+            return seasoningRecipes
+                .filter { it.type == type && (it.inLibrary || it.id == form.defaultSeasoningId) }
+                .sortedBy { protein == null || protein !in it.suits }
+        }
+
+    /** The recipe the dish comes with, while it's of the right type and known; null for none. */
+    val comesWith: SeasoningRecipeOption?
+        get() = form.defaultSeasoningId?.let { id -> seasoningRecipes.firstOrNull { it.id == id && it.type == comesWithType } }
 }

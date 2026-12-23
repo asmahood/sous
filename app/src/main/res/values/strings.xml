@@ -362,6 +362,16 @@
     <string name="recipe_seasoning_glazed">Glazed</string>
     <string name="recipe_seasoning_dressed">Dressed</string>
     <string name="recipe_seasoning_sauced">Sauced</string>
+    <!-- What a seasoned dish comes with (#388), like a cookbook's own marinade. -->
+    <string name="recipe_form_comes_with">Comes with</string>
+    <string name="recipe_form_comes_with_none">None</string>
+    <string name="recipe_form_comes_with_value">Comes with: %1$s</string>
+    <string name="recipe_form_comes_with_hint">Its own rub, marinade or sauce, if it has one</string>
+    <string name="recipe_form_comes_with_new_rub">New spice rub</string>
+    <string name="recipe_form_comes_with_new_marinade">New marinade</string>
+    <string name="recipe_form_comes_with_new_glaze">New glaze</string>
+    <string name="recipe_form_comes_with_new_dressing">New dressing</string>
+    <string name="recipe_form_comes_with_new_sauce">New sauce</string>
     <string name="recipe_form_marinate_min">Marinate at least</string>
     <string name="recipe_form_marinate_max">No more than</string>
     <string name="recipe_form_hours_suffix">h</string>
@@ -739,6 +749,12 @@
     <string name="recipe_seasoning_change_rub">Change the rub</string>
     <string name="recipe_seasoning_change_marinade">Change the marinade</string>
     <string name="recipe_seasoning_made_ahead">Made-ahead batch · %1$s</string>
+    <string name="recipe_seasoning_comes_with">Comes with: %1$s</string>
+    <string name="recipe_seasoning_marinate_not_set">Marinate time not set</string>
+    <string name="recipe_trial_text">Tried from an AI idea. It’s not in your library yet.</string>
+    <string name="recipe_trial_save">Save to library</string>
+    <string name="recipe_trial_saved">Saved to your library</string>
+    <string name="recipe_trial_save_failed">Couldn’t save it to your library. Try again.</string>
     <string name="recipe_seasoning_marinate_min">Marinate at least %1$s h before cooking</string>
     <string name="recipe_seasoning_marinate_min_max">Marinate at least %1$s h, no more than %2$s h, before cooking</string>
     <string name="recipe_seasoning_picker_rub">Choose a rub</string>

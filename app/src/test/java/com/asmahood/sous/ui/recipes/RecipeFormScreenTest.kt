@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -90,6 +94,9 @@ class RecipeFormScreenTest {
     private var saveAnyways = 0
     private var duplicateDismissals = 0
     private val pagesUsed = mutableListOf<Int>()
+    private var comesWithOpens = 0
+    private val comesWithChanges = mutableListOf<Long?>()
+    private val newComesWith = mutableListOf<Pair<RecipeType, Protein?>>()
 
     private fun show(state: RecipeFormUiState, canTakePhoto: Boolean = true) {
         composeRule.setContent {
@@ -134,6 +141,9 @@ class RecipeFormScreenTest {
                         onTakePhoto = { cameraOpens++ },
                         onRemovePhoto = { photoRemovals++ },
                         onUsePageAsPhoto = { pagesUsed += it },
+                        onOpenComesWith = { comesWithOpens++ },
+                        onComesWithChange = { comesWithChanges += it },
+                        onNewComesWith = { type, protein -> newComesWith += type to protein },
                     ),
                     canTakePhoto = canTakePhoto,
                 )
@@ -221,7 +231,8 @@ class RecipeFormScreenTest {
 
         composeRule.onNodeWithText(string(R.string.recipe_form_seasoning), ignoreCase = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_rubbed)).assertIsSelected()
-        composeRule.onNodeWithText(string(R.string.recipe_seasoning_none)).assertIsNotSelected()
+        // The Seasoning chip, not Comes with's "None".
+        composeRule.onNode(hasText(string(R.string.recipe_seasoning_none)) and isSelectable()).assertIsNotSelected()
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_glazed)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_marinated)).performScrollTo().performClick()
         assertEquals(listOf(Seasoning.MARINATED), seasoningChanges)
@@ -237,6 +248,75 @@ class RecipeFormScreenTest {
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_rubbed)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_dressed)).performScrollTo().performClick()
         assertEquals(listOf(Seasoning.DRESSED), seasoningChanges)
+    }
+
+    @Test
+    fun `a main can be Sauced (#388)`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.MAIN)))
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_sauced)).performScrollTo().performClick()
+        assertEquals(listOf(Seasoning.SAUCED), seasoningChanges)
+    }
+
+    @Test
+    fun `a side can be Sauced (#388)`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.SIDE)))
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_sauced)).performScrollTo().performClick()
+        assertEquals(listOf(Seasoning.SAUCED), seasoningChanges)
+    }
+
+    private val marinades = listOf(
+        SeasoningRecipeOption(1, "Tandoori marinade", RecipeType.MARINADE, setOf(Protein.CHICKEN)),
+        SeasoningRecipeOption(2, "Beef marinade", RecipeType.MARINADE, setOf(Protein.BEEF)),
+        SeasoningRecipeOption(3, "Honey garlic sauce", RecipeType.SAUCE),
+    )
+
+    @Test
+    fun `a seasoned dish shows what it comes with, and a tap opens the choices (#388)`() {
+        show(
+            RecipeFormUiState(
+                form = RecipeFormFields(seasoning = Seasoning.MARINATED, defaultSeasoningId = 1),
+                seasoningRecipes = marinades,
+            ),
+        )
+        composeRule.onNodeWithText("Tandoori marinade").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.recipe_form_comes_with_value, "Tandoori marinade"))
+            .performClick()
+        assertEquals(1, comesWithOpens)
+    }
+
+    @Test
+    fun `an unseasoned dish has no Comes with (#388)`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.MAIN)))
+        composeRule.onNodeWithText(string(R.string.recipe_form_comes_with)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a rub has no Comes with (#388)`() {
+        show(RecipeFormUiState(form = RecipeFormFields(type = RecipeType.SPICE_RUB, seasoning = Seasoning.RUBBED)))
+        composeRule.onNodeWithText(string(R.string.recipe_form_comes_with)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the Comes with sheet offers None, New and the recipes of the paired type (#388)`() {
+        show(
+            RecipeFormUiState(
+                form = RecipeFormFields(seasoning = Seasoning.MARINATED, defaultSeasoningId = 1),
+                suggestedProtein = Protein.CHICKEN,
+                seasoningRecipes = marinades,
+                comesWithSheetOpen = true,
+            ),
+        )
+        composeRule.onNodeWithText("Beef marinade").assertIsNotSelected()
+        composeRule.onAllNodesWithText("Tandoori marinade").assertCountEquals(2)
+        composeRule.onNodeWithText("Honey garlic sauce").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Beef marinade").performClick()
+        composeRule.onNode(hasText(string(R.string.recipe_form_comes_with_none)) and hasAnyAncestor(hasTestTag(COMES_WITH_SHEET_TAG)))
+            .performClick()
+        assertEquals(listOf<Long?>(2, null), comesWithChanges)
+
+        composeRule.onNodeWithText(string(R.string.recipe_form_comes_with_new_marinade)).performClick()
+        assertEquals(listOf<Pair<RecipeType, Protein?>>(RecipeType.MARINADE to Protein.CHICKEN), newComesWith)
     }
 
     @Test

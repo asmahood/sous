@@ -23,6 +23,7 @@ import com.asmahood.sous.engine.match.SubstitutePart
 import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Ingredient
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
@@ -486,6 +487,14 @@ class RecipeDetailViewModel @Inject constructor(
         savedStateHandle[PORTIONS_KEY] = value.coerceIn(1, MAX_PORTIONS)
     }
 
+    /** A trial's Save to library (#388): keeps it in the library, so it's listed and offered like any recipe. */
+    fun onSaveToLibrary() {
+        if (loaded == null) return
+        run(RecipeMenuAction.SAVE_TO_LIBRARY) {
+            if (recipes.setLibraryStatus(recipeId, LibraryStatus.LIBRARY)) _events.send(RecipeDetailEvent.SavedToLibrary)
+        }
+    }
+
     /** The menu's Duplicate: copies the recipe; the screen then opens the copy. */
     fun onDuplicate() {
         if (loaded == null) return
@@ -783,7 +792,7 @@ class RecipeDetailViewModel @Inject constructor(
                 val factor = if (line.dish == MatchedDish.SEASONING) match.seasoning?.factor ?: 1.0 else match.recipe.factor
                 line.toView(factor, shown.snapshot, shown.probe?.lines?.getOrNull(index)?.takeIf { onOriginal })
             },
-            seasoning = seasoningSlot(match),
+            seasoning = seasoningSlot(match, shown.snapshot),
             steps = extras.steps,
             today = at.today,
             // From the same snapshot as the match, so it follows recipe and nutrition link edits (#66 AC7).
@@ -791,19 +800,28 @@ class RecipeDetailViewModel @Inject constructor(
                 shown.snapshot.nutritionOf(recipe.id, seasoning?.id)?.toView(seasoning?.name)
             },
             sourceUrl = recipe.sourceUrl?.takeIf(::isWebPage),
+            trial = recipe.libraryStatus == LibraryStatus.TRIAL,
         )
     }
 
-    /** The seasoning slot for [match]; null when the recipe isn't seasoned (a main's rub or marinade, a side's seasoning, glaze or dressing). */
-    private fun seasoningSlot(match: RecipeMatch): SeasoningSlotView? {
+    /**
+     * The seasoning slot for [match]; null when the recipe isn't seasoned (a main's rub, marinade or
+     * sauce, a side's seasoning, glaze, dressing or sauce).
+     */
+    private fun seasoningSlot(match: RecipeMatch, snapshot: KitchenSnapshot): SeasoningSlotView? {
         val base = match.recipe.recipe
         if (base.seasoning == Seasoning.NONE) return null
         val seasoning = match.seasoning?.recipe
-        // The marinating time is the dish's own (#387), shown with its marinade.
-        val marinate = base.takeIf { seasoning?.type == RecipeType.MARINADE }
+        // The marinating time is the dish's own (#387), shown on a marinated dish whatever its marinade (#388).
+        val marinated = base.seasoning == Seasoning.MARINATED
+        val marinate = base.takeIf { marinated }
             ?.marinateMinHours
             ?.takeIf { it.isFinite() && it > 0 }
             ?.let { min -> MarinateView(min, base.marinateMaxHours?.takeIf { it.isFinite() && it >= min }) }
+        val comesWith = base.defaultSeasoningId
+            ?.let { snapshot.recipe(it) }
+            ?.takeIf { it.type == SeasoningRules.pairedType(base.seasoning) && it.libraryStatus != LibraryStatus.DISCARDED }
+            ?.let { ComesWithView(it.id, it.name) }
         return SeasoningSlotView(
             kind = base.seasoning,
             // A side without a main protein is offered what suits vegetables (#364 AC2).
@@ -811,6 +829,8 @@ class RecipeDetailViewModel @Inject constructor(
             name = seasoning?.name,
             madeAhead = match.madeAhead?.level,
             marinate = marinate,
+            comesWith = comesWith,
+            marinateNotSet = marinated && marinate == null,
         )
     }
 

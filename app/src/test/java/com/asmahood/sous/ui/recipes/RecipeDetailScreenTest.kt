@@ -151,6 +151,8 @@ class RecipeDetailScreenTest {
                             onAddNote = { text, mealId -> calls += "addNote($text, $mealId)" },
                             onEditNote = { id, text -> calls += "editNote($id, $text)" },
                             onDeleteNote = { calls += "deleteNote($it)" },
+                            onSaveToLibrary = { calls += "saveToLibrary" },
+                            onOpenRecipe = { calls += "openRecipe($it)" },
                         ),
                         aiSheet = aiSheet,
                     )
@@ -859,6 +861,41 @@ class RecipeDetailScreenTest {
         show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.RUBBED, null, null)))
         scrollTo(string(R.string.recipe_seasoning_none_this_time))
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_none_this_time)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `the slot says what the recipe comes with, and a tap opens it (#388)`() {
+        show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.SAUCED, null, "Honey garlic sauce", comesWith = ComesWithView(9, "Honey garlic sauce"))))
+        val text = context.getString(R.string.recipe_seasoning_comes_with, "Honey garlic sauce")
+        scrollTo(text)
+
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_slot_sauce)).assertIsDisplayed()
+        composeRule.onNodeWithText(text).performClick()
+        assertEquals(listOf("openRecipe(9)"), calls)
+    }
+
+    @Test
+    fun `a marinated dish without a time says it's not set (#388)`() {
+        show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.MARINATED, null, null, marinateNotSet = true)))
+        scrollTo(string(R.string.recipe_seasoning_marinate_not_set))
+
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_marinate_not_set)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a trial offers Save to library (#388)`() {
+        show(recipe.copy(trial = true))
+
+        composeRule.onNodeWithText(string(R.string.recipe_trial_text)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_trial_save)).performClick()
+        assertEquals(listOf("saveToLibrary"), calls)
+    }
+
+    @Test
+    fun `a library recipe has no Save to library (#388)`() {
+        show(recipe)
+
+        composeRule.onNodeWithText(string(R.string.recipe_trial_save)).assertDoesNotExist()
     }
 
     @Test

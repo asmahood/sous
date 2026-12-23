@@ -68,6 +68,10 @@ interface RecipeDao {
     @Query("SELECT * FROM recipe_suits WHERE recipe_id = :recipeId")
     suspend fun getSuits(recipeId: Long): List<RecipeSuitsEntity>
 
+    /** Every recipe's suits (#388); re-emits whenever they change. */
+    @Query("SELECT * FROM recipe_suits")
+    fun observeAllSuits(): Flow<List<RecipeSuitsEntity>>
+
     /** Recipe [id] with its steps, suits and cook notes; null while it doesn't exist. */
     @Transaction
     @Query("SELECT * FROM recipe WHERE id = :id")

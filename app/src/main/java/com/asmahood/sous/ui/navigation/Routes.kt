@@ -2,6 +2,8 @@ package com.asmahood.sous.ui.navigation
 
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeType
 import java.time.LocalDate
 import kotlinx.serialization.Serializable
 
@@ -83,8 +85,28 @@ data class RecipeDetail(
 /**
  * Edits [recipeId], or creates a new recipe when it is null: pre-filled from an import when
  * [importToken] names one in [com.asmahood.sous.data.importer.ImportedRecipeStore].
+ *
+ * A dish form's Comes with › New (#388) opens a new recipe of type [newType] (a [RecipeType] name)
+ * suiting [suits] (a [Protein] name), and saving it returns its id to that form (see
+ * `ui/navigation/NewSeasoningNavigation.kt`) instead of only closing.
  */
-@Serializable data class RecipeForm(val recipeId: Long? = null, val importToken: String? = null)
+@Serializable data class RecipeForm(
+    val recipeId: Long? = null,
+    val importToken: String? = null,
+    val newType: String? = null,
+    val suits: String? = null,
+) {
+    /** The type a Comes with › New form starts as; null for any other form. */
+    val newRecipeType: RecipeType? get() = newType?.let { name -> RecipeType.entries.firstOrNull { it.name == name } }
+
+    /** The protein a Comes with › New form suits to start with; null for none. */
+    val suitsProtein: Protein? get() = suits?.let { name -> Protein.entries.firstOrNull { it.name == name } }
+
+    companion object {
+        /** A new [type] recipe for a dish's Comes with, suiting the dish's [protein] if it has one. */
+        fun newSeasoning(type: RecipeType, protein: Protein?): RecipeForm = RecipeForm(newType = type.name, suits = protein?.name)
+    }
+}
 
 /**
  * Imports a recipe from [sharedText], the text another app shared to Sous (#16): usually a page's
