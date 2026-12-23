@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-23
+
+Seasonings redesign: each dish keeps its own rub, marinade or sauce and its own marinate time, and you choose something different only when you want to, from what you've used before, your library or AI. Sauces are new.
+
 ### Added
 - Sauce recipes, and Sauced as a seasoning for mains and sides: sauces work like rubs, marinades, glazes and dressings in planning, cooking, the grocery list and made-ahead batches (a made-ahead sauce keeps 7 days).
 - A seasoned recipe can say what it comes with, like a cookbook's own marinade: choose one of yours or create a new one right from the recipe form. The recipe page shows it, and you can tap through to it.
