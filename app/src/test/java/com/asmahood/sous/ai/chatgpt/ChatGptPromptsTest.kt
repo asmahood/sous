@@ -308,6 +308,8 @@ class ChatGptPromptsTest {
         assertTrue(text.contains("Times: cook 10 minutes\nMade ahead: it only needs reheating."))
         assertTrue(text.contains("Write 5 to 12 short lines, grouped by moment"))
         assertTrue(text.contains("nothing comes after it"))
+        assertTrue(text.contains("Every dish must be cooked. Give each dish at least one line of its own"))
+        assertTrue(text.contains("The last line is at 0 or just before."))
         assertTrue(text.contains("""{"lines": [{"minutes_before": 45, "dish": "D1", "text": """))
     }
 }

@@ -31,8 +31,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * The answer is checked ([validate]): a line about a dish that wasn't sent, or after the eat time
  * (or absurdly long before it), is dropped, as are blank and repeated lines; at most
- * [ChatGptPrompts.MAX_PLAN_LINES] are kept, earliest first. Nothing usable left, a failure, or no
- * answer within [MAX_WAIT] is [Outcome.Failed]: the strip keeps the simple start times.
+ * [ChatGptPrompts.MAX_PLAN_LINES] are kept, earliest first. A dish with no line of its own then
+ * gets its simple start time ([cover], #405), so the plan never skips a dish's cooking. Nothing
+ * usable left, a failure, or no answer within [MAX_WAIT] is [Outcome.Failed]: the strip keeps the
+ * simple start times.
  */
 class AiCookPlan @Inject constructor(
     private val router: AiRouter,
@@ -54,7 +56,7 @@ class AiCookPlan @Inject constructor(
         return when (result) {
             is AiResult.Success -> {
                 val dishes = refs.flatMap { (ref, tab) -> listOf(ref.lowercase() to tab.recipeId, tab.name.trim().lowercase() to tab.recipeId) }.toMap()
-                validate(result.value, dishes, now)?.let { Outcome.Planned(it) } ?: Outcome.Failed
+                validate(result.value, dishes, now)?.let { Outcome.Planned(cover(it, startTimes)) } ?: Outcome.Failed
             }
             is AiResult.Unavailable -> if (result.availability == AiAvailability.NeedsConsent) Outcome.NeedsConsent else Outcome.Failed
             is AiResult.Failed -> Outcome.Failed
@@ -132,6 +134,22 @@ class AiCookPlan @Inject constructor(
                 .sortedByDescending { it.minutesBefore }
                 .take(ChatGptPrompts.MAX_PLAN_LINES)
             return if (kept.isEmpty()) null else CookAiPlan(plannedAt.toEpochMilli(), kept)
+        }
+
+        /**
+         * [plan] with a line for every dish in [startTimes] that has none of its own: "Start {dish}."
+         * ("Reheat {dish}." when made ahead) at the dish's simple start, as minutes before the simple
+         * start times' ready time, tied to the dish. Earliest first; these lines may go past
+         * [ChatGptPrompts.MAX_PLAN_LINES], as a whole dish matters more than the cap.
+         */
+        fun cover(plan: CookAiPlan, startTimes: StartTimesView): CookAiPlan {
+            val covered = plan.lines.mapNotNull { it.recipeId }.toSet()
+            val added = startTimes.dishes.filter { it.recipeId !in covered }.map { row ->
+                val minutes = Duration.between(row.startAt, startTimes.readyAt).toMinutes().toInt().coerceAtLeast(0)
+                CookAiPlanLine(minutes, "${if (row.madeAhead) "Reheat" else "Start"} ${row.name}.", row.recipeId)
+            }
+            if (added.isEmpty()) return plan
+            return plan.copy(lines = (plan.lines + added).sortedByDescending { it.minutesBefore })
         }
     }
 }

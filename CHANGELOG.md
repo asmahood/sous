@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Plan it with AI covers every dish in the meal: if the AI leaves a dish out, the plan adds that dish's start time instead of skipping its cooking.
+
 ## [2.7.0] - 2026-12-23
 
 Suggest something new gives whole meals true to the cuisine you pick, a main with your sides or new ones, ordered by how much you'd need to buy.

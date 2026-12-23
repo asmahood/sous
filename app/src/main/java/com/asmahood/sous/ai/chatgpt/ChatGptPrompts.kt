@@ -162,6 +162,11 @@ object ChatGptPrompts {
                     "a dish while another cooks, and finishing touches. One line may cover several dishes.",
             )
             appendLine(
+                "Every dish must be cooked. Give each dish at least one line of its own, with its reference as \"dish\": " +
+                    "when to start it and its main cooking (such as searing, baking or simmering), timed so it's done " +
+                    "when we eat. The last line is at 0 or just before.",
+            )
+            appendLine(
                 "\"minutes_before\" is a whole number of minutes before we eat: 0 is when we eat, and nothing comes " +
                     "after it. Everything is ready at 0. If there isn't enough time, plan as if there were; the app " +
                     "moves the plan later.",
