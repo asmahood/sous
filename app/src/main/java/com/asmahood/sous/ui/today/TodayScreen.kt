@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -138,6 +140,8 @@ fun TodayScreen(
     onAskSubstitute: (recipeId: Long, slot: SlotRef?, lineId: Long) -> Unit = { id, _, _ -> onOpenRecipe(id) },
     /** The recipe form, filled from the [com.asmahood.sous.data.importer.ImportedRecipeStore] token: a new recipe idea saved (#49 AC6). */
     onOpenRecipeForm: (String) -> Unit = {},
+    /** What can I make's Cook a meal (#394): Compose a meal, to cook now. */
+    onCookAMeal: () -> Unit = {},
     viewModel: TodayViewModel = hiltViewModel(),
     digestViewModel: DigestCardViewModel = hiltViewModel(),
     aiViewModel: AiSubstitutesViewModel = hiltViewModel(),
@@ -261,6 +265,7 @@ fun TodayScreen(
         onOpenMealRecipe = onOpenMealRecipe,
         onOpenSuggestion = onOpenSuggestion,
         onAskSubstitute = if (aiSubstitutes) onAskSubstitute else null,
+        onCookAMeal = onCookAMeal,
         onSuggestNew = if (canSuggestNew) {
             { filter, portions ->
                 suggestViewModel.open(SuggestStart(type = suggestType(filter), portions = portions))
@@ -365,6 +370,8 @@ internal fun TodayScreen(
      * null (AI can't suggest now) hides it (#49 AC1).
      */
     onSuggestNew: ((RecipeTypeFilter, Int) -> Unit)? = null,
+    /** What can I make's Cook a meal (#394): pick a main and sides to cook now; null hides it. */
+    onCookAMeal: (() -> Unit)? = null,
     /** Missed meals and leftovers marked eaten; none by default. */
     past: PastMeals? = null,
     /** The daily digest's prompt or card (#52 AC7), at the top; hidden by default. */
@@ -507,12 +514,23 @@ internal fun TodayScreen(
                 }
                 whatCanIMake(
                     state, onFilter, { nutritionSheetOpen = true }, onNutritionFilter, onToggleExpanded, onOpenRecipe,
-                    onOpenSuggestion, onCookedIt, onAddToPlan, onAddMissingToList, onAskSubstitute, onSuggestNew,
+                    onOpenSuggestion, onCookedIt, onAddToPlan, onAddMissingToList, onAskSubstitute, onSuggestNew, onCookAMeal,
                 )
             }
         }
     }
 }
+
+/** Cook a meal (#394): Compose a meal to cook now, with an eat time. */
+@Composable
+private fun CookAMealButton(onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, modifier = Modifier.testTag(TODAY_COOK_A_MEAL_TAG)) {
+        Icon(painterResource(R.drawable.ic_restaurant), contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(stringResource(R.string.today_cook_a_meal), modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+internal const val TODAY_COOK_A_MEAL_TAG = "today_cook_a_meal"
 
 /**
  * The "What can I make" header, type switch, Nutrition chip and the three bucket sections, or one
@@ -531,6 +549,7 @@ private fun LazyListScope.whatCanIMake(
     onAddMissingToList: (Long) -> Unit,
     onAskSubstitute: ((Long, SlotRef?, Long) -> Unit)?,
     onSuggestNew: ((RecipeTypeFilter, Int) -> Unit)?,
+    onCookAMeal: (() -> Unit)?,
 ) {
     item(key = "what-can-i-make") {
         Column(Modifier.padding(top = 8.dp)) {
@@ -554,9 +573,15 @@ private fun LazyListScope.whatCanIMake(
     item(key = "nutrition-filter") {
         NutritionFilterChip(state.nutrition, onClick = onOpenNutrition, modifier = Modifier.testTag(TODAY_NUTRITION_CHIP_TAG))
     }
-    // Snacks and desserts too (#371): Suggest something new opens as the type shown.
-    if (onSuggestNew != null) {
-        item(key = "suggest-new") { SuggestRecipeButton(onClick = { onSuggestNew(state.filter, state.portions) }) }
+    // Cook a meal (#394) and Suggest something new, side by side while they fit. Snacks and
+    // desserts too (#371): Suggest something new opens as the type shown.
+    if (onCookAMeal != null || onSuggestNew != null) {
+        item(key = "suggest-new") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onCookAMeal != null) CookAMealButton(onCookAMeal)
+                if (onSuggestNew != null) SuggestRecipeButton(onClick = { onSuggestNew(state.filter, state.portions) })
+            }
+        }
     }
     if (state.hiddenByNutrition) {
         // The sections' own empty text would blame the kitchen, not the filter.

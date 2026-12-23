@@ -91,6 +91,7 @@ import com.asmahood.sous.ui.asksous.AskSousScreen
 import com.asmahood.sous.ui.today.TodayViewModel
 import com.asmahood.sous.ui.usesoon.UseSoonScreen
 import com.asmahood.sous.ui.usesoon.UseSoonViewModel
+import java.time.Instant
 
 /**
  * The app's navigation shell: a root Scaffold whose bottom bar switches between the five tab
@@ -223,6 +224,7 @@ fun SousNavHost(
                         onOpenStats = dropUnlessResumed { navController.navigate(Stats) },
                         onOpenSettings = dropUnlessResumed { navController.navigate(Settings) },
                         onOpenAskSous = dropUnlessResumed { navController.navigate(AskSous) },
+                        onCookAMeal = dropUnlessResumed { navController.navigate(ComposeMeal(cookNow = true)) },
                         onCookedIt = { id, portions, seasoningId ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 // Cooked with the rub or marinade the card shows (#389).
@@ -596,7 +598,7 @@ fun SousNavHost(
                     },
                 )
             }
-            // Compose a meal (#34), from the Recipes tab, a main's detail or an empty plan slot;
+            // Compose a meal (#34), from the Recipes tab, a main's detail, an empty plan slot or Today's Cook a meal (#394);
             // debug builds also open it by deep link for device checks.
             composable<ComposeMeal>(deepLinks = debugDeepLinks<ComposeMeal>(COMPOSE_MEAL_DEEP_LINK)) { entry ->
                 // A meal planned from here goes on to the screen below, and Compose closes.
@@ -605,9 +607,9 @@ fun SousNavHost(
                 ComposeMealScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },
                     // Over Compose, so Back from cook mode or the review returns to the meal.
-                    onCookNow = { meal ->
+                    onCookNow = { meal, eatAt ->
                         if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                            navController.navigate(meal.toCookMode())
+                            navController.navigate(meal.toCookMode(eatAt))
                         }
                     },
                     onStraightToReview = { meal ->
@@ -877,14 +879,16 @@ private fun NavHostController.popMarkCooked() {
 
 /**
  * Cook mode for a composed meal (#34 AC6, #47 AC5): its main, sides, rub or marinade and each
- * side's seasoning, glaze or dressing (#364) at its portions, off-plan.
+ * side's seasoning, glaze or dressing (#364) at its portions, off-plan, to eat at [eatAt] (#394)
+ * when one was chosen.
  */
-internal fun ComposedMeal.toCookMode() = CookMode(
+internal fun ComposedMeal.toCookMode(eatAt: Instant? = null) = CookMode(
     recipeId = mainId,
     portions = portions,
     seasoningId = seasoningId,
     sideRecipeIds = sideIds,
     sideSeasoningIds = sideSeasoningList(),
+    eatAt = eatAt?.toEpochMilli(),
 )
 
 /** The Mark as cooked review of a composed meal, as [toCookMode]'s Done opens it. */
@@ -905,6 +909,7 @@ fun CookMode.toTimerTarget() = CookTimerTarget(
     seasoningId = seasoningId,
     sideRecipeIds = sideRecipeIds,
     sideSeasoningIds = sideSeasoningIds,
+    eatAt = eatAt,
 )
 
 internal fun CookTimerTarget.toCookMode() = CookMode(
@@ -915,6 +920,7 @@ internal fun CookTimerTarget.toCookMode() = CookMode(
     seasoningId = seasoningId,
     sideRecipeIds = sideRecipeIds,
     sideSeasoningIds = sideSeasoningIds,
+    eatAt = eatAt,
 )
 
 /**

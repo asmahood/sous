@@ -26,6 +26,9 @@ import com.asmahood.sous.ui.tags.FakeTagRepository
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -54,7 +57,10 @@ class ComposeMealViewModelTest {
     /** Tonight's dinner: 2 portions eaten here (PLAN_SETTINGS). */
     private val tonight = ref(0, DINNER)
     private var route = ComposeMeal(tonight)
-    private val subject by lazy { ComposeMealViewModel(route, kitchen, tags, fakePlan, mainDispatcherRule.dispatcher) }
+
+    /** 17:00 today, in UTC; when to eat is worked out from it (#394). */
+    private val clock = Clock.fixed(TODAY.atTime(17, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+    private val subject by lazy { ComposeMealViewModel(route, kitchen, tags, fakePlan, mainDispatcherRule.dispatcher, clock) }
 
     /** The ViewModel once the work queued so far has run. */
     private val viewModel get() = settle().let { subject }
@@ -447,5 +453,80 @@ class ComposeMealViewModelTest {
         kitchen.state.value = state(inventory = inventory.filterNot { it.ingredientId == tomato.id })
 
         assertEquals(CombinedBucketUi(Bucket.ALMOST, listOf("Tomato")), ready.combined)
+    }
+
+    // ---- Cook now and Eat at (#394) ----
+
+    private val fivePm: Instant = TODAY.atTime(17, 0).toInstant(ZoneOffset.UTC)
+
+    @Test
+    fun `cook now comes from the route`() {
+        runWithState(ComposeMeal(cookNow = true)) { assertTrue(ready.cookNow) }
+    }
+
+    @Test
+    fun `the usual compose isn't cooking now`() = runWithState { assertFalse(ready.cookNow) }
+
+    @Test
+    fun `eat at shows once a side is picked, Now by default`() = runWithState(ComposeMeal(cookNow = true, mainId = 100)) {
+        assertFalse(ready.eatAtShown)
+        assertNull(viewModel.eatAtInstant())
+
+        viewModel.onToggleSide(200)
+
+        assertTrue(ready.eatAtShown)
+        assertEquals(EatAt.Now, ready.eatAt)
+        assertEquals(fivePm, viewModel.eatAtInstant())
+    }
+
+    @Test
+    fun `in 1 hour is an hour from when cooking starts`() = runWithState(ComposeMeal(cookNow = true, mainId = 100)) {
+        viewModel.onToggleSide(200)
+        assertTrue(viewModel.onEatAtChange(EatAt.InAnHour))
+
+        assertEquals(EatAt.InAnHour, ready.eatAt)
+        assertEquals(fivePm.plusSeconds(3600), viewModel.eatAtInstant())
+    }
+
+    @Test
+    fun `a time later today is eaten at today`() = runWithState(ComposeMeal(cookNow = true, mainId = 100)) {
+        viewModel.onToggleSide(200)
+        assertTrue(viewModel.onEatAtChange(EatAt.At(LocalTime.of(19, 30))))
+
+        assertEquals(EatAt.At(LocalTime.of(19, 30)), ready.eatAt)
+        assertEquals(TODAY.atTime(19, 30).toInstant(ZoneOffset.UTC), viewModel.eatAtInstant())
+    }
+
+    @Test
+    fun `a time that isn't later today is refused`() = runWithState(ComposeMeal(cookNow = true, mainId = 100)) {
+        viewModel.onToggleSide(200)
+        viewModel.onEatAtChange(EatAt.InAnHour)
+
+        assertFalse(viewModel.onEatAtChange(EatAt.At(LocalTime.of(17, 0))))
+        assertFalse(viewModel.onEatAtChange(EatAt.At(LocalTime.of(9, 0))))
+
+        assertEquals(EatAt.InAnHour, ready.eatAt)
+    }
+
+    @Test
+    fun `taking the last side off drops the eat time`() = runWithState(ComposeMeal(cookNow = true, mainId = 100)) {
+        viewModel.onToggleSide(200)
+        viewModel.onEatAtChange(EatAt.InAnHour)
+        viewModel.onToggleSide(200)
+
+        assertFalse(ready.eatAtShown)
+        assertNull(viewModel.eatAtInstant())
+    }
+
+    @Test
+    fun `the cook now sheet opens and closes, only with a side`() = runWithState(ComposeMeal(tonight, mainId = 100)) {
+        viewModel.onOpenEatAtSheet()
+        assertFalse(ready.eatAtSheetOpen)
+
+        viewModel.onToggleSide(200)
+        assertTrue(ready.eatAtSheetOpen)
+
+        viewModel.onDismissEatAtSheet()
+        assertFalse(ready.eatAtSheetOpen)
     }
 }

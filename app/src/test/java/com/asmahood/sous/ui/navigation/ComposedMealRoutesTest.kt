@@ -2,6 +2,7 @@ package com.asmahood.sous.ui.navigation
 
 import com.asmahood.sous.engine.compose.ComposedMeal
 import com.asmahood.sous.testing.SousJUnitRunner
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -55,6 +56,17 @@ class ComposedMealRoutesTest {
 
         assertEquals(listOf(0L, 40L), glazed.toCookMode().sideSeasoningIds)
         assertEquals(listOf(0L, 40L), glazed.toMarkCooked().sideSeasoningIds)
+    }
+
+    @Test
+    fun `cook now carries when to eat, and a cook timer opens it again with it (#394)`() {
+        val eatAt = Instant.parse("2026-12-22T19:30:00Z")
+        val route = meal.toCookMode(eatAt)
+
+        assertEquals(eatAt.toEpochMilli(), route.eatAt)
+        assertEquals(eatAt.toEpochMilli(), route.toTimerTarget().eatAt)
+        assertEquals(route, route.toTimerTarget().toCookMode())
+        assertNull(meal.toCookMode().eatAt)
     }
 
     @Test

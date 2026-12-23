@@ -27,6 +27,11 @@ import com.asmahood.sous.ui.recipes.seasoningPickerView
 import com.asmahood.sous.ui.suggest.toReasonUi
 import com.asmahood.sous.ui.today.startedNowWhileSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -68,6 +73,10 @@ import kotlinx.coroutines.plus
  *
  * The slot is the route's; without one (or if it has passed), today's, lunch or dinner by
  * [defaultCookMealType] when the kitchen state first arrives.
+ *
+ * Cooked now with at least one side (#394), the meal has an eat time: Now until In 1 hour or a time
+ * later today is chosen, in the meal when the route is [ComposeMeal.cookNow], else in the Cook now
+ * sheet. [eatAtInstant] resolves it by [clock] when cooking starts; it's never saved on a slot.
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -77,6 +86,7 @@ class ComposeMealViewModel internal constructor(
     tags: TagRepository,
     private val plan: PlanRepository,
     dispatcher: CoroutineDispatcher,
+    private val clock: Clock,
 ) : ViewModel() {
 
     @Inject constructor(
@@ -85,7 +95,8 @@ class ComposeMealViewModel internal constructor(
         tags: TagRepository,
         plan: PlanRepository,
         @DefaultDispatcher dispatcher: CoroutineDispatcher,
-    ) : this(savedStateHandle.toRoute<ComposeMeal>(), kitchenState, tags, plan, dispatcher)
+        clock: Clock,
+    ) : this(savedStateHandle.toRoute<ComposeMeal>(), kitchenState, tags, plan, dispatcher, clock)
 
     private val input = MutableStateFlow(
         Input(cuisineId = route.cuisineId, mainId = route.mainId),
@@ -202,6 +213,35 @@ class ComposeMealViewModel internal constructor(
     fun onChooseSeasoning(recipeId: Long?) = input.update {
         val baseId = it.pickerFor ?: return@update it
         it.copy(seasonings = it.seasonings + (baseId to (recipeId?.let(SeasoningChoice::Fixed) ?: SeasoningChoice.None)), pickerFor = null)
+    }
+
+    // ---- Eat at (#394) ----
+
+    /** Chooses when to eat; false (and nothing changes) for a time that isn't later today than now. */
+    fun onEatAtChange(eatAt: EatAt): Boolean {
+        if (eatAt is EatAt.At && !eatAt.time.isAfter(LocalTime.now(clock))) return false
+        input.update { it.copy(eatAt = eatAt) }
+        return true
+    }
+
+    /** The usual Compose's Cook now: opens the sheet asking when to eat. */
+    fun onOpenEatAtSheet() = input.update { it.copy(eatAtSheetOpen = true) }
+
+    fun onDismissEatAtSheet() = input.update { it.copy(eatAtSheetOpen = false) }
+
+    /**
+     * When to eat the meal cooked now, as cooking starts: now, an hour from now, or today at the
+     * time chosen (even if it has just passed); null without an eat time to choose (no side).
+     */
+    fun eatAtInstant(): Instant? {
+        val ready = uiState.value as? ComposeMealUiState.Ready ?: return null
+        if (!ready.eatAtShown) return null
+        val now = clock.instant()
+        return when (val eatAt = ready.eatAt) {
+            EatAt.Now -> now
+            EatAt.InAnHour -> now.plus(Duration.ofHours(1))
+            is EatAt.At -> LocalDate.now(clock).atTime(eatAt.time).atZone(clock.zone).toInstant()
+        }
     }
 
     private fun loadDefaultPortions(mainId: Long) {
@@ -330,6 +370,10 @@ class ComposeMealViewModel internal constructor(
             },
             composed = composed,
             sideSeasonings = sideSeasonings,
+            cookNow = route.cookNow,
+            eatAt = input.eatAt,
+            eatAtShown = composed != null && sides.isNotEmpty(),
+            eatAtSheetOpen = input.eatAtSheetOpen && composed != null && sides.isNotEmpty(),
         )
     }
 
@@ -349,6 +393,8 @@ class ComposeMealViewModel internal constructor(
         val seasonings: Map<Long, SeasoningChoice> = emptyMap(),
         /** The base whose seasoning picker is open; null while none is. */
         val pickerFor: Long? = null,
+        val eatAt: EatAt = EatAt.Now,
+        val eatAtSheetOpen: Boolean = false,
     )
 
     /** A base's seasoning: the default pick, none ("None this time"), or one chosen in the picker. */

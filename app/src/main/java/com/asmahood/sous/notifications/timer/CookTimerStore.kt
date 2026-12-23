@@ -47,7 +47,7 @@ data class CookTimer(
 /**
  * The cook mode a timer was started from: a recipe ([recipeId], at [portions] with [substitutes],
  * [seasoningId], [sideRecipeIds] and [sideSeasoningIds]) or a planned meal ([mealId]), as cook
- * mode's route has them.
+ * mode's route has them, with its eat time [eatAt] (epoch milliseconds; #394) when one was chosen.
  */
 @Serializable
 data class CookTimerTarget(
@@ -58,6 +58,7 @@ data class CookTimerTarget(
     val seasoningId: Long? = null,
     val sideRecipeIds: List<Long> = emptyList(),
     val sideSeasoningIds: List<Long> = emptyList(),
+    val eatAt: Long? = null,
 )
 
 /** The running cook timers; a timer is removed when it is done or cancelled. */

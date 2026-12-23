@@ -1282,6 +1282,8 @@
     <string name="today_tonight_start_cooking">Start cooking</string>
     <string name="today_tonight_open_recipe">Open recipe</string>
     <string name="today_what_can_i_make">What can I make</string>
+    <!-- What can I make's way into Compose a meal, to cook a main and sides now (#394). -->
+    <string name="today_cook_a_meal">Cook a meal</string>
     <!-- %d is the portions every suggestion is matched at. -->
     <plurals name="today_dinner_for">
         <item quantity="one">Dinner for %d</item>

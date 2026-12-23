@@ -39,6 +39,9 @@ import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.ui.today.ingredient
 import com.asmahood.sous.ui.today.recipe
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
@@ -66,6 +69,12 @@ class ComposeMealScreenTest {
     private val tonight = ref(0, DINNER)
     private val closed = mutableListOf<Unit>()
     private val cooked = mutableListOf<ComposedMeal>()
+    /** When to eat each meal cooked, as passed with it (#394). */
+    private val eatAts = mutableListOf<Instant?>()
+
+    /** 17:00 today, in UTC: when to eat is worked out from it. */
+    private val fivePm: Instant = TODAY.atTime(17, 0).toInstant(ZoneOffset.UTC)
+    private val clock = Clock.fixed(fivePm, ZoneOffset.UTC)
     private val planned = mutableListOf<ComposedMeal>()
     private val reviewed = mutableListOf<ComposedMeal>()
 
@@ -148,13 +157,16 @@ class ComposeMealScreenTest {
     private fun show(route: ComposeMeal = ComposeMeal(tonight), kitchenState: KitchenState? = state(), emitCuisines: Boolean = true) {
         kitchen.state.value = kitchenState
         if (emitCuisines) tags.cuisines.tryEmit(listOf(italian, mexican))
-        val viewModel = ComposeMealViewModel(route, kitchen, tags, fakePlan, main.dispatcher)
+        val viewModel = ComposeMealViewModel(route, kitchen, tags, fakePlan, main.dispatcher, clock)
         val askAi = askAiViewModel()
         composeRule.setContent {
             SousTheme {
                 ComposeMealScreen(
                     onClose = { closed += Unit },
-                    onCookNow = { cooked += it },
+                    onCookNow = { meal, eatAt ->
+                        cooked += meal
+                        eatAts += eatAt
+                    },
                     onAddToPlan = { planned += it },
                     onStraightToReview = { reviewed += it },
                     viewModel = viewModel,
@@ -340,11 +352,74 @@ class ComposeMealScreenTest {
         show(ComposeMeal(tonight, mainId = 103))
         text("Garlic bread").performClick()
         text("Cook now").assertIsEnabled().performClick()
+        text("Start cooking").performClick()
         text("Add to plan").performClick()
 
         val meal = ComposedMeal(103, listOf(200), 300, 2)
         assertEquals(listOf(meal), cooked)
         assertEquals(listOf(meal), planned)
+    }
+
+    // ---- Cook now and Eat at (#394) ----
+
+    @Test
+    fun `cook now with a side asks when to eat, then starts cooking at that time`() {
+        show(ComposeMeal(tonight, mainId = 103))
+        text("Garlic bread").performClick()
+        assertGone("Eat at")
+        text("Cook now").performClick()
+
+        text("When do you want to eat?").assertIsDisplayed()
+        text("Now").assertIsSelected()
+        text("In 1 hour").performClick()
+        text("In 1 hour").assertIsSelected()
+        text("Start cooking").performClick()
+
+        assertEquals(listOf(ComposedMeal(103, listOf(200), 300, 2)), cooked)
+        assertEquals(listOf<Instant?>(fivePm.plusSeconds(3600)), eatAts)
+        assertGone("When do you want to eat?")
+    }
+
+    @Test
+    fun `cook now with the main alone goes straight to cook mode, with no eat time`() {
+        show(ComposeMeal(tonight, mainId = 100))
+        text("Cook now").performClick()
+
+        assertGone("When do you want to eat?")
+        assertEquals(listOf(ComposedMeal(100, emptyList(), null, 2)), cooked)
+        assertEquals(listOf<Instant?>(null), eatAts)
+    }
+
+    @Test
+    fun `cooking now, start cooking leads and eat at shows once a side is picked`() {
+        show(ComposeMeal(cookNow = true, mainId = 103))
+        text("Start cooking").assertIsDisplayed()
+        assertGone("Cook now")
+        text("Add to plan").assertIsEnabled()
+        assertGone("Eat at")
+
+        text("Garlic bread").performClick()
+        text("Eat at").assertIsDisplayed()
+        text("Now").assertIsSelected()
+        text("In 1 hour").assertIsNotSelected()
+        text("Pick a time").assertIsDisplayed()
+
+        text("Start cooking").performClick()
+        // Without a slot it's today's, at that slot's portions.
+        assertEquals(listOf(103L to listOf(200L)), cooked.map { it.mainId to it.sideIds })
+        assertEquals(listOf<Instant?>(fivePm), eatAts)
+    }
+
+    @Test
+    fun `pick a time opens the time picker`() {
+        show(ComposeMeal(cookNow = true, mainId = 103))
+        text("Garlic bread").performClick()
+        text("Pick a time").performClick()
+
+        text("OK").assertIsDisplayed()
+        text("Cancel").performClick()
+        assertGone("OK")
+        text("Now").assertIsSelected()
     }
 
     @Test
@@ -370,5 +445,15 @@ class ComposeMealScreenTest {
 
         composeRule.onNodeWithContentDescription("Close").performClick()
         assertEquals(1, closed.size)
+    }
+
+    @Test
+    fun `pick a time starts an hour from now, rounded up to 5 minutes, and no later than 23_55`() {
+        assertEquals(LocalTime.of(18, 0), pickTimeStart(LocalTime.of(17, 0)))
+        assertEquals(LocalTime.of(18, 35), pickTimeStart(LocalTime.of(17, 31, 10)))
+        assertEquals(LocalTime.of(23, 55), pickTimeStart(LocalTime.of(22, 55)))
+        assertEquals(LocalTime.of(23, 55), pickTimeStart(LocalTime.of(22, 56)))
+        assertEquals(LocalTime.of(23, 55), pickTimeStart(LocalTime.of(23, 36)))
+        assertEquals(LocalTime.of(23, 55), pickTimeStart(LocalTime.of(23, 59, 59)))
     }
 }

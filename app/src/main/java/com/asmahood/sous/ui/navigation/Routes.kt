@@ -144,6 +144,9 @@ data class RecipeDetail(
  * chosen on the recipe's view, as [com.asmahood.sous.ui.recipes.RecipeDetailViewModel.encodeChosen]
  * pairs them. [seasoningId] is the rub or marinade cooked with it, [sideRecipeIds] the sides
  * cooked with it and [sideSeasoningIds] theirs, read as [MarkCooked] reads them.
+ *
+ * [eatAt] is when a meal cooked now is to be eaten (#394), as epoch milliseconds: chosen in
+ * Compose's Eat at for this cook only, never saved on a slot; null when none was chosen.
  */
 @Serializable data class CookMode(
     val recipeId: Long? = null,
@@ -153,6 +156,7 @@ data class RecipeDetail(
     val seasoningId: Long? = null,
     val sideRecipeIds: List<Long> = emptyList(),
     val sideSeasoningIds: List<Long> = emptyList(),
+    val eatAt: Long? = null,
 )
 
 @Serializable data object AddItem
@@ -270,6 +274,9 @@ data class AddMeal(
  * neither. For the [mealType] slot on [date] when opened from a slot; read it back with [slot].
  * Build it from a slot with [ComposeMeal.Companion.invoke].
  *
+ * [cookNow] opens it to cook the meal now (Today's Cook a meal, #394): Start cooking leads, with
+ * an Eat at choice.
+ *
  * @param date ISO-8601 local date (`2026-11-30`), set with [mealType].
  * @param mealType a [MealType] name.
  */
@@ -279,6 +286,7 @@ data class ComposeMeal(
     val mainId: Long? = null,
     val date: String? = null,
     val mealType: String? = null,
+    val cookNow: Boolean = false,
 ) {
     /** The slot it was opened from; null unless both [date] and [mealType] are set. */
     val slot: SlotRef?

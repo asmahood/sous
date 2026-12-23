@@ -1,6 +1,19 @@
 package com.asmahood.sous.ui.compose
 
 import androidx.activity.compose.BackHandler
+import android.text.format.DateFormat
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import java.time.Instant
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,14 +90,14 @@ import java.time.LocalDate
 
 /**
  * Compose a meal (#34 AC1-AC5): start from a cuisine or a main, then the meal with its sides, its
- * rub or marinade, one portion count and its combined bucket. [onCookNow] (cook mode),
- * [onStraightToReview] (Mark cooked, for a meal already cooked) and [onAddToPlan] get the meal as
- * composed.
+ * rub or marinade, one portion count and its combined bucket. [onCookNow] (cook mode, with when to
+ * eat when there's an eat time, #394), [onStraightToReview] (Mark cooked, for a meal already
+ * cooked) and [onAddToPlan] get the meal as composed.
  */
 @Composable
 fun ComposeMealScreen(
     onClose: () -> Unit,
-    onCookNow: (ComposedMeal) -> Unit,
+    onCookNow: (ComposedMeal, eatAt: Instant?) -> Unit,
     onAddToPlan: (ComposedMeal) -> Unit,
     modifier: Modifier = Modifier,
     onStraightToReview: (ComposedMeal) -> Unit = {},
@@ -108,7 +121,10 @@ fun ComposeMealScreen(
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onChooseSeasoning = viewModel::onChooseSeasoning,
             onAskAi = if (canAskAi) askAiViewModel::open else null,
-            onCookNow = onCookNow,
+            onCookNow = { meal -> onCookNow(meal, viewModel.eatAtInstant()) },
+            onEatAtChange = viewModel::onEatAtChange,
+            onOpenEatAtSheet = viewModel::onOpenEatAtSheet,
+            onDismissEatAtSheet = viewModel::onDismissEatAtSheet,
             onStraightToReview = onStraightToReview,
             onAddToPlan = onAddToPlan,
         ),
@@ -132,7 +148,13 @@ internal data class ComposeMealActions(
     val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
     /** Ask AI in the seasoning picker (#390); null hides it (no cloud AI set up). */
     val onAskAi: ((AskAiSeasoning) -> Unit)? = null,
+    /** Cook now or Start cooking: cook mode for the meal, at the eat time chosen when there's one. */
     val onCookNow: (ComposedMeal) -> Unit = {},
+    /** Chooses when to eat (#394); false when the time isn't later today, and it stays as it was. */
+    val onEatAtChange: (EatAt) -> Boolean = { true },
+    /** The usual Compose's Cook now, with an eat time to choose: the sheet asking when to eat. */
+    val onOpenEatAtSheet: () -> Unit = {},
+    val onDismissEatAtSheet: () -> Unit = {},
     /** The overflow's Straight to review: Mark cooked for the meal, skipping cook mode. */
     val onStraightToReview: (ComposedMeal) -> Unit = {},
     val onAddToPlan: (ComposedMeal) -> Unit = {},
@@ -143,7 +165,7 @@ internal data class ComposeMealActions(
 internal fun ComposeMealScreen(state: ComposeMealUiState, actions: ComposeMealActions, modifier: Modifier = Modifier) {
     val ready = state as? ComposeMealUiState.Ready
     // Back from the meal returns to the mains; the close button leaves the screen.
-    BackHandler(enabled = ready?.main != null && ready.seasoningPicker == null, onBack = actions.onClearMain)
+    BackHandler(enabled = ready?.main != null && ready.seasoningPicker == null && !ready.eatAtSheetOpen, onBack = actions.onClearMain)
 
     Scaffold(
         modifier = modifier,
@@ -169,7 +191,7 @@ internal fun ComposeMealScreen(state: ComposeMealUiState, actions: ComposeMealAc
                 actions = { if (ready?.main != null) ComposeMenu(ready.composed, actions.onStraightToReview) },
             )
         },
-        bottomBar = { if (ready?.main != null) BottomActions(ready.composed, actions) },
+        bottomBar = { if (ready?.main != null) BottomActions(ready, actions) },
     ) { innerPadding ->
         val contentModifier = Modifier.fillMaxSize().padding(innerPadding)
         when (state) {
@@ -189,6 +211,7 @@ internal fun ComposeMealScreen(state: ComposeMealUiState, actions: ComposeMealAc
             onAskAi = actions.onAskAi,
         )
     }
+    if (ready != null && ready.eatAtSheetOpen) ready.composed?.let { EatAtSheet(ready.eatAt, it, actions) }
 }
 
 /** "Tonight · Dinner", "Fri 11 Dec · Lunch". */
@@ -298,6 +321,15 @@ private fun LazyListScope.mealItems(state: ComposeMealUiState.Ready, main: Compo
         item(key = "seasoning") { SeasoningRow(seasoning) { actions.onOpenSeasoningPicker(seasoning.baseId) } }
     }
     item(key = "portions") { Portions(state.portions, actions.onPortionsChange) }
+    // Cooked now (#394): when to eat, once there's a side to time with the main.
+    if (state.cookNow && state.eatAtShown) {
+        item(key = "eatAt") {
+            Column {
+                SectionLabel(stringResource(R.string.compose_meal_eat_at))
+                EatAtChoices(state.eatAt, actions.onEatAtChange, Modifier.padding(horizontal = 16.dp))
+            }
+        }
+    }
 
     if (state.chosenSides.isNotEmpty()) {
         item(key = "chosenLabel") { SectionLabel(stringResource(R.string.compose_meal_in_meal)) }
@@ -407,8 +439,13 @@ private fun ComposeMenu(composed: ComposedMeal?, onStraightToReview: (ComposedMe
     }
 }
 
+/**
+ * Add to plan, and Cook now or, cooked now (#394), Start cooking. The usual Cook now asks when to
+ * eat first when there's an eat time to choose.
+ */
 @Composable
-private fun BottomActions(composed: ComposedMeal?, actions: ComposeMealActions) {
+private fun BottomActions(state: ComposeMealUiState.Ready, actions: ComposeMealActions) {
+    val composed = state.composed
     Surface(tonalElevation = 3.dp) {
         Column {
             HorizontalDivider()
@@ -422,13 +459,132 @@ private fun BottomActions(composed: ComposedMeal?, actions: ComposeMealActions) 
                     modifier = Modifier.weight(1f),
                 ) { Text(stringResource(R.string.compose_meal_add_to_plan)) }
                 Button(
-                    onClick = { composed?.let(actions.onCookNow) },
+                    onClick = {
+                        when {
+                            composed == null -> Unit
+                            !state.cookNow && state.eatAtShown -> actions.onOpenEatAtSheet()
+                            else -> actions.onCookNow(composed)
+                        }
+                    },
                     enabled = composed != null,
                     modifier = Modifier.weight(1f),
-                ) { Text(stringResource(R.string.compose_meal_cook_now)) }
+                ) {
+                    Text(stringResource(if (state.cookNow) R.string.compose_meal_start_cooking else R.string.compose_meal_cook_now))
+                }
             }
         }
     }
+}
+
+/** The usual Compose's Cook now (#394): when to eat, then Start cooking. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EatAtSheet(eatAt: EatAt, composed: ComposedMeal, actions: ComposeMealActions) {
+    ModalBottomSheet(onDismissRequest = actions.onDismissEatAtSheet, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                stringResource(R.string.compose_meal_when_eat),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+            EatAtChoices(eatAt, actions.onEatAtChange)
+            Button(
+                onClick = {
+                    actions.onDismissEatAtSheet()
+                    actions.onCookNow(composed)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.compose_meal_start_cooking)) }
+        }
+    }
+}
+
+/**
+ * Now, In 1 hour or Pick a time (#394), [eatAt] selected. Pick a time opens a time picker; a time
+ * [onChange] refuses (not later today) keeps it open, saying so.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EatAtChoices(eatAt: EatAt, onChange: (EatAt) -> Boolean, modifier: Modifier = Modifier) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = eatAt == EatAt.Now,
+            onClick = { onChange(EatAt.Now) },
+            label = { Text(stringResource(R.string.compose_meal_eat_now)) },
+        )
+        FilterChip(
+            selected = eatAt == EatAt.InAnHour,
+            onClick = { onChange(EatAt.InAnHour) },
+            label = { Text(stringResource(R.string.compose_meal_eat_in_an_hour)) },
+        )
+        FilterChip(
+            selected = eatAt is EatAt.At,
+            onClick = { picking = true },
+            label = {
+                Text(
+                    if (eatAt is EatAt.At) {
+                        stringResource(R.string.compose_meal_eat_at_time, formatTime(eatAt.time))
+                    } else {
+                        stringResource(R.string.compose_meal_eat_pick_time)
+                    },
+                )
+            },
+        )
+    }
+    if (picking) {
+        // Starts at the time chosen, else about an hour from now.
+        val initial = (eatAt as? EatAt.At)?.time ?: pickTimeStart(LocalTime.now())
+        val state = rememberTimePickerState(initial.hour, initial.minute, DateFormat.is24HourFormat(LocalContext.current))
+        var refused by remember { mutableStateOf(false) }
+        TimePickerDialog(
+            onDismissRequest = { picking = false },
+            title = {
+                Column {
+                    Text(stringResource(R.string.compose_meal_eat_at))
+                    if (refused) {
+                        Text(
+                            stringResource(R.string.compose_meal_eat_later_today),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (onChange(EatAt.At(LocalTime.of(state.hour, state.minute)))) picking = false else refused = true
+                }) { Text(stringResource(R.string.action_ok)) }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.action_cancel)) } },
+        ) {
+            TimePicker(state)
+        }
+    }
+}
+
+/**
+ * Where Pick a time starts from [now]: an hour later, rounded up to 5 minutes, but no later than
+ * 23:55, so late in the evening it still starts on a time later today.
+ */
+internal fun pickTimeStart(now: LocalTime): LocalTime {
+    val seconds = now.toSecondOfDay() + SECONDS_PER_HOUR
+    val rounded = (seconds + FIVE_MINUTES - 1) / FIVE_MINUTES * FIVE_MINUTES
+    return if (rounded > LATEST_PICK_START.toSecondOfDay()) LATEST_PICK_START else LocalTime.ofSecondOfDay(rounded.toLong())
+}
+
+private const val SECONDS_PER_HOUR = 3_600
+private const val FIVE_MINUTES = 300
+private val LATEST_PICK_START: LocalTime = LocalTime.of(23, 55)
+
+/** "7:30 pm", or "19:30" on a 24-hour device. */
+@Composable
+private fun formatTime(time: LocalTime): String {
+    val pattern = if (DateFormat.is24HourFormat(LocalContext.current)) "H:mm" else "h:mm a"
+    return time.format(DateTimeFormatter.ofPattern(pattern, LocalConfiguration.current.locales[0]))
 }
 
 @Composable
@@ -492,4 +648,15 @@ private fun ComposeMealStartPreview() {
 @Composable
 private fun ComposeMealMealPreview() {
     SousTheme { ComposeMealScreen(previewReady(main = ComposedDishUi(3, "Grilled chicken", Bucket.ALMOST)), ComposeMealActions()) }
+}
+
+@PreviewLightDark
+@Composable
+private fun ComposeMealCookNowPreview() {
+    SousTheme {
+        ComposeMealScreen(
+            previewReady(main = ComposedDishUi(3, "Grilled chicken", Bucket.ALMOST)).copy(cookNow = true, eatAtShown = true, eatAt = EatAt.InAnHour),
+            ComposeMealActions(),
+        )
+    }
 }

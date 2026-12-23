@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Cook a meal on Today: pick a main and sides, say when you want to eat (now, in an hour or a time later today) and start cooking, without planning the meal first. Cook now in Compose a meal asks when you want to eat too.
+
 ## [2.5.0] - 2026-12-22
 
 Seasonings redesign: each dish keeps its own rub, marinade or sauce and its own marinate time, and you choose something different only when you want to, from what you've used before, your library or AI. Sauces are new.

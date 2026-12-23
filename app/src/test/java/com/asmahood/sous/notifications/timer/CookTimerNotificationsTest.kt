@@ -86,7 +86,7 @@ class CookTimerNotificationsTest {
     @Test
     fun `tapping a timer started in cook mode opens that cook mode`() {
         grant()
-        val target = CookTimerTarget(recipeId = 3, portions = 4, substitutes = listOf(9L), seasoningId = 5, sideRecipeIds = listOf(6L, 8L))
+        val target = CookTimerTarget(recipeId = 3, portions = 4, substitutes = listOf(9L), seasoningId = 5, sideRecipeIds = listOf(6L, 8L), eatAt = 1_766_430_000_000)
         val started = timer.copy(target = target)
 
         notifications.showRunning(started)

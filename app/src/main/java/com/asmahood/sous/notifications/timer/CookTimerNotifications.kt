@@ -194,6 +194,7 @@ private const val EXTRA_PORTIONS = "cook_portions"
 private const val EXTRA_SUBSTITUTES = "cook_substitutes"
 private const val EXTRA_SEASONING_ID = "cook_seasoning_id"
 private const val EXTRA_SIDE_RECIPE_IDS = "cook_side_recipe_ids"
+private const val EXTRA_EAT_AT = "cook_eat_at"
 
 internal fun Intent.putCookModeTarget(target: CookTimerTarget): Intent = apply {
     target.recipeId?.let { putExtra(EXTRA_RECIPE_ID, it) }
@@ -202,6 +203,7 @@ internal fun Intent.putCookModeTarget(target: CookTimerTarget): Intent = apply {
     target.substitutes?.let { putExtra(EXTRA_SUBSTITUTES, it.toLongArray()) }
     target.seasoningId?.let { putExtra(EXTRA_SEASONING_ID, it) }
     putExtra(EXTRA_SIDE_RECIPE_IDS, target.sideRecipeIds.toLongArray())
+    target.eatAt?.let { putExtra(EXTRA_EAT_AT, it) }
 }
 
 /**
@@ -217,6 +219,7 @@ fun Intent?.cookModeTarget(): CookTimerTarget? {
         substitutes = getLongArrayExtra(EXTRA_SUBSTITUTES)?.toList(),
         seasoningId = longExtraOrNull(EXTRA_SEASONING_ID),
         sideRecipeIds = getLongArrayExtra(EXTRA_SIDE_RECIPE_IDS)?.toList().orEmpty(),
+        eatAt = longExtraOrNull(EXTRA_EAT_AT),
     )
     return target.takeIf { it.recipeId != null || it.mealId != null }
 }
