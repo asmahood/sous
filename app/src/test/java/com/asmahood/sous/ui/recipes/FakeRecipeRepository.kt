@@ -6,6 +6,7 @@ import com.asmahood.sous.data.recipe.RecipeExtras
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.data.recipe.SaveRecipeResult
+import com.asmahood.sous.engine.model.LibraryStatus
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,17 @@ class FakeRecipeRepository : RecipeRepository {
     var saveGate: CompletableDeferred<Unit>? = null
 
     override fun observeRecipeSummaries(): Flow<List<RecipeSummary>> = summaries
+
+    /** The same as [observeRecipeSummaries]: a test lists only library recipes in [summaries]. */
+    override fun observeLibrarySummaries(): Flow<List<RecipeSummary>> = summaries
+
+    /** Every [setLibraryStatus] call, in order. */
+    val libraryStatusChanges = mutableListOf<Pair<Long, LibraryStatus>>()
+
+    override suspend fun setLibraryStatus(id: Long, status: LibraryStatus): Boolean {
+        libraryStatusChanges += id to status
+        return true
+    }
 
     override suspend fun createRecipe(draft: RecipeDraft): SaveRecipeResult {
         createdDrafts += draft

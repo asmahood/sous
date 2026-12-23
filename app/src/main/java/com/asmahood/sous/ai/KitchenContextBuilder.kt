@@ -4,6 +4,7 @@ import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
 import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.engine.model.Cuisine
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.RecipeTypes
 import com.asmahood.sous.engine.model.SeasoningRules
 import javax.inject.Inject
@@ -36,7 +37,8 @@ class KitchenContextBuilder @Inject constructor(
                 .map { KitchenRecipe(it.name, it.type, cuisineOf[it.id], state.matches[it.id]?.missingCount) }
                 .sortedWith(byName)
             val seasonings = snapshot.recipes
-                .filter { SeasoningRules.isSeasoningType(it.type) }
+                // The library only: no AI trial, nothing discarded (#387).
+                .filter { SeasoningRules.isSeasoningType(it.type) && it.libraryStatus == LibraryStatus.LIBRARY }
                 .map { KitchenRecipe(it.name, it.type) }
                 .sortedWith(byName)
             return KitchenContext(

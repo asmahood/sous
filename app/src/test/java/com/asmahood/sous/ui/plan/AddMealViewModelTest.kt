@@ -417,20 +417,21 @@ class AddMealViewModelTest {
 
     // ---- Too late to marinate (#15 AC5) ----
 
-    /** Pork chops, marinated, planned tonight with Teriyaki marinade: 12 h, but it's 9:00 and dinner is at 18:00. */
+    /** Pork chops, marinated 12 h, planned tonight with Teriyaki marinade, but it's 9:00 and dinner is at 18:00. */
     private fun tooLateTonight() {
         kitchen.state.value = fixture.kitchen(
             recipes = recipes + listOf(
-                recipe(300, "Pork chops").copy(seasoning = Seasoning.MARINATED),
-                recipe(320, "Teriyaki marinade", RecipeType.MARINADE).copy(marinateMinHours = 12.0),
-                recipe(321, "Lemon marinade", RecipeType.MARINADE).copy(marinateMinHours = 2.0),
+                // The chops marinate 12 h: the time is the dish's (#387).
+                recipe(300, "Pork chops").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 12.0),
+                recipe(320, "Teriyaki marinade", RecipeType.MARINADE),
+                recipe(321, "Lemon marinade", RecipeType.MARINADE),
             ),
         )
         plan.addResult = AddMealResult.Added(7, 2, seasoningId = 320, tooLate = timing(320, tonight, 12.0))
     }
 
     private fun timing(id: Long, slot: SlotRef, hours: Double) =
-        MarinadeTiming(id, slot.date.atTime(18, 0).atZone(ZoneOffset.UTC), hours, null)
+        MarinadeTiming(id, dishId = 0, mealAt = slot.date.atTime(18, 0).atZone(ZoneOffset.UTC), marinateMinHours = hours, marinateMaxHours = null)
 
     private val porkChops = AddMeal(tonight, recipeId = 300, portions = 2)
 
@@ -584,9 +585,10 @@ class AddMealViewModelTest {
     private fun porkChopsKitchen() {
         kitchen.state.value = fixture.kitchen(
             recipes = recipes + listOf(
-                recipe(300, "Pork chops").copy(seasoning = Seasoning.MARINATED),
-                recipe(320, "Teriyaki marinade", RecipeType.MARINADE).copy(marinateMinHours = 12.0),
-                recipe(321, "Lemon marinade", RecipeType.MARINADE).copy(marinateMinHours = 2.0),
+                // The chops marinate 12 h: the time is the dish's (#387).
+                recipe(300, "Pork chops").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 12.0),
+                recipe(320, "Teriyaki marinade", RecipeType.MARINADE),
+                recipe(321, "Lemon marinade", RecipeType.MARINADE),
             ),
         )
     }

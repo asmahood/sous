@@ -13,8 +13,10 @@ import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
 import com.asmahood.sous.data.db.relation.RecipeExtrasRow
 import com.asmahood.sous.data.recipe.RecipeSummary
 import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.SlotKind
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 
@@ -37,6 +39,14 @@ interface RecipeDao {
     /** Every recipe, by name ignoring case; equal names in the order they were created. */
     @Query("SELECT id, name, type FROM recipe ORDER BY name COLLATE NOCASE, id")
     fun observeSummaries(): Flow<List<RecipeSummary>>
+
+    /** The recipes with [status], by name ignoring case; equal names in the order they were created (#387). */
+    @Query("SELECT id, name, type FROM recipe WHERE library_status = :status ORDER BY name COLLATE NOCASE, id")
+    fun observeSummariesWithStatus(status: LibraryStatus): Flow<List<RecipeSummary>>
+
+    /** Moves recipe [id] to [status]; the number of rows changed (0 or 1). */
+    @Query("UPDATE recipe SET library_status = :status, updated_at = :now WHERE id = :id")
+    suspend fun setLibraryStatus(id: Long, status: LibraryStatus, now: Instant): Int
 
     /** Every photo path a recipe stores. */
     /** The oldest recipe whose stored source URL is exactly [url]; the caller normalises it. */

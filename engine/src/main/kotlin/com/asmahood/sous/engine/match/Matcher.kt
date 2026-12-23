@@ -4,6 +4,7 @@ import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
+import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.plan.Availability
@@ -62,8 +63,8 @@ import java.time.Duration
  * counted in the same missing list and bucket. If the seasoning has a
  * made-ahead batch in date today ([MadeAhead], #14 AC6), every line of that
  * seasoning is [LineStatus.MadeAhead] instead: its ingredients aren't checked and take
- * no stock. A paired marinade whose minimum marinating time is longer than
- * what's left until dinner is a [TonightCaveat.MarinadeWontFit].
+ * no stock. A paired marinade whose main's minimum marinating time (#387) is
+ * longer than what's left until dinner is a [TonightCaveat.MarinadeWontFit].
  *
  * Matched for a planned meal (`forMealId`, the recipe opened from its slot),
  * what that meal has reserved counts as available too, and lines don't list
@@ -176,7 +177,7 @@ object Matcher {
             lines = lines,
             missing = missing,
             bucket = bucketOf(missing.size),
-            caveats = caveats(kitchen, lines, seasonings, madeAheads),
+            caveats = caveats(kitchen, lines, recipe.recipe, seasoning, seasonings, madeAheads),
             seasoning = seasoning,
             madeAhead = seasoning?.let { madeAheads[it.recipe.id] },
             seasonings = seasonings,
@@ -285,6 +286,8 @@ object Matcher {
     private fun caveats(
         kitchen: KitchenSnapshot,
         lines: List<LineMatch>,
+        base: Recipe,
+        seasoning: ScaledRecipe?,
         seasonings: List<ScaledRecipe>,
         madeAheads: Map<Long, InventoryItem>,
     ): List<TonightCaveat> {
@@ -302,16 +305,17 @@ object Matcher {
         if (thaw.isNotEmpty() || frozenBatches.isNotEmpty()) {
             caveats += TonightCaveat.Thaw(thaw, frozenBatches.firstOrNull(), frozenBatches)
         }
-        seasonings.firstNotNullOfOrNull { marinadeCaveat(kitchen, it) }?.let { caveats += it }
+        seasoning?.let { marinadeCaveat(kitchen, base, it) }?.let { caveats += it }
         return caveats
     }
 
     /**
-     * The paired marinade's minimum time against the time left to dinner. A made-ahead batch
-     * doesn't help: the main still has to sit in it.
+     * The minimum marinating time of [base], the main sitting in its paired marinade (#387), against
+     * the time left to dinner. A made-ahead batch doesn't help: the main still has to sit in it. A
+     * main with no time set has no caveat.
      */
-    private fun marinadeCaveat(kitchen: KitchenSnapshot, seasoning: ScaledRecipe): TonightCaveat? {
-        val minHours = seasoning.recipe.marinateMinHours
+    private fun marinadeCaveat(kitchen: KitchenSnapshot, base: Recipe, seasoning: ScaledRecipe): TonightCaveat? {
+        val minHours = base.marinateMinHours?.takeIf { it.isFinite() && it >= 0 }
         if (seasoning.recipe.type != RecipeType.MARINADE || minHours == null) return null
         val hoursLeft = hoursUntilDinner(kitchen)
         return if (minHours > hoursLeft + EPSILON) TonightCaveat.MarinadeWontFit(minHours, hoursLeft) else null

@@ -18,4 +18,7 @@ enum class RecipeType {
 
     /** A dessert: made on its own, never planned ([RecipeTypes.OFF_PLAN]; #368). */
     DESSERT,
+
+    /** A sauce for a main or side ([Seasoning.SAUCED]; #387). */
+    SAUCE,
 }

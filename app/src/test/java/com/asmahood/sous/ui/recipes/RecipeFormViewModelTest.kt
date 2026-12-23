@@ -1043,10 +1043,13 @@ class RecipeFormViewModelTest {
     }
 
     @Test
-    fun `a marinade sends its hours, other types send none but keep them`() = runTest(mainDispatcherRule.dispatcher) {
+    fun `a marinated main sends its hours, other types and seasonings send none but keep them (#387)`() = runTest(mainDispatcherRule.dispatcher) {
         newForm()
         assertFalse(vm.uiState.form.hasMarinateHours)
         vm.onTypeChange(RecipeType.MARINADE)
+        assertFalse(vm.uiState.form.hasMarinateHours)
+        vm.onTypeChange(RecipeType.MAIN)
+        vm.onSeasoningChange(Seasoning.MARINATED)
         assertTrue(vm.uiState.form.hasMarinateHours)
         vm.onMarinateMinHoursChange("4")
         vm.onMarinateMaxHoursChange("24")
@@ -1055,18 +1058,21 @@ class RecipeFormViewModelTest {
         val draft = repository.createdDrafts.single()
         assertEquals(4.0, draft.marinateMinHours)
         assertEquals(24.0, draft.marinateMaxHours)
-        assertEquals(Seasoning.NONE, draft.seasoning)
+        assertEquals(Seasoning.MARINATED, draft.seasoning)
 
-        vm.onTypeChange(RecipeType.MAIN)
+        vm.onSeasoningChange(Seasoning.RUBBED)
         assertNull(vm.uiState.form.toDraft(Protein.NONE).marinateMinHours)
         vm.onTypeChange(RecipeType.MARINADE)
+        assertNull(vm.uiState.form.toDraft(Protein.NONE).marinateMinHours)
+        vm.onTypeChange(RecipeType.MAIN)
+        vm.onSeasoningChange(Seasoning.MARINATED)
         assertEquals("4", vm.uiState.form.marinateMinHours)
     }
 
     @Test
     fun `blank hours send no lead time, and a comma reads as a decimal point`() = runTest(mainDispatcherRule.dispatcher) {
         newForm()
-        vm.onTypeChange(RecipeType.MARINADE)
+        vm.onSeasoningChange(Seasoning.MARINATED)
         assertNull(vm.uiState.form.toDraft(Protein.NONE).marinateMinHours)
         vm.onMarinateMinHoursChange("0,5")
         assertEquals(0.5, vm.uiState.form.toDraft(Protein.NONE).marinateMinHours)

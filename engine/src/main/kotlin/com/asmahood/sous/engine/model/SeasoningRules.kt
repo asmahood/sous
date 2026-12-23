@@ -3,29 +3,30 @@ package com.asmahood.sous.engine.model
 /**
  * The one place that says which [Seasoning] applies to which [RecipeType] and what it pairs with
  * (#364 AC1-AC3):
- * - a main is [Seasoning.NONE], [Seasoning.RUBBED] or [Seasoning.MARINATED];
- * - a side is [Seasoning.NONE], [Seasoning.SEASONED], [Seasoning.GLAZED] or [Seasoning.DRESSED];
+ * - a main is [Seasoning.NONE], [Seasoning.RUBBED], [Seasoning.MARINATED] or [Seasoning.SAUCED];
+ * - a side is [Seasoning.NONE], [Seasoning.SEASONED], [Seasoning.GLAZED], [Seasoning.DRESSED] or
+ *   [Seasoning.SAUCED] (#387);
  * - any other type is [Seasoning.NONE].
  *
  * Rubbed and Seasoned both pair with [RecipeType.SPICE_RUB] recipes, so one blend can serve a
  * steak and carrots; Marinated pairs with [RecipeType.MARINADE], Glazed with [RecipeType.GLAZE]
- * and Dressed with [RecipeType.DRESSING].
+ * Dressed with [RecipeType.DRESSING] and Sauced (on both) with [RecipeType.SAUCE].
  */
 object SeasoningRules {
 
-    private val MAIN_CHOICES = listOf(Seasoning.NONE, Seasoning.RUBBED, Seasoning.MARINATED)
-    private val SIDE_CHOICES = listOf(Seasoning.NONE, Seasoning.SEASONED, Seasoning.GLAZED, Seasoning.DRESSED)
+    private val MAIN_CHOICES = listOf(Seasoning.NONE, Seasoning.RUBBED, Seasoning.MARINATED, Seasoning.SAUCED)
+    private val SIDE_CHOICES = listOf(Seasoning.NONE, Seasoning.SEASONED, Seasoning.GLAZED, Seasoning.DRESSED, Seasoning.SAUCED)
     private val NO_CHOICES = listOf(Seasoning.NONE)
 
-    /** The recipe types that season a main or side: rubs, marinades, glazes and dressings. */
+    /** The recipe types that season a main or side: rubs, marinades, glazes, dressings and sauces. */
     val SEASONING_TYPES: Set<RecipeType> =
-        setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING)
+        setOf(RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING, RecipeType.SAUCE)
 
     /** The seasonings a recipe of [type] can have, in display order, [Seasoning.NONE] first. */
     fun choicesFor(type: RecipeType): List<Seasoning> = when (type) {
         RecipeType.MAIN -> MAIN_CHOICES
         RecipeType.SIDE -> SIDE_CHOICES
-        RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING,
+        RecipeType.SPICE_RUB, RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING, RecipeType.SAUCE,
         RecipeType.SNACK, RecipeType.DESSERT,
         -> NO_CHOICES
     }
@@ -53,8 +54,9 @@ object SeasoningRules {
         Seasoning.MARINATED -> RecipeType.MARINADE
         Seasoning.GLAZED -> RecipeType.GLAZE
         Seasoning.DRESSED -> RecipeType.DRESSING
+        Seasoning.SAUCED -> RecipeType.SAUCE
     }
 
-    /** Whether [type] seasons a main or side (a rub, marinade, glaze or dressing). */
+    /** Whether [type] seasons a main or side (a rub, marinade, glaze, dressing or sauce). */
     fun isSeasoningType(type: RecipeType): Boolean = type in SEASONING_TYPES
 }

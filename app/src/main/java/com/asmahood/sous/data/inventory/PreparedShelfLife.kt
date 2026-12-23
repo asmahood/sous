@@ -18,8 +18,8 @@ object PreparedShelfLife {
      * - Freezer: [RecipeDefaults.LEFTOVERS_FREEZER_DAYS], whatever it is.
      * - A spice rub: [RecipeDefaults.RUB_KEEP_DAYS] in the pantry or fridge.
      * - A marinade: [RecipeDefaults.MARINADE_KEEP_DAYS] in the fridge; no estimate in the pantry.
-     * - A glaze or dressing: [RecipeDefaults.GLAZE_KEEP_DAYS] or [RecipeDefaults.DRESSING_KEEP_DAYS]
-     *   in the fridge; no estimate in the pantry.
+     * - A glaze, dressing or sauce: [RecipeDefaults.GLAZE_KEEP_DAYS], [RecipeDefaults.DRESSING_KEEP_DAYS]
+     *   or [RecipeDefaults.SAUCE_KEEP_DAYS] in the fridge; no estimate in the pantry.
      * - A snack or dessert (#368): [keepDays], else [RecipeDefaults.SNACK_KEEP_DAYS] or
      *   [RecipeDefaults.DESSERT_KEEP_DAYS], in the fridge; no estimate in the pantry.
      * - Unknown type: no estimate outside the freezer.
@@ -31,6 +31,7 @@ object PreparedShelfLife {
         type == RecipeType.MARINADE -> RecipeDefaults.MARINADE_KEEP_DAYS
         type == RecipeType.GLAZE -> RecipeDefaults.GLAZE_KEEP_DAYS
         type == RecipeType.DRESSING -> RecipeDefaults.DRESSING_KEEP_DAYS
+        type == RecipeType.SAUCE -> RecipeDefaults.SAUCE_KEEP_DAYS
         type == RecipeType.SNACK -> keepDays ?: RecipeDefaults.SNACK_KEEP_DAYS
         type == RecipeType.DESSERT -> keepDays ?: RecipeDefaults.DESSERT_KEEP_DAYS
         else -> null

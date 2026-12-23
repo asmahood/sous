@@ -384,12 +384,13 @@ class CookModeViewModel @Inject constructor(
 
 /**
  * How a dish of [type] seasons a base of [baseType] (#364): a spice rub is a side's Seasoning and a
- * main's Rub; a marinade, glaze or dressing is what it says. [Seasoning.NONE] for anything else.
+ * main's Rub; a marinade, glaze, dressing or sauce is what it says. [Seasoning.NONE] for anything else.
  */
 internal fun seasoningKind(type: RecipeType?, baseType: RecipeType?): Seasoning = when (type) {
     RecipeType.SPICE_RUB -> if (baseType == RecipeType.SIDE) Seasoning.SEASONED else Seasoning.RUBBED
     RecipeType.MARINADE -> Seasoning.MARINATED
     RecipeType.GLAZE -> Seasoning.GLAZED
     RecipeType.DRESSING -> Seasoning.DRESSED
+    RecipeType.SAUCE -> Seasoning.SAUCED
     RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT, null -> Seasoning.NONE
 }

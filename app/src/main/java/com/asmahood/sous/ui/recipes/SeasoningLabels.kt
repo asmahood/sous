@@ -7,7 +7,7 @@ import com.asmahood.sous.engine.model.Seasoning
 
 /**
  * The words for a main's rub or marinade, or a side's seasoning, glaze or dressing (#364), by how
- * the base is seasoned: the slot's [title] ("Glaze"), [named] ("Glaze: %s"), the Change button's
+ * the base is seasoned (a sauce, #387): the slot's [title] ("Glaze"), [named] ("Glaze: %s"), the Change button's
  * [change] description, and the picker's [pickerTitle], [suitsOnly] switch, [noneSuit] and
  * [noneYet] empty states.
  */
@@ -71,6 +71,16 @@ private val DRESSING = SeasoningWords(
     noneYet = R.string.recipe_seasoning_none_dressing,
 )
 
+private val SAUCE = SeasoningWords(
+    title = R.string.recipe_seasoning_slot_sauce,
+    named = R.string.plan_detail_sauce,
+    change = R.string.recipe_seasoning_change_sauce,
+    pickerTitle = R.string.recipe_seasoning_picker_sauce,
+    suitsOnly = R.string.recipe_seasoning_suits_only_sauce,
+    noneSuit = R.string.recipe_seasoning_none_suit_sauce,
+    noneYet = R.string.recipe_seasoning_none_sauce,
+)
+
 /** The words for a base seasoned this way; a rub's for [Seasoning.NONE], which has no slot. */
 internal val Seasoning.words: SeasoningWords
     get() = when (this) {
@@ -79,6 +89,7 @@ internal val Seasoning.words: SeasoningWords
         Seasoning.SEASONED -> SIDE_SEASONING
         Seasoning.GLAZED -> GLAZE
         Seasoning.DRESSED -> DRESSING
+        Seasoning.SAUCED -> SAUCE
     }
 
 /**

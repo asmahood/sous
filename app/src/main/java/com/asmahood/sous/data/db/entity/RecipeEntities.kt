@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
@@ -12,10 +13,22 @@ import com.asmahood.sous.engine.model.Seasoning
 import java.time.Instant
 
 /**
- * [seasoning], [marinateMinHours] and [marinateMaxHours] are used from release
- * 1.1; created now so 1.1 needs no migration.
+ * [seasoning], [marinateMinHours] and [marinateMaxHours] are used from release 1.1. From version 7
+ * (#387) the hours are the marinated main's, [defaultSeasoningId] is what the main or side comes
+ * with (cleared when that recipe is deleted) and [libraryStatus] marks AI trials.
  */
-@Entity(tableName = "recipe")
+@Entity(
+    tableName = "recipe",
+    foreignKeys = [
+        ForeignKey(
+            entity = RecipeEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["default_seasoning_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
+    indices = [Index(value = ["default_seasoning_id"])],
+)
 data class RecipeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -31,6 +44,8 @@ data class RecipeEntity(
     val seasoning: Seasoning,
     @ColumnInfo(name = "marinate_min_hours") val marinateMinHours: Double?,
     @ColumnInfo(name = "marinate_max_hours") val marinateMaxHours: Double?,
+    @ColumnInfo(name = "default_seasoning_id") val defaultSeasoningId: Long? = null,
+    @ColumnInfo(name = "library_status", defaultValue = "LIBRARY") val libraryStatus: LibraryStatus = LibraryStatus.LIBRARY,
     val source: RecipeSource,
     @ColumnInfo(name = "source_url") val sourceUrl: String?,
     @ColumnInfo(name = "created_at") val createdAt: Instant,

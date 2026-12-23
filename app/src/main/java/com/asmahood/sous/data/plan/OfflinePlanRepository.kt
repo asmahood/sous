@@ -127,7 +127,7 @@ class OfflinePlanRepository @Inject constructor(
                 mealId = mealId,
                 portions = cooked,
                 seasoningId = seasoning?.id,
-                tooLate = seasoning?.let { tooLate(it, slot, settings) },
+                tooLate = seasoning?.let { tooLate(it, main, slot, settings) },
                 sideSeasoningIds = sides.mapNotNull { side -> seasonings[side]?.let { side to it.id } }.toMap(),
                 sideDishIds = planDao.getDishes(mealId).filter { it.role == DishRole.SIDE && it.recipeId != null }
                     .associate { it.recipeId!! to it.id },
@@ -300,15 +300,15 @@ class OfflinePlanRepository @Inject constructor(
             val recipe = recipeId?.let {
                 planDao.getRecipes(listOf(it)).singleOrNull() ?: return@withTransaction SetSeasoningResult.RecipeNotFound
             }
+            val baseRecipe = base?.recipeId?.let { planDao.getRecipes(listOf(it)).singleOrNull() }
             if (recipe != null) {
-                val baseRecipe = base?.recipeId?.let { planDao.getRecipes(listOf(it)).singleOrNull() }
                 val wanted = baseRecipe?.let { SeasoningRules.pairedType(it.seasoning) }
                 if (wanted == null || recipe.type != wanted) return@withTransaction SetSeasoningResult.NotApplicable
             } else if (base == null) {
                 return@withTransaction if (forDishId == null) SetSeasoningResult.Set() else SetSeasoningResult.NotApplicable
             }
             val cook = planDao.getCookSlot(mealId)?.let { SlotRef(it.date, it.mealType) }
-            val tooLate = if (recipe != null && cook != null) tooLate(recipe, cook, settings) else null
+            val tooLate = if (recipe != null && baseRecipe != null && cook != null) tooLate(recipe, baseRecipe, cook, settings) else null
             if (current.map { it.recipeId } == listOfNotNull(recipe?.id)) {
                 return@withTransaction SetSeasoningResult.Set(tooLate = tooLate)
             }
@@ -614,9 +614,12 @@ class OfflinePlanRepository @Inject constructor(
         return SeasoningPicker.defaultPick(kitchen.snapshot, kitchen.simulation, base.id, portions)?.recipe?.id
     }
 
-    /** [seasoning]'s timing for a meal cooked at [slot] when it's already too late to start it; else null. */
-    private fun tooLate(seasoning: RecipeEntity, slot: SlotRef, settings: Settings): MarinadeTiming? =
-        MarinadeTiming.of(settings.toKitchenSettings(), clock.zone, slot.date, slot.mealType, seasoning.toModel())
+    /**
+     * [seasoning]'s timing on [base] for a meal cooked at [slot] when it's already too late to
+     * start it; else null. The hours are [base]'s (#387).
+     */
+    private fun tooLate(seasoning: RecipeEntity, base: RecipeEntity, slot: SlotRef, settings: Settings): MarinadeTiming? =
+        MarinadeTiming.of(settings.toKitchenSettings(), clock.zone, slot.date, slot.mealType, seasoning.toModel(), base.toModel())
             ?.takeIf { it.tooLate(clock.instant()) }
 
     private companion object {

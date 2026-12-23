@@ -35,6 +35,7 @@ import com.asmahood.sous.engine.model.EventType
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
@@ -179,6 +180,23 @@ class BackupKitchen(private val photosDir: File) {
     val snackDishes = listOf(MealDishEntity(5, 202, 105, "Protein balls", DishRole.SNACK, Rating.UP, t2))
     val snackServings =
         InventoryItemEntity(3, InventoryKind.PREPARED, null, null, 105, "Protein balls", Location.FRIDGE, 5.0, null, day, false, t2, null, null)
+
+    /**
+     * A sauce, sauced wings that come with it, a side that comes with the glaze, and an AI rub
+     * still a trial and one discarded (#387). The comes-with recipes are inserted first.
+     */
+    val sauceRecipes = listOf(
+        plainRecipe(107, "Honey garlic sauce", RecipeType.SAUCE),
+        plainRecipe(108, "Chicken wings", RecipeType.MAIN, Seasoning.SAUCED).copy(defaultSeasoningId = 107),
+        plainRecipe(109, "AI rub", RecipeType.SPICE_RUB).copy(libraryStatus = LibraryStatus.TRIAL, source = RecipeSource.AI),
+        plainRecipe(110, "Old AI rub", RecipeType.SPICE_RUB).copy(libraryStatus = LibraryStatus.DISCARDED, source = RecipeSource.AI),
+    )
+
+    suspend fun seedSauces(db: SousDatabase) {
+        sauceRecipes.forEach { db.recipeDao().insert(it) }
+        val carrots = db.recipeDao().getById(102)!!
+        db.recipeDao().update(carrots.copy(defaultSeasoningId = 103))
+    }
 
     suspend fun seedSnacks(db: SousDatabase) {
         snackRecipes.forEach { db.recipeDao().insert(it) }

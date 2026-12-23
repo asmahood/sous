@@ -203,10 +203,12 @@ data class RecipeFormFields(
     val photoPath: String? = null,
     /** Main and Side only; kept like [leftoversKeepDays]. */
     val seasoning: Seasoning = Seasoning.NONE,
-    /** Marinade only, as typed (see [hoursText]); blank for no lead time. Kept like [leftoversKeepDays]. */
+    /** Marinated main only (#387), as typed (see [hoursText]); blank for not set. Kept like [leftoversKeepDays]. */
     val marinateMinHours: String = "",
-    /** Marinade only, as typed; blank for no limit. Kept like [leftoversKeepDays]. */
+    /** Marinated main only, as typed; blank for no limit. Kept like [leftoversKeepDays]. */
     val marinateMaxHours: String = "",
+    /** What a seasoned main or side comes with (#387); the repository clears one of the wrong type. */
+    val defaultSeasoningId: Long? = null,
 ) {
     /** Whether the leftovers row shows: Main and Side have leftovers, rubs and marinades don't. */
     val hasLeftovers: Boolean get() = RecipeDefaults.hasLeftovers(type)
@@ -241,8 +243,8 @@ data class RecipeFormFields(
     /** [seasoning] as the type has it ([SeasoningRules.normalise]): what the form shows and saves. */
     val effectiveSeasoning: Seasoning get() = SeasoningRules.normalise(type, seasoning)
 
-    /** Whether the marinating time fields show: only a Marinade has them. */
-    val hasMarinateHours: Boolean get() = RecipeDefaults.hasMarinateHours(type)
+    /** Whether the marinating time fields show: only a Marinated main has them (#387). */
+    val hasMarinateHours: Boolean get() = RecipeDefaults.hasMarinateHours(type, seasoning)
 
     /**
      * The draft to save, with [suggestedProtein] as the main protein unless the user picked one.
@@ -268,6 +270,7 @@ data class RecipeFormFields(
         seasoning = effectiveSeasoning,
         marinateMinHours = if (hasMarinateHours) parseHours(marinateMinHours) else null,
         marinateMaxHours = if (hasMarinateHours) parseHours(marinateMaxHours) else null,
+        defaultSeasoningId = defaultSeasoningId,
     )
 
     /**

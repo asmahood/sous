@@ -503,11 +503,11 @@ class MatcherTest {
 
     // ---- Marinade ----
 
-    /** A marinated base (recipe 1) paired with a marinade (recipe 2) of [minHours], at [time]. */
+    /** A base (recipe 1) marinated [minHours] (#387: the dish's time) paired with a marinade (recipe 2), at [time]. */
     private fun marinated(time: LocalTime, minHours: Double?, type: RecipeType = RecipeType.MARINADE) =
         kitchen(time = time) {
-            recipe("Kebabs", seasoning = Seasoning.MARINATED)
-            recipe("Yogurt marinade", type = type, marinateMinHours = minHours, marinateMaxHours = 24.0)
+            recipe("Kebabs", seasoning = Seasoning.MARINATED, marinateMinHours = minHours, marinateMaxHours = 24.0)
+            recipe("Yogurt marinade", type = type)
         }
 
     private fun matchPaired(k: KitchenSnapshot): RecipeMatch =
@@ -532,17 +532,17 @@ class MatcherTest {
     }
 
     @Test
-    fun `no caveat for a rub, a marinade without minimum hours, or no pairing`() {
+    fun `no caveat for a rub, a dish without minimum hours, or no pairing`() {
         matchPaired(marinated(LocalTime.of(17, 0), minHours = 4.0, type = RecipeType.SPICE_RUB)).caveats.shouldBeEmpty()
         matchPaired(marinated(LocalTime.of(17, 0), minHours = null)).caveats.shouldBeEmpty()
         match(marinated(LocalTime.of(17, 0), minHours = 4.0)).caveats.shouldBeEmpty()
     }
 
     @Test
-    fun `the base's own marinating hours are not read`() {
+    fun `the marinade's own hours are not read`() {
         val k = kitchen(time = LocalTime.of(17, 0)) {
-            recipe("Kebabs", seasoning = Seasoning.MARINATED, marinateMinHours = 4.0)
-            recipe("Quick marinade", type = RecipeType.MARINADE, marinateMinHours = 0.5)
+            recipe("Kebabs", seasoning = Seasoning.MARINATED, marinateMinHours = 0.5)
+            recipe("Quick marinade", type = RecipeType.MARINADE, marinateMinHours = 4.0)
         }
         match(k).caveats.shouldBeEmpty()
         matchPaired(k).caveats.shouldBeEmpty()
@@ -553,8 +553,8 @@ class MatcherTest {
         val k = kitchen(time = LocalTime.of(17, 0)) {
             val chicken = ingredient("Chicken thighs")
             stock(chicken, 500.0, location = Location.FREEZER)
-            recipe("Kebabs", seasoning = Seasoning.MARINATED) { line(chicken, 400.0, "g") }
-            recipe("Yogurt marinade", type = RecipeType.MARINADE, marinateMinHours = 4.0)
+            recipe("Kebabs", seasoning = Seasoning.MARINATED, marinateMinHours = 4.0) { line(chicken, 400.0, "g") }
+            recipe("Yogurt marinade", type = RecipeType.MARINADE)
         }
         matchPaired(k).caveats shouldBe listOf(
             TonightCaveat.Thaw(listOf(k.ingredient(1)!!)),

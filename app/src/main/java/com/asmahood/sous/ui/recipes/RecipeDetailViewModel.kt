@@ -799,11 +799,11 @@ class RecipeDetailViewModel @Inject constructor(
         val base = match.recipe.recipe
         if (base.seasoning == Seasoning.NONE) return null
         val seasoning = match.seasoning?.recipe
-        val marinate = seasoning
-            ?.takeIf { it.type == RecipeType.MARINADE }
+        // The marinating time is the dish's own (#387), shown with its marinade.
+        val marinate = base.takeIf { seasoning?.type == RecipeType.MARINADE }
             ?.marinateMinHours
             ?.takeIf { it.isFinite() && it > 0 }
-            ?.let { min -> MarinateView(min, seasoning.marinateMaxHours?.takeIf { it.isFinite() && it >= min }) }
+            ?.let { min -> MarinateView(min, base.marinateMaxHours?.takeIf { it.isFinite() && it >= min }) }
         return SeasoningSlotView(
             kind = base.seasoning,
             // A side without a main protein is offered what suits vegetables (#364 AC2).

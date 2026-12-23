@@ -86,10 +86,11 @@ class ComposeMealScreenTest {
     private val recipes: List<Recipe> = listOf(
         recipe(100, "Spaghetti"),
         recipe(102, "Tacos"),
-        recipe(103, "Grilled chicken").copy(seasoning = Seasoning.RUBBED),
+        // Each comes with its default (#387).
+        recipe(103, "Grilled chicken").copy(seasoning = Seasoning.RUBBED, defaultSeasoningId = 300),
         recipe(200, "Garlic bread", RecipeType.SIDE),
         recipe(201, "Plain rice", RecipeType.SIDE),
-        recipe(203, "Polenta", RecipeType.SIDE).copy(seasoning = Seasoning.GLAZED),
+        recipe(203, "Polenta", RecipeType.SIDE).copy(seasoning = Seasoning.GLAZED, defaultSeasoningId = 400),
         recipe(300, "Paprika rub", RecipeType.SPICE_RUB),
         recipe(301, "Herb rub", RecipeType.SPICE_RUB),
         recipe(400, "Honey glaze", RecipeType.GLAZE),

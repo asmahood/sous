@@ -21,4 +21,7 @@ enum class Seasoning {
 
     /** A side with a [RecipeType.DRESSING]. */
     DRESSED,
+
+    /** A main or side with a [RecipeType.SAUCE] (#387). */
+    SAUCED,
 }

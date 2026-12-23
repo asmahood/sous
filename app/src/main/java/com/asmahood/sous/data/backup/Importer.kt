@@ -31,6 +31,9 @@ import com.asmahood.sous.data.db.entity.RecipeEntity
 import com.asmahood.sous.data.db.entity.RecipeIngredientEntity
 import com.asmahood.sous.data.db.entity.RecipeStepEntity
 import com.asmahood.sous.data.db.entity.RecipeSuitsEntity
+import com.asmahood.sous.data.db.mapper.toModel
+import com.asmahood.sous.engine.model.SeasoningRules
+import com.asmahood.sous.engine.pairing.MarinateHoursBackfill
 import com.asmahood.sous.data.db.entity.RecipeTagEntity
 import com.asmahood.sous.data.db.entity.SubstitutionEntity
 import com.asmahood.sous.data.db.entity.SubstitutionPartEntity
@@ -323,7 +326,7 @@ class RoomImporter internal constructor(
         val photoNames = extractPhotos(zip, File(staging, ValidatedImport.PHOTOS))
         checkIntegrity(document.tables, photoNames)
         val rows = try {
-            document.tables.toImportRows(photosDir)
+            document.tables.toImportRows(photosDir, header.databaseVersion)
         } catch (e: IllegalArgumentException) {
             // An unknown enum constant, a bad photo entry, or an unreadable item snapshot.
             corrupt("Unreadable value: ${e.message}")
@@ -598,7 +601,8 @@ class RoomImporter internal constructor(
             dao.insertIngredientNutrition(rows.ingredientNutrition)
             dao.insertSubstitution(rows.substitution)
             dao.insertSubstitutionPart(rows.substitutionPart)
-            dao.insertRecipe(rows.recipe)
+            // A recipe before the one it comes with (#387): those come with nothing ([comesWithChecked]).
+            dao.insertRecipe(rows.recipe.sortedBy { it.defaultSeasoningId != null })
             dao.insertRecipeIngredient(rows.recipeIngredient)
             dao.insertRecipeStep(rows.recipeStep)
             dao.insertCuisine(rows.cuisine)
@@ -755,7 +759,43 @@ class RoomImporter internal constructor(
 }
 
 /** Every row as an entity; recipe photos point into [photosDir]. Throws for a value a row can't hold. */
-internal fun ExportTables.toImportRows(photosDir: File) = ImportRows(
+/**
+ * The file's rows as entities. A file from before database version 7 ([databaseVersion], #387) gets
+ * the marinate times moved onto its marinated mains, as the migration does ([MarinateHoursBackfill]).
+ */
+internal fun ExportTables.toImportRows(photosDir: File, databaseVersion: Int = SousDatabase.VERSION): ImportRows {
+    val dishes = mealDish.map { it.toEntity() }
+    val suits = recipeSuits.map { it.toEntity() }
+    val recipes = recipe.map { it.toEntity(photosDir) }.comesWithChecked()
+        .let { if (databaseVersion < 7) it.withMarinateHoursBackfilled(dishes, suits) else it }
+    return toImportRows(recipes, dishes, suits)
+}
+
+/**
+ * [this] with each "Comes with" ([RecipeEntity.defaultSeasoningId]) that doesn't name another
+ * recipe of the type the recipe's seasoning pairs with cleared, as the recipe repository saves it.
+ * So only a main or side comes with anything, and only with a seasoning, which comes with nothing.
+ */
+private fun List<RecipeEntity>.comesWithChecked(): List<RecipeEntity> {
+    val types = associate { it.id to it.type }
+    return map { recipe ->
+        val id = recipe.defaultSeasoningId ?: return@map recipe
+        val ok = id != recipe.id && SeasoningRules.pairedType(recipe.seasoning)?.let { it == types[id] } == true
+        if (ok) recipe else recipe.copy(defaultSeasoningId = null)
+    }
+}
+
+/** [this] with marinate times copied onto marinated mains from [dishes] and [suits] ([MarinateHoursBackfill]). */
+private fun List<RecipeEntity>.withMarinateHoursBackfilled(dishes: List<MealDishEntity>, suits: List<RecipeSuitsEntity>): List<RecipeEntity> {
+    val hours = MarinateHoursBackfill.compute(
+        recipes = map { MarinateHoursBackfill.RecipeHours(it.id, it.type, it.seasoning, it.mainProtein, it.marinateMinHours, it.marinateMaxHours) },
+        dishes = dishes.map { it.toModel() },
+        suits = suits.groupBy({ it.recipeId }, { it.protein }).mapValues { it.value.toSet() },
+    )
+    return map { recipe -> hours[recipe.id]?.let { recipe.copy(marinateMinHours = it.min, marinateMaxHours = it.max) } ?: recipe }
+}
+
+private fun ExportTables.toImportRows(recipes: List<RecipeEntity>, dishes: List<MealDishEntity>, suits: List<RecipeSuitsEntity>) = ImportRows(
     category = category.map { it.toEntity() },
     ingredient = ingredient.map { it.toEntity() },
     ingredientAlias = ingredientAlias.map { it.toEntity() },
@@ -763,14 +803,14 @@ internal fun ExportTables.toImportRows(photosDir: File) = ImportRows(
     ingredientNutrition = ingredientNutrition.map { it.toEntity() },
     substitution = substitution.map { it.toEntity() },
     substitutionPart = substitutionPart.map { it.toEntity() },
-    recipe = recipe.map { it.toEntity(photosDir) },
+    recipe = recipes,
     recipeIngredient = recipeIngredient.map { it.toEntity() },
     recipeStep = recipeStep.map { it.toEntity() },
     cuisine = cuisine.map { it.toEntity() },
     recipeCuisine = recipeCuisine.map { it.toEntity() },
     tag = tag.map { it.toEntity() },
     recipeTag = recipeTag.map { it.toEntity() },
-    recipeSuits = recipeSuits.map { it.toEntity() },
+    recipeSuits = suits,
     cookNote = cookNote.map { it.toEntity() },
     inventoryItem = inventoryItem.map { it.toEntity() },
     inventoryEvent = inventoryEvent.map { it.toEntity() },
@@ -779,7 +819,7 @@ internal fun ExportTables.toImportRows(photosDir: File) = ImportRows(
     groceryDismissal = groceryDismissal.map { it.toEntity() },
     groceryBuyOriginal = groceryBuyOriginal.map { it.toEntity() },
     meal = meal.map { it.toEntity() },
-    mealDish = mealDish.map { it.toEntity() },
+    mealDish = dishes,
     planSlot = planSlot.map { it.toEntity() },
     planSlotPortions = planSlotPortions.map { it.toEntity() },
     mealSubstitution = mealSubstitution.map { it.toEntity() },

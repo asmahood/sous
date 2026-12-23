@@ -353,10 +353,10 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
-    fun `accepting pre-selects a rub for each rubbed main`() = runTest(dispatcher) {
+    fun `accepting pre-selects the rub each rubbed main comes with`() = runTest(dispatcher) {
         val chicken = f.db.planDao().getRecipes(listOf(f.garlicChicken)).single()
-        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED))
-        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.seasoning == Seasoning.RUBBED }
+        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED, defaultSeasoningId = f.cajunRub))
+        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.defaultSeasoningId == f.cajunRub }
         val draft = buildWedFri()
         if (draft.on(wed).main.recipe.id != f.garlicChicken) repository.swap(wed, f.garlicChicken)
 
@@ -373,16 +373,15 @@ class PlanMyWeekRepositoryTest {
 
     @Test
     fun `accepting reports the marinades already too late to marinate long enough`() = runTest(dispatcher) {
-        for (main in listOf(f.garlicChicken, f.chickenStew)) {
-            val recipe = f.db.planDao().getRecipes(listOf(main)).single()
-            f.db.recipeDao().update(recipe.copy(seasoning = Seasoning.MARINATED))
-        }
+        // Each main comes with the marinade and sits in it 8 hours: the time is the dish's (#387).
         val marinade = f.recipe("Overnight marinade", RecipeType.MARINADE)
         f.lines(marinade, KitchenFixture.Line(f.inventory.salt, null))
-        f.db.recipeDao().update(f.db.planDao().getRecipes(listOf(marinade)).single().copy(marinateMinHours = 8.0))
+        for (main in listOf(f.garlicChicken, f.chickenStew)) {
+            val recipe = f.db.planDao().getRecipes(listOf(main)).single()
+            f.db.recipeDao().update(recipe.copy(seasoning = Seasoning.MARINATED, marinateMinHours = 8.0, defaultSeasoningId = marinade))
+        }
         f.awaitState { kitchen ->
-            kitchen.snapshot.recipe(marinade)?.marinateMinHours == 8.0 &&
-                listOf(f.garlicChicken, f.chickenStew).all { kitchen.snapshot.recipe(it)?.seasoning == Seasoning.MARINATED }
+            listOf(f.garlicChicken, f.chickenStew).all { kitchen.snapshot.recipe(it)?.defaultSeasoningId == marinade }
         }
         val draft = buildWedFri()
         if (draft.on(wed).main.recipe.id != f.garlicChicken) repository.swap(wed, f.garlicChicken)

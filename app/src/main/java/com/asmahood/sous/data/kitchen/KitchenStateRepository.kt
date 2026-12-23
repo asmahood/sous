@@ -3,6 +3,7 @@ package com.asmahood.sous.data.kitchen
 import com.asmahood.sous.engine.match.RecipeMatch
 import com.asmahood.sous.engine.pairing.SeasoningOption
 import com.asmahood.sous.engine.pairing.SeasoningPicker
+import com.asmahood.sous.engine.pairing.UsedSeasoningOption
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -51,9 +52,17 @@ interface KitchenStateRepository {
         state.filterNotNull().map { SeasoningPicker.options(it.snapshot, it.simulation, baseId, portions, suitsOnly, forMealId) }
 
     /**
-     * The id of the rub or marinade to pre-select for base [baseId] at [portions]
-     * ([SeasoningPicker.defaultPick], only those that suit its protein), against the current state;
-     * null when none is offered. Emits again whenever the state changes.
+     * The seasonings used before with base [baseId] at [portions] ([SeasoningPicker.usedBefore],
+     * #387): the one it comes with first, then the rest newest first, against the current state;
+     * emits again whenever the state changes.
+     */
+    fun observeUsedSeasonings(baseId: Long, portions: Int, forMealId: Long? = null): Flow<List<UsedSeasoningOption>> =
+        state.filterNotNull().map { SeasoningPicker.usedBefore(it.snapshot, it.simulation, baseId, portions, forMealId) }
+
+    /**
+     * The id of the rub, marinade, glaze, dressing or sauce to pre-select for base [baseId] at
+     * [portions] ([SeasoningPicker.defaultPick], #387): the one last used with it, else the one it
+     * comes with; null for neither. Emits again whenever the state changes.
      */
     fun observeDefaultSeasoning(baseId: Long, portions: Int, forMealId: Long? = null): Flow<Long?> =
         state.filterNotNull().map { SeasoningPicker.defaultPick(it.snapshot, it.simulation, baseId, portions, forMealId = forMealId)?.recipe?.id }

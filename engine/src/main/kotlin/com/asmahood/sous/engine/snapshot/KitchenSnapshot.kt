@@ -3,6 +3,7 @@ package com.asmahood.sous.engine.snapshot
 import com.asmahood.sous.engine.model.Ingredient
 import com.asmahood.sous.engine.model.IngredientNutrition
 import com.asmahood.sous.engine.model.IngredientUnit
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.InventoryItem
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Meal
@@ -418,6 +419,33 @@ data class KitchenSnapshot(
      * dish id, that goes with it ([baseOf]). Empty if the base was never cooked.
      */
     fun pairingsOf(baseId: Long): List<BasePairing> = pairingsByBase[baseId].orEmpty()
+
+    private val seasoningUsesByBase: Map<Long, List<SeasoningUse>> by lazy {
+        val dated = meals.map { meal -> meal to mealDate(meal) }
+            .sortedWith(
+                compareBy<Pair<Meal, LocalDate?>> { it.second == null }
+                    .thenByDescending { it.second }
+                    .thenByDescending { it.first.id },
+            )
+        dated.flatMap { (meal, date) ->
+            val dishes = dishesOf(meal.id)
+            dishes.filter { it.role == DishRole.SEASONING && it.recipeId != null }
+                .filter { recipe(it.recipeId!!)?.libraryStatus != LibraryStatus.DISCARDED }
+                .mapNotNull { dish ->
+                    val baseId = baseOf(dish, dishes)?.recipeId ?: return@mapNotNull null
+                    baseId to SeasoningUse(dish.recipeId!!, meal.id, date, dish.rating)
+                }
+        }.groupBy({ it.first }, { it.second })
+            .mapValues { (_, uses) -> uses.distinctBy { it.seasoningId } }
+    }
+
+    /**
+     * Each seasoning used with base [baseId] (#387): one per rub, marinade, glaze, dressing or
+     * sauce, at its latest use, newest first. Cooked and planned meals both count; a meal's date
+     * is its cook slot's, else the day it was cooked, and meals with neither come last (by meal id,
+     * newest first, as are ties). A discarded trial is left out; a seasoning since deleted too.
+     */
+    fun seasoningsUsedWith(baseId: Long): List<SeasoningUse> = seasoningUsesByBase[baseId].orEmpty()
 
     /** One cooked meal of a seasoning with its [base] dish, for [pairingsWith]. */
     private data class SeasoningCook(val seasoningId: Long, val base: MealDish, val date: LocalDate, val rating: Rating?)

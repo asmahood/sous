@@ -38,6 +38,7 @@ class RecipeTypesTest {
         for (type in SeasoningRules.SEASONING_TYPES) RecipeTypes.roleOf(type) shouldBe DishRole.SEASONING
         RecipeTypes.roleOf(RecipeType.SNACK) shouldBe DishRole.SNACK
         RecipeTypes.roleOf(RecipeType.DESSERT) shouldBe DishRole.DESSERT
+        RecipeTypes.roleOf(RecipeType.SAUCE) shouldBe DishRole.SEASONING
     }
 
     @Test

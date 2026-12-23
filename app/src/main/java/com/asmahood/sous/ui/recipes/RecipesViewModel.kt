@@ -93,7 +93,7 @@ class RecipesViewModel @Inject constructor(
     private val choices = combine(query, filters, sort) { query, filters, sort -> Choices(query, filters, sort) }
 
     val uiState: StateFlow<RecipesUiState> = combine(
-        recipes.observeRecipeSummaries(),
+        recipes.observeLibrarySummaries(),
         kitchenState.state,
         // Cuisine names only decorate the cards; don't hold the list back for them.
         tags.observeCuisines().onStart { emit(emptyList()) },

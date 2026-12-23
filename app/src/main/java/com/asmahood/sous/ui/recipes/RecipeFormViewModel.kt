@@ -268,6 +268,7 @@ class RecipeFormViewModel @Inject constructor(
             seasoning = draft.seasoning,
             marinateMinHours = RecipeFormFields.formatHours(draft.marinateMinHours),
             marinateMaxHours = RecipeFormFields.formatHours(draft.marinateMaxHours),
+            defaultSeasoningId = draft.defaultSeasoningId,
         )
     }
 

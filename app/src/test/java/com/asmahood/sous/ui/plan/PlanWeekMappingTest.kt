@@ -188,10 +188,11 @@ class PlanWeekMappingTest {
 
     @Test
     fun `a meal's marinade shows on the day it must start, if that is before the cook day`() {
-        val marinated = { id: Long, name: String -> recipe(id, name).copy(seasoning = Seasoning.MARINATED) }
-        val marinade = { id: Long, name: String, hours: Double ->
-            recipe(id, name).copy(type = RecipeType.MARINADE, marinateMinHours = hours)
+        // The time is the dish's (#387); a marinade's own hours don't count.
+        val marinated = { id: Long, name: String, hours: Double? ->
+            recipe(id, name).copy(seasoning = Seasoning.MARINATED, marinateMinHours = hours)
         }
+        val marinade = { id: Long, name: String -> recipe(id, name).copy(type = RecipeType.MARINADE, marinateMinHours = 99.0) }
         plan.meal(1, "Bulgogi", "Rice", mainRecipeId = 20)
         plan.seasoning(1, 30, "Soy-pear marinade")
         plan.cook(1, 3, DINNER) // 18:00 - 30 h: the day before at 12:00
@@ -205,13 +206,13 @@ class PlanWeekMappingTest {
         plan.cook(4, 6, DINNER)
 
         val recipes = listOf(
-            marinated(20, "Bulgogi"),
-            marinated(21, "Lemon chicken"),
-            marinated(22, "Tandoori"),
-            marinated(23, "Stew").copy(marinateMinHours = 30.0), // a base's own hours don't count
-            marinade(30, "Soy-pear marinade", 30.0),
-            marinade(31, "Lemon marinade", 4.0),
-            marinade(32, "Yogurt marinade", 13.0),
+            marinated(20, "Bulgogi", 30.0),
+            marinated(21, "Lemon chicken", 4.0),
+            marinated(22, "Tandoori", 13.0),
+            marinated(23, "Stew", 30.0),
+            marinade(30, "Soy-pear marinade"),
+            marinade(31, "Lemon marinade"),
+            marinade(32, "Yogurt marinade"),
         )
         val weeks = weeks(kitchen = plan.kitchen(recipes = recipes))
 
@@ -223,8 +224,8 @@ class PlanWeekMappingTest {
 
     @Test
     fun `prep due before today shows today`() {
-        val base = recipe(20, "Bulgogi").copy(seasoning = Seasoning.MARINATED)
-        val marinade = recipe(30, "Soy-pear marinade").copy(type = RecipeType.MARINADE, marinateMinHours = 48.0)
+        val base = recipe(20, "Bulgogi").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 48.0)
+        val marinade = recipe(30, "Soy-pear marinade").copy(type = RecipeType.MARINADE)
         plan.meal(1, "Bulgogi", mainRecipeId = 20)
         plan.seasoning(1, 30, "Soy-pear marinade")
         plan.cook(1, 1, LUNCH) // starts two days before: yesterday
@@ -236,8 +237,8 @@ class PlanWeekMappingTest {
 
     @Test
     fun `prep due later today isn't too late yet`() {
-        val base = recipe(20, "Bulgogi").copy(seasoning = Seasoning.MARINATED)
-        val marinade = recipe(30, "Soy-pear marinade").copy(type = RecipeType.MARINADE, marinateMinHours = 30.0)
+        val base = recipe(20, "Bulgogi").copy(seasoning = Seasoning.MARINATED, marinateMinHours = 30.0)
+        val marinade = recipe(30, "Soy-pear marinade").copy(type = RecipeType.MARINADE)
         plan.meal(1, "Bulgogi", mainRecipeId = 20)
         plan.seasoning(1, 30, "Soy-pear marinade")
         plan.cook(1, 1, DINNER) // 18:00 - 30 h: today at 12:00, and it's 09:00

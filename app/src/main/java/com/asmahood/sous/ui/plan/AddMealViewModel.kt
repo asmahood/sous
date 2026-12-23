@@ -515,8 +515,9 @@ class AddMealViewModel internal constructor(
                 planWindow(kitchen.today).pickableDays().flatMap { date -> MealType.entries.map { SlotRef(date, it) } }
                     .filter { it !in taken }
                     .filter { ref ->
-                        marinade == null ||
-                            MarinadeTiming.of(snapshot.settings, snapshot.zone, ref.date, ref.mealType, marinade)?.tooLate(snapshot.now) != true
+                        marinade == null || base == null ||
+                            MarinadeTiming.of(snapshot.settings, snapshot.zone, ref.date, ref.mealType, marinade, base)
+                                ?.tooLate(snapshot.now) != true
                     }
             } else {
                 null

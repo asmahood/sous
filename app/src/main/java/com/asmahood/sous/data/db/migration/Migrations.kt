@@ -2,6 +2,12 @@ package com.asmahood.sous.data.db.migration
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.asmahood.sous.engine.model.DishRole
+import com.asmahood.sous.engine.model.MealDish
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.pairing.MarinateHoursBackfill
 
 /**
  * Version 2 drops the foreign key from `inventory_event.inventory_item_id` to `inventory_item`, so
@@ -101,7 +107,77 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
 }
 
 /**
+ * Version 7 (#387), the seasonings redesign:
+ * - Adds `recipe.default_seasoning_id`, the rub, marinade, glaze, dressing or sauce a main or side
+ *   comes with (null for every existing recipe; set to null when that recipe is deleted), with
+ *   its index.
+ * - Adds `recipe.library_status`: every existing recipe is in the library (`LIBRARY`).
+ * - Marinate times move to the marinated main: each one without its own gets the hours of the
+ *   marinade it last used, else of the only marinade that suits its protein
+ *   ([MarinateHoursBackfill]). Marinades keep their old hours; nothing is deleted.
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `recipe` ADD COLUMN `default_seasoning_id` INTEGER REFERENCES `recipe`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL")
+        db.execSQL("ALTER TABLE `recipe` ADD COLUMN `library_status` TEXT NOT NULL DEFAULT 'LIBRARY'")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_recipe_default_seasoning_id` ON `recipe` (`default_seasoning_id`)")
+        backfillMarinateHours(db)
+    }
+}
+
+/** Copies marinate times onto marinated mains ([MarinateHoursBackfill]), reading and writing [db] directly. */
+internal fun backfillMarinateHours(db: SupportSQLiteDatabase) {
+    val recipes = buildList {
+        db.query("SELECT `id`, `type`, `seasoning`, `main_protein`, `marinate_min_hours`, `marinate_max_hours` FROM `recipe`").use { c ->
+            while (c.moveToNext()) {
+                val type = RecipeType.entries.firstOrNull { it.name == c.getString(1) } ?: continue
+                add(
+                    MarinateHoursBackfill.RecipeHours(
+                        id = c.getLong(0),
+                        type = type,
+                        seasoning = Seasoning.entries.firstOrNull { it.name == c.getString(2) } ?: Seasoning.NONE,
+                        mainProtein = if (c.isNull(3)) null else Protein.entries.firstOrNull { it.name == c.getString(3) },
+                        minHours = if (c.isNull(4)) null else c.getDouble(4),
+                        maxHours = if (c.isNull(5)) null else c.getDouble(5),
+                    ),
+                )
+            }
+        }
+    }
+    val dishes = buildList {
+        db.query("SELECT `id`, `meal_id`, `recipe_id`, `role`, `for_dish_id` FROM `meal_dish`").use { c ->
+            while (c.moveToNext()) {
+                val role = DishRole.entries.firstOrNull { it.name == c.getString(3) } ?: continue
+                add(
+                    MealDish(
+                        id = c.getLong(0),
+                        mealId = c.getLong(1),
+                        recipeId = if (c.isNull(2)) null else c.getLong(2),
+                        recipeName = "",
+                        role = role,
+                        forDishId = if (c.isNull(4)) null else c.getLong(4),
+                    ),
+                )
+            }
+        }
+    }
+    val suits = mutableMapOf<Long, MutableSet<Protein>>()
+    db.query("SELECT `recipe_id`, `protein` FROM `recipe_suits`").use { c ->
+        while (c.moveToNext()) {
+            val protein = Protein.entries.firstOrNull { it.name == c.getString(1) } ?: continue
+            suits.getOrPut(c.getLong(0)) { mutableSetOf() } += protein
+        }
+    }
+    for ((id, hours) in MarinateHoursBackfill.compute(recipes, dishes, suits)) {
+        db.execSQL(
+            "UPDATE `recipe` SET `marinate_min_hours` = ?, `marinate_max_hours` = ? WHERE `id` = ?",
+            arrayOf<Any?>(hours.min, hours.max, id),
+        )
+    }
+}
+
+/**
  * Every migration, oldest first, one per version step. A schema change adds its step here; see
  * "Changing the schema" on `SousDatabase`.
  */
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)

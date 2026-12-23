@@ -80,6 +80,7 @@ object RecipeMarkdown {
         RecipeType.DRESSING -> "Dressing"
         RecipeType.SNACK -> "Snack"
         RecipeType.DESSERT -> "Dessert"
+        RecipeType.SAUCE -> "Sauce"
     }
 
     /** "45 min", "1 h", "1 h 10 min". */

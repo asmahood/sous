@@ -23,8 +23,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Rubs and marinades on planned meals (#38 AC1, AC2; #15 AC5): pre-selected when a rubbed or
- * marinated main is planned or swapped in, changed with setSeasoning.
+ * Rubs and marinades on planned meals (#38 AC1, AC2; #15 AC5; #387 AC2, AC5): pre-selected when a
+ * rubbed or marinated main is planned or swapped in (the one last used with it, else the one it
+ * comes with), changed with setSeasoning; a marinade's lead time is the main's own.
  *
  * Now is Wednesday 12:00 UTC; dinner is at 18:00, so tomorrow's dinner is 30 hours away.
  */
@@ -56,18 +57,29 @@ class PlanSeasoningTest {
         f.db.recipeDao().update(change(dao.getRecipes(listOf(recipeId)).single()))
     }
 
-    /** Marks [recipeId] rubbed or marinated and waits until the kitchen state has seen it. */
-    private suspend fun season(recipeId: Long, seasoning: Seasoning = Seasoning.RUBBED) {
-        edit(recipeId) { it.copy(seasoning = seasoning) }
-        f.awaitState { it.snapshot.recipe(recipeId)?.seasoning == seasoning }
+    /**
+     * Marks [recipeId] seasoned as [seasoning], coming with [comesWith] (the Cajun rub for a rubbed
+     * main) and marinated [minHours], and waits until the kitchen state has seen it.
+     */
+    private suspend fun season(
+        recipeId: Long,
+        seasoning: Seasoning = Seasoning.RUBBED,
+        comesWith: Long? = f.cajunRub.takeIf { seasoning == Seasoning.RUBBED },
+        minHours: Double? = null,
+    ) {
+        edit(recipeId) { it.copy(seasoning = seasoning, defaultSeasoningId = comesWith, marinateMinHours = minHours) }
+        f.awaitState { state ->
+            state.snapshot.recipe(recipeId)?.let {
+                it.seasoning == seasoning && it.defaultSeasoningId == comesWith && it.marinateMinHours == minHours
+            } == true
+        }
     }
 
-    /** A marinade with [minHours] minimum marinating time, known to the kitchen state. */
-    private suspend fun marinade(name: String, minHours: Double): Long {
+    /** A marinade known to the kitchen state. */
+    private suspend fun marinade(name: String): Long {
         val id = f.recipe(name, RecipeType.MARINADE)
         f.lines(id, KitchenFixture.Line(f.inventory.salt, null))
-        edit(id) { it.copy(marinateMinHours = minHours) }
-        f.awaitState { it.snapshot.recipe(id)?.marinateMinHours == minHours }
+        f.awaitState { it.snapshot.recipe(id) != null }
         return id
     }
 
@@ -80,7 +92,7 @@ class PlanSeasoningTest {
     // ---- Pre-select ----
 
     @Test
-    fun `planning a rubbed main pre-selects the best rub`() = runTest(dispatcher) {
+    fun `planning a rubbed main pre-selects the rub it comes with`() = runTest(dispatcher) {
         season(f.garlicChicken)
 
         val added = add()
@@ -95,16 +107,29 @@ class PlanSeasoningTest {
     }
 
     @Test
-    fun `the pre-selected rub skips the one used the last time the main was cooked`() = runTest(dispatcher) {
+    fun `the pre-selected rub is the one used last with the main, never a different one`() = runTest(dispatcher) {
         season(f.garlicChicken)
         val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today.minusDays(3))
-        f.meals.dish(cooked, f.cajunRub, "Cajun rub", DishRole.SEASONING)
-        f.awaitState { state -> state.snapshot.pairingsOf(f.garlicChicken).any { it.seasoningId == f.cajunRub } }
+        f.meals.dish(cooked, lemonPepper, "Lemon pepper rub", DishRole.SEASONING)
+        f.awaitState { state -> state.snapshot.pairingsOf(f.garlicChicken).any { it.seasoningId == lemonPepper } }
+
+        val first = add()
+        val second = add(slot = SlotRef(tomorrow, MealType.LUNCH))
+
+        assertEquals(lemonPepper, first.seasoningId)
+        assertEquals(listOf<Long?>(lemonPepper), seasonings(first.mealId))
+        assertEquals(lemonPepper, second.seasoningId)
+    }
+
+    @Test
+    fun `a seasoned main never used and coming with nothing is planned without a seasoning`() = runTest(dispatcher) {
+        season(f.garlicChicken, comesWith = null)
 
         val added = add()
 
-        assertEquals(lemonPepper, added.seasoningId)
-        assertEquals(listOf<Long?>(lemonPepper), seasonings(added.mealId))
+        assertNull(added.seasoningId)
+        assertTrue(seasonings(added.mealId).isEmpty())
+        assertEquals(SlotKind.COOK, dao.getSlot(dinner.date, dinner.mealType)?.kind)
     }
 
     @Test
@@ -116,9 +141,9 @@ class PlanSeasoningTest {
     }
 
     @Test
-    fun `a marinated main whose marinade starts too late is planned with a warning`() = runTest(dispatcher) {
-        season(f.garlicChicken, Seasoning.MARINATED)
-        val overnight = marinade("Overnight marinade", 31.0) // tomorrow 18:00 - 31 h = today 11:00, passed
+    fun `a marinated main whose own time starts too late is planned with a warning`() = runTest(dispatcher) {
+        val overnight = marinade("Overnight marinade")
+        season(f.garlicChicken, Seasoning.MARINATED, comesWith = overnight, minHours = 31.0) // tomorrow 18:00 - 31 h = today 11:00, passed
 
         val added = add()
 
@@ -160,21 +185,36 @@ class PlanSeasoningTest {
     }
 
     @Test
-    fun `a marinade chosen too late reports its start and minimum hours`() = runTest(dispatcher) {
-        season(f.garlicChicken, Seasoning.MARINATED)
-        val quick = marinade("Express marinade", 2.0) // ranks before Overnight by name
-        val overnight = marinade("Overnight marinade", 31.0)
+    fun `a marinade chosen too late for the main's time reports its start and minimum hours`() = runTest(dispatcher) {
+        val quick = marinade("Express marinade")
+        val overnight = marinade("Overnight marinade")
+        season(f.garlicChicken, Seasoning.MARINATED, comesWith = quick, minHours = 2.0)
         val mealId = add().mealId
         assertEquals(quick, seasonings(mealId).single())
+        assertNull((repository.setSeasoning(mealId, overnight) as SetSeasoningResult.Set).tooLate)
 
-        val result = repository.setSeasoning(mealId, overnight) as SetSeasoningResult.Set
+        // The same marinade, the main now marinating 31 hours: too late.
+        season(f.garlicChicken, Seasoning.MARINATED, comesWith = quick, minHours = 31.0)
+        val result = repository.setSeasoning(mealId, quick) as SetSeasoningResult.Set
 
         val tooLate = result.tooLate!!
-        assertEquals(overnight, tooLate.marinadeId)
+        assertEquals(quick, tooLate.marinadeId)
+        assertEquals(f.garlicChicken, tooLate.dishId)
         assertEquals(LocalDateTime.of(2026, 12, 2, 11, 0).atZone(ZoneOffset.UTC), tooLate.startAt)
         assertEquals(31.0, tooLate.marinateMinHours, 0.0)
-        assertEquals(listOf<Long?>(overnight), seasonings(mealId))
-        assertNull((repository.setSeasoning(mealId, quick) as SetSeasoningResult.Set).tooLate)
+        assertEquals(listOf<Long?>(quick), seasonings(mealId))
+    }
+
+    @Test
+    fun `a marinated main without a time is never too late`() = runTest(dispatcher) {
+        val overnight = marinade("Overnight marinade")
+        season(f.garlicChicken, Seasoning.MARINATED, comesWith = overnight, minHours = null)
+
+        val added = add()
+
+        assertEquals(overnight, added.seasoningId)
+        assertNull(added.tooLate)
+        assertNull((repository.setSeasoning(added.mealId, overnight) as SetSeasoningResult.Set).tooLate)
     }
 
     @Test
@@ -183,7 +223,7 @@ class PlanSeasoningTest {
         val mealId = add().mealId
         val plain = add(f.chickenStew, SlotRef(tomorrow, MealType.LUNCH)).mealId
         val cooked = f.meal(f.garlicChicken, MealStatus.COOKED, f.today.minusDays(1))
-        val overnight = marinade("Overnight marinade", 8.0)
+        val overnight = marinade("Overnight marinade")
 
         assertEquals(SetSeasoningResult.MealNotFound, repository.setSeasoning(9_999, f.cajunRub))
         assertEquals(SetSeasoningResult.NotPlanned, repository.setSeasoning(cooked, f.cajunRub))
@@ -213,7 +253,7 @@ class PlanSeasoningTest {
     // ---- Swapping the main ----
 
     @Test
-    fun `swapping the main re-picks the seasoning for the new main`() = runTest(dispatcher) {
+    fun `swapping the main re-picks the seasoning for the new main, the one it comes with`() = runTest(dispatcher) {
         season(f.garlicChicken)
         season(f.chickenStew)
         val mealId = add().mealId

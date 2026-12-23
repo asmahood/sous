@@ -111,7 +111,7 @@ object CookDeductionPlanner {
         if (recipes.none { (_, recipe) -> recipe.type in BASE_TYPES }) return emptyList()
         return recipes.mapNotNull { (dish, recipe) ->
             val defaultLevel = when (recipe.type) {
-                RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING -> Level.OUT
+                RecipeType.MARINADE, RecipeType.GLAZE, RecipeType.DRESSING, RecipeType.SAUCE -> Level.OUT
                 RecipeType.SPICE_RUB -> null
                 RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT -> return@mapNotNull null
             }

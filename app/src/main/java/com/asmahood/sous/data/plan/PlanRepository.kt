@@ -287,8 +287,8 @@ interface PlanRepository {
      * A seasoned main or side gets its rub, marinade, seasoning, glaze or dressing pre-selected
      * (#38 AC1, #364) as a SEASONING dish going with it:
      * [com.asmahood.sous.engine.pairing.SeasoningPicker.defaultPick] at the meal's portions
-     * against the current kitchen state, skipping the one used the last time it was cooked. None
-     * is added when none is offered; [setSeasoning] changes it.
+     * against the current kitchen state: the one last used with it, else the one it comes with
+     * (#387). None is added when it has neither; [setSeasoning] changes it.
      *
      * A slot that isn't empty, a Skip included, is [AddMealResult.SlotTaken].
      *

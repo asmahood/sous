@@ -85,7 +85,8 @@ class ComposeMealViewModelTest {
         recipe(100, "Spaghetti"),
         recipe(101, "Lasagne"),
         recipe(102, "Tacos"),
-        recipe(103, "Grilled chicken").copy(seasoning = Seasoning.RUBBED),
+        // Comes with the Paprika rub, so that is its default (#387).
+        recipe(103, "Grilled chicken").copy(seasoning = Seasoning.RUBBED, defaultSeasoningId = 300),
         recipe(200, "Garlic bread", RecipeType.SIDE),
         recipe(201, "Plain rice", RecipeType.SIDE),
         recipe(202, "Refried beans", RecipeType.SIDE),
@@ -361,9 +362,9 @@ class ComposeMealViewModelTest {
 
     // ---- A side's seasoning, glaze or dressing (#364) ----
 
-    /** Polenta glazed, with Honey glaze (paprika, in stock) and Maple glaze (basil, not). */
+    /** Polenta glazed, coming with Honey glaze (paprika, in stock); Maple glaze (basil, not). */
     private val glazed = state(
-        recipes = recipes.map { if (it.id == 203L) it.copy(seasoning = Seasoning.GLAZED) else it } +
+        recipes = recipes.map { if (it.id == 203L) it.copy(seasoning = Seasoning.GLAZED, defaultSeasoningId = 400) else it } +
             listOf(recipe(400, "Honey glaze", RecipeType.GLAZE), recipe(401, "Maple glaze", RecipeType.GLAZE)),
         lines = lines + listOf(line(400, paprika.id, 10.0), line(401, basil.id, 10.0)),
     )

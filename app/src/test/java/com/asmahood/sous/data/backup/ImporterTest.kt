@@ -18,6 +18,7 @@ import com.asmahood.sous.data.seed.SeedMerger
 import com.asmahood.sous.data.seed.TestSeed
 import com.asmahood.sous.data.settings.OfflineSettingsRepository
 import com.asmahood.sous.engine.model.BaseUnit
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.notifications.digest.FakeDigestScheduler
@@ -43,6 +44,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -203,6 +205,92 @@ class ImporterTest {
         assertEquals(ImportSummary(recipes = 7, inventoryItems = 3, meals = 3, exportedAt = exportedAt), validation.summary)
         assertEquals(ImportResult.Success(recipes = 7, photos = 1), importer.replaceAll(validation.import))
         assertSameState(original, state())
+    }
+
+    @Test
+    fun `sauces, what a recipe comes with, trials and dish marinate times round-trip (#387)`() = runTest(dispatcher) {
+        seedEverything()
+        kitchen.seedSauces(db)
+        val original = state()
+        val file = export()
+        replaceWithOtherKitchen()
+        val importer = importer()
+
+        val validation = importer.validate(Uri.fromFile(file)) as ImportValidation.Valid
+        assertEquals(ImportResult.Success(recipes = 9, photos = 1), importer.replaceAll(validation.import))
+
+        assertSameState(original, state())
+        assertEquals(107L, db.recipeDao().getById(108)?.defaultSeasoningId)
+        assertEquals(103L, db.recipeDao().getById(102)?.defaultSeasoningId)
+        assertEquals(LibraryStatus.TRIAL, db.recipeDao().getById(109)?.libraryStatus)
+        assertEquals(LibraryStatus.DISCARDED, db.recipeDao().getById(110)?.libraryStatus)
+        assertEquals(2.0, db.recipeDao().getById(100)?.marinateMinHours)
+    }
+
+    @Test
+    fun `a comes-with of the wrong type is dropped on import`() = runTest(dispatcher) {
+        seedEverything()
+        kitchen.seedSauces(db)
+        val file = rewriteTables(export()) { t ->
+            // The glazed carrots coming with a dressing, and the wings with a recipe not in the file.
+            t.copy(
+                recipe = t.recipe.map {
+                    when (it.id) {
+                        102L -> it.copy(defaultSeasoningId = 104)
+                        108L -> it.copy(defaultSeasoningId = 999)
+                        else -> it
+                    }
+                },
+            )
+        }
+        val importer = importer()
+
+        importer.replaceAll((importer.validate(Uri.fromFile(file)) as ImportValidation.Valid).import)
+
+        assertNull(db.recipeDao().getById(102)?.defaultSeasoningId)
+        assertNull(db.recipeDao().getById(108)?.defaultSeasoningId)
+    }
+
+    @Test
+    fun `a file from before version 7 gets marinate times moved onto marinated mains`() = runTest(dispatcher) {
+        seedEverything()
+        val exported = rewriteTables(export()) { t ->
+            // The curry has no time of its own; the only marinade suiting chicken has 3 to 8 hours.
+            val marinade = t.recipe.single { it.id == 101L }.copy(
+                id = 111, name = "Yogurt marinade", type = "MARINADE", marinateMinHours = 3.0, marinateMaxHours = 8.0,
+            )
+            t.copy(
+                recipe = t.recipe.map { if (it.id == 100L) it.copy(marinateMinHours = null, marinateMaxHours = null) else it } + marinade,
+                recipeSuits = t.recipeSuits + RecipeSuitsRow(111, "CHICKEN"),
+            )
+        }
+        val old = rewrite(exported) {
+            it.replaceFirst("\"databaseVersion\": ${SousDatabase.VERSION}", "\"databaseVersion\": 6")
+        }
+        val importer = importer()
+
+        importer.replaceAll((importer.validate(Uri.fromFile(old)) as ImportValidation.Valid).import)
+
+        assertEquals(3.0, db.recipeDao().getById(100)?.marinateMinHours)
+        assertEquals(8.0, db.recipeDao().getById(100)?.marinateMaxHours)
+        assertEquals(3.0, db.recipeDao().getById(111)?.marinateMinHours)
+    }
+
+    @Test
+    fun `a current file's marinate times are imported as they are`() = runTest(dispatcher) {
+        seedEverything()
+        val file = rewriteTables(export()) { t ->
+            val marinade = t.recipe.single { it.id == 101L }.copy(id = 111, name = "Yogurt marinade", type = "MARINADE", marinateMinHours = 3.0)
+            t.copy(
+                recipe = t.recipe.map { if (it.id == 100L) it.copy(marinateMinHours = null, marinateMaxHours = null) else it } + marinade,
+                recipeSuits = t.recipeSuits + RecipeSuitsRow(111, "CHICKEN"),
+            )
+        }
+        val importer = importer()
+
+        importer.replaceAll((importer.validate(Uri.fromFile(file)) as ImportValidation.Valid).import)
+
+        assertNull(db.recipeDao().getById(100)?.marinateMinHours)
     }
 
     @Test
