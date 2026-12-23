@@ -8,6 +8,7 @@ import com.asmahood.sous.data.db.ingredient
 import com.asmahood.sous.data.recipe.RecipeField.MARINATE_MAX_HOURS
 import com.asmahood.sous.data.recipe.RecipeField.MARINATE_MIN_HOURS
 import com.asmahood.sous.engine.model.LibraryStatus
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.testing.SousTestRunner
@@ -107,6 +108,17 @@ class RecipeSeasoningTest {
         assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.MARINADE, Seasoning.MARINATED))).seasoning)
         assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.GLAZE, Seasoning.GLAZED))).seasoning)
         assertEquals(Seasoning.NONE, recipe(saved(draft(RecipeType.DRESSING, Seasoning.DRESSED))).seasoning)
+    }
+
+    @Test
+    fun `observeSuits gives each seasoning's suits, and follows edits (#388)`() = runTest(dispatcher) {
+        val sauce = saved(draft(RecipeType.SAUCE).copy(suits = setOf(Protein.CHICKEN, Protein.PORK)))
+        val rub = saved(draft(RecipeType.SPICE_RUB))
+        assertEquals(mapOf(sauce to setOf(Protein.CHICKEN, Protein.PORK)), repository.observeSuits().first())
+        assertTrue(rub !in repository.observeSuits().first())
+
+        repository.updateRecipe(rub, draft(RecipeType.SPICE_RUB).copy(suits = setOf(Protein.BEEF)))
+        assertEquals(setOf(Protein.BEEF), repository.observeSuits().first()[rub])
     }
 
     // --- Marinating hours ---

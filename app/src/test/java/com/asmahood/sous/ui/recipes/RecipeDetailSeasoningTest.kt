@@ -18,6 +18,7 @@ import com.asmahood.sous.engine.match.MatchedDish
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.InventoryKind
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
@@ -37,6 +38,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -257,6 +259,80 @@ class RecipeDetailSeasoningTest {
             assertEquals(Seasoning.MARINATED, slot.kind)
             assertEquals("Yogurt marinade", slot.name)
             assertEquals(MarinateView(4.0, 24.0), slot.marinate)
+        }
+    }
+
+    @Test
+    fun `a rubbed recipe shows what it comes with (#388)`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        withState(vm) {
+            val slot = vm.awaitLoaded { it.recipe.seasoning != null }.recipe.seasoning!!
+            assertEquals(ComesWithView(f.cajunRub, "Cajun rub"), slot.comesWith)
+            // Not marinated: no time, and nothing saying it's not set.
+            assertNull(slot.marinate)
+            assertFalse(slot.marinateNotSet)
+        }
+    }
+
+    @Test
+    fun `a recipe that comes with nothing shows no Comes with (#388)`() = runTest(main.dispatcher) {
+        edit(f.garlicChicken) { it.copy(defaultSeasoningId = null) }
+        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.defaultSeasoningId == null }
+        val vm = viewModel()
+        withState(vm) {
+            assertNull(vm.awaitLoaded { it.recipe.seasoning != null }.recipe.seasoning!!.comesWith)
+        }
+    }
+
+    @Test
+    fun `a marinated dish shows its own time even with no marinade chosen (#388)`() = runTest(main.dispatcher) {
+        edit(f.garlicChicken) { it.copy(seasoning = Seasoning.MARINATED, marinateMinHours = 1.0, defaultSeasoningId = null) }
+        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.marinateMinHours == 1.0 }
+        val vm = viewModel()
+        withState(vm) {
+            val slot = vm.awaitLoaded { it.recipe.seasoning?.kind == Seasoning.MARINATED }.recipe.seasoning!!
+            assertNull(slot.name)
+            assertEquals(MarinateView(1.0, null), slot.marinate)
+            assertFalse(slot.marinateNotSet)
+        }
+    }
+
+    @Test
+    fun `a marinated dish without a time says it's not set (#388)`() = runTest(main.dispatcher) {
+        val id = f.recipe("Yogurt marinade", RecipeType.MARINADE)
+        f.lines(id, Line(f.inventory.salt, null))
+        edit(f.garlicChicken) { it.copy(seasoning = Seasoning.MARINATED, marinateMinHours = null, defaultSeasoningId = id) }
+        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.defaultSeasoningId == id }
+        val vm = viewModel()
+        withState(vm) {
+            val slot = vm.awaitLoaded { it.recipe.seasoning?.comesWith != null }.recipe.seasoning!!
+            assertEquals("Yogurt marinade", slot.comesWith!!.name)
+            assertNull(slot.marinate)
+            assertTrue(slot.marinateNotSet)
+        }
+    }
+
+    @Test
+    fun `a trial offers Save to library, which keeps it (#388)`() = runTest(main.dispatcher) {
+        val trial = saltRub("AI citrus rub")
+        edit(trial) { it.copy(libraryStatus = LibraryStatus.TRIAL) }
+        f.awaitState { it.snapshot.recipe(trial)?.libraryStatus == LibraryStatus.TRIAL }
+        val vm = viewModel(SavedStateHandle(mapOf("recipeId" to trial)))
+        withState(vm) {
+            assertTrue(vm.awaitLoaded().recipe.trial)
+
+            vm.onSaveToLibrary()
+
+            assertFalse(vm.awaitLoaded { !it.recipe.trial }.recipe.trial)
+            assertEquals(LibraryStatus.LIBRARY, f.db.planDao().getRecipes(listOf(trial)).single().libraryStatus)
+        }
+    }
+
+    @Test
+    fun `a library recipe isn't a trial (#388)`() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        withState(vm) {
+            assertFalse(vm.awaitLoaded().recipe.trial)
         }
     }
 

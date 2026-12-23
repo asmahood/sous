@@ -396,12 +396,20 @@ fun SousNavHost(
             }
             composable<RecipeForm> { entry ->
                 val viewModel: RecipeFormViewModel = hiltViewModel()
+                val returnsSeasoning = remember(entry) { entry.toRoute<RecipeForm>().newRecipeType != null }
                 entry.NewIngredientResultEffect(viewModel::onNewIngredient)
+                entry.NewSeasoningResultEffect(viewModel::onNewSeasoning)
                 RecipeFormScreen(
                     onClose = dropUnlessResumed { navController.popBackStack() },
                     // Back to where it opened from: the Recipes list for a new recipe, which lists it,
-                    // or the recipe's detail, which shows the edit.
-                    onSaved = { navController.popBackStack() },
+                    // or the recipe's detail, which shows the edit; a dish's form for Comes with › New (#388),
+                    // which links it.
+                    onSaved = { id -> if (returnsSeasoning) navController.returnNewSeasoning(id) else navController.popBackStack() },
+                    onNewSeasoning = { type, protein ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(RecipeForm.newSeasoning(type, protein))
+                        }
+                    },
                     onAddNewIngredient = { name ->
                         if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                             navController.navigate(NewIngredient(name))
@@ -468,6 +476,12 @@ fun SousNavHost(
                     },
                     // A rub or marinade idea saved: the form reviews it, then Back comes here (#51 AC4).
                     onOpenRecipeForm = { token -> navController.navigate(RecipeForm(importToken = token)) },
+                    // What it comes with (#388), over this one.
+                    onOpenRecipe = { id ->
+                        if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            navController.navigate(RecipeDetail(id))
+                        }
+                    },
                 )
             }
             composable<History> { entry ->

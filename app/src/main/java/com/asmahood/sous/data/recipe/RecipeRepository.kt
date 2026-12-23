@@ -211,6 +211,13 @@ interface RecipeRepository {
     suspend fun setLibraryStatus(id: Long, status: LibraryStatus): Boolean
 
     /**
+     * The proteins each rub, marinade, glaze, dressing or sauce suits, by recipe id (#388), for
+     * listing the ones that suit a dish first; a recipe with no suits isn't in the map. Re-emits
+     * whenever suits change.
+     */
+    fun observeSuits(): Flow<Map<Long, Set<Protein>>>
+
+    /**
      * Saves [draft] as a new recipe, with its ingredient lines and steps, in one transaction.
      *
      * Nothing is saved, and the result is [SaveRecipeResult.Invalid], when the name is blank,

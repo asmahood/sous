@@ -152,6 +152,8 @@ fun RecipeDetailScreen(
     onComposeMeal: (Long) -> Unit = {},
     /** The recipe form, filled from the [com.asmahood.sous.data.importer.ImportedRecipeStore] token: a rub or marinade idea saved (#51 AC4). */
     onOpenRecipeForm: (String) -> Unit = {},
+    /** Opens recipe [Long]: the one this recipe comes with (#388). */
+    onOpenRecipe: (Long) -> Unit = {},
     viewModel: RecipeDetailViewModel = hiltViewModel(),
     suggestRubViewModel: SuggestRubViewModel = hiltViewModel(),
 ) {
@@ -188,6 +190,7 @@ fun RecipeDetailScreen(
                         RecipeMenuAction.SUBSTITUTE -> R.string.recipe_substitute_failed
                         RecipeMenuAction.SEASONING -> R.string.recipe_seasoning_failed
                         RecipeMenuAction.NOTE -> R.string.recipe_note_failed
+                        RecipeMenuAction.SAVE_TO_LIBRARY -> R.string.recipe_trial_save_failed
                     }
                     launch { snackbarHostState.showSnackbar(resources.getString(message)) }
                 }
@@ -195,6 +198,9 @@ fun RecipeDetailScreen(
                 is RecipeDetailEvent.SeasoningSet -> seasoningSet = event
                 is RecipeDetailEvent.SubstituteSaved -> launch {
                     snackbarHostState.showSnackbar(resources.getString(R.string.recipe_ai_substitute_saved, event.ingredient))
+                }
+                RecipeDetailEvent.SavedToLibrary -> launch {
+                    snackbarHostState.showSnackbar(resources.getString(R.string.recipe_trial_saved))
                 }
             }
         }
@@ -255,6 +261,8 @@ fun RecipeDetailScreen(
             onEditNote = viewModel::onEditNote,
             onDeleteNote = viewModel::onDeleteNote,
             onSuggestRub = suggestRubViewModel::open,
+            onSaveToLibrary = viewModel::onSaveToLibrary,
+            onOpenRecipe = onOpenRecipe,
         ),
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -316,6 +324,10 @@ internal data class RecipeDetailActions(
     val onDeleteNote: (Long) -> Unit = {},
     /** Suggest a rub (or marinade) for this recipe (#51 AC1). */
     val onSuggestRub: (RubBase) -> Unit = {},
+    /** A trial's Save to library (#388). */
+    val onSaveToLibrary: () -> Unit = {},
+    /** Opens another recipe by id: the one this recipe comes with (#388). */
+    val onOpenRecipe: (Long) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -567,6 +579,7 @@ private fun RecipeDetailContent(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (recipe.trial) item(key = "trial") { TrialCard(onSave = actions.onSaveToLibrary) }
         recipe.photoPath?.let { path -> item(key = "photo") { Photo(path, recipe.name) } }
         item(key = "header") { Header(recipe, onSourceFailed) }
         item(key = "portions") {
@@ -586,7 +599,9 @@ private fun RecipeDetailContent(
         }
         whyThis?.let { reasons -> item(key = "whyThis") { WhyThis(reasons) } }
         recipe.seasoning?.let { slot ->
-            item(key = "seasoning") { SeasoningSlot(slot, onChange = actions.onOpenSeasoningPicker, onSuggest = onSuggestRub) }
+            item(key = "seasoning") {
+                SeasoningSlot(slot, onChange = actions.onOpenSeasoningPicker, onSuggest = onSuggestRub, onOpenRecipe = actions.onOpenRecipe)
+            }
         }
         if (recipe.lastCooked != null || recipe.notes.isNotEmpty()) {
             item(key = "history") {
@@ -1157,13 +1172,44 @@ internal fun caveatText(caveat: CaveatView): String = when (caveat) {
 private const val MINUTES_PER_HOUR = 60
 
 /**
- * The seasoning slot (#14 AC3, #364 AC2): "Rub: Smoky paprika", "Glaze: None this time" and so on
- * ([words]) with Change,
- * then the made-ahead batch standing in for its ingredients (#14 AC6) and, for a marinade, how long
- * to marinate it (#15 AC2).
+ * An AI seasoning tried on a meal and not kept yet (#388): it isn't in the library, and Save to
+ * library keeps it.
  */
 @Composable
-private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit, onSuggest: (() -> Unit)? = null) {
+private fun TrialCard(onSave: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.recipe_trial_text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onSave) { Text(stringResource(R.string.recipe_trial_save)) }
+        }
+    }
+}
+
+/**
+ * The seasoning slot (#14 AC3, #364 AC2): "Rub: Smoky paprika", "Glaze: None this time" and so on
+ * ([words]) with Change,
+ * then what the recipe comes with (#388), the made-ahead batch standing in for its ingredients
+ * (#14 AC6) and, for a marinated dish, how long to marinate it (#15 AC2) or that its time isn't set.
+ */
+@Composable
+private fun SeasoningSlot(
+    slot: SeasoningSlotView,
+    onChange: () -> Unit,
+    onSuggest: (() -> Unit)? = null,
+    onOpenRecipe: (Long) -> Unit = {},
+) {
     val words = slot.kind.words
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1188,6 +1234,16 @@ private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit, onSugge
                     Text(stringResource(R.string.recipe_seasoning_change))
                 }
             }
+            slot.comesWith?.let { comesWith ->
+                Text(
+                    stringResource(R.string.recipe_seasoning_comes_with, comesWith.name),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable(role = Role.Button) { onOpenRecipe(comesWith.id) }
+                        .padding(vertical = 4.dp),
+                )
+            }
             slot.madeAhead?.let { level ->
                 Text(
                     stringResource(R.string.recipe_seasoning_made_ahead, stringResource(level.label)),
@@ -1202,6 +1258,13 @@ private fun SeasoningSlot(slot: SeasoningSlotView, onChange: () -> Unit, onSugge
                         stringResource(R.string.recipe_seasoning_marinate_min_max, hours(marinate.minHours), hours(marinate.maxHours))
                     },
                     style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (slot.marinateNotSet) {
+                Text(
+                    stringResource(R.string.recipe_seasoning_marinate_not_set),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (onSuggest != null) {

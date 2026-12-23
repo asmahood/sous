@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -40,15 +42,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -100,6 +100,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -140,6 +141,8 @@ fun RecipeFormScreen(
     onAddNewIngredient: (String) -> Unit,
     modifier: Modifier = Modifier,
     onGone: () -> Unit = onClose,
+    /** Comes with › New (#388): opens a new recipe of this type suiting this protein, which returns its id when saved. */
+    onNewSeasoning: (RecipeType, Protein?) -> Unit = { _, _ -> },
     viewModel: RecipeFormViewModel = hiltViewModel(),
 ) {
     val state = viewModel.uiState
@@ -221,6 +224,13 @@ fun RecipeFormScreen(
             onRemoveCuisine = viewModel::onRemoveCuisine,
             onMainProteinChange = viewModel::onMainProteinChange,
             onSeasoningChange = viewModel::onSeasoningChange,
+            onOpenComesWith = viewModel::onOpenComesWith,
+            onDismissComesWith = viewModel::onDismissComesWith,
+            onComesWithChange = viewModel::onComesWithChange,
+            onNewComesWith = { type, protein ->
+                viewModel.onNewComesWith()
+                onNewSeasoning(type, protein)
+            },
             onMarinateMinHoursChange = viewModel::onMarinateMinHoursChange,
             onMarinateMaxHoursChange = viewModel::onMarinateMaxHoursChange,
             onToggleSuits = viewModel::onToggleSuits,
@@ -268,6 +278,12 @@ internal data class RecipeFormActions(
     val onLeftoversKeepDaysChange: (String) -> Unit = {},
     val onFreezesWellChange: (Boolean) -> Unit = {},
     val onSeasoningChange: (Seasoning) -> Unit = {},
+    val onOpenComesWith: () -> Unit = {},
+    val onDismissComesWith: () -> Unit = {},
+    /** Picks what the dish comes with: a recipe's id, or null for None. */
+    val onComesWithChange: (Long?) -> Unit = {},
+    /** Comes with › New: a new recipe of this type, suiting this protein. */
+    val onNewComesWith: (RecipeType, Protein?) -> Unit = { _, _ -> },
     val onMarinateMinHoursChange: (String) -> Unit = {},
     val onMarinateMaxHoursChange: (String) -> Unit = {},
     val onAddLine: () -> Unit = {},
@@ -367,6 +383,10 @@ internal fun RecipeFormScreen(
         LinePickerSheet(picker = picker, lineText = row?.ingredientText.orEmpty(), actions = actions)
     }
 
+    if (state.comesWithSheetOpen) {
+        state.comesWithType?.let { type -> ComesWithSheet(state, type, actions) }
+    }
+
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -438,7 +458,10 @@ internal fun RecipeFormScreen(
     }
 }
 
-/** Name, type, yield, times and, for mains and sides, leftovers and seasoning; for marinades, marinating time. */
+/**
+ * Name, type, yield, times and, for mains and sides, leftovers, seasoning and what it comes with;
+ * for a marinated main, its marinating time (#387).
+ */
 @Composable
 private fun BasicsSection(state: RecipeFormUiState, actions: RecipeFormActions) {
     val form = state.form
@@ -516,25 +539,139 @@ private fun BasicsSection(state: RecipeFormUiState, actions: RecipeFormActions) 
                 SeasoningChoice(choices = form.seasoningChoices, selected = form.effectiveSeasoning, onSelect = actions.onSeasoningChange)
             }
         }
+        if (state.comesWithType != null) {
+            ComesWithField(state, actions.onOpenComesWith)
+        }
         if (form.hasMarinateHours) {
             MarinateHoursRow(state, actions)
         }
     }
 }
 
-/** The type's seasoning [choices]: None / Rubbed / Marinated for a main, None / Seasoned / Glazed / Dressed for a side. */
+/**
+ * The type's seasoning [choices], one chip each, wrapping like the Type row (#388): None / Rubbed /
+ * Marinated / Sauced for a main, None / Seasoned / Glazed / Dressed / Sauced for a side.
+ */
 @Composable
 private fun SeasoningChoice(choices: List<Seasoning>, selected: Seasoning, onSelect: (Seasoning) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        choices.forEachIndexed { index, seasoning ->
-            SegmentedButton(
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+    ) {
+        choices.forEach { seasoning ->
+            FilterChip(
                 selected = seasoning == selected,
                 onClick = { onSelect(seasoning) },
-                shape = SegmentedButtonDefaults.itemShape(index, choices.size),
-                icon = {},
-            ) { Text(stringResource(seasoningLabel(seasoning)), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                label = { Text(stringResource(seasoningLabel(seasoning)), maxLines = 1) },
+                modifier = Modifier.semantics { role = Role.RadioButton },
+            )
         }
     }
+}
+
+/**
+ * What a seasoned dish comes with (#388), like the cookbook's own marinade: its name or None.
+ * Tapping it opens [ComesWithSheet].
+ */
+@Composable
+private fun ComesWithField(state: RecipeFormUiState, onOpen: () -> Unit) {
+    val value = state.comesWith?.name ?: stringResource(R.string.recipe_form_comes_with_none)
+    val label = stringResource(R.string.recipe_form_comes_with)
+    val description = stringResource(R.string.recipe_form_comes_with_value, value)
+    Box {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {},
+            readOnly = true,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(label) },
+            supportingText = { Text(stringResource(R.string.recipe_form_comes_with_hint)) },
+            trailingIcon = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
+            singleLine = true,
+        )
+        // Over the field, so a tap anywhere on it opens the sheet; the supporting text stays below.
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(bottom = 24.dp)
+                .clickable(onClick = onOpen)
+                .semantics {
+                    contentDescription = description
+                    role = Role.Button
+                },
+        )
+    }
+}
+
+/**
+ * Comes with's choices (#388): None, New (a new recipe of [type]) and the library's recipes of
+ * [type], those that suit the dish first.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ComesWithSheet(state: RecipeFormUiState, type: RecipeType, actions: RecipeFormActions) {
+    val selected = state.comesWith?.id
+    ModalBottomSheet(
+        onDismissRequest = actions.onDismissComesWith,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp)
+                .selectableGroup()
+                .testTag(COMES_WITH_SHEET_TAG),
+        ) {
+            Text(
+                text = stringResource(R.string.recipe_form_comes_with),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .semantics { heading() },
+            )
+            ComesWithRow(
+                text = stringResource(R.string.recipe_form_comes_with_none),
+                selected = selected == null,
+                onClick = { actions.onComesWithChange(null) },
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(newSeasoningLabel(type))) },
+                leadingContent = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                modifier = Modifier.clickable { actions.onNewComesWith(type, state.suitsProtein) },
+            )
+            state.comesWithOptions.forEach { option ->
+                ComesWithRow(text = option.name, selected = option.id == selected, onClick = { actions.onComesWithChange(option.id) })
+            }
+        }
+    }
+}
+
+/** The Comes with sheet's list, for tests. */
+internal const val COMES_WITH_SHEET_TAG = "comesWithSheet"
+
+/** One choice in [ComesWithSheet], ticked when [selected]. */
+@Composable
+private fun ComesWithRow(text: String, selected: Boolean, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(text) },
+        trailingContent = if (selected) {
+            { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
+        } else {
+            null
+        },
+        modifier = Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+    )
+}
+
+/** "New marinade" and so on, for Comes with › New of [type]. */
+internal fun newSeasoningLabel(type: RecipeType): Int = when (type) {
+    RecipeType.MARINADE -> R.string.recipe_form_comes_with_new_marinade
+    RecipeType.GLAZE -> R.string.recipe_form_comes_with_new_glaze
+    RecipeType.DRESSING -> R.string.recipe_form_comes_with_new_dressing
+    RecipeType.SAUCE -> R.string.recipe_form_comes_with_new_sauce
+    RecipeType.SPICE_RUB, RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT ->
+        R.string.recipe_form_comes_with_new_rub
 }
 
 internal fun seasoningLabel(seasoning: Seasoning): Int = when (seasoning) {
@@ -547,7 +684,7 @@ internal fun seasoningLabel(seasoning: Seasoning): Int = when (seasoning) {
     Seasoning.SAUCED -> R.string.recipe_seasoning_sauced
 }
 
-/** A marinade's "at least N h" and optional "no more than N h". */
+/** A marinated main's "at least N h" and optional "no more than N h" (#387). */
 @Composable
 private fun MarinateHoursRow(state: RecipeFormUiState, actions: RecipeFormActions) {
     val form = state.form

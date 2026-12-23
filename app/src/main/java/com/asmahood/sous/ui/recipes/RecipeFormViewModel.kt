@@ -22,11 +22,13 @@ import com.asmahood.sous.data.recipe.RecipePhotos
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.SaveRecipeResult
 import com.asmahood.sous.data.tag.TagRepository
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeIngredient
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.model.TrackingMode
 import com.asmahood.sous.engine.protein.MainProteinSuggestion
 import com.asmahood.sous.engine.units.ConversionResult
@@ -197,6 +199,7 @@ class RecipeFormViewModel @Inject constructor(
 
     init {
         editedId?.let(::load)
+        route.newRecipeType?.let(::startNewSeasoning)
         route.importToken?.let { token ->
             val entry = importStore.take(token)
             if (entry == null) uiState = uiState.copy(importExpired = true) else prefill(entry)
@@ -212,12 +215,35 @@ class RecipeFormViewModel @Inject constructor(
             tagRepository.observeCuisines().collect { uiState = uiState.copy(allCuisines = it) }
         }
         viewModelScope.launch {
+            combine(
+                repository.observeRecipeSummaries(),
+                repository.observeLibrarySummaries(),
+                repository.observeSuits(),
+            ) { all, library, suits ->
+                val inLibrary = library.mapTo(HashSet()) { it.id }
+                all.filter { SeasoningRules.isSeasoningType(it.type) }.map {
+                    SeasoningRecipeOption(it.id, it.name, it.type, suits[it.id].orEmpty(), inLibrary = it.id in inLibrary)
+                }
+            }.collect { uiState = uiState.copy(seasoningRecipes = it) }
+        }
+        viewModelScope.launch {
             tagQuery.map { tagName(it) }.distinctUntilChanged().debounce(SUGGEST_DELAY_MS).flatMapLatest { q ->
                 if (q.isEmpty()) flowOf(emptyList()) else tagRepository.suggestTags(q, TAG_SUGGESTIONS * 2).map { found -> found.map { it.name } }
             }.collect { names ->
                 uiState = uiState.copy(tagSuggestions = names.notChosen(uiState.form.tags))
             }
         }
+    }
+
+    /**
+     * A dish form's Comes with › New (#388): a new recipe of [type], suiting the route's protein.
+     * That's how the form opened, so leaving it untouched doesn't ask to discard.
+     */
+    private fun startNewSeasoning(type: RecipeType) {
+        val suits = if (RecipeDefaults.hasSuits(type)) setOfNotNull(route.suitsProtein) else emptySet()
+        val form = RecipeFormFields().withType(type).copy(suits = suits)
+        initialForm = form
+        updateForm(form)
     }
 
     // ---- Loading a saved recipe ---------------------------------------------------------------
@@ -340,7 +366,7 @@ class RecipeFormViewModel @Inject constructor(
     }
 
     /** Changes the type; a seasoning the new type can't have goes back to None (or Rubbed and Seasoned carry over, #364 AC1). */
-    fun onTypeChange(type: RecipeType) = updateForm(uiState.form.withType(type), RecipeField.TYPE)
+    fun onTypeChange(type: RecipeType) = updateForm(uiState.form.withType(type).withFittingComesWith(), RecipeField.TYPE)
 
     fun onServingsChange(text: String) {
         checked(UnsureField.SERVINGS)
@@ -367,7 +393,59 @@ class RecipeFormViewModel @Inject constructor(
 
     fun onFreezesWellChange(freezesWell: Boolean) = updateForm(uiState.form.copy(freezesWell = freezesWell))
 
-    fun onSeasoningChange(seasoning: Seasoning) = updateForm(uiState.form.copy(seasoning = seasoning))
+    /** Changes the Seasoning; a Comes with of the wrong type is dropped (#388). */
+    fun onSeasoningChange(seasoning: Seasoning) = updateForm(uiState.form.copy(seasoning = seasoning).withFittingComesWith())
+
+    fun onOpenComesWith() {
+        if (uiState.comesWithType != null) uiState = uiState.copy(comesWithSheetOpen = true)
+    }
+
+    fun onDismissComesWith() {
+        uiState = uiState.copy(comesWithSheetOpen = false)
+    }
+
+    /** Picks what the dish comes with from the sheet: a recipe's id, or null for None. */
+    fun onComesWithChange(id: Long?) {
+        uiState = uiState.copy(comesWithSheetOpen = false)
+        updateForm(uiState.form.copy(defaultSeasoningId = id))
+    }
+
+    /** Closes the sheet for its New …, which opens a new recipe form (#388). */
+    fun onNewComesWith() = onDismissComesWith()
+
+    /**
+     * The recipe Comes with › New saved, [id]: the dish now comes with it, unless the Seasoning
+     * has changed to another type since (then it's only saved).
+     */
+    fun onNewSeasoning(id: Long) {
+        viewModelScope.launch {
+            val draft = try {
+                repository.getRecipeDraft(id)
+            } catch (e: SQLiteException) {
+                null
+            } ?: return@launch
+            val type = draft.type ?: return@launch
+            if (type != uiState.comesWithType) return@launch
+            if (uiState.seasoningRecipes.none { it.id == id }) {
+                // Listed straight away; the next list from the database replaces it.
+                val option = SeasoningRecipeOption(id, draft.name.trim(), type, draft.suits, draft.libraryStatus == LibraryStatus.LIBRARY)
+                uiState = uiState.copy(seasoningRecipes = (uiState.seasoningRecipes + option).sortedBy { it.name.lowercase() })
+            }
+            updateForm(uiState.form.copy(defaultSeasoningId = id))
+        }
+    }
+
+    /**
+     * This form without a Comes with that its Seasoning no longer pairs with (#388): none when it
+     * isn't seasoned, or one of another type. A spice rub stays between a Rubbed main and a
+     * Seasoned side. Kept while the list hasn't loaded; the repository checks the type on save.
+     */
+    private fun RecipeFormFields.withFittingComesWith(): RecipeFormFields {
+        val id = defaultSeasoningId ?: return this
+        val wanted = if (hasSeasoning) SeasoningRules.pairedType(effectiveSeasoning) else null
+        val linked = uiState.seasoningRecipes.firstOrNull { it.id == id }?.type
+        return if (wanted == null || (linked != null && linked != wanted)) copy(defaultSeasoningId = null) else this
+    }
 
     /** The maximum is checked against the minimum, so editing the minimum clears both highlights. */
     fun onMarinateMinHoursChange(text: String) = updateForm(

@@ -148,12 +148,16 @@ data class RecipeDetailView(
     val nutrition: NutritionView? = null,
     /** The web page it was imported from, http(s) only; null hides the From row (#16 AC5). */
     val sourceUrl: String? = null,
+    /** An AI seasoning tried on a meal and not kept yet (#388): the screen offers Save to library. */
+    val trial: Boolean = false,
 )
 
 /**
  * A rubbed or marinated recipe's seasoning slot: the rub or marinade [name] chosen for it (null:
  * "None this time"), the level of the [madeAhead] batch standing in for its ingredients, and how
- * long to [marinate] a marinade. [protein] is the base's main protein, which the picker can filter by.
+ * long to [marinate] a marinated dish (its own time, #387; null with [marinateNotSet] when it has
+ * none). [protein] is the base's main protein, which the picker can filter by. [comesWith] is the
+ * recipe's own seasoning (#388), if it has one.
  */
 data class SeasoningSlotView(
     val kind: Seasoning,
@@ -161,7 +165,13 @@ data class SeasoningSlotView(
     val name: String?,
     val madeAhead: Level? = null,
     val marinate: MarinateView? = null,
+    val comesWith: ComesWithView? = null,
+    /** A marinated dish without a marinate time (#388): "Marinate time not set". */
+    val marinateNotSet: Boolean = false,
 )
+
+/** "Comes with: [name]" (#388), the recipe [id] a seasoned dish comes with; a tap opens it. */
+data class ComesWithView(val id: Long, val name: String)
 
 /** "Marinate at least [minHours] h (no more than [maxHours] h) before cooking" (#15 AC2). */
 data class MarinateView(val minHours: Double, val maxHours: Double?)
@@ -345,7 +355,7 @@ sealed interface LineStatusView {
 data class ReservedView(val amount: String, val date: LocalDate, val mealType: MealType)
 
 /** The detail screen's actions that can fail in the database, for saying which one did. */
-enum class RecipeMenuAction { DUPLICATE, DELETE, ADD_TO_LIST, SUBSTITUTE, SEASONING, NOTE }
+enum class RecipeMenuAction { DUPLICATE, DELETE, ADD_TO_LIST, SUBSTITUTE, SEASONING, NOTE, SAVE_TO_LIBRARY }
 
 /** One-off results of the detail screen's actions. */
 sealed interface RecipeDetailEvent {
@@ -366,4 +376,7 @@ sealed interface RecipeDetailEvent {
 
     /** An AI suggestion was saved to the substitutions for [ingredient] (#50 AC3). */
     data class SubstituteSaved(val ingredient: String) : RecipeDetailEvent
+
+    /** A trial was saved to the library (#388); the screen says so. */
+    data object SavedToLibrary : RecipeDetailEvent
 }

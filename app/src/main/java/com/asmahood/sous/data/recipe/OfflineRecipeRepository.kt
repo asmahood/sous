@@ -41,6 +41,11 @@ class OfflineRecipeRepository @Inject constructor(
 
     override fun observeLibrarySummaries(): Flow<List<RecipeSummary>> = recipeDao.observeSummariesWithStatus(LibraryStatus.LIBRARY)
 
+    override fun observeSuits(): Flow<Map<Long, Set<Protein>>> =
+        recipeDao.observeAllSuits().map { rows ->
+            rows.groupBy({ it.recipeId }, { it.protein }).mapValues { (_, proteins) -> proteins.toSet() }
+        }
+
     override suspend fun setLibraryStatus(id: Long, status: LibraryStatus): Boolean =
         recipeDao.setLibraryStatus(id, status, clock.instant()) > 0
 

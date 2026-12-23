@@ -9,9 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Sauce recipes, and Sauced as a seasoning for mains and sides: sauces work like rubs, marinades, glazes and dressings in planning, cooking, the grocery list and made-ahead batches (a made-ahead sauce keeps 7 days).
+- A seasoned recipe can say what it comes with, like a cookbook's own marinade: choose one of yours or create a new one right from the recipe form. The recipe page shows it, and you can tap through to it.
 
 ### Changed
-- Marinate time now belongs to the marinated dish, not the marinade, so one marinade can take 1 hour on chicken and 4 on beef. Your existing times move over from the marinade each dish last used (or the only marinade that suits its protein); a dish with neither has no time set and gets no too-late warning.
+- Marinate time now belongs to the marinated dish, not the marinade, so one marinade can take 1 hour on chicken and 4 on beef: set it on the dish's form (the marinade form no longer has it). Your existing times move over from the marinade each dish last used (or the only marinade that suits its protein); a dish with neither says "Marinate time not set" and gets no too-late warning.
 - When you plan or cook a seasoned dish, Sous starts with the rub, marinade or sauce you last used with it instead of switching to a different one each time.
 
 ## [2.4.2] - 2026-12-22
