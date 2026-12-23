@@ -69,7 +69,7 @@ the Gemini client with a delay hook) and `app/src/release` (the plain Gemini cli
 | `score` | `Scorer`: ranks suggestions, with reasons. |
 | `plan` | `PlanSimulator` (reservations and shortfalls over the planned week), `WeekPlanner`, leftovers, variety. |
 | `grocery` | The grocery list: automatic items from shortfalls and keep-stocked levels, merged with manual ones. |
-| `cook` | What cooking a recipe deducts from which batches; cook mode steps and timers. |
+| `cook` | What cooking a recipe deducts from which batches; cook mode steps and timers; start times for a meal of several dishes (`StartTimes`). |
 | `compose`, `pairing`, `protein` | Meal composition, seasoning picks (rubs and marinades for mains; seasonings, glazes and dressings for sides), main-protein suggestions. |
 | `substitution` | Resolves substitutes for a missing ingredient from stock. |
 | `units`, `scaling` | Unit conversion and formatting; recipe scaling. |
@@ -218,6 +218,24 @@ builder and `CookDeductionPlanner` skip them, and a substitute's part of it take
 (`SubstitutePart.tracked`). Its old kitchen batches stay in the database but don't count:
 `KitchenSnapshot.batchesOf` leaves them out (`KitchenSnapshot.counts`), and Use soon and the
 digest skip them. Nutrition still counts the lines.
+
+### Cooking several dishes
+
+A meal cooked now (a main and sides) should be ready all at once, so each dish gets a start time
+from `StartTimes.plan` in the engine's `cook` package (design: [cook a meal now](design/cook-a-meal-now.md)).
+
+- Each `StartTimesDish` has a total in minutes: a recipe's prep plus cook minutes
+  (`StartTimesDish.totalMinutes`), or minutes the user entered for this meal. A made-ahead or
+  leftover dish counts as `REHEAT_MINUTES` (10). A dish with no total starts with the earliest dish
+  and is listed in `StartTimesPlan.unknown`.
+- A dish starts its total before the eat time, so the longest starts first. If the earliest start
+  is past (eating now, or an eat time gone by), every start moves later by `StartTimes.shiftFor`
+  so the earliest is now; `readyAt` moves with them and `shifted` is set ("Ready about").
+- Starts within `TOGETHER_MINUTES` (2) of a group's first start take that start
+  (`StartTimesPlan.groups`). Times are `Instant`s, so a clock change doesn't move them; a
+  marinade's lead time isn't part of a total (`MarinadeTiming` warns about it).
+- The planner is pure and keeps no state: a change to the eat time or a dish's minutes is a new
+  `plan` call.
 
 ### Actions and undo
 
