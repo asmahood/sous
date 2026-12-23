@@ -545,7 +545,7 @@ private fun SessionCard(
     onRemoveSide: (Long) -> Unit,
     onAddSide: () -> Unit,
     onLeftovers: () -> Unit,
-    onSeasoning: (baseId: Long) -> Unit = {},
+    onSeasoning: (baseId: Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     OutlinedCard(modifier.fillMaxWidth()) {
