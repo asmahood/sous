@@ -22,6 +22,7 @@ import com.asmahood.sous.data.recipe.RecipePhotos
 import com.asmahood.sous.data.recipe.RecipeRepository
 import com.asmahood.sous.data.recipe.SaveRecipeResult
 import com.asmahood.sous.data.tag.TagRepository
+import com.asmahood.sous.engine.importer.ImportedRecipe
 import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeIngredient
@@ -157,6 +158,14 @@ class RecipeFormViewModel @Inject constructor(
 
     /** Ingredient ids whose detail has been asked for, so each is loaded once. */
     private val detailLoads = mutableSetOf<Long>()
+
+    /** Save's offer opened the import's own seasoning (#391): the dish saves once it comes back. */
+    private var saveAfterOwnSeasoning = false
+
+    private val _ownSeasoningForms = Channel<OwnSeasoningForm>(Channel.BUFFERED)
+
+    /** Emits the new recipe form to open for the import's own seasoning (#391). */
+    val ownSeasoningForms: Flow<OwnSeasoningForm> = _ownSeasoningForms.receiveAsFlow()
 
     /** The row "Add as a new ingredient" was chosen for, until New ingredient returns. */
     private var newIngredientLineId: Long? = null
@@ -306,7 +315,17 @@ class RecipeFormViewModel @Inject constructor(
         val recipe = entry.recipe
         sourceUrl = recipe.sourceUrl.takeIf { it.isNotBlank() }
         importSource = entry.source
-        val lines = recipe.ingredientLines.mapIndexedNotNull { index, text ->
+        // Its own seasoning (#391) sets the dish's Seasoning; a page doesn't say main or side, so a
+        // glaze or dressing makes it a side. One the type can't have stays among the dish's lines.
+        var type = entry.type
+        var own = recipe.component
+        val ownSeasoning = own?.let { component ->
+            SeasoningRules.seasoningWith(type ?: RecipeType.MAIN, component.type)
+                ?: SeasoningRules.seasoningWith(RecipeType.SIDE, component.type)?.takeIf { type == null }?.also { type = RecipeType.SIDE }
+        }
+        if (ownSeasoning == null) own = null
+        val ingredientLines = if (own == null) recipe.ingredientLines + recipe.component?.ingredientLines.orEmpty() else recipe.ingredientLines
+        val lines = ingredientLines.mapIndexedNotNull { index, text ->
             if (text.isBlank()) return@mapIndexedNotNull null
             // Flagged until the lookup says the match is confident, so a quick Save can't skip it;
             // a line AI wasn't sure it read stays flagged until the user checks it.
@@ -322,16 +341,22 @@ class RecipeFormViewModel @Inject constructor(
                 .map { StepRow(id = nextStepId++, text = it) },
             photoPath = entry.photoPath,
         ).let { form ->
-            val type = entry.type ?: return@let form
-            form.withType(type).copy(
-                suits = entry.suits.takeIf { RecipeDefaults.hasSuits(type) }.orEmpty(),
+            val dishType = type ?: return@let form
+            form.withType(dishType).copy(
+                suits = entry.suits.takeIf { RecipeDefaults.hasSuits(dishType) }.orEmpty(),
                 cuisines = listOfNotNull(entry.cuisine),
             )
+        }.let { form ->
+            if (ownSeasoning == null || own == null) return@let form
+            val hours = own.marinateHours.takeIf { ownSeasoning == Seasoning.MARINATED }
+            form.copy(seasoning = ownSeasoning, marinateMinHours = hours?.let { RecipeFormFields.formatHours(it) } ?: form.marinateMinHours)
         }
         uiState = uiState.copy(
             importedFrom = sourceUrl?.let(::hostOf),
             unsureFields = entry.unsure,
             pages = entry.pages,
+            ownSeasoning = own,
+            ownSeasoningPicked = own != null,
         )
         updateForm(form)
         lines.forEach { suggest(it, immediate = true) }
@@ -397,6 +422,7 @@ class RecipeFormViewModel @Inject constructor(
     fun onSeasoningChange(seasoning: Seasoning) = updateForm(uiState.form.copy(seasoning = seasoning).withFittingComesWith())
 
     fun onOpenComesWith() {
+        saveAfterOwnSeasoning = false
         if (uiState.comesWithType != null) uiState = uiState.copy(comesWithSheetOpen = true)
     }
 
@@ -406,8 +432,64 @@ class RecipeFormViewModel @Inject constructor(
 
     /** Picks what the dish comes with from the sheet: a recipe's id, or null for None. */
     fun onComesWithChange(id: Long?) {
-        uiState = uiState.copy(comesWithSheetOpen = false)
+        uiState = uiState.copy(comesWithSheetOpen = false, ownSeasoningPicked = false)
         updateForm(uiState.form.copy(defaultSeasoningId = id))
+    }
+
+    /** Picks the import's own seasoning from the sheet (#391): saved and linked when the dish saves. */
+    fun onComesWithOwn() {
+        uiState = uiState.copy(comesWithSheetOpen = false, ownSeasoningPicked = uiState.ownSeasoning != null)
+        updateForm(uiState.form.copy(defaultSeasoningId = null))
+    }
+
+    /**
+     * From Save's offer (#391): opens the import's own seasoning in a new recipe form of its type
+     * ([ownSeasoningForms]), filled from the import, making the dish's servings and suiting the dish.
+     * The recipe it saves comes back through [onNewSeasoning], which links it and saves the dish.
+     */
+    fun onSaveOwnSeasoning() {
+        val own = uiState.pendingOwnSeasoning ?: return
+        val entry = ImportedRecipeEntry(
+            recipe = ImportedRecipe(
+                name = own.name,
+                // Enough for the dish it comes with.
+                servings = uiState.form.servings.toIntOrNull(),
+                prepMinutes = null,
+                cookMinutes = null,
+                totalMinutes = null,
+                ingredientLines = own.ingredientLines,
+                steps = own.steps,
+                imageUrl = null,
+                // No page, so it's never taken for another copy of the dish's page.
+                sourceUrl = "",
+            ),
+            photoPath = null,
+            type = own.type,
+            suits = setOfNotNull(uiState.suitsProtein),
+            cuisine = uiState.form.cuisines.firstOrNull(),
+            source = importSource ?: sourceUrl?.let { RecipeSource.URL },
+            pages = uiState.pages,
+        )
+        saveAfterOwnSeasoning = true
+        uiState = uiState.copy(ownSeasoningOffer = false)
+        _ownSeasoningForms.trySend(OwnSeasoningForm(importStore.put(entry), own.type, uiState.suitsProtein))
+    }
+
+    /**
+     * From Save's offer (#391): its lines go back among the dish's, to check like the rest, and
+     * nothing is linked.
+     */
+    fun onKeepOwnSeasoning() {
+        val own = uiState.ownSeasoning ?: return
+        val rows = own.ingredientLines.filter { it.isNotBlank() }.map { IngredientLineRow(id = nextLineId++, text = it.trim(), needsConfirm = true) }
+        uiState = uiState.copy(ownSeasoning = null, ownSeasoningPicked = false, ownSeasoningOffer = false)
+        updateForm(uiState.form.copy(lines = uiState.form.lines + rows), RecipeField.INGREDIENTS)
+        rows.forEach { suggest(it, immediate = true) }
+    }
+
+    /** Closes Save's offer without saving (#391). */
+    fun onDismissOwnSeasoning() {
+        uiState = uiState.copy(ownSeasoningOffer = false)
     }
 
     /** Closes the sheet for its New …, which opens a new recipe form (#388). */
@@ -425,13 +507,22 @@ class RecipeFormViewModel @Inject constructor(
                 null
             } ?: return@launch
             val type = draft.type ?: return@launch
-            if (type != uiState.comesWithType) return@launch
+            if (type != uiState.comesWithType) {
+                saveAfterOwnSeasoning = false
+                return@launch
+            }
             if (uiState.seasoningRecipes.none { it.id == id }) {
                 // Listed straight away; the next list from the database replaces it.
                 val option = SeasoningRecipeOption(id, draft.name.trim(), type, draft.suits, draft.libraryStatus == LibraryStatus.LIBRARY)
                 uiState = uiState.copy(seasoningRecipes = (uiState.seasoningRecipes + option).sortedBy { it.name.lowercase() })
             }
             updateForm(uiState.form.copy(defaultSeasoningId = id))
+            if (saveAfterOwnSeasoning) {
+                // The import's own seasoning, saved from Save's offer (#391): the dish saves now.
+                saveAfterOwnSeasoning = false
+                uiState = uiState.copy(ownSeasoning = null, ownSeasoningPicked = false)
+                save()
+            }
         }
     }
 
@@ -899,6 +990,11 @@ class RecipeFormViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 if (isDuplicate()) return@launch
+                if (uiState.pendingOwnSeasoning != null) {
+                    // Its own seasoning first (#391); the offer saves the dish once that's saved.
+                    uiState = uiState.copy(ownSeasoningOffer = true)
+                    return@launch
+                }
                 var draft = state.form.toDraft(state.suggestedProtein)
                 sourceUrl?.let { draft = draft.copy(source = RecipeSource.URL, sourceUrl = it) }
                 importSource?.let { draft = draft.copy(source = it) }
@@ -1117,3 +1213,6 @@ class RecipeFormViewModel @Inject constructor(
         }
     }
 }
+
+/** A new recipe form for an import's own seasoning (#391): [token] in the import store, of [type], suiting [protein]. */
+data class OwnSeasoningForm(val token: String, val type: RecipeType, val protein: Protein?)

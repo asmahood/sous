@@ -116,4 +116,15 @@ class SeasoningRulesTest {
         mainSeasoningOf(dishes).shouldBeNull()
         mainSeasoningOf(emptyList()).shouldBeNull()
     }
+
+    @Test
+    fun `the seasoning a dish has with a seasoning type follows its choices`() {
+        SeasoningRules.seasoningWith(RecipeType.MAIN, RecipeType.SPICE_RUB) shouldBe Seasoning.RUBBED
+        SeasoningRules.seasoningWith(RecipeType.SIDE, RecipeType.SPICE_RUB) shouldBe Seasoning.SEASONED
+        SeasoningRules.seasoningWith(RecipeType.MAIN, RecipeType.MARINADE) shouldBe Seasoning.MARINATED
+        SeasoningRules.seasoningWith(RecipeType.SIDE, RecipeType.SAUCE) shouldBe Seasoning.SAUCED
+        SeasoningRules.seasoningWith(RecipeType.MAIN, RecipeType.GLAZE).shouldBeNull()
+        SeasoningRules.seasoningWith(RecipeType.SIDE, RecipeType.MARINADE).shouldBeNull()
+        SeasoningRules.seasoningWith(RecipeType.SAUCE, RecipeType.SAUCE).shouldBeNull()
+    }
 }

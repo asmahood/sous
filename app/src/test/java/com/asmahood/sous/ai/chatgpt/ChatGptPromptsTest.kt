@@ -186,4 +186,13 @@ class ChatGptPromptsTest {
         assertTrue(text.contains("\"200 g A\""))
         assertTrue(text.contains("\"cuisine\": \"Cuisine\""))
     }
+
+    @Test
+    fun `photos and main or side ideas ask for a recipe's own seasoning apart (#391)`() {
+        val ask = "put it in \"component\""
+        assertTrue(ChatGptPrompts.photos(PhotoExtractRequest(listOf(byteArrayOf(1)))).text.contains(ask))
+        assertTrue(ideas(RecipeType.MAIN).contains(ask))
+        assertTrue(ideas(RecipeType.SIDE).contains(ask))
+        assertFalse(ideas(RecipeType.SNACK).contains(ask))
+    }
 }

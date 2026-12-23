@@ -40,6 +40,11 @@ data class ImportedRecipe(
     val imageUrl: String?,
     /** The page the recipe came from, as given to [RecipePageParser.parse]. */
     val sourceUrl: String,
+    /**
+     * The recipe's own rub, marinade, sauce, glaze or dressing (#391), taken out of
+     * [ingredientLines] (and its steps out of [steps]); null when the source has none apart.
+     */
+    val component: ImportedComponent? = null,
 )
 
 /** What [RecipePageParser] found on a page. */
@@ -120,7 +125,108 @@ object RecipePageParser {
         } else {
             fromMicrodata(doc, pageUrl) ?: return ParsedPage.NoRecipe
         }
-        return ParsedPage.Found(recipe)
+        val sections = jsonLd?.first?.get("recipeInstructions")?.let { mutableListOf<Pair<String, List<String>>>().also { out -> sections(it, out, 0) } }
+        return ParsedPage.Found(withComponent(recipe, doc, sections.orEmpty()))
+    }
+
+    // --- The recipe's own seasoning (#391) ---
+
+    /** Most lists looked at for an ingredient group. */
+    private const val MAX_LISTS = 200
+
+    /** Share of a list's items that must be ingredient lines for it to be an ingredient group. */
+    private const val GROUP_MATCH_SHARE = 0.6
+
+    /** How far up from a list its group heading is looked for. */
+    private const val MAX_HEADING_LEVELS = 3
+
+    private val nonLetter = Regex("[^\\p{L}]")
+
+    /**
+     * [recipe] with its own seasoning taken out ([SeasoningComponents]): from a heading line among
+     * its ingredients ("For the marinade:"), else from the page's HTML ingredient groups (JSON-LD
+     * flattens them), its steps from a matching instruction section of [sections].
+     */
+    private fun withComponent(recipe: ImportedRecipe, doc: Document, sections: List<Pair<String, List<String>>>): ImportedRecipe {
+        val inline = SeasoningComponents.fromLines(recipe.name, recipe.ingredientLines)
+        val split = if (inline.component != null) inline else htmlGroup(recipe, doc) ?: return recipe
+        val component = split.component ?: return recipe
+        val (withSteps, steps) = SeasoningComponents.withSteps(component, recipe.steps, sections)
+        return recipe.copy(ingredientLines = split.dishLines, steps = steps, component = withSteps)
+    }
+
+    /**
+     * The first HTML list of the recipe's ingredient lines (by letters, so amounts written as
+     * "½" or "1/2" and checkbox marks don't matter) whose group heading names a kind.
+     */
+    private fun htmlGroup(recipe: ImportedRecipe, doc: Document): ComponentSplit? {
+        val keys = recipe.ingredientLines.map(::letters)
+        if (keys.size < 2) return null
+        for (list in doc.select("ul, ol").take(MAX_LISTS)) {
+            val items = list.children().filter { it.tagName() == "li" }.map { letters(it.text()) }.filter { it.isNotEmpty() }
+            if (items.isEmpty()) continue
+            val matched = bestRun(items, keys)
+            if (matched.isEmpty() || matched.size < items.size * GROUP_MATCH_SHARE) continue
+            val heading = groupHeading(list) ?: continue
+            val type = SeasoningComponents.typeOf(heading, trusted = true) ?: continue
+            val split = SeasoningComponents.fromIndexes(recipe.name, recipe.ingredientLines, matched, heading, type)
+            if (split.component != null) return split
+        }
+        return null
+    }
+
+    /** The indexes of [keys] that [items] match in order, from the start that matches most. */
+    private fun bestRun(items: List<String>, keys: List<String>): Set<Int> {
+        var best = emptySet<Int>()
+        keys.indices.filter { keys[it] == items[0] }.forEach { start ->
+            val run = mutableSetOf(start)
+            var next = start + 1
+            items.drop(1).forEach { item ->
+                val at = (next until keys.size).firstOrNull { keys[it] == item }
+                if (at != null) {
+                    run += at
+                    next = at + 1
+                }
+            }
+            if (run.size > best.size) best = run
+        }
+        return best
+    }
+
+    /**
+     * The short text heading [list]'s group: its nearest earlier sibling with text (WP Recipe
+     * Maker's group name, a Tasty Recipes `h4`), looked for up to [MAX_HEADING_LEVELS] parents
+     * up while the list is its parent's first child. Null when another list comes first.
+     */
+    private fun groupHeading(list: Element): String? {
+        var e: Element = list
+        repeat(MAX_HEADING_LEVELS) {
+            var sibling = e.previousElementSibling()
+            while (sibling != null) {
+                if (sibling.tagName() in setOf("ul", "ol") || sibling.select("li").isNotEmpty()) return null
+                val text = clean(sibling.text())
+                if (text.isNotEmpty()) return text
+                sibling = sibling.previousElementSibling()
+            }
+            e = e.parent() ?: return null
+        }
+        return null
+    }
+
+    private fun letters(text: String): String = clean(text).lowercase().replace(nonLetter, "")
+
+    /** The named `HowToSection`s in instructions, with their steps. */
+    private fun sections(e: JsonElement, out: MutableList<Pair<String, List<String>>>, depth: Int) {
+        if (depth > MAX_DEPTH) return
+        when (e) {
+            is JsonArray -> e.forEach { sections(it, out, depth + 1) }
+            is JsonObject -> {
+                val items = e["itemListElement"] ?: return
+                val name = e["name"]?.texts()?.map(::clean)?.firstOrNull { it.isNotEmpty() }
+                if (name != null) out += name to mutableListOf<String>().also { steps(items, it, depth + 1) }
+            }
+            else -> Unit
+        }
     }
 
     private fun readBlock(raw: String): JsonElement? {

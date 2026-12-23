@@ -34,6 +34,7 @@ import com.asmahood.sous.R
 import com.asmahood.sous.data.importer.UnsureField
 import com.asmahood.sous.data.recipe.RecipeField
 import com.asmahood.sous.data.recipe.RecipeSummary
+import com.asmahood.sous.engine.importer.ImportedComponent
 import com.asmahood.sous.engine.model.BaseUnit
 import com.asmahood.sous.engine.model.Cuisine
 import com.asmahood.sous.engine.model.Protein
@@ -97,6 +98,8 @@ class RecipeFormScreenTest {
     private var comesWithOpens = 0
     private val comesWithChanges = mutableListOf<Long?>()
     private val newComesWith = mutableListOf<Pair<RecipeType, Protein?>>()
+    private var ownSaves = 0
+    private var ownKeeps = 0
 
     private fun show(state: RecipeFormUiState, canTakePhoto: Boolean = true) {
         composeRule.setContent {
@@ -144,6 +147,8 @@ class RecipeFormScreenTest {
                         onOpenComesWith = { comesWithOpens++ },
                         onComesWithChange = { comesWithChanges += it },
                         onNewComesWith = { type, protein -> newComesWith += type to protein },
+                        onSaveOwnSeasoning = { ownSaves++ },
+                        onKeepOwnSeasoning = { ownKeeps++ },
                     ),
                     canTakePhoto = canTakePhoto,
                 )
@@ -282,6 +287,38 @@ class RecipeFormScreenTest {
         composeRule.onNodeWithContentDescription(context.getString(R.string.recipe_form_comes_with_value, "Tandoori marinade"))
             .performClick()
         assertEquals(1, comesWithOpens)
+    }
+
+    private val ownMarinade = ImportedComponent(RecipeType.MARINADE, "Tandoori chicken marinade", listOf("200 g yoghurt", "1 lemon"))
+
+    @Test
+    fun `an import's own marinade shows as a new Comes with (#391)`() {
+        show(
+            RecipeFormUiState(
+                form = RecipeFormFields(seasoning = Seasoning.MARINATED),
+                ownSeasoning = ownMarinade,
+                ownSeasoningPicked = true,
+            ),
+        )
+        composeRule.onNodeWithText(context.getString(R.string.recipe_form_comes_with_own_value, "Tandoori chicken marinade"))
+            .performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `Save's offer saves the marinade first or keeps it in the recipe (#391)`() {
+        show(
+            RecipeFormUiState(
+                form = RecipeFormFields(seasoning = Seasoning.MARINATED),
+                ownSeasoning = ownMarinade,
+                ownSeasoningPicked = true,
+                ownSeasoningOffer = true,
+            ),
+        )
+        composeRule.onNodeWithText(context.getString(R.string.recipe_form_own_title, "marinade")).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.recipe_form_own_save, "marinade")).performClick()
+        assertEquals(1, ownSaves)
+        composeRule.onNodeWithText(string(R.string.recipe_form_own_keep)).performClick()
+        assertEquals(1, ownKeeps)
     }
 
     @Test

@@ -149,6 +149,7 @@ object ChatGptPrompts {
                     "the portions asked. \"steps\" are short. \"description\" is one sentence. Give every field: " +
                     "estimate rather than leave one out.",
             )
+            if (request.type == RecipeType.MAIN || request.type == RecipeType.SIDE) appendLine(COMPONENT)
             appendLine()
             appendLine("Answer with JSON only, in this shape:")
             append(
@@ -171,6 +172,7 @@ object ChatGptPrompts {
                     "\"prep_minutes\" and \"cook_minutes\" are the prep and cook times when the page gives them " +
                     "apart; give \"minutes\" only when it gives just a total time.",
             )
+            appendLine(COMPONENT)
             appendLine(
                 "When part of the page is hard to read (blurred, cut off, faded or handwritten), give your best guess " +
                     "for it and rate it low, rather than leaving it out. Leave a field out only when the page has " +
@@ -188,6 +190,17 @@ object ChatGptPrompts {
         }
         return ChatGptPrompt(INSTRUCTIONS, text, request.pages)
     }
+
+    /**
+     * Asks for a recipe's own seasoning apart (#391), so the user can save it as its own recipe and
+     * link it as the dish's Comes with.
+     */
+    private const val COMPONENT =
+        "When the recipe has its own rub, marinade, sauce, glaze or dressing as a separate list of ingredients " +
+            "(\"For the marinade\"), put it in \"component\": {\"kind\": \"marinade\", \"name\": \"Name\", " +
+            "\"ingredients\": [\"1 tbsp A\"], \"steps\": [\"Step.\"], \"marinate_hours\": 2} and leave its lines out of " +
+            "\"ingredients\". \"kind\" is one of rub, marinade, sauce, glaze, dressing; \"marinate_hours\" only for a " +
+            "marinade. Only one; leave \"component\" out when there is none."
 
     /** A page as a data URL for `input_image`. */
     fun dataUrl(jpeg: ByteArray): String = "data:image/jpeg;base64,${Base64.getEncoder().encodeToString(jpeg)}"

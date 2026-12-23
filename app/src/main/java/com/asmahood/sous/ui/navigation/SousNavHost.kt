@@ -414,6 +414,10 @@ fun SousNavHost(
                             navController.navigate(RecipeForm.newSeasoning(type, protein))
                         }
                     },
+                    // An import's own seasoning (#391): a Comes with › New form filled from the import.
+                    onOwnSeasoning = { own ->
+                        navController.navigate(RecipeForm.newSeasoning(own.type, own.protein).copy(importToken = own.token))
+                    },
                     onAddNewIngredient = { name ->
                         if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                             navController.navigate(NewIngredient(name))

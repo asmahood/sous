@@ -84,6 +84,15 @@ the dish's protein come first), **None**, or **New marinade** (or rub, glaze, dr
 write it there and then; saving it brings you back with it chosen. Changing the Seasoning clears a
 Comes with of the wrong kind. The recipe shows **Comes with: …**; tap it to open that recipe.
 
+When an imported recipe (a shared page, pasted text, photos or an AI idea) has its own rub,
+marinade, sauce, glaze or dressing as a separate list ("For the marinade"), Sous takes those lines
+out of the dish, sets its Seasoning (a page's glaze or dressing makes it a side), and shows that
+seasoning under **Comes with** as "… (new)". When you **Save**, Sous asks **Save its marinade
+too?**: **Save marinade** opens it as a new marinade, filled in from the import and suiting the
+dish's protein; saving it links it as Comes with and saves the dish. **Keep in this recipe** puts
+its lines back among the dish's. Choosing another Comes with, or **None**, skips the question.
+Only the first such list is taken; a second stays with the dish.
+
 A seasoned main or side has a slot named for it: **Rub**, **Marinade**, **Seasoning**, **Glaze**,
 **Dressing** or **Sauce**. Sous starts with the one you last used with this recipe, else the one it
 comes with; it never switches to a different one on its own. With neither, the slot says **No rub**

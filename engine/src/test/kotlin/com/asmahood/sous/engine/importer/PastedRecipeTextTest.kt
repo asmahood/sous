@@ -1,5 +1,6 @@
 package com.asmahood.sous.engine.importer
 
+import com.asmahood.sous.engine.model.RecipeType
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
@@ -265,5 +266,25 @@ class PastedRecipeTextTest {
             PastedRecipeText.toRecipe(s)
             PastedRecipeText.toRecipe("Ingredients\n$s\nMethod\n$s")
         }
+    }
+
+    @Test
+    fun `a sub-heading naming a kind makes the recipe's own seasoning`() {
+        val r = PastedRecipeText.toRecipe(
+            """
+            Sticky wings
+            Ingredients
+            1 kg chicken wings
+            2 tbsp flour
+            For the sauce:
+            3 tbsp honey
+            2 cloves garlic
+            Method
+            1. Bake the wings.
+            """.trimIndent(),
+        )
+        r.ingredientLines shouldBe listOf("1 kg chicken wings", "2 tbsp flour")
+        r.component shouldBe ImportedComponent(RecipeType.SAUCE, "Sticky wings sauce", listOf("3 tbsp honey", "2 cloves garlic"))
+        PastedRecipeText.toRecipe(full).component.shouldBeNull()
     }
 }
