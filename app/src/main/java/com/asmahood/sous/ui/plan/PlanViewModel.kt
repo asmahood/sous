@@ -26,7 +26,7 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
-import com.asmahood.sous.engine.pairing.SeasoningOption
+import com.asmahood.sous.data.kitchen.SeasoningChoices
 import com.asmahood.sous.ui.recipes.seasoningPickerView
 import com.asmahood.sous.ui.today.startedNowWhileSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -83,7 +83,6 @@ class PlanViewModel @Inject constructor(
     private val picking = MutableStateFlow<Picking?>(null)
     /** The meal dish whose seasoning picker is open (a main or side); null while it's closed. */
     private val seasoningPickerFor = MutableStateFlow<Long?>(null)
-    private val suitsOnly = MutableStateFlow(true)
     private val tooLate = MutableStateFlow<TooLateUi?>(null)
 
     /**
@@ -133,22 +132,15 @@ class PlanViewModel @Inject constructor(
             PickerRequest(dishId, base.id, meal.portions, mealId)
         }.distinctUntilChanged()
 
-    /**
-     * The picker's options while it's open, in the meal's context: those that suit the main's
-     * protein unless suits-only is off, plus all of them to find the one chosen when the filter
-     * hides it. Null while it's closed.
-     */
+    /** What the picker offers while it's open (#389), in the meal's context; null while it's closed. */
     private val pickerOptions: Flow<PickerOptions?> =
-        combine(pickerRequest, suitsOnly) { request, only -> request to only }
-            .flatMapLatest { (request, only) ->
-                when {
-                    request == null -> flowOf(null)
-                    !only -> kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false, request.mealId)
-                        .map { PickerOptions(request.dishId, false, it, it) }
-                    else -> combine(
-                        kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = true, request.mealId),
-                        kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false, request.mealId),
-                    ) { suiting, all -> PickerOptions(request.dishId, true, suiting, all) }
+        pickerRequest
+            .flatMapLatest { request ->
+                if (request == null) {
+                    flowOf(null)
+                } else {
+                    kitchenState.observeSeasoningChoices(request.baseId, request.portions, request.mealId)
+                        .map { PickerOptions(request.dishId, request, it) }
                 }
             }
             .onStart { emit(null) }
@@ -178,7 +170,15 @@ class PlanViewModel @Inject constructor(
                 }
                 val seasoningPicker = overlays.options?.let { options ->
                     planned?.pairings?.firstOrNull { it.dishId == options.dishId }?.let { p ->
-                        seasoningPickerView(p.kind, p.protein, options.suitsOnly, options.suiting, options.all, p.recipeId)
+                        seasoningPickerView(
+                            baseId = options.request.baseId,
+                            kind = p.kind,
+                            protein = p.protein,
+                            portions = options.request.portions,
+                            mealId = options.request.mealId,
+                            choices = options.choices,
+                            selected = p.recipeId,
+                        )
                     }
                 }
                 PlanUiState.Week(
@@ -420,11 +420,6 @@ class PlanViewModel @Inject constructor(
         seasoningPickerFor.value = null
     }
 
-    /** The picker's switch: only those that suit the dish's protein ([only]), or all of them. */
-    fun onSuitsOnlyChange(only: Boolean) {
-        suitsOnly.value = only
-    }
-
     /**
      * The picker's choice for the open planned meal's dish: rub, marinade, seasoning, glaze or
      * dressing [recipeId], or "None this time" when null (#38 AC2, #364). The sheet stays open on
@@ -526,13 +521,8 @@ class PlanViewModel @Inject constructor(
     /** The seasoning picker's subject: meal dish [dishId], recipe [baseId], at [portions] for planned meal [mealId]. */
     private data class PickerRequest(val dishId: Long, val baseId: Long, val portions: Int, val mealId: Long)
 
-    /** The picker's options for meal dish [dishId]: [suiting] its protein when [suitsOnly], and [all] of them. */
-    private data class PickerOptions(
-        val dishId: Long,
-        val suitsOnly: Boolean,
-        val suiting: List<SeasoningOption>,
-        val all: List<SeasoningOption>,
-    )
+    /** What the picker offers meal dish [dishId] ([request]). */
+    private data class PickerOptions(val dishId: Long, val request: PickerRequest, val choices: SeasoningChoices)
 
     private data class Overlays(
         val picking: Picking?,

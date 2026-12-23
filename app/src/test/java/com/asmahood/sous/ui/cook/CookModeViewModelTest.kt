@@ -1,6 +1,10 @@
 package com.asmahood.sous.ui.cook
 
 import androidx.lifecycle.SavedStateHandle
+import com.asmahood.sous.engine.model.Meal
+import com.asmahood.sous.ui.compose.SeasoningUi
+import com.asmahood.sous.engine.model.PlanSlot
+import com.asmahood.sous.ui.plan.FakePlanRepository
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.recipe.RecipeExtras
 import com.asmahood.sous.engine.cook.CookStep
@@ -78,6 +82,7 @@ class CookModeViewModelTest {
     private val t0: Instant = Instant.parse("2026-12-12T22:00:00Z")
     private val clock = TickingClock { t0.plusMillis(mainDispatcherRule.dispatcher.scheduler.currentTime) }
     private val timerStore = FakeCookTimerStore()
+    private val plans = FakePlanRepository()
     private val timerScheduler = FakeCookTimerScheduler(timerStore, clock)
 
     /** Runs the ViewModel work queued so far. */
@@ -91,7 +96,7 @@ class CookModeViewModelTest {
         handle: SavedStateHandle = handleOf(route),
     ): CookModeViewModel {
         kitchen.state.value = state
-        val viewModel = CookModeViewModel(handle, kitchen, recipes, timerScheduler, timerStore, clock, mainDispatcherRule.dispatcher)
+        val viewModel = CookModeViewModel(handle, kitchen, recipes, timerScheduler, timerStore, clock, mainDispatcherRule.dispatcher, plans)
         backgroundScope.launch { viewModel.uiState.collect {} }
         backgroundScope.launch { viewModel.timers.collect {} }
         testScheduler.runCurrent()
@@ -645,4 +650,59 @@ class CookModeViewModelTest {
 
         assertEquals(1, timerScheduler.reschedules)
     }
+
+    // ---- Changing the seasoning before starting (#389) ----
+
+    private val jerk = 9L
+
+    /** The stew is rubbed, with the Cajun rub and a Jerk rub to choose from. */
+    private fun rubbed(meals: List<Meal> = emptyList(), mealDishes: List<MealDish> = emptyList(), planSlots: List<PlanSlot> = emptyList()): KitchenState {
+        recipes.extras.value += jerk to extras("Mix the jerk spices.")
+        val base = CookFixtures.state().snapshot.recipes
+        val recipes = base.map { if (it.id == STEW) it.copy(seasoning = Seasoning.RUBBED) else it } + recipe(jerk, "Jerk rub", RecipeType.SPICE_RUB, 1)
+        return CookFixtures.state(recipes = recipes, meals = meals, mealDishes = mealDishes, planSlots = planSlots)
+    }
+
+    @Test
+    fun `off the plan the checklist shows the rub, and a change is cooked with and carried to Mark cooked`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = CookMode(recipeId = STEW, portions = 4, seasoningId = RUB), state = rubbed())
+        assertEquals(SeasoningUi(Seasoning.RUBBED, RUB, "Cajun rub", STEW), viewModel.loaded.tabs.single().seasoning)
+
+        viewModel.onOpenSeasoningPicker(STEW)
+        assertEquals(setOf(RUB, jerk), viewModel.loaded.seasoningPicker!!.options.map { it.recipeId }.toSet())
+        viewModel.onChooseSeasoning(jerk)
+
+        val tab = viewModel.loaded.tabs.single()
+        assertNull(viewModel.loaded.seasoningPicker)
+        assertEquals(SeasoningUi(Seasoning.RUBBED, jerk, "Jerk rub", STEW), tab.seasoning)
+        assertEquals("Mix the jerk spices.", tab.texts().first())
+        assertEquals(jerk, viewModel.markCookedRoute().seasoningId)
+
+        viewModel.onOpenSeasoningPicker(STEW)
+        viewModel.onChooseSeasoning(null)
+
+        assertEquals(SeasoningUi(Seasoning.RUBBED, null, null, STEW, noneChosen = true), viewModel.loaded.tabs.single().seasoning)
+        assertNull(viewModel.markCookedRoute().seasoningId)
+        assertTrue(plans.calls.isEmpty())
+    }
+
+    @Test
+    fun `a planned meal's rub is changed on the meal`() = runTest(mainDispatcherRule.dispatcher) {
+        val (meal, dish, slot) = CookFixtures.plannedStew(MEAL, 3)
+        val viewModel = viewModel(route = CookMode(mealId = MEAL), state = rubbed(listOf(meal), listOf(dish), listOf(slot)))
+        assertEquals(SeasoningUi(Seasoning.RUBBED, null, null, STEW), viewModel.loaded.tabs.single().seasoning)
+
+        viewModel.onOpenSeasoningPicker(STEW)
+        viewModel.onChooseSeasoning(jerk)
+        settle()
+
+        assertEquals(listOf(listOf<Any>("setSeasoning", MEAL, jerk)), plans.calls)
+        assertNull(viewModel.markCookedRoute().seasoningId)
+    }
+
+    @Test
+    fun `an unseasoned dish has no seasoning row`() = runTest(mainDispatcherRule.dispatcher) {
+        assertNull(viewModel().loaded.tabs.single().seasoning)
+    }
 }
+

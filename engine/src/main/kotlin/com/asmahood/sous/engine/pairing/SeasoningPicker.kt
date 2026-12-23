@@ -36,6 +36,15 @@ data class UsedSeasoningOption(
 )
 
 /**
+ * A seasoning in the picker's "Try something new > From your library" (#389): [option] matched with
+ * the base, and whether it [suits] the base's protein (its Suits include it, or it sets none).
+ */
+data class LibrarySeasoningOption(
+    val option: SeasoningOption,
+    val suits: Boolean,
+)
+
+/**
  * Offers the rubs, marinades, glazes, dressings or sauces for a base and pre-selects one (#14 AC2,
  * AC4; #38 AC1; #364 AC2, AC3; #387 AC5).
  *
@@ -57,6 +66,9 @@ data class UsedSeasoningOption(
  * 2. By readiness: the bucket of the base and the seasoning matched together, then a seasoning
  *    with a made-ahead batch first.
  * 3. By name, then id.
+ *
+ * The picker (#389) shows [usedBefore], then the rest of the library ([library]: suiting the
+ * protein first, nothing hidden), then None this time.
  *
  * Which is pre-selected ([defaultPick]): the one last used with this base, else the one it comes
  * with, else none. Sous never picks a different one on its own.
@@ -81,17 +93,47 @@ object SeasoningPicker {
         require(portions > 0) { "portions must be positive, was $portions" }
         val base = kitchen.recipe(baseId) ?: return emptyList()
         val type = SeasoningRules.pairedType(base.seasoning) ?: return emptyList()
-        val protein = base.mainProtein?.takeIf { it != Protein.NONE }
-            ?: Protein.VEGETABLES.takeIf { base.type == RecipeType.SIDE }
+        val protein = filterProtein(base)
         val ratings = latestRatings(kitchen, baseId)
         return kitchen.recipes
             .filter { it.type == type && it.id != baseId && it.libraryStatus == LibraryStatus.LIBRARY }
-            .filter { seasoning ->
-                val suits = kitchen.suitsOf(seasoning.id)
-                !suitsOnly || protein == null || suits.isEmpty() || protein in suits
-            }
+            .filter { !suitsOnly || suits(kitchen, it, protein) }
             .map { option(kitchen, simulation, baseId, portions, forMealId, it, ratings) }
             .sortedWith(ORDER)
+    }
+
+    /**
+     * The picker's "From your library" for base [baseId] at [portions] (#389, design section 5):
+     * every library option ([options] without the Suits filter) not already in [usedBefore], those
+     * that suit the base's protein first, the rest after (nothing hidden), each group in [options]'
+     * order. A main without a protein has nothing to rank by, so every option counts as suiting.
+     */
+    fun library(
+        kitchen: KitchenSnapshot,
+        simulation: PlanSimulation,
+        baseId: Long,
+        portions: Int,
+        forMealId: Long? = null,
+    ): List<LibrarySeasoningOption> {
+        require(portions > 0) { "portions must be positive, was $portions" }
+        val base = kitchen.recipe(baseId) ?: return emptyList()
+        val history = history(kitchen, baseId) ?: return emptyList()
+        val used = history.uses.map { it.seasoningId }.toSet() + listOfNotNull(history.comesWith)
+        val protein = filterProtein(base)
+        return options(kitchen, simulation, baseId, portions, suitsOnly = false, forMealId)
+            .filter { it.recipe.id !in used }
+            .map { LibrarySeasoningOption(it, suits(kitchen, it.recipe, protein)) }
+            .sortedBy { !it.suits }
+    }
+
+    /** The protein a base's seasonings are filtered by: its main protein, else Vegetables for a side; null for none. */
+    private fun filterProtein(base: Recipe): Protein? =
+        base.mainProtein?.takeIf { it != Protein.NONE } ?: Protein.VEGETABLES.takeIf { base.type == RecipeType.SIDE }
+
+    /** Whether [seasoning] suits [protein]: its Suits include it or are empty; always for no protein. */
+    private fun suits(kitchen: KitchenSnapshot, seasoning: Recipe, protein: Protein?): Boolean {
+        val suits = kitchen.suitsOf(seasoning.id)
+        return protein == null || suits.isEmpty() || protein in suits
     }
 
     /**

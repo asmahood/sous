@@ -94,6 +94,9 @@ import com.asmahood.sous.engine.match.TonightCaveat
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.navigation.MarkCooked
+import com.asmahood.sous.ui.compose.SeasoningUi
+import com.asmahood.sous.ui.recipes.SeasoningChoiceRow
+import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.recipes.DetailLine
 import com.asmahood.sous.ui.recipes.CaveatView
 import com.asmahood.sous.ui.recipes.LineStatusView
@@ -170,6 +173,9 @@ fun CookModeScreen(
                 }
             },
             onCancelTimer = viewModel::onCancelTimer,
+            onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
+            onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
+            onChooseSeasoning = viewModel::onChooseSeasoning,
         ),
         timers = timers,
         clock = viewModel.clock,
@@ -218,6 +224,11 @@ internal data class CookModeActions(
     val onStartTimer: (Int, Int, StepDuration) -> Unit = { _, _, _ -> },
     /** Cancel the running timer [Int]. */
     val onCancelTimer: (Int) -> Unit = {},
+    /** A checklist's seasoning row (#389): opens the picker for its dish (recipe id). */
+    val onOpenSeasoningPicker: (Long) -> Unit = {},
+    val onDismissSeasoningPicker: () -> Unit = {},
+    /** The picker's choice: a seasoning's id, null for None this time. */
+    val onChooseSeasoning: (Long?) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -231,6 +242,9 @@ internal fun CookModeScreen(
 ) {
     KeepScreenOnFullScreen()
     val loaded = state as? CookModeUiState.Loaded
+    loaded?.seasoningPicker?.let {
+        SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker)
+    }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -311,7 +325,7 @@ private fun CookTabPager(
     Column(modifier.fillMaxSize()) {
         HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
             if (page == 0) {
-                Checklist(tab.lines, tab.latestNote, ticked, actions.onTickedChange)
+                Checklist(tab.lines, tab.latestNote, ticked, actions.onTickedChange, tab.seasoning, actions.onOpenSeasoningPicker)
             } else {
                 // The note tops the dish's steps as well as its checklist.
                 StepPage(number = page, tab = tab, note = tab.latestNote.takeIf { page == 1 }, onStartTimer = { onStartTimer(page - 1, it) })
@@ -322,7 +336,14 @@ private fun CookTabPager(
 }
 
 @Composable
-private fun Checklist(lines: List<DetailLine>, note: NoteView?, ticked: Set<Long>, onTickedChange: (Long, Boolean) -> Unit) {
+private fun Checklist(
+    lines: List<DetailLine>,
+    note: NoteView?,
+    ticked: Set<Long>,
+    onTickedChange: (Long, Boolean) -> Unit,
+    seasoning: SeasoningUi? = null,
+    onOpenSeasoningPicker: (Long) -> Unit = {},
+) {
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
         item(key = "heading") {
             Column(Modifier.padding(bottom = 8.dp)) {
@@ -335,6 +356,17 @@ private fun Checklist(lines: List<DetailLine>, note: NoteView?, ticked: Set<Long
                     stringResource(R.string.cook_mode_ingredients_hint),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        // Change it this time, before starting (#389).
+        if (seasoning != null) {
+            item(key = "seasoning") {
+                SeasoningChoiceRow(
+                    kind = seasoning.kind,
+                    name = seasoning.selectedName,
+                    noneChosen = seasoning.noneChosen,
+                    onOpen = { onOpenSeasoningPicker(seasoning.baseId) },
                 )
             }
         }

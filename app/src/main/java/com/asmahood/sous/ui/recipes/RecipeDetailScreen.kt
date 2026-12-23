@@ -255,7 +255,6 @@ fun RecipeDetailScreen(
             onSaveSuggestion = viewModel::onSaveSuggestion,
             onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
-            onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
             onChooseSeasoning = viewModel::onChooseSeasoning,
             onAddNote = viewModel::onAddNote,
             onEditNote = viewModel::onEditNote,
@@ -312,8 +311,6 @@ internal data class RecipeDetailActions(
     /** The seasoning slot's Change. */
     val onOpenSeasoningPicker: () -> Unit = {},
     val onDismissSeasoningPicker: () -> Unit = {},
-    /** The picker's suits-only switch. */
-    val onSuitsOnlyChange: (Boolean) -> Unit = {},
     /** The picker's choice: a rub or marinade's id, null for None this time. */
     val onChooseSeasoning: (Long?) -> Unit = {},
     /** A new note's text, and the meal of the cook it's linked to (null for none). */
@@ -424,7 +421,6 @@ internal fun RecipeDetailScreen(
             SeasoningPickerSheet(
                 picker = picker,
                 onChoose = actions.onChooseSeasoning,
-                onSuitsOnlyChange = actions.onSuitsOnlyChange,
                 onDismiss = actions.onDismissSeasoningPicker,
                 onSuggest = suggestRub?.let { suggest ->
                     {
@@ -1225,13 +1221,13 @@ private fun SeasoningSlot(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        slot.name ?: stringResource(R.string.recipe_seasoning_none_this_time),
+                        seasoningSlotName(slot.kind, slot.name, slot.noneChosen),
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
                 val changeLabel = stringResource(words.change)
                 TextButton(onClick = onChange, modifier = Modifier.semantics { contentDescription = changeLabel }) {
-                    Text(stringResource(R.string.recipe_seasoning_change))
+                    Text(seasoningSlotAction(slot.name, slot.noneChosen))
                 }
             }
             slot.comesWith?.let { comesWith ->

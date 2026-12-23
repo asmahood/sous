@@ -1,5 +1,12 @@
 package com.asmahood.sous.ui.cook
 
+import com.asmahood.sous.data.cook.TrialSeasoning
+import com.asmahood.sous.engine.model.Meal
+import com.asmahood.sous.ui.compose.SeasoningUi
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.LibraryStatus
+import com.asmahood.sous.data.cook.TrialSeasoningStore
+import com.asmahood.sous.ui.plan.FakePlanRepository
 import com.asmahood.sous.engine.cook.CookDish
 import androidx.lifecycle.SavedStateHandle
 import com.asmahood.sous.data.cook.CookUndoStore
@@ -69,6 +76,8 @@ class MarkCookedViewModelTest {
     private val fakeCooks = FakeCookRepository()
     private val undoStore = CookUndoStore()
     private val fakeNotes = FakeCookNoteRepository()
+    private val fakePlans = FakePlanRepository()
+    private val trialStore = TrialSeasoningStore()
     private val received = mutableListOf<MarkCookedEvent>()
 
     /** The fakes, once the work queued so far has run: what they recorded after the last call. */
@@ -105,6 +114,8 @@ class MarkCookedViewModelTest {
             undoStore,
             mainDispatcherRule.dispatcher,
             fakeNotes,
+            fakePlans,
+            trialStore,
         )
         backgroundScope.launch { viewModel.uiState.collect {} }
         backgroundScope.launch { viewModel.events.collect { received += it } }
@@ -910,4 +921,86 @@ class MarkCookedViewModelTest {
         assertEquals(SHALLOT, loaded.line(SHALLOT_LINE).ingredientId)
         assertTrue(loaded.substitutes.getValue(SHALLOT_LINE).originalChosen)
     }
+
+    // ---- Seasonings (#389) ----
+
+    private val jerk = 9L
+
+    /** The stew is rubbed; the Cajun rub is [cajun]'s status, and there's a Jerk rub too. */
+    private fun rubbedState(
+        cajun: LibraryStatus = LibraryStatus.LIBRARY,
+        meals: List<Meal> = emptyList(),
+        mealDishes: List<MealDish> = emptyList(),
+        planSlots: List<PlanSlot> = emptyList(),
+    ): KitchenState {
+        val recipes = CookFixtures.state().snapshot.recipes.map {
+            when (it.id) {
+                STEW -> it.copy(seasoning = Seasoning.RUBBED)
+                RUB -> it.copy(libraryStatus = cajun)
+                else -> it
+            }
+        } + CookFixtures.state().snapshot.recipes.single { it.id == RUB }.copy(id = jerk, name = "Jerk rub")
+        return CookFixtures.state(recipes = recipes, meals = meals, mealDishes = mealDishes, planSlots = planSlots)
+    }
+
+    @Test
+    fun `off the plan the rub the card showed is cooked with, and can be changed here`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = RUB), state = rubbedState())
+        assertEquals(listOf(SeasoningUi(Seasoning.RUBBED, RUB, "Cajun rub", STEW)), viewModel.loaded.seasonings)
+        assertEquals("Stew & Cajun rub", viewModel.loaded.title)
+
+        viewModel.onOpenSeasoningPicker(STEW)
+        val picker = viewModel.loaded.seasoningPicker!!
+        assertEquals(setOf(RUB, jerk), picker.options.map { it.recipeId }.toSet())
+        assertEquals(RUB, picker.selected)
+
+        viewModel.onChooseSeasoning(jerk)
+
+        assertNull(viewModel.loaded.seasoningPicker)
+        assertEquals(listOf(SeasoningUi(Seasoning.RUBBED, jerk, "Jerk rub", STEW)), viewModel.loaded.seasonings)
+        assertEquals("Stew & Jerk rub", viewModel.loaded.title)
+
+        viewModel.onOpenSeasoningPicker(STEW)
+        viewModel.onChooseSeasoning(null)
+
+        assertEquals(listOf(SeasoningUi(Seasoning.RUBBED, null, null, STEW, noneChosen = true)), viewModel.loaded.seasonings)
+        assertEquals("Stew", viewModel.loaded.title)
+        assertTrue(fakePlans.calls.isEmpty())
+    }
+
+    @Test
+    fun `a planned meal's seasoning is changed on the meal`() = runTest(mainDispatcherRule.dispatcher) {
+        val (meal, main, slot) = CookFixtures.plannedStew(id = 7, portions = 2)
+        val viewModel = viewModel(route = MarkCooked(mealId = 7), state = rubbedState(meals = listOf(meal), mealDishes = listOf(main), planSlots = listOf(slot)))
+        // A planned meal with none can't tell None this time from nothing chosen: it asks to choose.
+        assertEquals(listOf(SeasoningUi(Seasoning.RUBBED, null, null, STEW)), viewModel.loaded.seasonings)
+
+        viewModel.onOpenSeasoningPicker(STEW)
+        assertEquals(7L, viewModel.loaded.seasoningPicker?.askAi?.mealId)
+        viewModel.onChooseSeasoning(jerk)
+        settle()
+
+        assertEquals(listOf(listOf<Any>("setSeasoning", 7L, jerk)), fakePlans.calls)
+    }
+
+    @Test
+    fun `cooking with a trial seasoning asks to keep it, once saved`() = runTest(mainDispatcherRule.dispatcher) {
+        val viewModel = viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = RUB), state = rubbedState(cajun = LibraryStatus.TRIAL))
+        assertTrue(trialStore.pending.value.isEmpty())
+
+        viewModel.onConfirm()
+        settle()
+
+        assertEquals(listOf(TrialSeasoning(RUB, "Cajun rub", "Stew")), trialStore.pending.value)
+    }
+
+    @Test
+    fun `cooking with library seasonings asks nothing`() = runTest(mainDispatcherRule.dispatcher) {
+        viewModel(route = MarkCooked(recipeId = STEW, portions = 4, seasoningId = RUB), state = rubbedState()).onConfirm()
+        settle()
+
+        assertEquals(1, cooks.requests.size)
+        assertTrue(trialStore.pending.value.isEmpty())
+    }
 }
+

@@ -339,7 +339,7 @@ class RecipeDetailSeasoningTest {
     // ---- The picker ----
 
     @Test
-    fun `the picker offers rubs that suit the protein until the filter is off, rated up first`() = runTest(main.dispatcher) {
+    fun `the picker offers what was used before, then the library suiting the protein first, hiding none`() = runTest(main.dispatcher) {
         val beefRub = run {
             edit(f.garlicChicken) { it.copy(mainProtein = Protein.CHICKEN) }
             val beef = saltRub("Beef rub")
@@ -360,25 +360,22 @@ class RecipeDetailSeasoningTest {
             vm.onOpenSeasoningPicker()
 
             val picker = vm.awaitLoaded { it.picker != null }.picker!!
-            assertTrue(picker.suitsOnly)
             assertEquals(Protein.CHICKEN, picker.protein)
-            // Loved first, then untried; the beef rub doesn't suit chicken. Cajun rub has no Suits: it goes with anything.
-            assertEquals(listOf("Lemon rub", "Cajun rub"), picker.options.map { it.name })
-            assertEquals(listOf(Rating.UP, null), picker.options.map { it.rating })
+            // Used before: the Cajun rub it comes with (never used), then the lemon rub, loved with it last time.
+            assertEquals(listOf("Cajun rub", "Lemon rub"), picker.usedBefore.map { it.option.name })
+            assertEquals(listOf(true, false), picker.usedBefore.map { it.comesWith })
+            assertEquals(listOf(null, f.today.minusDays(3)), picker.usedBefore.map { it.lastUsed })
+            assertEquals(listOf(null, Rating.UP), picker.usedBefore.map { it.option.rating })
+            // The library: the beef rub doesn't suit chicken, but it's still there.
+            assertEquals(listOf("Beef rub" to false), picker.library.map { it.option.name to it.suits })
+            assertEquals(f.garlicChicken, picker.askAi?.baseId)
+            assertEquals(picker.usedBefore.map { it.option.recipeId }, picker.askAi?.avoid)
 
-            vm.onSuitsOnlyChange(false)
-
-            val all = vm.awaitLoaded { it.picker?.suitsOnly == false }.picker!!
-            assertTrue(all.options.any { it.recipeId == beefRub })
-
-            // Chosen while the filter is off, the beef rub stays listed when it's back on.
             vm.onChooseSeasoning(beefRub)
             vm.awaitLoaded { it.seasoningId == beefRub && it.picker == null }
-            vm.onSuitsOnlyChange(true)
             vm.onOpenSeasoningPicker()
-            val back = vm.awaitLoaded { it.picker?.suitsOnly == true }.picker!!
+            val back = vm.awaitLoaded { it.picker != null }.picker!!
             assertEquals(beefRub, back.selected)
-            assertEquals("Beef rub", back.options.first().name)
         }
     }
 

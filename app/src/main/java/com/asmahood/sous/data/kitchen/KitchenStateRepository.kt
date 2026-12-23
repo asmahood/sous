@@ -1,7 +1,7 @@
 package com.asmahood.sous.data.kitchen
 
 import com.asmahood.sous.engine.match.RecipeMatch
-import com.asmahood.sous.engine.pairing.SeasoningOption
+import com.asmahood.sous.engine.pairing.LibrarySeasoningOption
 import com.asmahood.sous.engine.pairing.SeasoningPicker
 import com.asmahood.sous.engine.pairing.UsedSeasoningOption
 import kotlinx.coroutines.flow.Flow
@@ -40,16 +40,12 @@ interface KitchenStateRepository {
     ): Flow<RecipeMatch?>
 
     /**
-     * The rubs or marinades offered for base [baseId] at [portions] ([SeasoningPicker.options]),
-     * best first, against the current state; emits again whenever the state changes.
+     * What the seasoning picker offers base [baseId] at [portions] (#389): what was used before with
+     * it ([SeasoningPicker.usedBefore]) and the rest of the library ([SeasoningPicker.library]), both
+     * from the same state; emits again whenever the state changes.
      */
-    fun observeSeasoningOptions(
-        baseId: Long,
-        portions: Int,
-        suitsOnly: Boolean,
-        forMealId: Long? = null,
-    ): Flow<List<SeasoningOption>> =
-        state.filterNotNull().map { SeasoningPicker.options(it.snapshot, it.simulation, baseId, portions, suitsOnly, forMealId) }
+    fun observeSeasoningChoices(baseId: Long, portions: Int, forMealId: Long? = null): Flow<SeasoningChoices> =
+        state.filterNotNull().map { seasoningChoices(it, baseId, portions, forMealId) }
 
     /**
      * The seasonings used before with base [baseId] at [portions] ([SeasoningPicker.usedBefore],
@@ -74,3 +70,16 @@ interface KitchenStateRepository {
      */
     suspend fun computeNow(): KitchenState = state.filterNotNull().first()
 }
+
+/** What the seasoning picker offers a base (#389): [usedBefore] with it, then the rest of the [library]. */
+data class SeasoningChoices(
+    val usedBefore: List<UsedSeasoningOption>,
+    val library: List<LibrarySeasoningOption>,
+)
+
+/** [SeasoningChoices] for base [baseId] at [portions] in [state]. */
+internal fun seasoningChoices(state: KitchenState, baseId: Long, portions: Int, forMealId: Long?): SeasoningChoices =
+    SeasoningChoices(
+        usedBefore = SeasoningPicker.usedBefore(state.snapshot, state.simulation, baseId, portions, forMealId),
+        library = SeasoningPicker.library(state.snapshot, state.simulation, baseId, portions, forMealId),
+    )

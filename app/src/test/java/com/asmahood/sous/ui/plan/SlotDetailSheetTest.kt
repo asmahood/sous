@@ -21,6 +21,7 @@ import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.nutrition.NutritionBadge
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.testing.SousTestRunner
+import com.asmahood.sous.ui.recipes.LibrarySeasoningView
 import com.asmahood.sous.ui.recipes.SeasoningOptionView
 import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import com.asmahood.sous.ui.suggest.ReasonUi
@@ -198,10 +199,12 @@ class SlotDetailSheetTest {
     }
 
     @Test
-    fun `a dressed side without one says Dressing None this time`() {
+    fun `a planned dressed side without one says No dressing, with Choose (#389)`() {
         show(cook(pairings = listOf(PairingUi(Seasoning.DRESSED, 200, null, null, null, dishId = 11, forDishId = 11))))
 
-        composeRule.onNodeWithText("Dressing: None this time").assertIsDisplayed()
+        composeRule.onNodeWithText("No dressing").assertIsDisplayed()
+        composeRule.onNodeWithText("Choose").assertIsDisplayed()
+        composeRule.onNodeWithText("Dressing: None this time").assertDoesNotExist()
     }
 
     @Test
@@ -219,8 +222,8 @@ class SlotDetailSheetTest {
             seasoningPicker = SeasoningPickerView(
                 kind = Seasoning.RUBBED,
                 protein = null,
-                suitsOnly = true,
-                options = listOf(SeasoningOptionView(311, "Jerk rub", null, Bucket.READY, 0)),
+                usedBefore = emptyList(),
+                library = listOf(LibrarySeasoningView(SeasoningOptionView(311, "Jerk rub", null, Bucket.READY, 0), suits = true)),
                 selected = 310,
             ),
         )

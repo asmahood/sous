@@ -10,10 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Sauce recipes, and Sauced as a seasoning for mains and sides: sauces work like rubs, marinades, glazes and dressings in planning, cooking, the grocery list and made-ahead batches (a made-ahead sauce keeps 7 days).
 - A seasoned recipe can say what it comes with, like a cookbook's own marinade: choose one of yours or create a new one right from the recipe form. The recipe page shows it, and you can tap through to it.
+- After cooking a meal with a seasoning AI made up for it, Sous asks whether to keep it in your library: Keep adds it, Discard hides it but keeps the meal's history.
 
 ### Changed
+- A new seasoning picker everywhere you plan or cook a seasoned dish: Used before (what the recipe comes with first, with when you last used each and how you rated it), Try something new (your whole library of that kind, those that suit the dish's protein first, with a search box when it's long) and None this time. It replaces the "Only rubs that suit…" switch.
+- You can choose a dish's rub, marinade or sauce on Add meal, on each Plan my week dinner before you accept it, and on the cook screen before you start; a dish with none yet says "No marinade" with Choose, which never stops you planning.
 - Marinate time now belongs to the marinated dish, not the marinade, so one marinade can take 1 hour on chicken and 4 on beef: set it on the dish's form (the marinade form no longer has it). Your existing times move over from the marinade each dish last used (or the only marinade that suits its protein); a dish with neither says "Marinate time not set" and gets no too-late warning.
 - When you plan or cook a seasoned dish, Sous starts with the rub, marinade or sauce you last used with it instead of switching to a different one each time.
+
+### Fixed
+- Cooked it on a Today suggestion now cooks it with the rub or marinade the card shows; it used to leave it out.
 
 ## [2.4.2] - 2026-12-22
 

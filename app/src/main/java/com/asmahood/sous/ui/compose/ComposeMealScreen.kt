@@ -65,6 +65,7 @@ import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.ui.plan.dayLabel
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
+import com.asmahood.sous.ui.recipes.SeasoningChoiceRow
 import com.asmahood.sous.ui.recipes.words
 import com.asmahood.sous.ui.suggest.ReasonChips
 import com.asmahood.sous.ui.suggest.ReasonUi
@@ -99,7 +100,6 @@ fun ComposeMealScreen(
             onPortionsChange = viewModel::onPortionsChange,
             onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
-            onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
             onChooseSeasoning = viewModel::onChooseSeasoning,
             onCookNow = onCookNow,
             onStraightToReview = onStraightToReview,
@@ -122,7 +122,6 @@ internal data class ComposeMealActions(
     /** Opens the seasoning picker for the main or a side, by recipe id. */
     val onOpenSeasoningPicker: (baseId: Long) -> Unit = {},
     val onDismissSeasoningPicker: () -> Unit = {},
-    val onSuitsOnlyChange: (Boolean) -> Unit = {},
     val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
     val onCookNow: (ComposedMeal) -> Unit = {},
     /** The overflow's Straight to review: Mark cooked for the meal, skipping cook mode. */
@@ -177,7 +176,6 @@ internal fun ComposeMealScreen(state: ComposeMealUiState, actions: ComposeMealAc
         SeasoningPickerSheet(
             it,
             onChoose = actions.onChooseSeasoning,
-            onSuitsOnlyChange = actions.onSuitsOnlyChange,
             onDismiss = actions.onDismissSeasoningPicker,
         )
     }
@@ -315,17 +313,8 @@ private fun LazyListScope.mealItems(state: ComposeMealUiState.Ready, main: Compo
 }
 
 @Composable
-private fun SeasoningRow(seasoning: SeasoningUi, onOpen: () -> Unit) {
-    val words = seasoning.kind.words
-    val label = stringResource(words.title)
-    val change = stringResource(words.change)
-    ListItem(
-        overlineContent = { Text(label) },
-        headlineContent = { Text(seasoning.selectedName ?: stringResource(R.string.recipe_seasoning_none_this_time)) },
-        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
-        modifier = Modifier.clickable(onClickLabel = change, role = Role.Button, onClick = onOpen),
-    )
-}
+private fun SeasoningRow(seasoning: SeasoningUi, onOpen: () -> Unit) =
+    SeasoningChoiceRow(seasoning.kind, seasoning.selectedName, seasoning.noneChosen, onOpen)
 
 @Composable
 private fun Portions(portions: Int, onChange: (Int) -> Unit) {

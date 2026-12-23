@@ -23,7 +23,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -146,7 +145,6 @@ class RecipeDetailScreenTest {
                             onUseSuggestion = { calls += "useSuggestion($it)" },
                             onSaveSuggestion = { calls += "saveSuggestion($it)" },
                             onOpenSeasoningPicker = { calls += "openPicker" },
-                            onSuitsOnlyChange = { calls += "suitsOnly($it)" },
                             onChooseSeasoning = { calls += "chooseSeasoning($it)" },
                             onAddNote = { text, mealId -> calls += "addNote($text, $mealId)" },
                             onEditNote = { id, text -> calls += "editNote($id, $text)" },
@@ -858,9 +856,19 @@ class RecipeDetailScreenTest {
 
     @Test
     fun `a rub not chosen this time says None this time`() {
-        show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.RUBBED, null, null)))
+        show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.RUBBED, null, null, noneChosen = true)))
         scrollTo(string(R.string.recipe_seasoning_none_this_time))
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_none_this_time)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_change)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a rub with nothing to start from says No rub, with Choose (#389)`() {
+        show(recipe.copy(seasoning = SeasoningSlotView(Seasoning.RUBBED, null, null)))
+        scrollTo(string(R.string.recipe_seasoning_unset_rub))
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_unset_rub)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_choose)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_none_this_time)).assertDoesNotExist()
     }
 
     @Test
@@ -916,39 +924,45 @@ class RecipeDetailScreenTest {
     }
 
     @Test
-    fun `the picker lists the rubs with rating and readiness, the filter, and None this time`() {
+    fun `the picker lists Used before and the library with rating and readiness, then None this time`() {
         val picker = SeasoningPickerView(
             kind = Seasoning.RUBBED,
             protein = Protein.CHICKEN,
-            suitsOnly = true,
-            options = listOf(
-                SeasoningOptionView(11, "Lemon rub", Rating.UP, Bucket.READY, 0),
-                SeasoningOptionView(12, "Smoky rub", null, Bucket.ALMOST, 2, madeAhead = Level.FULL),
+            usedBefore = listOf(
+                UsedSeasoningView(SeasoningOptionView(11, "Lemon rub", Rating.UP, Bucket.READY, 0), LocalDate.of(2026, 12, 3), comesWith = true),
+            ),
+            library = listOf(
+                LibrarySeasoningView(SeasoningOptionView(12, "Smoky rub", null, Bucket.ALMOST, 2, madeAhead = Level.FULL), suits = true),
             ),
             selected = 12,
         )
         show(RecipeDetailUiState.Loaded(rubbed, picker = picker))
 
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_picker_rub)).assertIsDisplayed()
-        composeRule.onNode(isToggleable() and hasText(string(R.string.recipe_seasoning_suits_only_rub, "chicken"))).assertIsOn()
-        composeRule.onNodeWithText(string(R.string.recipe_seasoning_rated_up)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.recipe_seasoning_untried)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_used_before)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_comes_with_label)).assertIsDisplayed()
+        composeRule.onNodeWithText("Last used Thu 3 Dec · ${string(R.string.recipe_seasoning_rated_up)}").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_ready)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_try_new)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_from_library)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_suits, "chicken")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_untried)).assertIsDisplayed()
         composeRule.onNodeWithText("Made-ahead batch · Full · With it: missing 2").assertIsDisplayed()
+        // No filter switch any more, and no Ask AI until it's offered (#390).
+        composeRule.onNode(isToggleable()).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_ask_ai)).assertDoesNotExist()
 
-        composeRule.onNode(isToggleable() and hasText(string(R.string.recipe_seasoning_suits_only_rub, "chicken"))).performClick()
         composeRule.onNodeWithText("Lemon rub").performClick()
         composeRule.waitUntil(5_000) { "chooseSeasoning(11)" in calls }
-        assertEquals(listOf("suitsOnly(false)", "chooseSeasoning(11)"), calls)
+        assertEquals(listOf("chooseSeasoning(11)"), calls)
     }
 
     @Test
     fun `the picker's None this time chooses no rub`() {
-        val picker = SeasoningPickerView(Seasoning.RUBBED, null, true, emptyList(), selected = 12)
+        val picker = SeasoningPickerView(Seasoning.RUBBED, null, emptyList(), emptyList(), selected = 12)
         show(RecipeDetailUiState.Loaded(rubbed, picker = picker))
 
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_none_rub)).assertIsDisplayed()
-        composeRule.onNode(isToggleable()).assertDoesNotExist()
         composeRule.onAllNodesWithText(string(R.string.recipe_seasoning_none_this_time)).onLast().performClick()
         composeRule.waitUntil(5_000) { "chooseSeasoning(null)" in calls }
     }
@@ -977,21 +991,21 @@ class RecipeDetailScreenTest {
         val picker = SeasoningPickerView(
             kind = Seasoning.DRESSED,
             protein = Protein.VEGETABLES,
-            suitsOnly = true,
-            options = listOf(SeasoningOptionView(21, "Lemon vinaigrette", null, Bucket.READY, 0)),
+            usedBefore = emptyList(),
+            library = listOf(LibrarySeasoningView(SeasoningOptionView(21, "Lemon vinaigrette", null, Bucket.READY, 0), suits = true)),
             selected = 21,
         )
         show(RecipeDetailUiState.Loaded(recipe.copy(seasoning = SeasoningSlotView(Seasoning.DRESSED, Protein.VEGETABLES, "Lemon vinaigrette")), picker = picker))
 
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_picker_dressing)).assertIsDisplayed()
-        composeRule.onNode(isToggleable() and hasText(string(R.string.recipe_seasoning_suits_only_dressing, "vegetables"))).assertIsOn()
+        composeRule.onNodeWithText(string(R.string.recipe_seasoning_suits, "vegetables")).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_untried)).assertIsDisplayed()
         composeRule.onAllNodesWithText(string(R.string.recipe_seasoning_none_this_time)).onLast().assertIsDisplayed()
     }
 
     @Test
     fun `a glazed side's empty picker says there are no glazes yet`() {
-        val picker = SeasoningPickerView(Seasoning.GLAZED, null, false, emptyList(), selected = null)
+        val picker = SeasoningPickerView(Seasoning.GLAZED, null, emptyList(), emptyList(), selected = null)
         show(RecipeDetailUiState.Loaded(recipe.copy(seasoning = SeasoningSlotView(Seasoning.GLAZED, null, null)), picker = picker))
 
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_picker_glaze)).assertIsDisplayed()
@@ -1086,7 +1100,7 @@ class RecipeDetailScreenTest {
 
     @Test
     fun `an empty picker offers Suggest a rub, closing the picker`() {
-        val picker = SeasoningPickerView(Seasoning.RUBBED, null, false, emptyList(), selected = null)
+        val picker = SeasoningPickerView(Seasoning.RUBBED, null, emptyList(), emptyList(), selected = null)
         showSuggest(RecipeDetailUiState.Loaded(rubbed, picker = picker))
 
         composeRule.onNodeWithText(string(R.string.recipe_seasoning_none_rub)).assertIsDisplayed()

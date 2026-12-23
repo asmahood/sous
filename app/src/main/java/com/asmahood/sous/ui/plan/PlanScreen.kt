@@ -130,7 +130,6 @@ fun PlanScreen(
             onSetBuyOriginal = viewModel::onSetBuyOriginal,
             onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
             onChooseSeasoning = viewModel::onChooseSeasoning,
-            onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onDismissTooLate = viewModel::onDismissTooLate,
             onTooLateOtherMarinade = viewModel::onTooLateOtherMarinade,

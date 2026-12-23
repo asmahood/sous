@@ -20,7 +20,6 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.pairing.MarinadeTiming
-import com.asmahood.sous.engine.pairing.SeasoningPicker
 import com.asmahood.sous.engine.snapshot.KitchenSettings
 import java.time.Clock
 import java.time.DayOfWeek
@@ -89,6 +88,17 @@ class OfflinePlanMyWeekRepository @Inject constructor(
 
     override suspend fun removeSide(date: LocalDate, recipeId: Long) = edit { WeekDrafts.removeSide(it, date, recipeId) }
 
+    override suspend fun setSeasoning(date: LocalDate, baseId: Long, seasoningId: Long?) = edit { draft ->
+        val session = draft.session(date)
+        when {
+            session == null -> DraftEditResult.NoSession(date)
+            baseId != session.main.recipe.id && session.sides.none { it.id == baseId } -> DraftEditResult.NotAnOption(baseId)
+            else -> DraftEditResult.Updated(
+                draft.copy(sessions = draft.sessions.map { if (it.date == date) it.copy(seasonings = it.seasonings + (baseId to seasoningId)) else it }),
+            )
+        }
+    }
+
     override suspend fun assignLeftovers(date: LocalDate, slots: List<LeftoverAssignment>): DraftLeftoversResult =
         mutex.withLock {
             val draft = current.value ?: return@withLock DraftLeftoversResult.NoDraft
@@ -121,23 +131,19 @@ class OfflinePlanMyWeekRepository @Inject constructor(
     }
 
     /**
-     * The seasoning to pre-select for each seasoned main and side of each session, by date, then
-     * by base recipe id (#38 AC1, #364): [SeasoningPicker.defaultPick] at the session's portions
-     * against the current kitchen state, which is only read when some session needs one.
+     * The seasoning of each seasoned main and side of each session, by date, then by base recipe id
+     * (#38 AC1, #364, #389): the one chosen in the draft, else the default, against the current
+     * kitchen state ([seasoningsIn]), which is only read when some session needs one. None this
+     * time is left out.
      */
     private suspend fun seasoningPicks(draft: WeekDraft): Map<LocalDate, Map<Long, Long>> {
-        val bases = draft.sessions.associate { session -> session to (listOf(session.main.recipe) + session.sides) }
-            .mapValues { (_, recipes) -> recipes.filter { it.seasoning != Seasoning.NONE } }
-            .filterValues { it.isNotEmpty() }
-        if (bases.isEmpty()) return emptyMap()
+        val sessions = draft.sessions.filter { session -> (listOf(session.main.recipe) + session.sides).any { it.seasoning != Seasoning.NONE } }
+        if (sessions.isEmpty()) return emptyMap()
         val kitchen = kitchenStateRepository.state.filterNotNull().first()
         return withContext(dispatcher) {
-            bases.map { (session, recipes) ->
-                session.date to recipes.mapNotNull { base ->
-                    SeasoningPicker.defaultPick(kitchen.snapshot, kitchen.simulation, base.id, session.portions)
-                        ?.let { base.id to it.recipe.id }
-                }.toMap()
-            }.filter { it.second.isNotEmpty() }.toMap()
+            sessions.associate { session ->
+                session.date to session.seasoningsIn(kitchen).mapNotNull { (base, pick) -> pick?.let { base to it } }.toMap()
+            }.filterValues { it.isNotEmpty() }
         }
     }
 

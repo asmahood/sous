@@ -1,5 +1,7 @@
 package com.asmahood.sous.ui.cook
 
+import com.asmahood.sous.ui.compose.SeasoningUi
+import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import com.asmahood.sous.engine.cook.CookStep
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Seasoning
@@ -26,6 +28,8 @@ sealed interface CookModeUiState {
         val tab: Int,
         /** The recipe line ids ticked off on the checklists. */
         val ticked: Set<Long>,
+        /** The seasoning picker for a tab's dish (#389), while it's open. */
+        val seasoningPicker: SeasoningPickerView? = null,
     ) : CookModeUiState
 }
 
@@ -47,6 +51,8 @@ data class CookModeTab(
     val latestNote: NoteView?,
     /** The page in view: 0 is the checklist, n is step n. */
     val page: Int,
+    /** A seasoned main's or side's rub, marinade, sauce and so on, to change before starting (#389); null otherwise. */
+    val seasoning: SeasoningUi? = null,
 ) {
     /** The checklist and every step. */
     val pageCount: Int get() = steps.size + 1

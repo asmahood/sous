@@ -84,15 +84,31 @@ the dish's protein come first), **None**, or **New marinade** (or rub, glaze, dr
 write it there and then; saving it brings you back with it chosen. Changing the Seasoning clears a
 Comes with of the wrong kind. The recipe shows **Comes with: …**; tap it to open that recipe.
 
-A seasoned main or side has a slot named for it: **Rub**, **Marinade**, **Seasoning**, **Glaze** or
-**Dressing**. Sous picks one that suits the main protein (a side without one: vegetables) and that
-you can make; tap **Change** to choose another (or **None this time**). The pick shows how you rated
-it with this dish ("Not tried with this" if you haven't) and whether you have what it needs. Its
+A seasoned main or side has a slot named for it: **Rub**, **Marinade**, **Seasoning**, **Glaze**,
+**Dressing** or **Sauce**. Sous starts with the one you last used with this recipe, else the one it
+comes with; it never switches to a different one on its own. With neither, the slot says **No rub**
+(or marinade, sauce and so on) with **Choose**; that never stops you planning or cooking. Its
 ingredients are listed with the recipe's, and a planned marinade adds a "Start marinating…"
 reminder to the plan.
 
+**Change** (or **Choose**) opens the seasoning picker:
+
+- **Used before**: the ones you've used with this recipe, what it comes with first ("Comes with
+  this recipe"), each with when you last used it and how you rated it with this dish ("Not tried
+  with this" if you haven't).
+- **Try something new**: **From your library**, every one of that kind, those that suit the dish's
+  protein first ("Suits chicken"; a side without one: vegetables) and the rest after, none hidden.
+  A long list has a search box.
+- **None this time**: cook it plain this once.
+
+Each shows whether you have what it needs ("With it: ready", "With it: missing 2") or its
+made-ahead batch. The same picker is used everywhere you add or change a seasoned dish: the recipe,
+Add meal, Compose a meal, Plan my week, a planned meal, Mark as cooked and cook mode.
+
 A seasoning AI made up for one meal is a **trial**: it isn't in your recipe list yet. Its recipe
-page has **Save to library** to keep it.
+page has **Save to library** to keep it. After you cook a meal with it, Sous asks **Keep … in your
+library?**: **Keep** adds it to your library; **Discard** hides it, but the meal keeps its history.
+Dismissing the question leaves it a trial.
 
 A rub, glaze or dressing you made ahead and kept in the kitchen is used as a **Made-ahead batch**
 instead of its ingredients. Each one's **Cook history** lists the mains and sides you've **Paired
