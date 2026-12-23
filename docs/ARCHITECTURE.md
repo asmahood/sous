@@ -143,14 +143,38 @@ is the other kind of PREPARED item, at a level. Variety stats count only mains a
 
 ### Seasonings
 
-A main is seasoned None, Rubbed or Marinated; a side None, Seasoned, Glazed or Dressed.
-`SeasoningRules` (engine `model`) is the one place that says which choices a recipe type has and
-which recipe type each pairs with: Rubbed and Seasoned with spice rubs, Marinated with marinades,
-Glazed with glazes, Dressed with dressings. Saving a recipe and importing a file both pass the
-choice through `SeasoningRules.normalise`. In a meal, each SEASONING dish goes with one main or
-side (`meal_dish.for_dish_id`, resolved by `baseOf`; null means the main), so pairing history,
-matching, cook mode tabs and ratings follow the dish it was picked for. Only marinades have a lead
-time.
+The full design is [design/seasonings-redesign.md](design/seasonings-redesign.md) (2.5).
+
+A main is seasoned None, Rubbed, Marinated or Sauced; a side None, Seasoned, Glazed, Dressed or
+Sauced. `SeasoningRules` (engine `model`) is the one place that says which choices a recipe type has
+and which recipe type each pairs with: Rubbed and Seasoned with spice rubs, Marinated with
+marinades, Glazed with glazes, Dressed with dressings, Sauced with sauces. Rubs, marinades, glazes,
+dressings and sauces are the seasoning types (`DishRole.SEASONING`, never planned on their own).
+Saving a recipe and importing a file both pass the choice through `SeasoningRules.normalise`. In a
+meal, each SEASONING dish goes with one main or side (`meal_dish.for_dish_id`, resolved by
+`baseOf`; null means the main), so pairing history, matching, cook mode tabs and ratings follow the
+dish it was picked for. One seasoning per dish.
+
+- **Marinate time is the dish's.** A Marinated main stores its own `marinate_min_hours` /
+  `marinate_max_hours`; `MarinadeTiming` (too-late warnings, plan prep, the digest, the Today and
+  cook caveats via `Matcher`) reads them from the base dish, not the marinade, so one marinade can
+  take 1 hour on chicken and 4 on beef. A marinated dish without a time has no lead time
+  (`MarinadeTiming.hoursNotSet`: "Marinate time not set"). Hours left on marinades from before
+  version 7 are kept but unused; the migration and old-export import copy them onto the dishes
+  (`MarinateHoursBackfill`: the marinade the dish last used, else the only one that suits its
+  protein, else none).
+- **Comes with.** `recipe.default_seasoning_id` names the seasoning a main or side comes with (a
+  cookbook's own marinade), of its paired type; deleting that recipe clears it. The recipe
+  repository and the importer drop one of the wrong type.
+- **Default pick, no rotation.** `SeasoningPicker.defaultPick` pre-selects the seasoning last used
+  with the recipe (cooked or planned, `KitchenSnapshot.seasoningsUsedWith`), else the one it comes
+  with, else none; it never picks a different one on its own. `SeasoningPicker.usedBefore` lists
+  what it comes with first, then the rest newest first; `SeasoningPicker.options` is the library
+  of that type, suits-this-protein first.
+- **Trials.** `recipe.library_status` is `LIBRARY`, `TRIAL` (an AI seasoning tried on a meal, not
+  yet kept) or `DISCARDED` (hidden, kept only for its meals' history). Trials plan, reserve and cook
+  like any seasoning, but the recipe list (`observeLibrarySummaries`), the library options and the
+  AI kitchen context leave them out; discarded ones are never offered or pre-selected.
 
 ### Kitchen state
 
