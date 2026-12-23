@@ -30,8 +30,46 @@ sealed interface CookModeUiState {
         val ticked: Set<Long>,
         /** The seasoning picker for a tab's dish (#389), while it's open. */
         val seasoningPicker: SeasoningPickerView? = null,
+        /** The Start times strip (#395): a meal of several dishes; null for one dish. */
+        val startTimes: StartTimesView? = null,
     ) : CookModeUiState
 }
+
+/**
+ * When to start each dish so the meal is ready together (#395): ready at [readyAt], which is the
+ * eat time asked for ([eatAt]) unless that couldn't be met ([shifted]: "Ready about").
+ */
+data class StartTimesView(
+    val eatAt: Instant,
+    val readyAt: Instant,
+    val shifted: Boolean,
+    /** Every dish, earliest start first. */
+    val dishes: List<StartTimeRow>,
+) {
+    /** The dishes starting together, earliest first: a reminder each. */
+    fun groups(): List<List<StartTimeRow>> = dishes.groupBy { it.startAt }.values.toList()
+
+    /** Dish [recipeId]'s row; null if it has none. */
+    fun of(recipeId: Long): StartTimeRow? = dishes.firstOrNull { it.recipeId == recipeId }
+}
+
+/**
+ * A dish's start in the strip: tab [tab] ([name]) starts at [startAt]. [minutes] are what it was
+ * planned with: [recipeMinutes] (the recipe's times), or minutes entered here ([edited]); null and
+ * [unknown] when neither is known, so it starts with the first dish. [madeAhead] when it's only
+ * reheated.
+ */
+data class StartTimeRow(
+    val recipeId: Long,
+    val tab: Int,
+    val name: String,
+    val startAt: Instant,
+    val minutes: Int?,
+    val recipeMinutes: Int?,
+    val edited: Boolean = false,
+    val unknown: Boolean = false,
+    val madeAhead: Boolean = false,
+)
 
 /** One dish's tab: its ingredient checklist, then its steps one page each. */
 data class CookModeTab(

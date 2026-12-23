@@ -104,6 +104,16 @@ class CookTimerNotificationsTest {
     }
 
     @Test
+    fun `the sides' seasonings read back from the tap (#402)`() {
+        val target = CookTimerTarget(recipeId = 3, seasoningId = 5, sideRecipeIds = listOf(6L, 8L), sideSeasoningIds = listOf(11L, 0L))
+
+        val intent = Intent(ACTION_OPEN_COOK_MODE).putCookModeTarget(target)
+
+        assertEquals(listOf(11L, 0L), intent.cookModeTarget()?.sideSeasoningIds)
+        assertEquals(target, intent.cookModeTarget())
+    }
+
+    @Test
     fun `a planned meal's target reads back with only the meal`() {
         val target = CookTimerTarget(mealId = 12)
 

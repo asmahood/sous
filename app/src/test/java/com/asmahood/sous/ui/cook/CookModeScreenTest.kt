@@ -1,12 +1,17 @@
 package com.asmahood.sous.ui.cook
 
 import android.content.Context
+import android.text.format.DateFormat
 import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -15,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -37,6 +43,9 @@ import com.asmahood.sous.ui.theme.SousTheme
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -424,5 +433,150 @@ class CookModeScreenTest {
         assertEquals("19:59", countdownText(Duration.ofMillis(1_199_000)))
         assertEquals("1:30:00", countdownText(Duration.ofMinutes(90)))
         assertEquals("00:00", countdownText(Duration.ofSeconds(-3)))
+    }
+
+    // ---- The Start times strip (#395) ----
+
+    private val t0: Instant = Instant.parse("2026-12-12T22:00:00Z")
+
+    /** The chicken (60 min) starts now, the rice (25) at 22:28, ready at 23:00, unless [shifted]. */
+    private fun withStartTimes(shifted: Boolean = false, riceUnknown: Boolean = false, selected: Int = 0) = meal(selected).copy(
+        startTimes = StartTimesView(
+            eatAt = t0.plusSeconds(3600),
+            readyAt = t0.plusSeconds(3600),
+            shifted = shifted,
+            dishes = listOf(
+                StartTimeRow(recipeId = 1, tab = 0, name = "Garlic chicken", startAt = t0, minutes = 60, recipeMinutes = 60),
+                StartTimeRow(
+                    recipeId = 5,
+                    tab = 1,
+                    name = "Rice",
+                    startAt = if (riceUnknown) t0 else t0.plusSeconds(28 * 60),
+                    minutes = if (riceUnknown) null else 25,
+                    recipeMinutes = if (riceUnknown) null else 25,
+                    unknown = riceUnknown,
+                ),
+            ),
+        ),
+    )
+
+    private val stripCalls = mutableListOf<String>()
+
+    /** Shows [initial] on a clock that moves with the compose clock, which only moves when told (the strip ticks forever). */
+    private fun showStrip(initial: CookModeUiState.Loaded) {
+        state = initial
+        composeRule.mainClock.autoAdvance = false
+        val start = composeRule.mainClock.currentTime
+        val clock = TickingClock { t0.plusMillis(composeRule.mainClock.currentTime - start) }
+        composeRule.setContent {
+            SousTheme {
+                CookModeScreen(
+                    state = state,
+                    actions = actions.copy(
+                        onEatAtChange = { stripCalls += "eat at $it" },
+                        onDishMinutesChange = { id, minutes -> stripCalls += "minutes $id $minutes" },
+                        onStopCooking = { stripCalls += "stop" },
+                    ),
+                    clock = clock,
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+    }
+
+    /** [time] as the strip shows a clock time on this device. */
+    private fun clockText(hour: Int, minute: Int): String {
+        val pattern = if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm a"
+        return LocalTime.of(hour, minute).format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+    }
+
+    @Test
+    fun `the strip shows the ready time and each dish's start, and a dish not started yet is Later`() {
+        showStrip(withStartTimes())
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ready_at, clockText(23, 0))).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_start_now)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_start_at, clockText(22, 28), "in 28 min")).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.cook_mode_later)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `when a dish's start comes it's now and no longer Later`() {
+        showStrip(withStartTimes())
+
+        composeRule.mainClock.advanceTimeBy(27 * 60_000L)
+        composeRule.onNodeWithText(string(R.string.cook_mode_start_at, clockText(22, 28), "in 1 min")).assertIsDisplayed()
+
+        composeRule.mainClock.advanceTimeBy(60_000L)
+        composeRule.onNodeWithText(string(R.string.cook_mode_later)).assertDoesNotExist()
+        composeRule.onAllNodesWithText(string(R.string.cook_mode_start_now)).assertCountEquals(2)
+    }
+
+    @Test
+    fun `an eat time that couldn't be met reads Ready about`() {
+        showStrip(withStartTimes(shifted = true))
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ready_about, clockText(23, 0))).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a dish with no times asks how long it takes, and the answer is its minutes`() {
+        showStrip(withStartTimes(riceUnknown = true))
+        val ask = string(R.string.cook_mode_start_how_long, "Rice")
+
+        composeRule.onNodeWithText(ask).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNode(hasSetTextAction()).performTextInput("30")
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithText(string(R.string.cook_mode_minutes_save)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        assertEquals(listOf("minutes 5 30"), stripCalls)
+    }
+
+    @Test
+    fun `tapping a dish edits its minutes, prefilled`() {
+        showStrip(withStartTimes())
+
+        // The strip's row, above the dish tabs.
+        composeRule.onAllNodesWithText("Rice")[0].performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        composeRule.onNode(hasSetTextAction()).assertTextContains("25")
+        composeRule.onNodeWithText(string(R.string.cook_mode_minutes_use_recipe)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Change opens a time picker for the eat time`() {
+        showStrip(withStartTimes())
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ready_change)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithText(string(R.string.cook_mode_eat_at_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.action_ok)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        assertEquals(listOf("eat at 23:00"), stripCalls)
+    }
+
+    @Test
+    fun `Stop cooking is in the overflow`() {
+        showStrip(withStartTimes())
+
+        composeRule.onNodeWithContentDescription(string(R.string.cook_mode_more)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithText(string(R.string.cook_mode_stop_cooking)).performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+
+        assertEquals(listOf("stop"), stripCalls)
+    }
+
+    @Test
+    fun `without start times there's no strip and no overflow`() {
+        show(meal())
+
+        composeRule.onNodeWithText(string(R.string.cook_mode_ready_change)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.cook_mode_more)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.cook_mode_later)).assertDoesNotExist()
     }
 }

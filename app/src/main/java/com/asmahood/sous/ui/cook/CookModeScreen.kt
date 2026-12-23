@@ -35,6 +35,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -114,6 +117,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -153,6 +157,17 @@ fun CookModeScreen(
         if (granted) viewModel.onNotificationsAllowed()
     }
     val askExactAlarms = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+    // A meal with a dish to start later sets reminders (#395): they need notifications, asked as for a timer.
+    val laterStart = (state as? CookModeUiState.Loaded)?.startTimes?.dishes?.any { it.startAt.isAfter(viewModel.clock.instant()) } == true
+    LaunchedEffect(laterStart) {
+        if (!laterStart || askedNotifications) return@LaunchedEffect
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            askedNotifications = true
+            awaitingNotifications = true
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val currentOnClose by rememberUpdatedState(onClose)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state is CookModeUiState.Gone) {
@@ -183,6 +198,12 @@ fun CookModeScreen(
             onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onChooseSeasoning = viewModel::onChooseSeasoning,
             onAskAi = if (canAskAi) askAiViewModel::open else null,
+            onEatAtChange = viewModel::onEatAtChange,
+            onDishMinutesChange = viewModel::onDishMinutesChange,
+            onStopCooking = {
+                viewModel.onStopCooking()
+                onClose()
+            },
         ),
         timers = timers,
         clock = viewModel.clock,
@@ -238,6 +259,12 @@ internal data class CookModeActions(
     val onChooseSeasoning: (Long?) -> Unit = {},
     /** Ask AI in the seasoning picker (#390); null hides it (no cloud AI set up). */
     val onAskAi: ((AskAiSeasoning) -> Unit)? = null,
+    /** The Start times strip's eat time was changed (#395). */
+    val onEatAtChange: (LocalTime) -> Unit = {},
+    /** Dish [Long] takes [Int] minutes for this meal; null for the recipe's time (#395). */
+    val onDishMinutesChange: (Long, Int?) -> Unit = { _, _ -> },
+    /** Stop cooking in the overflow (#395): the session and its reminders end, and cook mode closes. */
+    val onStopCooking: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -280,6 +307,9 @@ internal fun CookModeScreen(
                         Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cook_mode_close))
                     }
                 },
+                actions = {
+                    if (loaded?.startTimes != null) StopCookingMenu(actions.onStopCooking)
+                },
             )
         },
     ) { innerPadding ->
@@ -290,9 +320,16 @@ internal fun CookModeScreen(
             return@Scaffold
         }
         val tab = loaded.tabs[loaded.tab]
+        val startTimes = loaded.startTimes
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            val now = if (startTimes != null) rememberMinuteTicks(clock) else null
+            if (startTimes != null && now != null) {
+                StartTimesStrip(startTimes, now, clock.zone, actions.onEatAtChange, actions.onDishMinutesChange)
+            }
             if (loaded.tabs.size > 1) {
-                DishTabs(loaded.tabs, loaded.tab, actions.onTabChange)
+                // A dish whose start hasn't come yet is Later (#395).
+                val later = startTimes?.dishes.orEmpty().filter { now != null && it.startAt.isAfter(now) }.map { it.tab }.toSet()
+                DishTabs(loaded.tabs, loaded.tab, actions.onTabChange, later)
             }
             RunningTimersBar(timers, clock, actions.onCancelTimer)
             // A pager of its own per tab: each dish keeps its page.
@@ -306,13 +343,54 @@ internal fun CookModeScreen(
 
 /** The dishes of a composed meal, the main first, to switch between (#47 AC5). */
 @Composable
-private fun DishTabs(tabs: List<CookModeTab>, selected: Int, onTabChange: (Int) -> Unit) {
+private fun DishTabs(tabs: List<CookModeTab>, selected: Int, onTabChange: (Int) -> Unit, later: Set<Int> = emptySet()) {
     SecondaryScrollableTabRow(selectedTabIndex = selected, edgePadding = 16.dp) {
         tabs.forEachIndexed { index, tab ->
+            val isLater = index in later
             Tab(
                 selected = index == selected,
                 onClick = { onTabChange(index) },
-                text = { Text(tab.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                text = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            tab.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (isLater) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = LATER_ALPHA) else Color.Unspecified,
+                        )
+                        if (isLater) {
+                            Text(
+                                stringResource(R.string.cook_mode_later),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+/** How dim a Later tab's dish name is. */
+private const val LATER_ALPHA = 0.7f
+
+/** The top bar's overflow, with Stop cooking (#395). */
+@Composable
+private fun StopCookingMenu(onStopCooking: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.cook_mode_more))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.cook_mode_stop_cooking)) },
+                onClick = {
+                    open = false
+                    onStopCooking()
+                },
             )
         }
     }

@@ -5,6 +5,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.asmahood.sous.data.cook.CookSessionDataStore
+import com.asmahood.sous.data.cook.CookSessionModule
+import com.asmahood.sous.data.cook.CookSessionStore
+import com.asmahood.sous.data.cook.DataStoreCookSessionStore
 import com.asmahood.sous.notifications.digest.AlarmDigestScheduler
 import com.asmahood.sous.notifications.digest.DataStoreDigestStateStore
 import com.asmahood.sous.notifications.digest.DigestDataStore
@@ -39,14 +43,14 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 
 /**
- * In every Hilt test, the digest's, the nudge's and the cook timers' own stores run on the application scope, and so
+ * In every Hilt test, the digest's, the nudge's, the cook timers' and the cook sessions' own stores run on the application scope, and so
  * on the test's clock like the settings store (see [TestCoroutinesModule]). The other bindings are
  * the app's, unchanged.
  */
 @Module
 @TestInstallIn(
     components = [SingletonComponent::class],
-    replaces = [DigestModule::class, NudgeModule::class, CookTimerModule::class],
+    replaces = [DigestModule::class, NudgeModule::class, CookTimerModule::class, CookSessionModule::class],
 )
 abstract class TestNotificationStoresModule {
 
@@ -76,6 +80,9 @@ abstract class TestNotificationStoresModule {
 
     @Binds
     abstract fun bindCookTimerNotifications(impl: SystemCookTimerNotifications): CookTimerNotifications
+
+    @Binds
+    abstract fun bindCookSessionStore(impl: DataStoreCookSessionStore): CookSessionStore
 
     companion object {
         @Provides
@@ -109,6 +116,17 @@ abstract class TestNotificationStoresModule {
         ): DataStore<Preferences> = PreferenceDataStoreFactory.create(
             scope = scope,
             produceFile = { context.preferencesDataStoreFile(CookTimerModule.FILE_NAME) },
+        )
+
+        @Provides
+        @Singleton
+        @CookSessionDataStore
+        fun provideCookSessionDataStore(
+            @ApplicationContext context: Context,
+            @ApplicationScope scope: CoroutineScope,
+        ): DataStore<Preferences> = PreferenceDataStoreFactory.create(
+            scope = scope,
+            produceFile = { context.preferencesDataStoreFile(CookSessionModule.FILE_NAME) },
         )
     }
 }

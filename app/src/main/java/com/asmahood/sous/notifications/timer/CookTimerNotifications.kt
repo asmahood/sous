@@ -53,12 +53,7 @@ class SystemCookTimerNotifications @Inject constructor(
 
     override fun canPostRunning(): Boolean = canPost(RUNNING_CHANNEL_ID)
 
-    private fun canPost(channelId: String): Boolean {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-        val channelOff = manager.getNotificationChannel(channelId)?.importance == NotificationManager.IMPORTANCE_NONE
-        return granted && manager.areNotificationsEnabled() && !channelOff
-    }
+    private fun canPost(channelId: String): Boolean = canPostOn(context, channelId)
 
     override fun showRunning(timer: CookTimer) {
         if (!canPostRunning()) return
@@ -118,24 +113,7 @@ class SystemCookTimerNotifications @Inject constructor(
         manager.createNotificationChannel(channel)
     }
 
-    private fun createDoneChannel() {
-        val channel = NotificationChannel(
-            DONE_CHANNEL_ID,
-            context.getString(R.string.cook_timer_done_channel_name),
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            description = context.getString(R.string.cook_timer_done_channel_description)
-            setSound(
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-            )
-            enableVibration(true)
-        }
-        manager.createNotificationChannel(channel)
-    }
+    private fun createDoneChannel() = createCookAlertChannel(context)
 
     companion object {
         const val DONE_CHANNEL_ID = "cook_timers_done"
@@ -144,6 +122,41 @@ class SystemCookTimerNotifications @Inject constructor(
         /** The tag of every cook timer notification; the id is the timer's. */
         const val TAG = "cook_timer"
     }
+}
+
+/**
+ * True when a notification on [channelId] would be shown: the permission granted, notifications on
+ * and the channel not turned off. Cook reminders (#395) check the "Cook timers" channel with it.
+ */
+internal fun canPostOn(context: Context, channelId: String): Boolean {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+    val channelOff = manager.getNotificationChannel(channelId)?.importance == NotificationManager.IMPORTANCE_NONE
+    return granted && manager.areNotificationsEnabled() && !channelOff
+}
+
+/**
+ * Creates the "Cook timers" channel ([SystemCookTimerNotifications.DONE_CHANNEL_ID]): high
+ * importance with the alarm sound. A timer's "Timer done" and a cook reminder (#395) go on it.
+ */
+internal fun createCookAlertChannel(context: Context) {
+    val channel = NotificationChannel(
+        SystemCookTimerNotifications.DONE_CHANNEL_ID,
+        context.getString(R.string.cook_timer_done_channel_name),
+        NotificationManager.IMPORTANCE_HIGH,
+    ).apply {
+        description = context.getString(R.string.cook_timer_done_channel_description)
+        setSound(
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build(),
+        )
+        enableVibration(true)
+    }
+    context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
 }
 
 /** The running notification's Cancel: a broadcast to [CookTimerAlarmReceiver] for the timer [id]. */
@@ -194,6 +207,7 @@ private const val EXTRA_PORTIONS = "cook_portions"
 private const val EXTRA_SUBSTITUTES = "cook_substitutes"
 private const val EXTRA_SEASONING_ID = "cook_seasoning_id"
 private const val EXTRA_SIDE_RECIPE_IDS = "cook_side_recipe_ids"
+private const val EXTRA_SIDE_SEASONING_IDS = "cook_side_seasoning_ids"
 private const val EXTRA_EAT_AT = "cook_eat_at"
 
 internal fun Intent.putCookModeTarget(target: CookTimerTarget): Intent = apply {
@@ -203,6 +217,7 @@ internal fun Intent.putCookModeTarget(target: CookTimerTarget): Intent = apply {
     target.substitutes?.let { putExtra(EXTRA_SUBSTITUTES, it.toLongArray()) }
     target.seasoningId?.let { putExtra(EXTRA_SEASONING_ID, it) }
     putExtra(EXTRA_SIDE_RECIPE_IDS, target.sideRecipeIds.toLongArray())
+    putExtra(EXTRA_SIDE_SEASONING_IDS, target.sideSeasoningIds.toLongArray())
     target.eatAt?.let { putExtra(EXTRA_EAT_AT, it) }
 }
 
@@ -219,6 +234,7 @@ fun Intent?.cookModeTarget(): CookTimerTarget? {
         substitutes = getLongArrayExtra(EXTRA_SUBSTITUTES)?.toList(),
         seasoningId = longExtraOrNull(EXTRA_SEASONING_ID),
         sideRecipeIds = getLongArrayExtra(EXTRA_SIDE_RECIPE_IDS)?.toList().orEmpty(),
+        sideSeasoningIds = getLongArrayExtra(EXTRA_SIDE_SEASONING_IDS)?.toList().orEmpty(),
         eatAt = longExtraOrNull(EXTRA_EAT_AT),
     )
     return target.takeIf { it.recipeId != null || it.mealId != null }
