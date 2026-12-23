@@ -20,7 +20,7 @@ import com.asmahood.sous.engine.model.Recipe
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SeasoningRules
-import com.asmahood.sous.engine.pairing.SeasoningOption
+import com.asmahood.sous.data.kitchen.SeasoningChoices
 import com.asmahood.sous.engine.score.Reasons
 import com.asmahood.sous.ui.navigation.ComposeMeal
 import com.asmahood.sous.ui.recipes.seasoningPickerView
@@ -119,7 +119,7 @@ class ComposeMealViewModel internal constructor(
                         if (snapshot.recipe(choice.recipeId)?.type == SeasoningRules.pairedType(kind)) choice else SeasoningChoice.Default
                     else -> choice
                 }
-                SeasoningRequest(base.id, kind, portions, choice, input.pickerFor == base.id, input.suitsOnly)
+                SeasoningRequest(base.id, kind, portions, choice, input.pickerFor == base.id)
             }
         }.distinctUntilChanged()
 
@@ -134,15 +134,8 @@ class ComposeMealViewModel internal constructor(
             SeasoningChoice.None -> flowOf(null)
             is SeasoningChoice.Fixed -> flowOf(choice.recipeId)
         }
-        val options: Flow<PickerOptions?> = when {
-            !request.pickerOpen -> flowOf(null)
-            !request.suitsOnly -> kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false)
-                .map { PickerOptions(false, it, it) }
-            else -> combine(
-                kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = true),
-                kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false),
-            ) { suiting, all -> PickerOptions(true, suiting, all) }
-        }
+        val options: Flow<SeasoningChoices?> =
+            if (request.pickerOpen) kitchenState.observeSeasoningChoices(request.baseId, request.portions) else flowOf(null)
         return combine(selected, options) { id, opts -> SeasoningResolved(request, id, opts) }
     }
 
@@ -204,8 +197,6 @@ class ComposeMealViewModel internal constructor(
     }
 
     fun onDismissSeasoningPicker() = input.update { it.copy(pickerFor = null) }
-
-    fun onSuitsOnlyChange(only: Boolean) = input.update { it.copy(suitsOnly = only) }
 
     /** The open picker's choice for its dish: [recipeId], or "None this time" when null. Closes the picker. */
     fun onChooseSeasoning(recipeId: Long?) = input.update {
@@ -297,20 +288,23 @@ class ComposeMealViewModel internal constructor(
         fun seasoningUiOf(base: Recipe): SeasoningUi? =
             SeasoningRules.normalise(base.type, base.seasoning).takeIf { it != Seasoning.NONE }?.let { kind ->
                 val id = selectedFor(base.id)
-                SeasoningUi(kind, id, id?.let { snapshot.recipe(it)?.name }, base.id)
+                SeasoningUi(kind, id, id?.let { snapshot.recipe(it)?.name }, base.id, noneChosen = id == null && input.seasonings[base.id] == SeasoningChoice.None)
             }
         val seasoningUi = main?.let(::seasoningUiOf)
         val sideSeasonings = sides.mapNotNull { side -> seasoningUiOf(side)?.let { side.id to it } }.toMap()
         val picker = resolvedByBase.values.firstOrNull { it.options != null }?.let { resolved ->
             val base = snapshot.recipe(resolved.request.baseId)
+            val baseId = resolved.request.baseId
             seasoningPickerView(
-                resolved.request.kind,
+                baseId = baseId,
+                kind = resolved.request.kind,
                 // A side without a main protein is offered what suits vegetables (#364 AC2).
-                base?.mainProtein?.takeIf { it != Protein.NONE } ?: Protein.VEGETABLES.takeIf { base?.type == RecipeType.SIDE },
-                resolved.options!!.suitsOnly,
-                resolved.options.suiting,
-                resolved.options.all,
-                selectedFor(resolved.request.baseId),
+                protein = base?.mainProtein?.takeIf { it != Protein.NONE } ?: Protein.VEGETABLES.takeIf { base?.type == RecipeType.SIDE },
+                portions = resolved.request.portions,
+                mealId = null,
+                choices = resolved.options!!,
+                selected = selectedFor(baseId),
+                noneChosen = input.seasonings[baseId] == SeasoningChoice.None,
             )
         }
 
@@ -355,7 +349,6 @@ class ComposeMealViewModel internal constructor(
         val seasonings: Map<Long, SeasoningChoice> = emptyMap(),
         /** The base whose seasoning picker is open; null while none is. */
         val pickerFor: Long? = null,
-        val suitsOnly: Boolean = true,
     )
 
     /** A base's seasoning: the default pick, none ("None this time"), or one chosen in the picker. */
@@ -373,13 +366,9 @@ class ComposeMealViewModel internal constructor(
         val portions: Int,
         val choice: SeasoningChoice,
         val pickerOpen: Boolean,
-        val suitsOnly: Boolean,
     )
 
-    private data class SeasoningResolved(val request: SeasoningRequest, val selectedId: Long?, val options: PickerOptions?)
-
-    /** The picker's options: [suiting] the base's protein when [suitsOnly], and [all] of them. */
-    private data class PickerOptions(val suitsOnly: Boolean, val suiting: List<SeasoningOption>, val all: List<SeasoningOption>)
+    private data class SeasoningResolved(val request: SeasoningRequest, val selectedId: Long?, val options: SeasoningChoices?)
 
     internal companion object {
         const val MAX_PORTIONS = 99

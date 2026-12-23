@@ -1,7 +1,11 @@
 package com.asmahood.sous.data.week
 
+import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.engine.model.Recipe
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
+import com.asmahood.sous.engine.pairing.SeasoningPicker
 import com.asmahood.sous.engine.plan.DraftSummary
 import com.asmahood.sous.engine.plan.LeftoverSlot
 import com.asmahood.sous.engine.plan.SessionCandidate
@@ -45,7 +49,9 @@ data class WeekDraft(
 
 /**
  * A draft cook session: [main] cooked for dinner on [date] with [sides], its leftovers eaten in
- * [leftovers].
+ * [leftovers]. [seasonings] are the rubs, marinades, sauces and so on chosen for its main and sides
+ * (#389), by base recipe id (null: None this time); a seasoned dish not in it gets the default
+ * ([seasoningsIn]).
  */
 data class DraftSession(
     val date: LocalDate,
@@ -60,9 +66,33 @@ data class DraftSession(
     val locked: Boolean = false,
     /** Leftover portions no slot takes: candidates for the freezer. */
     val unassignedPortions: Int = 0,
+    val seasonings: Map<Long, Long?> = emptyMap(),
 ) {
     /** The options to swap in (#37 AC6): every option but [main]. */
     val alternatives: List<SessionCandidate> get() = options.filter { it.recipe.id != main.recipe.id }
 
     val portions: Int get() = main.portions
 }
+
+/**
+ * The seasoning of each seasoned dish (the main, then each side) of [this] session in [state]
+ * (#389), by base recipe id: the one chosen ([DraftSession.seasonings]) while it's still of the
+ * dish's kind, else the default ([SeasoningPicker.defaultPick] at the session's portions, the last
+ * one used with it, else what it comes with); null for none.
+ */
+fun DraftSession.seasoningsIn(state: KitchenState): Map<Long, Long?> {
+    val snapshot = state.snapshot
+    // As the recipes are now: one edited since the draft was built is seasoned as it says now.
+    return (listOf(main.recipe) + sides).map { snapshot.recipe(it.id) ?: it }.filter { it.seasoning != Seasoning.NONE }.associate { base ->
+        val type = SeasoningRules.pairedType(base.seasoning)
+        val chosen = if (seasonings.containsKey(base.id)) seasonings[base.id] else NOT_CHOSEN
+        base.id to when {
+            chosen == null -> null
+            chosen != NOT_CHOSEN && snapshot.recipe(chosen)?.type == type -> chosen
+            else -> SeasoningPicker.defaultPick(snapshot, state.simulation, base.id, portions)?.recipe?.id
+        }
+    }
+}
+
+/** Not in [DraftSession.seasonings]; Room ids start at 1. */
+private const val NOT_CHOSEN = -1L

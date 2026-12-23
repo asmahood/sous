@@ -81,7 +81,14 @@ data class SideOptionUi(val id: Long, val name: String, val bucket: Bucket?, val
  * [kind] says which, [selectedId] and [selectedName] the one chosen; null for "None this time" (or
  * when there's none to pick).
  */
-data class SeasoningUi(val kind: Seasoning, val selectedId: Long?, val selectedName: String?, val baseId: Long = 0)
+data class SeasoningUi(
+    val kind: Seasoning,
+    val selectedId: Long?,
+    val selectedName: String?,
+    val baseId: Long = 0,
+    /** With none selected: None this time was picked on purpose, rather than nothing to start with (#389). */
+    val noneChosen: Boolean = false,
+)
 
 /** The meal's combined [bucket] and the names of the ingredients it's [missing], by name. */
 data class CombinedBucketUi(val bucket: Bucket, val missing: List<String>)

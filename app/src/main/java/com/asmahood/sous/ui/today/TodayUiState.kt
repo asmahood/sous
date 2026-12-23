@@ -119,6 +119,8 @@ data class RecipeCard(
     val substitutes: List<CardSubstitute> = emptyList(),
     /** The rub or marinade it was matched with (#29 AC6): "with Cajun rub"; null for none. */
     val seasoning: String? = null,
+    /** That rub or marinade's id, cooked with it from Cooked it (#389); null for none. */
+    val seasoningId: Long? = null,
     /**
      * Its top reasons as chips (#32 AC1-AC2, #29 AC2). Thaw and marinade drawbacks are left out:
      * the card's [caveats] already say them, with what to thaw and the hours.
@@ -257,6 +259,7 @@ private fun RecipeMatch.toCard(scored: ScoredRecipe?, kitchen: KitchenState, pre
             }
             .distinct(),
         seasoning = match.seasoning?.recipe?.name,
+        seasoningId = match.seasoning?.recipe?.id,
         reasons = reasons,
         // The Nutrition filter's High in picks show first (#368).
         badges = cardBadges(kitchen.snapshot.nutritionOf(recipe.id)?.badges.orEmpty(), reasons, prefer),

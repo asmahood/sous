@@ -1,5 +1,7 @@
 package com.asmahood.sous.ui.cook
 
+import com.asmahood.sous.ui.compose.SeasoningUi
+import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import com.asmahood.sous.engine.model.Level
 import com.asmahood.sous.engine.model.Location
 import com.asmahood.sous.engine.model.MealType
@@ -50,6 +52,10 @@ sealed interface MarkCookedUiState {
          * screen is worded for servings made; null when cooking a meal or making a rub or marinade.
          */
         val madeKeepDays: Int? = null,
+        /** Each seasoned dish's rub, marinade, sauce and so on (#389), main first. */
+        val seasonings: List<SeasoningUi> = emptyList(),
+        /** The seasoning picker for one of them, while it's open. */
+        val seasoningPicker: SeasoningPickerView? = null,
     ) : MarkCookedUiState {
         /** A snack or dessert made, not a meal cooked. */
         val made: Boolean get() = madeKeepDays != null

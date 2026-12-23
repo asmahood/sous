@@ -356,7 +356,7 @@ class ComposeMealViewModelTest {
         viewModel.onOpenSeasoningPicker(103)
         viewModel.onChooseSeasoning(null)
 
-        assertEquals(SeasoningUi(Seasoning.RUBBED, null, null, 103), ready.seasoning)
+        assertEquals(SeasoningUi(Seasoning.RUBBED, null, null, 103, noneChosen = true), ready.seasoning)
         assertNull(ready.composed?.seasoningId)
     }
 
@@ -397,7 +397,7 @@ class ComposeMealViewModelTest {
         viewModel.onOpenSeasoningPicker(203)
         viewModel.onChooseSeasoning(null)
 
-        assertEquals(SeasoningUi(Seasoning.GLAZED, null, null, 203), ready.sideSeasonings[203])
+        assertEquals(SeasoningUi(Seasoning.GLAZED, null, null, 203, noneChosen = true), ready.sideSeasonings[203])
         assertEquals(emptyMap<Long, Long>(), ready.composed?.sideSeasoningIds)
 
         viewModel.onToggleSide(203)

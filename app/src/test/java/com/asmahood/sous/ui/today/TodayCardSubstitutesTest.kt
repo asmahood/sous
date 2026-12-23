@@ -71,6 +71,8 @@ class TodayCardSubstitutesTest {
             .sections.first { it.bucket == Bucket.READY }.cards.single()
 
         assertEquals("Cajun rub", card.seasoning)
+        // Cooked it cooks it with that rub (#389).
+        assertEquals(20L, card.seasoningId)
     }
 
     @Test
@@ -79,6 +81,7 @@ class TodayCardSubstitutesTest {
             .sections.first { it.bucket == Bucket.READY }.cards.single()
 
         assertEquals(null, card.seasoning)
+        assertEquals(null, card.seasoningId)
     }
 
     @Test

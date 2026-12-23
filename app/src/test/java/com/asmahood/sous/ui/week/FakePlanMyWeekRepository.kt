@@ -83,6 +83,8 @@ class FakePlanMyWeekRepository(var setup: WeekSetup = WeekSetup(emptySet(), empt
         return addSideResult(recipeId)
     }
     override suspend fun removeSide(date: LocalDate, recipeId: Long): DraftEditResult = edit("removeSide", date, recipeId)
+    override suspend fun setSeasoning(date: LocalDate, baseId: Long, seasoningId: Long?): DraftEditResult =
+        edit("setSeasoning", date, baseId, seasoningId ?: "none")
     override suspend fun assignLeftovers(date: LocalDate, slots: List<LeftoverAssignment>): DraftLeftoversResult {
         calls += listOf("assignLeftovers", date, slots)
         editGate.await()

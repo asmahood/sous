@@ -1,5 +1,11 @@
 package com.asmahood.sous.ui.week
 
+import com.asmahood.sous.ui.today.recipe
+import com.asmahood.sous.ui.plan.PlanFixture
+import com.asmahood.sous.ui.compose.SeasoningUi
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.ui.today.FakeKitchenStateRepository
 import com.asmahood.sous.data.kitchen.DayTicker
 import com.asmahood.sous.data.plan.LeftoverAssignment
 import com.asmahood.sous.data.plan.SlotRef
@@ -30,6 +36,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,7 +52,9 @@ class PlanWeekDraftViewModelTest {
     private val fakePlan = FakePlanRepository()
     private val days = MutableStateFlow(TODAY)
 
-    private val subject by lazy { PlanWeekDraftViewModel(fakeRepo, fakePlan, DayTicker { days }) }
+    private val kitchen = FakeKitchenStateRepository()
+
+    private val subject by lazy { PlanWeekDraftViewModel(fakeRepo, fakePlan, DayTicker { days }, kitchen) }
 
     /**
      * The ViewModel, once the work queued so far has run. Its actions read its own state, so each
@@ -402,6 +411,54 @@ class PlanWeekDraftViewModelTest {
 
         assertEquals(listOf(listOf<Any>("removeSide", day(0), 20L)), repo.calls)
         assertTrue(ready.edited)
+    }
+
+    // ---- Seasonings (#389) ----
+
+    /** Tonight's Beef chili is rubbed, with two rubs to pick from and none used with it yet. */
+    private fun rubbedChili() {
+        kitchen.state.value = PlanFixture().kitchen(
+            recipes = listOf(
+                recipe(1, "Beef chili").copy(seasoning = Seasoning.RUBBED),
+                recipe(3, "Beef stew"),
+                recipe(310, "Cajun rub", RecipeType.SPICE_RUB),
+                recipe(311, "Jerk rub", RecipeType.SPICE_RUB),
+            ),
+        )
+    }
+
+    @Test
+    fun `a seasoned session shows its seasoning, and the picker's choice goes to the draft`() = runWithDraft {
+        rubbedChili()
+
+        assertEquals(listOf(SeasoningUi(Seasoning.RUBBED, null, null, 1)), ready.session(day(0))!!.seasonings)
+        assertEquals(emptyList<SeasoningUi>(), ready.session(day(2))!!.seasonings)
+
+        viewModel.openSeasoningPicker(day(0), 1)
+        val picker = ready.seasoningPicker!!
+        assertEquals(listOf(310L, 311L), picker.library.map { it.option.recipeId })
+
+        viewModel.chooseSeasoning(311)
+
+        assertNull(ready.seasoningPicker)
+        assertEquals(listOf(listOf<Any>("setSeasoning", day(0), 1L, 311L)), repo.calls)
+        assertTrue(ready.edited)
+    }
+
+    @Test
+    fun `a session with a seasoning chosen shows it, None this time included`() = runWithDraft {
+        rubbedChili()
+        val draft = sampleDraft()
+        repo.drafts.value = draft.copy(sessions = draft.sessions.map { if (it.date == day(0)) it.copy(seasonings = mapOf(1L to 310L)) else it })
+        assertEquals(listOf(SeasoningUi(Seasoning.RUBBED, 310, "Cajun rub", 1)), ready.session(day(0))!!.seasonings)
+
+        repo.drafts.value = draft.copy(sessions = draft.sessions.map { if (it.date == day(0)) it.copy(seasonings = mapOf(1L to null)) else it })
+        assertEquals(listOf(SeasoningUi(Seasoning.RUBBED, null, null, 1, noneChosen = true)), ready.session(day(0))!!.seasonings)
+
+        viewModel.openSeasoningPicker(day(0), 1)
+        viewModel.dismissSeasoningPicker()
+        assertNull(ready.seasoningPicker)
+        assertTrue(repo.calls.isEmpty())
     }
 
     // ---- Leftovers ----

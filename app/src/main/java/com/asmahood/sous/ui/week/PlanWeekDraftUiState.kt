@@ -1,5 +1,7 @@
 package com.asmahood.sous.ui.week
 
+import com.asmahood.sous.ui.compose.SeasoningUi
+import com.asmahood.sous.ui.recipes.SeasoningPickerView
 import com.asmahood.sous.data.plan.PlanEntry
 import com.asmahood.sous.data.plan.SlotRef
 import com.asmahood.sous.data.week.DraftSession
@@ -35,6 +37,8 @@ sealed interface PlanWeekDraftUiState {
         val edited: Boolean = false,
         val sidePicker: SidePickerUi? = null,
         val leftoverPick: DraftLeftoverPickUi? = null,
+        /** The seasoning picker for a session's main or side (#389), while it's open. */
+        val seasoningPicker: SeasoningPickerView? = null,
     ) : PlanWeekDraftUiState {
         val sessions: List<SessionUi> get() = days.mapNotNull { (it.dinner as? DraftSlotUi.Cook)?.session }
 
@@ -88,6 +92,8 @@ data class SessionUi(
     val alternatives: List<AlternativeUi>,
     val sides: List<SideUi> = emptyList(),
     val leftoverPortions: Int = 0,
+    /** Its seasoned dishes' rubs, marinades, sauces and so on, as accepting would plan them (#389). */
+    val seasonings: List<SeasoningUi> = emptyList(),
 )
 
 /** A side served with a session's main. */

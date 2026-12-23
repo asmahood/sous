@@ -168,6 +168,8 @@ data class SeasoningSlotView(
     val comesWith: ComesWithView? = null,
     /** A marinated dish without a marinate time (#388): "Marinate time not set". */
     val marinateNotSet: Boolean = false,
+    /** With no [name]: None this time was picked on purpose; false shows "No rub · Choose" (#389). */
+    val noneChosen: Boolean = false,
 )
 
 /** "Comes with: [name]" (#388), the recipe [id] a seasoned dish comes with; a tap opens it. */
@@ -177,17 +179,30 @@ data class ComesWithView(val id: Long, val name: String)
 data class MarinateView(val minHours: Double, val maxHours: Double?)
 
 /**
- * The seasoning picker (#14 AC2-AC4): rubs or marinades for a base seasoned as [kind], best first,
- * only those that suit [protein] while [suitsOnly]; [selected] is the one chosen, null for "None
- * this time".
+ * The seasoning picker (#14, #389) for a base seasoned as [kind] with main [protein]: what was
+ * [usedBefore] with it (what it comes with first), then the rest of the [library] (suiting [protein]
+ * first), then None this time. [selected] is the one chosen; with none, [noneChosen] says whether
+ * None this time was picked on purpose (false: nothing chosen yet, or a planned meal, which can't
+ * tell). [askAi] is what Ask AI would ask about (#390).
  */
 data class SeasoningPickerView(
     val kind: Seasoning,
     val protein: Protein?,
-    val suitsOnly: Boolean,
-    val options: List<SeasoningOptionView>,
+    val usedBefore: List<UsedSeasoningView>,
+    val library: List<LibrarySeasoningView>,
     val selected: Long?,
-)
+    val noneChosen: Boolean = false,
+    val askAi: AskAiSeasoning? = null,
+) {
+    /** Every option offered, Used before then the library. */
+    val options: List<SeasoningOptionView> get() = usedBefore.map { it.option } + library.map { it.option }
+}
+
+/** A seasoning used before with the base: last used on [lastUsed] (null: never), and whether the base [comesWith] it. */
+data class UsedSeasoningView(val option: SeasoningOptionView, val lastUsed: LocalDate?, val comesWith: Boolean)
+
+/** A seasoning from the library, and whether it [suits] the base's protein. */
+data class LibrarySeasoningView(val option: SeasoningOptionView, val suits: Boolean)
 
 /**
  * One rub or marinade in the picker: its pairing [rating] with the base (null: untried) and how the

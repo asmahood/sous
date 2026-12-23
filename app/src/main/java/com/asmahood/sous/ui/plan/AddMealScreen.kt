@@ -58,6 +58,7 @@ import com.asmahood.sous.engine.match.Bucket
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
+import com.asmahood.sous.ui.recipes.SeasoningChoiceRow
 import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.theme.SousTheme
 import java.time.LocalDate
@@ -118,7 +119,8 @@ fun AddMealScreen(
             onTooLateMove = viewModel::onTooLateMove,
             onTooLateOtherMarinade = viewModel::onTooLateOtherMarinade,
             onDismissTooLateChoice = viewModel::onDismissTooLateChoice,
-            onSuitsOnlyChange = viewModel::onSuitsOnlyChange,
+            onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
+            onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
             onChooseSeasoning = viewModel::onChooseSeasoning,
             onMoveTo = viewModel::onMoveTo,
         ),
@@ -149,7 +151,10 @@ internal data class AddMealActions(
     val onTooLateOtherMarinade: () -> Unit = {},
     /** Back from the seasoning picker or the slots to move to, to the warning. */
     val onDismissTooLateChoice: () -> Unit = {},
-    val onSuitsOnlyChange: (Boolean) -> Unit = {},
+    /** A dish's seasoning row (#389): opens the picker for it (recipe id of the main or a side). */
+    val onOpenSeasoningPicker: (baseId: Long) -> Unit = {},
+    /** Closes the seasoning picker (back to the too-late warning from its own). */
+    val onDismissSeasoningPicker: () -> Unit = {},
     val onChooseSeasoning: (recipeId: Long?) -> Unit = {},
     val onMoveTo: (SlotRef) -> Unit = {},
 )
@@ -238,7 +243,7 @@ internal fun AddMealScreen(
             TooLateDialog(it, form.today, onMove = actions.onTooLateMove, onOtherMarinade = actions.onTooLateOtherMarinade, onKeep = actions.onTooLateKeep)
         }
         form.seasoningPicker?.let {
-            SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onSuitsOnlyChange = actions.onSuitsOnlyChange, onDismiss = actions.onDismissTooLateChoice)
+            SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker)
         }
         form.moveTargets?.let { MoveDialog(it, form.today, onDismiss = actions.onDismissTooLateChoice, onMove = actions.onMoveTo) }
     }
@@ -271,6 +276,19 @@ private fun SectionLabel(text: String) {
     )
 }
 
+/** Dish [baseId]'s seasoning row, when it's seasoned (#389). */
+@Composable
+private fun DishSeasoning(state: AddMealUiState.Form, baseId: Long, actions: AddMealActions) {
+    val seasoning = state.seasonings.firstOrNull { it.baseId == baseId } ?: return
+    SeasoningChoiceRow(
+        kind = seasoning.kind,
+        name = seasoning.selectedName,
+        noneChosen = seasoning.noneChosen,
+        onOpen = { actions.onOpenSeasoningPicker(baseId) },
+        modifier = Modifier.padding(start = 16.dp),
+    )
+}
+
 @Composable
 private fun MealForm(state: AddMealUiState.Form, actions: AddMealActions, modifier: Modifier) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
@@ -290,6 +308,7 @@ private fun MealForm(state: AddMealUiState.Form, actions: AddMealActions, modifi
                 trailingContent = main.bucket?.let { { RecipeBucketBadge(it) } },
                 modifier = Modifier.clickable(onClickLabel = change, onClick = actions.onPickMain),
             )
+            DishSeasoning(state, main.id, actions)
         }
 
         SectionLabel(stringResource(R.string.add_meal_sides))
@@ -308,6 +327,7 @@ private fun MealForm(state: AddMealUiState.Form, actions: AddMealActions, modifi
                     }
                 },
             )
+            DishSeasoning(state, side.id, actions)
         }
         ListItem(
             headlineContent = { Text(stringResource(R.string.add_meal_add_side)) },

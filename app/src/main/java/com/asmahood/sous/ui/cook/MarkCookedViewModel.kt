@@ -15,11 +15,16 @@ import com.asmahood.sous.data.cook.Leftovers
 import com.asmahood.sous.data.cook.MarkCooked as MarkCookedRequest
 import com.asmahood.sous.data.cook.MarkCookedResult
 import com.asmahood.sous.data.cook.PendingCookUndo
+import com.asmahood.sous.data.cook.TrialSeasoning
+import com.asmahood.sous.data.cook.TrialSeasoningStore
 import com.asmahood.sous.data.cook.defaultCookMealType
 import com.asmahood.sous.data.kitchen.KitchenState
 import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.kitchen.SeasoningChoices
 import com.asmahood.sous.data.note.CookNoteRepository
 import com.asmahood.sous.data.note.NoteResult
+import com.asmahood.sous.data.plan.PlanRepository
+import com.asmahood.sous.data.plan.SetSeasoningResult
 import com.asmahood.sous.data.recipe.RecipeDefaults
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.cook.CookDeductionPlanner
@@ -28,26 +33,39 @@ import com.asmahood.sous.engine.cook.CookEdits
 import com.asmahood.sous.engine.cook.DeductionPlan
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Level
+import com.asmahood.sous.engine.model.LibraryStatus
 import com.asmahood.sous.engine.model.MealStatus
 import com.asmahood.sous.engine.model.MealType
+import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.RecipeTypes
+import com.asmahood.sous.engine.model.Seasoning
 import com.asmahood.sous.engine.model.SeasoningRules
+import com.asmahood.sous.ui.compose.SeasoningUi
 import com.asmahood.sous.ui.navigation.MarkCooked as MarkCookedRoute
 import com.asmahood.sous.ui.navigation.sideSeasoningsOf
 import com.asmahood.sous.ui.recipes.RecipeDetailViewModel
+import com.asmahood.sous.ui.recipes.SeasoningOverrides
+import com.asmahood.sous.ui.recipes.SeasoningPickerView
+import com.asmahood.sous.ui.recipes.seasoningPickerView
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -107,10 +125,15 @@ private data class Transient(
  * dressings ([MarkCookedRoute.sideSeasoningIds]). A stale plan is planned again from the current kitchen for the
  * user to check; a taken slot offers the other meal type.
  *
+ * Each seasoned dish shows its rub, marinade, sauce and so on (#389), and Change opens the picker:
+ * off the plan the choice is kept here ([SeasoningOverrides]) and cooked with; for a planned meal it
+ * is saved to the meal ([PlanRepository.setSeasoning]).
+ *
  * An optional note for next time (#45 AC1, AC2) is saved once the cook is, to the recipe cooked
  * (a planned meal's main, else its first side) and linked to the cooked meal. The cook stands if
  * the note can't be saved; the shell's snackbar says so.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class MarkCookedViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
@@ -119,6 +142,8 @@ class MarkCookedViewModel @Inject constructor(
     private val undoStore: CookUndoStore,
     @DefaultDispatcher private val dispatcher: CoroutineDispatcher,
     private val notes: CookNoteRepository,
+    private val plans: PlanRepository,
+    private val trials: TrialSeasoningStore,
 ) : ViewModel() {
 
     private val route = savedStateHandle.toRoute<MarkCookedRoute>()
@@ -136,6 +161,21 @@ class MarkCookedViewModel @Inject constructor(
     }
 
     private val choices = MutableStateFlow<CookChoices?>(null)
+
+    /** Seasonings chosen here off the plan (#389), by base recipe id; null for None this time. */
+    private val overrides: StateFlow<LongArray?> = savedStateHandle.getStateFlow(SEASONINGS_KEY, null)
+
+    /** The dish (base recipe id) whose seasoning picker is open, while it is. */
+    private val seasoningPickerFor = MutableStateFlow<Long?>(null)
+
+    /** What the open picker offers, at the portions cooked and in the planned meal's context. */
+    private val pickerOptions: Flow<Pair<Long, SeasoningChoices>?> =
+        combine(seasoningPickerFor, choices) { base, c -> base?.let { b -> c?.let { b to it.cooked } } }
+            .distinctUntilChanged()
+            .flatMapLatest { open ->
+                if (open == null) flowOf(null) else kitchen.observeSeasoningChoices(open.first, open.second, route.mealId).map { open.first to it }
+            }
+            .onStart { emit(null) }
     private val transient = MutableStateFlow(Transient())
 
     /** Slots found taken while on the screen, so a second refusal doesn't offer the first again. */
@@ -153,12 +193,14 @@ class MarkCookedViewModel @Inject constructor(
         kitchen.state.filterNotNull(),
         choices,
         transient,
-    ) { state, choices, transient ->
+        overrides,
+        pickerOptions,
+    ) { state, choices, transient, _, picker ->
         if (transient.done) return@combine lastShown
         val shown = when {
             target(state) == null -> MarkCookedUiState.Gone
             choices == null -> MarkCookedUiState.Loading
-            else -> loaded(state, choices, transient)
+            else -> loaded(state, choices, transient, picker)
         }
         shown.also { lastShown = it }
     }
@@ -246,6 +288,83 @@ class MarkCookedViewModel @Inject constructor(
         c.copy(substitutions = c.substitutions + (lineId to substitutionId), amounts = c.amounts - lineId)
     }
 
+    // ---- Seasonings (#389) ----
+
+    /** Opens the seasoning picker for dish [baseId] (the main or a side). */
+    fun onOpenSeasoningPicker(baseId: Long) {
+        if (transient.value.saving || transient.value.done) return
+        seasoningPickerFor.value = baseId
+    }
+
+    fun onDismissSeasoningPicker() {
+        seasoningPickerFor.value = null
+    }
+
+    /**
+     * The picker's choice for its dish: [seasoningId], or None this time when null. Off the plan it
+     * is kept here and cooked with; for a planned meal it is saved to the meal.
+     */
+    fun onChooseSeasoning(seasoningId: Long?) {
+        val baseId = seasoningPickerFor.value ?: return
+        seasoningPickerFor.value = null
+        val mealId = route.mealId
+        if (mealId == null) {
+            savedStateHandle[SEASONINGS_KEY] = SeasoningOverrides.encode(chosenSeasonings() + (baseId to seasoningId))
+            return
+        }
+        val state = kitchen.state.value ?: return
+        val dishes = state.snapshot.dishesOf(mealId)
+        val dish = dishes.firstOrNull { it.recipeId == baseId && (it.role == DishRole.MAIN || it.role == DishRole.SIDE) } ?: return
+        viewModelScope.launch {
+            val result = try {
+                plans.setSeasoning(mealId, seasoningId, forDishId = dish.id.takeIf { dish.role == DishRole.SIDE })
+            } catch (_: SQLiteException) {
+                null
+            }
+            if (result !is SetSeasoningResult.Set) _events.send(MarkCookedEvent.SaveFailed)
+        }
+    }
+
+    private fun chosenSeasonings(): Map<Long, Long?> = SeasoningOverrides.decode(savedStateHandle.get<LongArray>(SEASONINGS_KEY))
+
+    /**
+     * Each seasoned dish of [target] (the main, then each side) with its seasoning now, and the
+     * picker while it's open.
+     */
+    private fun seasonings(state: KitchenState, target: CookTarget, picker: Pair<Long, SeasoningChoices>?, portions: Int): Pair<List<SeasoningUi>, SeasoningPickerView?> {
+        val snapshot = state.snapshot
+        val chosen = chosenSeasonings()
+        val rows = target.seasoned.mapNotNull { (baseId, seasoningId) ->
+            val base = snapshot.recipe(baseId) ?: return@mapNotNull null
+            val kind = SeasoningRules.normalise(base.type, base.seasoning).takeIf { it != Seasoning.NONE } ?: return@mapNotNull null
+            SeasoningUi(kind, seasoningId, seasoningId?.let { snapshot.recipe(it)?.name }, baseId, noneChosen = seasoningId == null && chosen.containsKey(baseId))
+        }
+        val view = picker?.let { (baseId, choices) ->
+            val row = rows.firstOrNull { it.baseId == baseId } ?: return@let null
+            val base = snapshot.recipe(baseId)
+            seasoningPickerView(
+                baseId = baseId,
+                kind = row.kind,
+                protein = base?.mainProtein?.takeIf { it != Protein.NONE } ?: Protein.VEGETABLES.takeIf { base?.type == RecipeType.SIDE },
+                portions = portions,
+                mealId = target.mealId,
+                choices = choices,
+                selected = row.selectedId,
+                noneChosen = row.noneChosen,
+            )
+        }
+        return rows to view
+    }
+
+    /** The trial seasonings [target] cooks with (#389), each with the dish it went on, to keep or discard. */
+    private fun trialsOf(state: KitchenState, target: CookTarget): List<TrialSeasoning> {
+        val snapshot = state.snapshot
+        return target.seasoned.mapNotNull { (baseId, seasoningId) ->
+            val seasoning = seasoningId?.let { snapshot.recipe(it) }?.takeIf { it.libraryStatus == LibraryStatus.TRIAL } ?: return@mapNotNull null
+            TrialSeasoning(seasoning.id, seasoning.name, snapshot.recipe(baseId)?.name.orEmpty())
+        }.distinctBy { it.id }
+    }
+
     // ---- Saving ----
 
     fun onConfirm() {
@@ -291,6 +410,7 @@ class MarkCookedViewModel @Inject constructor(
             is MarkCookedResult.Cooked -> {
                 val noteFailed = !saveNote(target, result.mealId)
                 undoStore.offer(PendingCookUndo(target.title, result, noteFailed, made = target.made))
+                kitchen.state.value?.let { trials.offer(trialsOf(it, target)) }
                 transient.update { it.copy(saving = false, done = true) }
                 _events.send(MarkCookedEvent.Done)
             }
@@ -363,6 +483,8 @@ class MarkCookedViewModel @Inject constructor(
          * own, takes no slot, and the rest go to the kitchen. Null for anything else.
          */
         val madeKeepDays: Int? = null,
+        /** Each seasoned main or side, by recipe id, with its seasoning's (null: none), main first (#389). */
+        val seasoned: List<Pair<Long, Long?>> = emptyList(),
     ) {
         val made: Boolean get() = madeKeepDays != null
     }
@@ -381,6 +503,10 @@ class MarkCookedViewModel @Inject constructor(
                 dishes.filter { it.role == role }.firstNotNullOfOrNull { dish -> dish.recipeId?.let { snapshot.recipe(it) } }
             }
             val noteRecipe = preferred ?: recipes.first()
+            val seasoned = dishes.filter { it.role == DishRole.MAIN || it.role == DishRole.SIDE }.mapNotNull { dish ->
+                val base = dish.recipeId?.let { snapshot.recipe(it) }?.takeIf { it.seasoning != Seasoning.NONE } ?: return@mapNotNull null
+                base.id to dishes.firstOrNull { it.role == DishRole.SEASONING && snapshot.baseOf(it)?.id == dish.id }?.recipeId
+            }
             return CookTarget(
                 title = dishes.joinToString(" & ") { it.recipeName },
                 recipeIds = recipes.map { it.id },
@@ -390,6 +516,7 @@ class MarkCookedViewModel @Inject constructor(
                 leftoversAllowed = recipes.any { it.type in MEAL_TYPES },
                 noteRecipeId = noteRecipe.id,
                 noteRecipeName = noteRecipe.name,
+                seasoned = seasoned,
             )
         }
         val recipe = route.recipeId?.let { snapshot.recipe(it) } ?: return null
@@ -413,13 +540,20 @@ class MarkCookedViewModel @Inject constructor(
             .mapNotNull { snapshot.recipe(it) }
             .filter { it.type in MEAL_TYPES }
         val meal = listOf(recipe) + sides
-        val seasoning = route.seasoningId
+        // A seasoning chosen here (#389) wins over the one the route came with.
+        val overridden = chosenSeasonings()
+        val mainSeasoningId = if (overridden.containsKey(recipe.id)) overridden[recipe.id] else route.seasoningId
+        val seasoning = mainSeasoningId
             ?.let { snapshot.recipe(it) }
             ?.takeIf { it.id != recipe.id && it.type in SEASONING_TYPES && meal.any { dish -> dish.type in MEAL_TYPES } }
         // Each side's own seasoning, glaze or dressing (#364), when it still is one.
         val chosen = sideSeasoningsOf(route.sideRecipeIds, route.sideSeasoningIds)
         val sideSeasonings = sides.mapNotNull { side ->
-            chosen[side.id]?.let { snapshot.recipe(it) }?.takeIf { it.type in SEASONING_TYPES }?.let { side to it }
+            val id = if (overridden.containsKey(side.id)) overridden[side.id] else chosen[side.id]
+            id?.let { snapshot.recipe(it) }?.takeIf { it.type in SEASONING_TYPES }?.let { side to it }
+        }
+        val seasoned = meal.filter { it.seasoning != Seasoning.NONE && it.type in MEAL_TYPES }.map { base ->
+            base.id to if (base.id == recipe.id) seasoning?.id else sideSeasonings.firstOrNull { it.first.id == base.id }?.second?.id
         }
         val dishes = meal + listOfNotNull(seasoning) + sideSeasonings.map { it.second }
         return CookTarget(
@@ -432,6 +566,7 @@ class MarkCookedViewModel @Inject constructor(
             noteRecipeId = recipe.id,
             noteRecipeName = recipe.name,
             sideSeasonings = sideSeasonings.map { (side, seasoning) -> side.id to seasoning.id },
+            seasoned = seasoned,
         )
     }
 
@@ -472,11 +607,19 @@ class MarkCookedViewModel @Inject constructor(
             edits = choices.edits,
         )
 
-    private fun loaded(state: KitchenState, choices: CookChoices, transient: Transient): MarkCookedUiState.Loaded {
+    private fun loaded(
+        state: KitchenState,
+        choices: CookChoices,
+        transient: Transient,
+        picker: Pair<Long, SeasoningChoices>?,
+    ): MarkCookedUiState.Loaded {
         val target = checkNotNull(target(state))
         val plan = plan(state, target, choices)
         val views = CookPlanViews(state.snapshot, plan)
+        val (seasonings, seasoningPicker) = seasonings(state, target, picker, choices.cooked)
         return MarkCookedUiState.Loaded(
+            seasonings = seasonings,
+            seasoningPicker = seasoningPicker,
             title = target.title,
             mealType = choices.mealType ?: target.mealType.takeIf { target.leftoversAllowed },
             planned = target.mealId != null,
@@ -527,6 +670,7 @@ class MarkCookedViewModel @Inject constructor(
     companion object {
         const val MAX_PORTIONS = 99
         private const val NOTE_KEY = "note"
+        private const val SEASONINGS_KEY = "seasonings"
         private const val TAG = "MarkCooked"
         private const val STOP_TIMEOUT_MILLIS = 5_000L
         private const val AMOUNT_EPSILON = 1e-6

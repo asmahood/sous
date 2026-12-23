@@ -9,7 +9,6 @@ import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.di.DefaultDispatcher
 import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.match.RecipeMatch
-import com.asmahood.sous.engine.pairing.SeasoningOption
 import com.asmahood.sous.engine.pairing.SeasoningPicker
 import com.asmahood.sous.engine.pairing.UsedSeasoningOption
 import java.time.Clock
@@ -96,10 +95,10 @@ class OfflineKitchenStateRepository @Inject constructor(
             .flowOn(dispatcher)
     }
 
-    override fun observeSeasoningOptions(baseId: Long, portions: Int, suitsOnly: Boolean, forMealId: Long?): Flow<List<SeasoningOption>> {
+    override fun observeSeasoningChoices(baseId: Long, portions: Int, forMealId: Long?): Flow<SeasoningChoices> {
         require(portions >= 1) { "portions must be at least 1, was $portions" }
         return state.filterNotNull()
-            .map { SeasoningPicker.options(it.snapshot, it.simulation, baseId, portions, suitsOnly, forMealId) }
+            .map { seasoningChoices(it, baseId, portions, forMealId) }
             .distinctUntilChanged()
             .flowOn(dispatcher)
     }

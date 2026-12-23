@@ -86,6 +86,8 @@ import com.asmahood.sous.ui.plan.dishesText
 import com.asmahood.sous.ui.plan.listText
 import com.asmahood.sous.ui.plan.shortDate
 import com.asmahood.sous.ui.plan.slotRefLabel
+import com.asmahood.sous.ui.recipes.SeasoningChoiceRow
+import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.recipes.RecipeBucketBadge
 import com.asmahood.sous.ui.theme.SousTheme
 import com.asmahood.sous.ui.theme.extendedColors
@@ -109,6 +111,11 @@ internal data class PlanWeekDraftActions(
     val onToggleLeftover: (SlotRef) -> Unit = {},
     val onDismissLeftovers: () -> Unit = {},
     val onSaveLeftovers: () -> Unit = {},
+    /** A session's seasoning row (#389): opens the picker for its main or side [baseId]. */
+    val onOpenSeasoningPicker: (date: LocalDate, baseId: Long) -> Unit = { _, _ -> },
+    val onDismissSeasoningPicker: () -> Unit = {},
+    /** The picker's choice: a seasoning's id, null for None this time. */
+    val onChooseSeasoning: (Long?) -> Unit = {},
 )
 
 /** A snackbar the draft screen shows. */
@@ -169,6 +176,9 @@ fun PlanWeekDraftScreen(
             onToggleLeftover = viewModel::toggleLeftover,
             onDismissLeftovers = viewModel::dismissLeftovers,
             onSaveLeftovers = viewModel::saveLeftovers,
+            onOpenSeasoningPicker = viewModel::openSeasoningPicker,
+            onDismissSeasoningPicker = viewModel::dismissSeasoningPicker,
+            onChooseSeasoning = viewModel::chooseSeasoning,
         ),
         modifier = modifier,
         message = message,
@@ -311,10 +321,14 @@ private fun DraftList(state: PlanWeekDraftUiState.Ready, actions: PlanWeekDraftA
                 onRemoveSide = actions.onRemoveSide,
                 onAddSide = actions.onOpenSides,
                 onLeftovers = actions.onOpenLeftovers,
+                onSeasoning = actions.onOpenSeasoningPicker,
             )
         }
     }
     state.sidePicker?.let { SidesSheet(it, actions) }
+    state.seasoningPicker?.let {
+        SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker)
+    }
     state.leftoverPick?.let { LeftoverPickSheet(it, state.today, state.busy, actions) }
     swapping?.let { epochDay ->
         val session = state.session(LocalDate.ofEpochDay(epochDay))
@@ -451,6 +465,7 @@ private fun DayBlock(
     onRemoveSide: (LocalDate, Long) -> Unit,
     onAddSide: (LocalDate) -> Unit,
     onLeftovers: (LocalDate) -> Unit,
+    onSeasoning: (LocalDate, Long) -> Unit = { _, _ -> },
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         HorizontalDivider()
@@ -473,6 +488,7 @@ private fun DayBlock(
                 onRemoveSide = { onRemoveSide(day.date, it) },
                 onAddSide = { onAddSide(day.date) },
                 onLeftovers = { onLeftovers(day.date) },
+                onSeasoning = { onSeasoning(day.date, it) },
                 modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
             )
         } else {
@@ -529,6 +545,7 @@ private fun SessionCard(
     onRemoveSide: (Long) -> Unit,
     onAddSide: () -> Unit,
     onLeftovers: () -> Unit,
+    onSeasoning: (baseId: Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     OutlinedCard(modifier.fillMaxWidth()) {
@@ -577,6 +594,16 @@ private fun SessionCard(
                 )
             }
             Clashes(session.clashes, today, Modifier.padding(top = 6.dp))
+        }
+        // Each seasoned dish's rub, marinade, sauce and so on (#389), the main's first.
+        session.seasonings.forEach { seasoning ->
+            SeasoningChoiceRow(
+                kind = seasoning.kind,
+                name = seasoning.selectedName,
+                noneChosen = seasoning.noneChosen,
+                onOpen = { if (enabled) onSeasoning(seasoning.baseId) },
+                forDish = session.sides.firstOrNull { it.recipeId == seasoning.baseId }?.name,
+            )
         }
         Sides(session.sides, enabled, onRemoveSide, onAddSide, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp))
         if (session.leftoverPortions > 0) {

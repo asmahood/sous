@@ -14,6 +14,7 @@ import com.asmahood.sous.engine.model.MealType.LUNCH
 import com.asmahood.sous.engine.model.PlanSlot
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.ui.compose.SeasoningUi
 import com.asmahood.sous.engine.model.SlotKind
 import com.asmahood.sous.engine.pairing.MarinadeTiming
 import com.asmahood.sous.engine.plan.LeftoverFill
@@ -737,5 +738,101 @@ class AddMealViewModelTest {
         viewModel.onSave()
 
         assertEquals(listOf(AddMealEvent.Message(AddMealMessage.MealGone), AddMealEvent.Finished(null)), events)
+    }
+
+    // ---- Each seasoned dish's seasoning on the form (#389) ----
+
+    private fun seasonedKitchen() {
+        kitchen.state.value = fixture.kitchen(
+            recipes = recipes + listOf(
+                recipe(300, "Pork chops").copy(seasoning = Seasoning.RUBBED),
+                recipe(310, "Cajun rub", RecipeType.SPICE_RUB),
+                recipe(311, "Jerk rub", RecipeType.SPICE_RUB),
+                recipe(400, "Carrots", RecipeType.SIDE).copy(seasoning = Seasoning.GLAZED),
+                recipe(330, "Honey glaze", RecipeType.GLAZE),
+            ),
+        )
+    }
+
+    private val chopsAndCarrots = AddMeal(tonight, recipeId = 300, sideRecipeIds = listOf(400), portions = 2)
+
+    @Test
+    fun `a seasoned dish with nothing to start from says so, and saving doesn't need one`() = runWithState(chopsAndCarrots) {
+        seasonedKitchen()
+
+        assertEquals(
+            listOf(SeasoningUi(Seasoning.RUBBED, null, null, 300), SeasoningUi(Seasoning.GLAZED, null, null, 400)),
+            form.seasonings,
+        )
+        assertTrue(form.canSave)
+
+        plan.addResult = AddMealResult.Added(7, 2, sideDishIds = mapOf(400L to 21L))
+        viewModel.onSave()
+
+        assertTrue(plan.calls.none { it.first() == "setSeasoning" })
+        assertEquals(listOf(AddMealEvent.Finished(MealAdded(listOf("Pork chops", "Carrots"), tonight, emptyList()))), events)
+    }
+
+    @Test
+    fun `the picker offers the main's library, and its choice is saved with the meal`() = runWithState(chopsAndCarrots) {
+        seasonedKitchen()
+
+        viewModel.onOpenSeasoningPicker(300)
+        val picker = form.seasoningPicker!!
+        assertEquals(Seasoning.RUBBED, picker.kind)
+        assertTrue(picker.usedBefore.isEmpty())
+        assertEquals(listOf(310L, 311L), picker.library.map { it.option.recipeId })
+        assertNull(picker.askAi?.mealId)
+
+        viewModel.onChooseSeasoning(311)
+
+        assertNull(form.seasoningPicker)
+        assertEquals(SeasoningUi(Seasoning.RUBBED, 311, "Jerk rub", 300), form.seasonings.first())
+
+        plan.addResult = AddMealResult.Added(7, 2, sideDishIds = mapOf(400L to 21L))
+        viewModel.onSave()
+
+        assertTrue(listOf("setSeasoning", 7L, 311L) in plan.calls)
+    }
+
+    @Test
+    fun `a side's choice is saved to that side, and None this time replaces the pre-selected one`() = runWithState(chopsAndCarrots) {
+        seasonedKitchen()
+
+        viewModel.onOpenSeasoningPicker(400)
+        assertEquals(Seasoning.GLAZED, form.seasoningPicker!!.kind)
+        viewModel.onChooseSeasoning(330)
+        viewModel.onOpenSeasoningPicker(300)
+        viewModel.onChooseSeasoning(null)
+
+        assertEquals(
+            listOf(SeasoningUi(Seasoning.RUBBED, null, null, 300, noneChosen = true), SeasoningUi(Seasoning.GLAZED, 330, "Honey glaze", 400)),
+            form.seasonings,
+        )
+
+        // Add meal pre-selected the Cajun rub for the chops.
+        plan.addResult = AddMealResult.Added(7, 2, seasoningId = 310, sideDishIds = mapOf(400L to 21L))
+        viewModel.onSave()
+
+        assertTrue(listOf("setSeasoning", 7L, 330L, "for 21") in plan.calls)
+        assertTrue(listOf("setSeasoning", 7L, "none") in plan.calls)
+    }
+
+    @Test
+    fun `taking a side off drops its choice, and dismissing the picker keeps the form`() = runWithState(chopsAndCarrots) {
+        seasonedKitchen()
+
+        viewModel.onOpenSeasoningPicker(400)
+        viewModel.onDismissSeasoningPicker()
+        assertNull(form.seasoningPicker)
+
+        viewModel.onOpenSeasoningPicker(400)
+        viewModel.onChooseSeasoning(330)
+        viewModel.onRemoveSide(400)
+
+        assertEquals(listOf(300L), form.seasonings.map { it.baseId })
+        plan.addResult = AddMealResult.Added(7, 2)
+        viewModel.onSave()
+        assertTrue(plan.calls.none { it.first() == "setSeasoning" })
     }
 }

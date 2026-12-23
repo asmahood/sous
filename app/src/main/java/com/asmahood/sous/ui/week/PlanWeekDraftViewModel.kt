@@ -3,6 +3,9 @@ package com.asmahood.sous.ui.week
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asmahood.sous.data.kitchen.DayTicker
+import com.asmahood.sous.data.kitchen.KitchenState
+import com.asmahood.sous.data.kitchen.KitchenStateRepository
+import com.asmahood.sous.data.kitchen.SeasoningChoices
 import com.asmahood.sous.data.plan.LeftoverAssignment
 import com.asmahood.sous.data.plan.PlanRepository
 import com.asmahood.sous.data.plan.SLOT_REF_ORDER
@@ -12,8 +15,15 @@ import com.asmahood.sous.data.week.DraftEditResult
 import com.asmahood.sous.data.week.DraftLeftoversResult
 import com.asmahood.sous.data.week.PlanMyWeekRepository
 import com.asmahood.sous.data.week.WeekDraft
+import com.asmahood.sous.data.week.seasoningsIn
+import com.asmahood.sous.engine.model.Protein
+import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
+import com.asmahood.sous.ui.compose.SeasoningUi
 import com.asmahood.sous.ui.plan.TooLateUi
 import com.asmahood.sous.ui.plan.WeekAccepted
+import com.asmahood.sous.ui.recipes.seasoningPickerView
 import com.asmahood.sous.ui.today.startedNowWhileSubscribed
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -27,6 +37,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
@@ -63,6 +75,7 @@ class PlanWeekDraftViewModel @Inject constructor(
     private val planMyWeek: PlanMyWeekRepository,
     plan: PlanRepository,
     dayTicker: DayTicker,
+    private val kitchenState: KitchenStateRepository,
 ) : ViewModel() {
 
     private val busy = MutableStateFlow(false)
@@ -73,6 +86,9 @@ class PlanWeekDraftViewModel @Inject constructor(
 
     /** The leftover slots view, while it's open. */
     private val leftoverEdit = MutableStateFlow<LeftoversInput?>(null)
+
+    /** The dish whose seasoning picker is open (#389), while it is. */
+    private val seasoningPickerFor = MutableStateFlow<SeasoningPickerFor?>(null)
 
     /** Set as the draft is accepted or discarded: its clearing then isn't shown as [PlanWeekDraftUiState.Gone]. */
     private val closing = MutableStateFlow(false)
@@ -101,8 +117,16 @@ class PlanWeekDraftViewModel @Inject constructor(
                         val draft = shown.draft
                         val from = draft.dates.minOrNull() ?: today
                         val to = draft.dates.maxOrNull() ?: today
-                        combine(plan.observeSlots(from, to), sides, leftoverEdit) { entries, sides, leftovers ->
-                            buildDraftReady(draft, entries, today).withOverlays(draft, today, sides, leftovers)
+                        combine(
+                            plan.observeSlots(from, to),
+                            sides,
+                            leftoverEdit,
+                            kitchenState.state,
+                            pickerOptions(draft),
+                        ) { entries, sides, leftovers, kitchen, picker ->
+                            buildDraftReady(draft, entries, today)
+                                .withSeasonings(draft, kitchen, picker)
+                                .withOverlays(draft, today, sides, leftovers)
                         }
                     }
                 }
@@ -264,6 +288,70 @@ class PlanWeekDraftViewModel @Inject constructor(
     /** Re-plans the unlocked sessions. */
     fun regenerate() = edit { planMyWeek.regenerate() }
 
+    // ---- Seasonings (#389) ----
+
+    /** Opens the seasoning picker for the session on [date]'s main or side [baseId]. */
+    fun openSeasoningPicker(date: LocalDate, baseId: Long) {
+        if (busy.value) return
+        seasoningPickerFor.value = SeasoningPickerFor(date, baseId)
+    }
+
+    fun dismissSeasoningPicker() {
+        seasoningPickerFor.value = null
+    }
+
+    /** The picker's choice for its dish: [seasoningId], or None this time when null. */
+    fun chooseSeasoning(seasoningId: Long?) {
+        val open = seasoningPickerFor.value ?: return
+        seasoningPickerFor.value = null
+        edit { planMyWeek.setSeasoning(open.date, open.baseId, seasoningId) }
+    }
+
+    /** What the open picker offers its dish at the session's portions; null while it's closed or the session is gone. */
+    private fun pickerOptions(draft: WeekDraft): Flow<PickerOptions?> = seasoningPickerFor.flatMapLatest { open ->
+        val session = open?.let { draft.session(it.date) }
+        if (open == null || session == null) {
+            flowOf(null)
+        } else {
+            kitchenState.observeSeasoningChoices(open.baseId, session.portions).map { PickerOptions(open, it) }
+        }
+    }.onStart { emit(null) }
+
+    /** Each session's seasonings as they'd be accepted, and the open picker. */
+    private fun PlanWeekDraftUiState.Ready.withSeasonings(draft: WeekDraft, kitchen: KitchenState?, picker: PickerOptions?): PlanWeekDraftUiState.Ready {
+        // Until the kitchen state is first computed, the sessions show without their seasonings.
+        if (kitchen == null) return this
+        val snapshot = kitchen.snapshot
+        val seasonings = draft.sessions.associate { session ->
+            val picks = session.seasoningsIn(kitchen)
+            session.date to picks.mapNotNull { (baseId, id) ->
+                val base = snapshot.recipe(baseId) ?: return@mapNotNull null
+                val kind = SeasoningRules.normalise(base.type, base.seasoning).takeIf { it != Seasoning.NONE } ?: return@mapNotNull null
+                SeasoningUi(kind, id, id?.let { snapshot.recipe(it)?.name }, baseId, noneChosen = id == null && session.seasonings.containsKey(baseId))
+            }
+        }
+        val days = days.map { day ->
+            val cook = day.dinner as? DraftSlotUi.Cook ?: return@map day
+            day.copy(dinner = DraftSlotUi.Cook(cook.session.copy(seasonings = seasonings[cook.session.date].orEmpty())))
+        }
+        val pickerView = picker?.let { p ->
+            val session = draft.session(p.open.date) ?: return@let null
+            val ui = seasonings[p.open.date]?.firstOrNull { it.baseId == p.open.baseId } ?: return@let null
+            val base = snapshot.recipe(ui.baseId)
+            seasoningPickerView(
+                baseId = ui.baseId,
+                kind = ui.kind,
+                protein = base?.mainProtein?.takeIf { it != Protein.NONE } ?: Protein.VEGETABLES.takeIf { base?.type == RecipeType.SIDE },
+                portions = session.portions,
+                mealId = null,
+                choices = p.choices,
+                selected = ui.selectedId,
+                noneChosen = ui.noneChosen,
+            )
+        }
+        return copy(days = days, seasoningPicker = pickerView)
+    }
+
     /**
      * Writes the draft into the plan and sends [PlanWeekDraftEvent.Accepted]; on failure sends
      * [PlanWeekDraftEvent.AcceptFailed] and keeps the draft. Ignored while another action runs.
@@ -335,6 +423,11 @@ class PlanWeekDraftViewModel @Inject constructor(
         val options: List<SideOptionUi> = emptyList(),
         val picked: Set<Long> = emptySet(),
     )
+
+    /** The seasoning picker is open for the session on [date]'s main or side [baseId]. */
+    private data class SeasoningPickerFor(val date: LocalDate, val baseId: Long)
+
+    private data class PickerOptions(val open: SeasoningPickerFor, val choices: SeasoningChoices)
 
     /** The leftover slots view's input: the session's [date] and the [ticked] slots. */
     private data class LeftoversInput(val date: LocalDate, val ticked: Set<SlotRef>)

@@ -21,8 +21,12 @@ import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.model.Protein
 import com.asmahood.sous.engine.model.RecipeType
+import com.asmahood.sous.engine.model.Seasoning
+import com.asmahood.sous.engine.model.SeasoningRules
 import com.asmahood.sous.engine.pairing.MarinadeTiming
-import com.asmahood.sous.engine.pairing.SeasoningOption
+import com.asmahood.sous.data.kitchen.SeasoningChoices
+import com.asmahood.sous.engine.pairing.SeasoningPicker
+import com.asmahood.sous.ui.compose.SeasoningUi
 import com.asmahood.sous.engine.plan.LeftoverFill
 import com.asmahood.sous.ui.navigation.AddMeal
 import com.asmahood.sous.ui.recipes.seasoningPickerView
@@ -58,8 +62,11 @@ import kotlinx.coroutines.plus
  * disabled with the reason, and the portions not yet given to a slot counted. Leaving that step
  * keeps the meal and leaves its leftovers unassigned.
  *
- * A rub or marinade chosen before Add meal ([AddMeal.seasoningChosen], a composed meal's, #34)
- * replaces the one [PlanRepository.addMeal] pre-selects as soon as the meal is saved.
+ * Each seasoned dish (the main, and each side) shows its seasoning under it (#389): the one
+ * [PlanRepository.addMeal] will pre-select (last used with it, else what it comes with), "No
+ * marinade" when there's none, or the one chosen in the picker. A choice (or one made before Add
+ * meal, [AddMeal.seasoningChosen], a composed meal's, #34) replaces the pre-selected one as soon as
+ * the meal is saved. Not choosing never blocks saving.
  *
  * A marinade for the meal that it's already too late to marinate long enough (#15 AC5) is warned about before the leftovers: the meal can move to another slot where there's time,
  * take another marinade from the seasoning picker (warned again if that one is late too), or keep
@@ -93,6 +100,7 @@ class AddMealViewModel internal constructor(
             sideIds = route.sideRecipeIds.distinct(),
             portions = route.portions?.coerceIn(1, MAX_PORTIONS),
             portionsEdited = route.portions != null,
+            seasonings = routeSeasonings(route),
         ),
     )
     private val leftovers = MutableStateFlow<LeftoversInput?>(null)
@@ -107,31 +115,38 @@ class AddMealViewModel internal constructor(
         if (main != null && route.portions == null) loadDefaultPortions(main)
     }
 
-    /** The seasoning picker's options while the too-late step has it open; null otherwise. */
+    /**
+     * What the open seasoning picker offers: the too-late step's for the saved meal, else the form's
+     * for the dish it's open for; null while neither is open.
+     */
     private val pickerOptions: Flow<PickerOptions?> =
-        tooLate.map { input -> input?.takeIf { it.view == TooLateView.PICKER }?.let { PickerRequest(it.baseId, it.portions, it.mealId, it.suitsOnly) } }
+        combine(tooLate, form, kitchenState.state) { late, form, kitchen ->
+            when {
+                late != null -> late.takeIf { it.view == TooLateView.PICKER }?.let { PickerRequest(it.baseId, it.portions, it.mealId) }
+                form.seasoningPickerFor != null && kitchen != null ->
+                    PickerRequest(form.seasoningPickerFor, formPortions(form, kitchen), mealId = null)
+                else -> null
+            }
+        }
             .distinctUntilChanged()
             .flatMapLatest { request ->
-                when {
-                    request == null -> flowOf(null)
-                    !request.suitsOnly -> kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false, request.mealId)
-                        .map { PickerOptions(false, it, it) }
-                    else -> combine(
-                        kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = true, request.mealId),
-                        kitchenState.observeSeasoningOptions(request.baseId, request.portions, suitsOnly = false, request.mealId),
-                    ) { suiting, all -> PickerOptions(true, suiting, all) }
+                if (request == null) {
+                    flowOf(null)
+                } else {
+                    kitchenState.observeSeasoningChoices(request.baseId, request.portions, request.mealId).map { PickerOptions(request, it) }
                 }
             }
 
     private val tooLateStep: Flow<Pair<TooLateInput?, PickerOptions?>> =
-        combine(tooLate, pickerOptions) { input, options -> input to options.takeIf { input?.view == TooLateView.PICKER } }
+        combine(tooLate, pickerOptions) { input, options -> input to options }
 
     val uiState: StateFlow<AddMealUiState> =
         combine(kitchenState.state, form, leftovers, cookSlot, tooLateStep) { kitchen, form, leftovers, _, (late, options) ->
             when {
                 kitchen == null -> AddMealUiState.Loading
                 leftovers != null -> leftoversState(leftovers, kitchen)
-                else -> formState(form, kitchen).withTooLate(late, options, kitchen)
+                else -> formState(form, kitchen, options?.takeIf { it.request.mealId == null })
+                    .withTooLate(late, options?.takeIf { late?.view == TooLateView.PICKER && it.request.mealId == late.mealId }, kitchen)
             }
         }.stateIn(viewModelScope + dispatcher, startedNowWhileSubscribed(STOP_TIMEOUT_MILLIS), AddMealUiState.Loading)
 
@@ -149,14 +164,24 @@ class AddMealViewModel internal constructor(
     fun onPick(recipeId: Long) {
         val role = form.value.picking?.role ?: return
         if (role == DishRole.MAIN) {
-            form.update { it.copy(mainId = recipeId, picking = null) }
+            form.update { it.copy(mainId = recipeId, picking = null, seasonings = it.seasonings - listOfNotNull(it.mainId)) }
             if (!form.value.portionsEdited) loadDefaultPortions(recipeId)
         } else {
             form.update { it.copy(sideIds = (it.sideIds + recipeId).distinct(), picking = null) }
         }
     }
 
-    fun onRemoveSide(recipeId: Long) = form.update { it.copy(sideIds = it.sideIds - recipeId) }
+    fun onRemoveSide(recipeId: Long) = form.update {
+        it.copy(sideIds = it.sideIds - recipeId, seasonings = it.seasonings - recipeId, seasoningPickerFor = it.seasoningPickerFor.takeIf { open -> open != recipeId })
+    }
+
+    /** Opens the seasoning picker for dish [baseId]: the main or a side (#389). */
+    fun onOpenSeasoningPicker(baseId: Long) = form.update { it.copy(seasoningPickerFor = baseId) }
+
+    /** Closes the open seasoning picker: the form's, or back to the too-late warning from its. */
+    fun onDismissSeasoningPicker() {
+        if (tooLate.value != null) onDismissTooLateChoice() else form.update { it.copy(seasoningPickerFor = null) }
+    }
 
     fun onPortionsChange(portions: Int) =
         form.update { it.copy(portions = portions.coerceIn(1, MAX_PORTIONS), portionsEdited = true) }
@@ -172,9 +197,11 @@ class AddMealViewModel internal constructor(
             when (val result = plan.addMeal(slot, main.id, sides.map { it.id }, portions)) {
                 is AddMealResult.Added -> {
                     val dishes = listOf(main.name) + sides.map { it.name }
-                    if (route.seasoningChosen) applyChosenSideSeasonings(result)
-                    if (route.seasoningChosen && route.seasoningId != result.seasoningId) {
-                        applyChosenSeasoning(result, main.id, dishes)
+                    val chosen = form.value.seasonings
+                    applyChosenSideSeasonings(result, chosen)
+                    val mainChoice = chosen[main.id]
+                    if (mainChoice != null && mainChoice.recipeId != result.seasoningId) {
+                        applyChosenSeasoning(result, main.id, dishes, mainChoice.recipeId)
                     } else {
                         checkTooLate(result.mealId, dishes, main.id, result.portions, result.seasoningId, result.tooLate)
                     }
@@ -186,16 +213,15 @@ class AddMealViewModel internal constructor(
     }
 
     /**
-     * Gives each side of meal [added] the route's chosen seasoning, glaze or dressing (a composed
-     * meal's, #364; "None this time" included) where it differs from the one
+     * Gives each side of meal [added] the seasoning, glaze, dressing or sauce [chosen] for it (in
+     * the form, or a composed meal's, #364; "None this time" included) where it differs from the one
      * [PlanRepository.addMeal] pre-selected. A side that can't take it keeps the pre-selected one;
-     * glazes and dressings have no lead time, so there is nothing to warn about.
+     * sides have no lead time, so there is nothing to warn about.
      */
-    private suspend fun applyChosenSideSeasonings(added: AddMealResult.Added) {
-        if (route.sideSeasoningIds.size != route.sideRecipeIds.size) return
-        route.sideRecipeIds.zip(route.sideSeasoningIds).forEach { (sideId, chosenId) ->
-            val dishId = added.sideDishIds[sideId] ?: return@forEach
-            val chosen = chosenId.takeIf { it > 0 }
+    private suspend fun applyChosenSideSeasonings(added: AddMealResult.Added, chosen: Map<Long, SeasoningChoice>) {
+        added.sideDishIds.forEach { (sideId, dishId) ->
+            val choice = chosen[sideId] ?: return@forEach
+            val chosen = choice.recipeId
             if (chosen == added.sideSeasoningIds[sideId]) return@forEach
             try {
                 plan.setSeasoning(added.mealId, chosen, forDishId = dishId)
@@ -207,12 +233,11 @@ class AddMealViewModel internal constructor(
     }
 
     /**
-     * Gives meal [added] the route's chosen rub or marinade (a composed meal's, "None this time"
-     * included) in place of the one [PlanRepository.addMeal] pre-selected, then checks it's not too
-     * late. If it can't be set, the meal keeps the pre-selected one, checked the same way.
+     * Gives meal [added] the main's [chosen] rub, marinade or sauce (null: "None this time") in
+     * place of the one [PlanRepository.addMeal] pre-selected, then checks it's not too late. If it
+     * can't be set, the meal keeps the pre-selected one, checked the same way.
      */
-    private suspend fun applyChosenSeasoning(added: AddMealResult.Added, mainId: Long, dishes: List<String>) {
-        val chosen = route.seasoningId
+    private suspend fun applyChosenSeasoning(added: AddMealResult.Added, mainId: Long, dishes: List<String>, chosen: Long?) {
         val result = try {
             plan.setSeasoning(added.mealId, chosen)
         } catch (e: SQLiteException) {
@@ -269,8 +294,6 @@ class AddMealViewModel internal constructor(
     /** Back from the picker or the slots to the warning. */
     fun onDismissTooLateChoice() = tooLate.update { it?.copy(view = TooLateView.WARNING) }
 
-    fun onSuitsOnlyChange(only: Boolean) = tooLate.update { it?.copy(suitsOnly = only) }
-
     /** Moves the meal to [to], then goes on to its leftovers from there. */
     fun onMoveTo(to: SlotRef) {
         val input = tooLate.value?.takeIf { it.view == TooLateView.MOVE } ?: return
@@ -302,6 +325,13 @@ class AddMealViewModel internal constructor(
      * meal; if it's too late as well the warning shows again, else planning goes on.
      */
     fun onChooseSeasoning(recipeId: Long?) {
+        if (tooLate.value == null) {
+            form.update { f ->
+                val baseId = f.seasoningPickerFor ?: return@update f
+                f.copy(seasonings = f.seasonings + (baseId to SeasoningChoice(recipeId)), seasoningPickerFor = null)
+            }
+            return
+        }
         val input = tooLate.value?.takeIf { it.view == TooLateView.PICKER } ?: return
         tooLate.value = input.copy(view = TooLateView.WARNING, busy = true)
         viewModelScope.launch {
@@ -460,8 +490,9 @@ class AddMealViewModel internal constructor(
 
     // ---- State ----
 
-    private fun formState(form: FormInput, kitchen: KitchenState): AddMealUiState.Form {
+    private fun formState(form: FormInput, kitchen: KitchenState, options: PickerOptions?): AddMealUiState.Form {
         val snapshot = kitchen.snapshot
+        val portions = formPortions(form, kitchen)
         fun option(id: Long) = snapshot.recipe(id)?.let { RecipeOptionUi(it.id, it.name, kitchen.matches[it.id]?.bucket) }
         val main = form.mainId?.let(::option)
         val sides = form.sideIds.mapNotNull(::option)
@@ -473,12 +504,36 @@ class AddMealViewModel internal constructor(
             }
             AddMealPickerUi(picking.role, picking.query, recipeOptions(type, exclude, picking.query, kitchen))
         }
+        // Each seasoned dish's seasoning (#389): chosen here, else what Add meal will pre-select.
+        val seasonings = (listOfNotNull(form.mainId) + form.sideIds).mapNotNull { baseId ->
+            val base = snapshot.recipe(baseId) ?: return@mapNotNull null
+            val kind = SeasoningRules.normalise(base.type, base.seasoning).takeIf { it != Seasoning.NONE } ?: return@mapNotNull null
+            val choice = form.seasonings[baseId]?.takeIf { c -> c.recipeId == null || snapshot.recipe(c.recipeId)?.type == SeasoningRules.pairedType(kind) }
+            val id = if (choice != null) choice.recipeId else SeasoningPicker.defaultPick(snapshot, kitchen.simulation, baseId, portions)?.recipe?.id
+            SeasoningUi(kind, id, id?.let { snapshot.recipe(it)?.name }, baseId, noneChosen = choice != null && id == null)
+        }
+        val seasoningPicker = options?.takeIf { it.request.mealId == null && it.request.baseId == form.seasoningPickerFor }?.let { o ->
+            val ui = seasonings.firstOrNull { it.baseId == o.request.baseId } ?: return@let null
+            val base = snapshot.recipe(ui.baseId)
+            seasoningPickerView(
+                baseId = ui.baseId,
+                kind = ui.kind,
+                protein = base?.mainProtein?.takeIf { it != Protein.NONE } ?: Protein.VEGETABLES.takeIf { base?.type == RecipeType.SIDE },
+                portions = o.request.portions,
+                mealId = null,
+                choices = o.choices,
+                selected = ui.selectedId,
+                noneChosen = ui.noneChosen,
+            )
+        }
         return AddMealUiState.Form(
             slot = slot,
             today = kitchen.today,
             main = main,
             sides = sides,
-            portions = form.portions ?: eatsHere,
+            seasonings = seasonings,
+            seasoningPicker = seasoningPicker,
+            portions = portions,
             eatsHere = eatsHere,
             picker = picker,
             saving = form.saving,
@@ -500,12 +555,13 @@ class AddMealViewModel internal constructor(
             tooLate = input.warning.takeIf { input.view == TooLateView.WARNING && !input.busy },
             seasoningPicker = if (input.view == TooLateView.PICKER && base != null && options != null) {
                 seasoningPickerView(
-                    base.seasoning,
-                    base.mainProtein?.takeIf { it != Protein.NONE },
-                    options.suitsOnly,
-                    options.suiting,
-                    options.all,
-                    input.selected,
+                    baseId = base.id,
+                    kind = base.seasoning,
+                    protein = base.mainProtein?.takeIf { it != Protein.NONE },
+                    portions = input.portions,
+                    mealId = input.mealId,
+                    choices = options.choices,
+                    selected = input.selected,
                 )
             } else {
                 null
@@ -545,7 +601,30 @@ class AddMealViewModel internal constructor(
         val portionsEdited: Boolean,
         val picking: Picking? = null,
         val saving: Boolean = false,
+        /** The seasoning chosen for each dish (the main or a side) by recipe id; a dish not in it gets the default. */
+        val seasonings: Map<Long, SeasoningChoice> = emptyMap(),
+        /** The dish whose seasoning picker is open; null while none is. */
+        val seasoningPickerFor: Long? = null,
     )
+
+    /** A dish's seasoning chosen before saving: [recipeId], or null for "None this time". */
+    private data class SeasoningChoice(val recipeId: Long?)
+
+    /** The form's portions: as set (or the main's default), else what the slot eats. */
+    private fun formPortions(form: FormInput, kitchen: KitchenState): Int =
+        form.portions ?: kitchen.snapshot.portionsFor(slot.date, slot.mealType)
+
+    /** The seasonings chosen before Add meal (a composed meal's, #34, #364): none unless [AddMeal.seasoningChosen]. */
+    private fun routeSeasonings(route: AddMeal): Map<Long, SeasoningChoice> {
+        if (!route.seasoningChosen) return emptyMap()
+        val main = route.recipeId?.let { mapOf(it to SeasoningChoice(route.seasoningId)) }.orEmpty()
+        val sides = if (route.sideSeasoningIds.size == route.sideRecipeIds.size) {
+            route.sideRecipeIds.zip(route.sideSeasoningIds).associate { (side, id) -> side to SeasoningChoice(id.takeIf { it > 0 }) }
+        } else {
+            emptyMap()
+        }
+        return main + sides
+    }
 
     private data class Picking(val role: DishRole, val query: String)
 
@@ -575,13 +654,13 @@ class AddMealViewModel internal constructor(
         val selected: Long?,
         val warning: TooLateUi,
         val view: TooLateView = TooLateView.WARNING,
-        val suitsOnly: Boolean = true,
         val busy: Boolean = false,
     )
 
-    private data class PickerRequest(val baseId: Long, val portions: Int, val mealId: Long, val suitsOnly: Boolean)
+    /** What the picker is open for: dish [baseId] at [portions], of saved meal [mealId] (the too-late step) or the form's (null). */
+    private data class PickerRequest(val baseId: Long, val portions: Int, val mealId: Long?)
 
-    private data class PickerOptions(val suitsOnly: Boolean, val suiting: List<SeasoningOption>, val all: List<SeasoningOption>)
+    private data class PickerOptions(val request: PickerRequest, val choices: SeasoningChoices)
 
     internal companion object {
         const val MAX_PORTIONS = 99

@@ -76,6 +76,8 @@ import com.asmahood.sous.engine.model.MealType
 import com.asmahood.sous.engine.shelflife.UseByLabel
 import com.asmahood.sous.ui.ingredient.locationLabel
 import com.asmahood.sous.ui.kitchen.useByText
+import com.asmahood.sous.ui.recipes.SeasoningChoiceRow
+import com.asmahood.sous.ui.recipes.SeasoningPickerSheet
 import com.asmahood.sous.ui.recipes.SubstituteChoices
 import com.asmahood.sous.ui.recipes.SubstituteSheet
 import com.asmahood.sous.ui.theme.SousTheme
@@ -138,6 +140,9 @@ fun MarkCookedScreen(
             onMadeAheadLevelChange = viewModel::onMadeAheadLevelChange,
             onOpenSwitch = viewModel::onOpenSwitch,
             onDismissSwitch = viewModel::onDismissSwitch,
+            onOpenSeasoningPicker = viewModel::onOpenSeasoningPicker,
+            onDismissSeasoningPicker = viewModel::onDismissSeasoningPicker,
+            onChooseSeasoning = viewModel::onChooseSeasoning,
             onSwitchSubstitute = viewModel::onSwitchSubstitute,
             onConfirm = viewModel::onConfirm,
             onUseOtherSlot = viewModel::onUseOtherSlot,
@@ -174,6 +179,11 @@ internal data class MarkCookedActions(
     val onDismissDialog: () -> Unit = {},
     /** The note for next time as typed. */
     val onNoteChange: (String) -> Unit = {},
+    /** A dish's seasoning row (#389): opens the picker for it (its recipe id). */
+    val onOpenSeasoningPicker: (Long) -> Unit = {},
+    val onDismissSeasoningPicker: () -> Unit = {},
+    /** The picker's choice: a seasoning's id, null for None this time. */
+    val onChooseSeasoning: (Long?) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -197,6 +207,9 @@ internal fun MarkCookedScreen(
                 onDismiss = actions.onDismissSwitch,
             )
         }
+    }
+    loaded?.seasoningPicker?.let {
+        SeasoningPickerSheet(it, onChoose = actions.onChooseSeasoning, onDismiss = actions.onDismissSeasoningPicker)
     }
     Scaffold(
         modifier = modifier,
@@ -253,6 +266,20 @@ internal fun MarkCookedScreen(
             modifier = Modifier.padding(innerPadding),
         ) {
             item(key = "portions") { Portions(loaded, actions) }
+            if (loaded.seasonings.isNotEmpty()) {
+                item(key = "seasonings") {
+                    Column {
+                        loaded.seasonings.forEach { seasoning ->
+                            SeasoningChoiceRow(
+                                kind = seasoning.kind,
+                                name = seasoning.selectedName,
+                                noneChosen = seasoning.noneChosen,
+                                onOpen = { if (!loaded.saving) actions.onOpenSeasoningPicker(seasoning.baseId) },
+                            )
+                        }
+                    }
+                }
+            }
             ingredients(loaded, actions)
             if (loaded.optional.isNotEmpty()) optional(loaded.optional, loaded.substitutes, actions)
             if (loaded.madeAhead.isNotEmpty()) madeAhead(loaded.madeAhead, actions)

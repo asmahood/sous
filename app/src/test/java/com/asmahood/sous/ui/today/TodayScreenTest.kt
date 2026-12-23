@@ -74,6 +74,7 @@ class TodayScreenTest {
     private var statsTaps = 0
 
     private val cookedIt = mutableListOf<Pair<Long, Int>>()
+    private val cookedWith = mutableListOf<Long?>()
 
     private val addedToPlan = mutableListOf<Long>()
 
@@ -125,7 +126,10 @@ class TodayScreenTest {
                     onOpenStats = { statsTaps++ },
                     onOpenSettings = { settingsTaps++ },
                     onOpenAskSous = { askSousTaps++ },
-                    onCookedIt = { id, portions -> cookedIt += id to portions },
+                    onCookedIt = { id, portions, seasoningId ->
+                        cookedIt += id to portions
+                        cookedWith += seasoningId
+                    },
                     onAddToPlan = { addedToPlan += it },
                     onAddMissingToList = { addedMissing += it },
                     tonight = tonight,
@@ -337,6 +341,17 @@ class TodayScreenTest {
         composeRule.onNodeWithText("Garlic chicken").performClick()
 
         assertEquals(listOf(7L), opened)
+    }
+
+    @Test
+    fun `a rubbed card's Cooked it cooks it with the rub the card shows (#389)`() {
+        val rubbed = card(7, "Pork chops", Bucket.READY).copy(seasoning = "Cajun rub", seasoningId = 20)
+        show(loaded(TodaySection(Bucket.READY, listOf(rubbed), 1, false), *emptySections.drop(1).toTypedArray()))
+
+        composeRule.onNodeWithContentDescription(context.getString(R.string.today_cooked_it_card, "Pork chops")).performClick()
+
+        assertEquals(listOf(7L to 4), cookedIt)
+        assertEquals(listOf<Long?>(20L), cookedWith)
     }
 
     @Test

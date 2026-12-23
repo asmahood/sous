@@ -116,7 +116,7 @@ fun TodayScreen(
     /** The Ask Sous button: the cooking chat (#353 AC1). */
     onOpenAskSous: () -> Unit = {},
     /** A suggestion's Cooked it: the Mark as cooked review of recipe [Long] at dinner portions [Int]. */
-    onCookedIt: (Long, Int) -> Unit = { _, _ -> },
+    onCookedIt: (recipeId: Long, portions: Int, seasoningId: Long?) -> Unit = { _, _, _ -> },
     /** The Tonight card's Cooked it: the Mark as cooked review of planned meal [Long]. */
     onCookedMeal: (Long) -> Unit = {},
     /** The Tonight card's Start cooking: cook mode for planned meal [Long]. */
@@ -340,7 +340,7 @@ internal fun TodayScreen(
     /** The Ask Sous button (#353 AC1): a labelled FAB, always shown; the chat says why when AI can't run. */
     onOpenAskSous: () -> Unit = {},
     /** A suggestion's Cooked it: recipe id and the portions it was matched at. */
-    onCookedIt: (Long, Int) -> Unit = { _, _ -> },
+    onCookedIt: (recipeId: Long, portions: Int, seasoningId: Long?) -> Unit = { _, _, _ -> },
     /** A suggestion's Add to plan: the recipe's id. */
     onAddToPlan: (Long) -> Unit = {},
     /** An Almost suggestion's Add missing to list: the recipe's id. */
@@ -526,7 +526,7 @@ private fun LazyListScope.whatCanIMake(
     onToggleExpanded: (Bucket) -> Unit,
     onOpenRecipe: (Long) -> Unit,
     onOpenSuggestion: (Long, SlotRef) -> Unit,
-    onCookedIt: (Long, Int) -> Unit,
+    onCookedIt: (recipeId: Long, portions: Int, seasoningId: Long?) -> Unit,
     onAddToPlan: (Long) -> Unit,
     onAddMissingToList: (Long) -> Unit,
     onAskSubstitute: ((Long, SlotRef?, Long) -> Unit)?,
@@ -580,7 +580,7 @@ private fun LazyListScope.whatCanIMake(
                 onClick = { state.slot?.let { onOpenSuggestion(card.recipeId, it) } ?: onOpenRecipe(card.recipeId) },
                 // Cooked at the portions the suggestions are matched at: today's dinner, or a snack's
                 // or dessert's batch.
-                onCookedIt = { onCookedIt(card.recipeId, card.batchServings ?: state.portions) },
+                onCookedIt = { onCookedIt(card.recipeId, card.batchServings ?: state.portions, card.seasoningId) },
                 onAddToPlan = { onAddToPlan(card.recipeId) },
                 onAddMissingToList = { onAddMissingToList(card.recipeId) },
                 onAskSubstitute = card.askLineId?.let { lineId ->

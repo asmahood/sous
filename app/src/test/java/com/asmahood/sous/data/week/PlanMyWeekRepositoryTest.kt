@@ -372,6 +372,42 @@ class PlanMyWeekRepositoryTest {
     }
 
     @Test
+    fun `a rub chosen in the draft is accepted in place of the default, and None this time writes none (#389)`() = runTest(dispatcher) {
+        val chicken = f.db.planDao().getRecipes(listOf(f.garlicChicken)).single()
+        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED, defaultSeasoningId = f.cajunRub))
+        val jerk = f.recipe("Jerk rub", RecipeType.SPICE_RUB)
+        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.defaultSeasoningId == f.cajunRub && it.snapshot.recipe(jerk) != null }
+        val draft = buildWedFri()
+        if (draft.on(wed).main.recipe.id != f.garlicChicken) repository.swap(wed, f.garlicChicken)
+        val kitchen = f.awaitState { true }
+        // Until chosen, the draft shows the default: the rub it comes with.
+        assertEquals(mapOf(f.garlicChicken to f.cajunRub), repository.draft.value!!.on(wed).seasoningsIn(kitchen))
+
+        val chosen = repository.setSeasoning(wed, f.garlicChicken, jerk) as DraftEditResult.Updated
+        assertEquals(mapOf(f.garlicChicken to jerk), chosen.draft.on(wed).seasoningsIn(kitchen))
+        assertEquals(DraftEditResult.NotAnOption(f.cajunRub), repository.setSeasoning(wed, f.cajunRub, jerk))
+        assertEquals(DraftEditResult.NoSession(thu), repository.setSeasoning(thu, f.garlicChicken, jerk))
+
+        val result = repository.accept() as AcceptResult.Accepted
+
+        assertEquals(jerk, f.db.planDao().getDishes(result.mealIds.getValue(wed)).single { it.role == DishRole.SEASONING }.recipeId)
+    }
+
+    @Test
+    fun `None this time chosen in the draft writes no seasoning (#389)`() = runTest(dispatcher) {
+        val chicken = f.db.planDao().getRecipes(listOf(f.garlicChicken)).single()
+        f.db.recipeDao().update(chicken.copy(seasoning = Seasoning.RUBBED, defaultSeasoningId = f.cajunRub))
+        f.awaitState { it.snapshot.recipe(f.garlicChicken)?.defaultSeasoningId == f.cajunRub }
+        val draft = buildWedFri()
+        if (draft.on(wed).main.recipe.id != f.garlicChicken) repository.swap(wed, f.garlicChicken)
+
+        repository.setSeasoning(wed, f.garlicChicken, null)
+        val result = repository.accept() as AcceptResult.Accepted
+
+        assertTrue(f.db.planDao().getDishes(result.mealIds.getValue(wed)).none { it.role == DishRole.SEASONING })
+    }
+
+    @Test
     fun `accepting reports the marinades already too late to marinate long enough`() = runTest(dispatcher) {
         // Each main comes with the marinade and sits in it 8 hours: the time is the dish's (#387).
         val marinade = f.recipe("Overnight marinade", RecipeType.MARINADE)

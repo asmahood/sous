@@ -146,6 +146,13 @@ interface PlanMyWeekRepository {
     suspend fun removeSide(date: LocalDate, recipeId: Long): DraftEditResult
 
     /**
+     * Chooses [seasoningId] (null: None this time) for the session on [date]'s main or side
+     * [baseId] (#389); accepting writes it in place of the default. [DraftEditResult.NotAnOption]
+     * when [baseId] isn't the session's main or one of its sides.
+     */
+    suspend fun setSeasoning(date: LocalDate, baseId: Long, seasoningId: Long?): DraftEditResult
+
+    /**
      * Adds [slots] to the session on [date]'s leftovers, all or nothing (#37 AC6). The session's
      * leftovers are its portions less the dinner's, good until the lowest "leftovers keep" days of
      * its main and sides (3 when none sets it) or max leftover days after cooking, whichever is
@@ -167,8 +174,9 @@ interface PlanMyWeekRepository {
 
     /**
      * Writes the draft into the plan in one transaction (#37 AC8, AC9): each session as a planned
-     * meal (main, then sides, then for a rubbed or marinated main the rub or marinade
-     * [com.asmahood.sous.engine.pairing.SeasoningPicker.defaultPick] pre-selects, #38 AC1) with
+     * meal (main, then sides, then each seasoned dish's seasoning: the one chosen in the draft, else
+     * the one [com.asmahood.sous.engine.pairing.SeasoningPicker.defaultPick] pre-selects, #38 AC1,
+     * #389; [seasoningsIn]) with
      * its COOK slot and its LEFTOVERS slots. Nothing on the plan is
      * overwritten: a session whose dinner was filled since is skipped, and a leftover slot filled
      * since is kept and reported. Clears the draft.

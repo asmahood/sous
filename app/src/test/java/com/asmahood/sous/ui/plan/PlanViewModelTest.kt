@@ -740,10 +740,10 @@ class PlanViewModelTest {
         val picker = week.seasoningPicker!!
         assertEquals(listOf(310L, 311L), picker.options.map { it.recipeId })
         assertEquals(310L, picker.selected)
-        assertTrue(picker.suitsOnly)
-
-        viewModel.onSuitsOnlyChange(false)
-        assertFalse(week.seasoningPicker!!.suitsOnly)
+        // Used before with this meal's dish, then the rest of the library (#389).
+        assertEquals(listOf(310L), picker.usedBefore.map { it.option.recipeId })
+        assertEquals(listOf(311L), picker.library.map { it.option.recipeId })
+        assertEquals(2L, picker.askAi?.mealId)
 
         viewModel.onDismissSeasoningPicker()
         assertNull(week.seasoningPicker)

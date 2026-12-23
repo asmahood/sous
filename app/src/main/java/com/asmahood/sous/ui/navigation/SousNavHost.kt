@@ -52,6 +52,7 @@ import com.asmahood.sous.ui.compose.ComposeMealUiState
 import com.asmahood.sous.ui.compose.ComposeMealViewModel
 import com.asmahood.sous.ui.cook.CookModeScreen
 import com.asmahood.sous.ui.cook.CookUndoEffect
+import com.asmahood.sous.ui.cook.TrialKeepPrompt
 import com.asmahood.sous.ui.cook.MarkCookedScreen
 import com.asmahood.sous.ui.digest.DigestScreen
 import com.asmahood.sous.ui.grocery.GroceryAddItemScreen
@@ -163,6 +164,8 @@ fun SousNavHost(
     }
     val shellSnackbarHostState = remember { SnackbarHostState() }
     CookUndoEffect(shellSnackbarHostState)
+    // After cooking with a trial seasoning: keep it in the library or discard it (#389).
+    TrialKeepPrompt(shellSnackbarHostState)
 
     Scaffold(
         modifier = modifier,
@@ -220,9 +223,10 @@ fun SousNavHost(
                         onOpenStats = dropUnlessResumed { navController.navigate(Stats) },
                         onOpenSettings = dropUnlessResumed { navController.navigate(Settings) },
                         onOpenAskSous = dropUnlessResumed { navController.navigate(AskSous) },
-                        onCookedIt = { id, portions ->
+                        onCookedIt = { id, portions, seasoningId ->
                             if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                navController.openMarkCooked(id, portions)
+                                // Cooked with the rub or marinade the card shows (#389).
+                                navController.openMarkCooked(id, portions, seasoningId = seasoningId)
                             }
                         },
                         onOpenMealRecipe = { id, mealId -> if (entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) navController.navigate(RecipeDetail(id, mealId)) },

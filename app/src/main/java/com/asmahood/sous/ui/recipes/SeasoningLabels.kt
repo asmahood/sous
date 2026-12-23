@@ -1,6 +1,8 @@
 package com.asmahood.sous.ui.recipes
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import com.asmahood.sous.R
 import com.asmahood.sous.ai.SeasoningKind
 import com.asmahood.sous.engine.model.Seasoning
@@ -8,17 +10,16 @@ import com.asmahood.sous.engine.model.Seasoning
 /**
  * The words for a main's rub or marinade, or a side's seasoning, glaze or dressing (#364), by how
  * the base is seasoned (a sauce, #387): the slot's [title] ("Glaze"), [named] ("Glaze: %s"), the Change button's
- * [change] description, and the picker's [pickerTitle], [suitsOnly] switch, [noneSuit] and
- * [noneYet] empty states.
+ * [change] description, the picker's [pickerTitle] and [noneYet] empty state, and [unset] for a
+ * dish with none chosen ("No marinade", #389).
  */
 internal data class SeasoningWords(
     @param:StringRes val title: Int,
     @param:StringRes val named: Int,
     @param:StringRes val change: Int,
     @param:StringRes val pickerTitle: Int,
-    @param:StringRes val suitsOnly: Int,
-    @param:StringRes val noneSuit: Int,
     @param:StringRes val noneYet: Int,
+    @param:StringRes val unset: Int,
 )
 
 private val RUB = SeasoningWords(
@@ -26,9 +27,8 @@ private val RUB = SeasoningWords(
     named = R.string.plan_detail_rub,
     change = R.string.recipe_seasoning_change_rub,
     pickerTitle = R.string.recipe_seasoning_picker_rub,
-    suitsOnly = R.string.recipe_seasoning_suits_only_rub,
-    noneSuit = R.string.recipe_seasoning_none_suit_rub,
     noneYet = R.string.recipe_seasoning_none_rub,
+    unset = R.string.recipe_seasoning_unset_rub,
 )
 
 private val MARINADE = SeasoningWords(
@@ -36,9 +36,8 @@ private val MARINADE = SeasoningWords(
     named = R.string.plan_detail_marinade,
     change = R.string.recipe_seasoning_change_marinade,
     pickerTitle = R.string.recipe_seasoning_picker_marinade,
-    suitsOnly = R.string.recipe_seasoning_suits_only_marinade,
-    noneSuit = R.string.recipe_seasoning_none_suit_marinade,
     noneYet = R.string.recipe_seasoning_none_marinade,
+    unset = R.string.recipe_seasoning_unset_marinade,
 )
 
 private val SIDE_SEASONING = SeasoningWords(
@@ -46,9 +45,8 @@ private val SIDE_SEASONING = SeasoningWords(
     named = R.string.plan_detail_seasoning,
     change = R.string.recipe_seasoning_change_seasoning,
     pickerTitle = R.string.recipe_seasoning_picker_seasoning,
-    suitsOnly = R.string.recipe_seasoning_suits_only_seasoning,
-    noneSuit = R.string.recipe_seasoning_none_suit_seasoning,
     noneYet = R.string.recipe_seasoning_none_seasoning,
+    unset = R.string.recipe_seasoning_unset_seasoning,
 )
 
 private val GLAZE = SeasoningWords(
@@ -56,9 +54,8 @@ private val GLAZE = SeasoningWords(
     named = R.string.plan_detail_glaze,
     change = R.string.recipe_seasoning_change_glaze,
     pickerTitle = R.string.recipe_seasoning_picker_glaze,
-    suitsOnly = R.string.recipe_seasoning_suits_only_glaze,
-    noneSuit = R.string.recipe_seasoning_none_suit_glaze,
     noneYet = R.string.recipe_seasoning_none_glaze,
+    unset = R.string.recipe_seasoning_unset_glaze,
 )
 
 private val DRESSING = SeasoningWords(
@@ -66,9 +63,8 @@ private val DRESSING = SeasoningWords(
     named = R.string.plan_detail_dressing,
     change = R.string.recipe_seasoning_change_dressing,
     pickerTitle = R.string.recipe_seasoning_picker_dressing,
-    suitsOnly = R.string.recipe_seasoning_suits_only_dressing,
-    noneSuit = R.string.recipe_seasoning_none_suit_dressing,
     noneYet = R.string.recipe_seasoning_none_dressing,
+    unset = R.string.recipe_seasoning_unset_dressing,
 )
 
 private val SAUCE = SeasoningWords(
@@ -76,9 +72,8 @@ private val SAUCE = SeasoningWords(
     named = R.string.plan_detail_sauce,
     change = R.string.recipe_seasoning_change_sauce,
     pickerTitle = R.string.recipe_seasoning_picker_sauce,
-    suitsOnly = R.string.recipe_seasoning_suits_only_sauce,
-    noneSuit = R.string.recipe_seasoning_none_suit_sauce,
     noneYet = R.string.recipe_seasoning_none_sauce,
+    unset = R.string.recipe_seasoning_unset_sauce,
 )
 
 /** The words for a base seasoned this way; a rub's for [Seasoning.NONE], which has no slot. */
@@ -137,3 +132,20 @@ internal val SeasoningKind.suggestWords: SuggestWords
             unavailable = R.string.recipe_ai_rub_unavailable_dressing,
         )
     }
+
+/**
+ * A seasoning slot's name (#389): the one chosen ([name]), "None this time" when that was picked on
+ * purpose ([noneChosen]), else "No rub", "No marinade" and so on: nothing chosen yet, or a planned
+ * meal, which can't tell the two apart.
+ */
+@Composable
+internal fun seasoningSlotName(kind: Seasoning, name: String?, noneChosen: Boolean): String = when {
+    name != null -> name
+    noneChosen -> stringResource(R.string.recipe_seasoning_none_this_time)
+    else -> stringResource(kind.words.unset)
+}
+
+/** The slot's action: Change once something (or None this time) is chosen, else Choose (#389). */
+@Composable
+internal fun seasoningSlotAction(name: String?, noneChosen: Boolean): String =
+    stringResource(if (name != null || noneChosen) R.string.recipe_seasoning_change else R.string.recipe_seasoning_choose)
