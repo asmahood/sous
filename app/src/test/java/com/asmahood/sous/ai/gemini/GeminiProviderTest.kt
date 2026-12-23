@@ -3,6 +3,8 @@ package com.asmahood.sous.ai.gemini
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiAvailability.Reason
 import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.ai.ExistingRecipe
+import com.asmahood.sous.ai.IdeaKind
 import com.asmahood.sous.ai.AiProgress
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.chatgpt.ChatGptPrompts
@@ -70,13 +72,13 @@ class GeminiProviderTest {
     private val store by lazy { GeminiStore(dir, cipher) }
 
     private val ideas = RecipeIdeasRequest(
-        type = RecipeType.MAIN,
+        kind = IdeaKind.SNACK,
         cuisine = "Greek",
         maxMinutes = 30,
         portions = 2,
         mustUse = listOf("Spinach"),
         inventory = listOf(InventoryLine("Spinach", 200.0, "g", useSoon = true), InventoryLine("Feta")),
-        avoidNames = listOf("Spanakopita"),
+        existing = listOf(ExistingRecipe("Spanakopita", "Greek")),
     )
 
     private val substitutes = SubstituteRequest(
@@ -168,6 +170,20 @@ class GeminiProviderTest {
         assertTrue(call.prompt.text.contains("Spinach (200 g), use soon"))
         assertTrue(call.prompt.text.contains("Spanakopita"))
         assertTrue(call.prompt.images.isEmpty())
+    }
+
+    @Test
+    fun `meal ideas go with the meals schema, at most three come back (#398)`() = test { gemini ->
+        val four = (1..4).joinToString { """{"main": {"name": "Meal $it", "ingredients": ["200 g rice"]}}""" }
+        client.reply("""{"meals": [$four]}""")
+
+        val result = gemini.generateMeals(ideas.copy(kind = IdeaKind.MEAL))
+
+        assertEquals(listOf("Meal 1", "Meal 2", "Meal 3"), (result as AiResult.Success).value.map { it.main.name })
+        val call = client.calls.single()
+        assertEquals(GeminiShape.MEALS, call.shape)
+        assertTrue(call.prompt.text.contains("whole meals"))
+        assertTrue(call.prompt.text.contains("Spanakopita (Greek)"))
     }
 
     @Test

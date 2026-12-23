@@ -8,6 +8,7 @@ import com.asmahood.sous.ai.AiDraftParser
 import com.asmahood.sous.ai.AiFailure
 import com.asmahood.sous.ai.AiProgress
 import com.asmahood.sous.ai.AiProvider
+import com.asmahood.sous.ai.AiMealDraft
 import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiSubstituteDraft
@@ -197,6 +198,12 @@ class ChatGptProvider @Inject constructor(
 
     override suspend fun generateRecipes(request: RecipeIdeasRequest): AiResult<List<AiRecipeDraft>> =
         when (val result = run(AiTask.RECIPES, ChatGptPrompts.recipes(request), AiDraftParser::parseRecipes)) {
+            is AiResult.Success -> AiResult.Success(result.value.take(ChatGptPrompts.MAX_IDEAS))
+            else -> result
+        }
+
+    override suspend fun generateMeals(request: RecipeIdeasRequest): AiResult<List<AiMealDraft>> =
+        when (val result = run(AiTask.RECIPES, ChatGptPrompts.recipes(request), AiDraftParser::parseMealIdeas)) {
             is AiResult.Success -> AiResult.Success(result.value.take(ChatGptPrompts.MAX_IDEAS))
             else -> result
         }

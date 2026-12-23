@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Suggest something new stays true to the cuisine you pick instead of bending to what's in your kitchen, lists what you'd need to buy, and orders its ideas from fewest to most items to buy. Ideas are clearly different from recipes you already have.
+
 ## [2.6.0] - 2026-12-23
 
 Cook a meal now: pick a main and sides from Today, say when you want to eat, and Sous tells you when to start each dish so they're ready together, with reminders and an optional AI cooking plan.

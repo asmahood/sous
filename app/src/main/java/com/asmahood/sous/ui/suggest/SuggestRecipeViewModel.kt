@@ -6,6 +6,7 @@ import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiWait
 import com.asmahood.sous.ai.AiWaitHint
+import com.asmahood.sous.ai.IdeaKind
 import com.asmahood.sous.ai.gemini.GeminiAccount
 import com.asmahood.sous.ai.trackWait
 import com.asmahood.sous.ai.unavailableMessage
@@ -15,6 +16,7 @@ import com.asmahood.sous.data.settings.SettingsRepository
 import com.asmahood.sous.data.tag.TagRepository
 import com.asmahood.sous.engine.importer.ImportedRecipe
 import com.asmahood.sous.engine.match.Bucket
+import com.asmahood.sous.engine.match.Matcher
 import com.asmahood.sous.engine.model.RecipeSource
 import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.ui.recipes.DraftLine
@@ -147,6 +149,9 @@ class SuggestRecipeViewModel @Inject constructor(
     private var setup: SuggestRecipeSheet.Setup? = null
     private var found: List<RecipeIdea> = emptyList()
     private var asked: IdeaAsk? = null
+
+    /** What a saved idea saves as: a meal idea's main (#398 shim) or the snack or dessert asked for. */
+    private var savedType: RecipeType = RecipeType.MAIN
     private var job: Job? = null
 
     /** Opens the constraints for [start]. */
@@ -159,7 +164,7 @@ class SuggestRecipeViewModel @Inject constructor(
             val inStock = orEmpty { ideas.inStockNames() }
             val portions = start.portions ?: settings.settings.first().dinnerPortions
             val shown = SuggestRecipeSheet.Setup(
-                type = start.type.takeIf { it in IdeaAsk.TYPES } ?: RecipeType.MAIN,
+                type = start.type.takeIf { it in TYPES } ?: RecipeType.MAIN,
                 cuisines = cuisines,
                 cuisine = null,
                 maxMinutes = null,
@@ -228,15 +233,24 @@ class SuggestRecipeViewModel @Inject constructor(
         found = emptyList()
         _sheet.value = SuggestRecipeSheet.Asking(model = null)
         val start = AiWait(orNull { ideas.answeringModel().first() }, cloud = true)
+        // Until the meal sheet (#399): Main and Side both ask for a meal and show its main.
+        val kind = when (picked.type) {
+            RecipeType.SNACK -> IdeaKind.SNACK
+            RecipeType.DESSERT -> IdeaKind.DESSERT
+            else -> IdeaKind.MEAL
+        }
         val ask = IdeaAsk(
-            type = picked.type,
+            kind = kind,
             cuisine = picked.cuisine,
             maxMinutes = picked.maxMinutes,
             portions = picked.portions,
             mustUse = picked.mustUse,
         )
         asked = ask
-        val result = orNull { trackWait(start, ::showWait) { ideas.suggest(ask) } }
+        savedType = if (kind == IdeaKind.MEAL) RecipeType.MAIN else picked.type
+        val result = orNull {
+            trackWait(start, ::showWait) { if (kind == IdeaKind.MEAL) ideas.suggestMeals(ask).mains() else ideas.suggest(ask) }
+        }
         _sheet.value = when (result) {
             is AiResult.Success -> {
                 found = result.value
@@ -303,10 +317,19 @@ class SuggestRecipeViewModel @Inject constructor(
             component = draft.component,
         )
         val token = store.put(
-            ImportedRecipeEntry(recipe = recipe, photoPath = null, type = ask.type, cuisine = cuisine, source = RecipeSource.AI),
+            ImportedRecipeEntry(recipe = recipe, photoPath = null, type = savedType, cuisine = cuisine, source = RecipeSource.AI),
         )
         onDismiss()
         _openForm.trySend(token)
+    }
+
+    /** Each meal idea's main, as the single-recipe sheet shows it (#398 shim until #399). */
+    private fun AiResult<List<MealIdea>>.mains(): AiResult<List<RecipeIdea>> = when (this) {
+        is AiResult.Success -> AiResult.Success(
+            value.map { RecipeIdea(it.main.draft, it.main.lines, it.main.missing, Matcher.bucketOf(it.main.missing.size), it.why) },
+        )
+        is AiResult.Failed -> this
+        is AiResult.Unavailable -> this
     }
 
     private fun RecipeIdea.toView(): RecipeIdeaView = RecipeIdeaView(
@@ -331,6 +354,9 @@ class SuggestRecipeViewModel @Inject constructor(
     private suspend fun <T> orEmpty(block: suspend () -> List<T>): List<T> = orNull(block) ?: emptyList()
 
     companion object {
+        /** The types the sheet offers, in order (#371). */
+        val TYPES: List<RecipeType> = listOf(RecipeType.MAIN, RecipeType.SIDE, RecipeType.SNACK, RecipeType.DESSERT)
+
         /** Max time choices, in minutes (#49 AC2). */
         val MAX_MINUTES = listOf(20, 30, 45, 60)
 

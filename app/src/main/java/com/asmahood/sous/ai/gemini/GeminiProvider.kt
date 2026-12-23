@@ -6,6 +6,7 @@ import com.asmahood.sous.ai.AiDraftParser
 import com.asmahood.sous.ai.AiFailure
 import com.asmahood.sous.ai.AiProgress
 import com.asmahood.sous.ai.AiProvider
+import com.asmahood.sous.ai.AiMealDraft
 import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiSubstituteDraft
@@ -13,6 +14,7 @@ import com.asmahood.sous.ai.AiTask
 import com.asmahood.sous.ai.ChatReply
 import com.asmahood.sous.ai.ChatRequest
 import com.asmahood.sous.ai.CloudAi
+import com.asmahood.sous.ai.IdeaKind
 import com.asmahood.sous.ai.InventoryLine
 import com.asmahood.sous.ai.PhotoExtractRequest
 import com.asmahood.sous.ai.RecipeIdeasRequest
@@ -28,7 +30,6 @@ import com.asmahood.sous.ai.chatgpt.NetworkMonitor
 import com.asmahood.sous.ai.keepAsked
 import com.asmahood.sous.di.ApplicationScope
 import com.asmahood.sous.di.IoDispatcher
-import com.asmahood.sous.engine.model.RecipeType
 import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
@@ -246,6 +247,12 @@ class GeminiProvider @Inject constructor(
             else -> result
         }
 
+    override suspend fun generateMeals(request: RecipeIdeasRequest): AiResult<List<AiMealDraft>> =
+        when (val result = run(AiTask.RECIPES, ChatGptPrompts.recipes(request), GeminiShape.MEALS, AiDraftParser::parseMealIdeas)) {
+            is AiResult.Success -> AiResult.Success(result.value.take(ChatGptPrompts.MAX_IDEAS))
+            else -> result
+        }
+
     override suspend fun extractRecipeFromPhotos(request: PhotoExtractRequest): AiResult<AiRecipeDraft> =
         run(AiTask.PHOTO_EXTRACT, ChatGptPrompts.photos(request), GeminiShape.RECIPES, AiDraftParser::parseRecipe)
 
@@ -451,7 +458,7 @@ class GeminiProvider @Inject constructor(
 
         /** The debug test's fixed request: no user data. */
         private val TEST_IDEAS = RecipeIdeasRequest(
-            type = RecipeType.MAIN,
+            kind = IdeaKind.SNACK,
             cuisine = null,
             maxMinutes = 30,
             portions = 2,
@@ -462,7 +469,7 @@ class GeminiProvider @Inject constructor(
                 InventoryLine("Feta", 150.0, "g"),
                 InventoryLine("Rice", 500.0, "g"),
             ),
-            avoidNames = emptyList(),
+            existing = emptyList(),
         )
     }
 }

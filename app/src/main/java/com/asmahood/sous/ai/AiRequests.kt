@@ -135,6 +135,8 @@ data class LibrarySeasoning(
     val name: String,
     val cuisine: String?,
     val ingredients: List<String>,
+    /** What it is, for a list of several kinds (#398, meal ideas); null when the request asks for one kind. */
+    val kind: SeasoningKind? = null,
 )
 
 /**
@@ -158,16 +160,53 @@ data class InventoryLine(
     val useSoon: Boolean = false,
 )
 
-/** New recipe ideas from the kitchen and the user's constraints (#49). */
-data class RecipeIdeasRequest(
-    val type: RecipeType,
+/** What Suggest something new asks for (#398): a whole meal (a new main plus sides), a snack or a dessert. */
+enum class IdeaKind { MEAL, SNACK, DESSERT }
+
+/** How many sides a meal idea has (#398): one, two, or [ANY] (AI picks one or two). */
+enum class SidesWanted(val min: Int, val max: Int) {
+    ONE(1, 1),
+    TWO(2, 2),
+    ANY(1, 2),
+}
+
+/** One of the user's recipes, by [name] and [cuisine], that a new idea must be clearly different from (#398). */
+data class ExistingRecipe(val name: String, val cuisine: String?)
+
+/**
+ * One of the user's library sides sent with a meal [RecipeIdeasRequest] (#398): [ref] is a short
+ * reference ("S1") AI answers with, never a database id; its [name], [cuisine] and a few
+ * [ingredients] by name.
+ */
+data class LibraryDish(
+    val ref: String,
+    val name: String,
     val cuisine: String?,
+    val ingredients: List<String>,
+)
+
+/**
+ * New recipe ideas (#49, #398): a whole meal, a snack or a dessert ([kind]), true to the [cuisine]
+ * and the user's other picks first, the [inventory] only a tie-breaker.
+ */
+data class RecipeIdeasRequest(
+    val kind: IdeaKind,
+    val cuisine: String?,
+    /** For a meal, the whole meal ready, its dishes cooked side by side. */
     val maxMinutes: Int?,
     val portions: Int,
     val mustUse: List<String>,
     val inventory: List<InventoryLine>,
-    /** Recipes the user already has, so ideas don't repeat them. */
-    val avoidNames: List<String>,
+    /** The user's recipes of the kinds asked for: new dishes must be clearly different from them. */
+    val existing: List<ExistingRecipe>,
+    /** For a meal: how many sides. */
+    val sides: SidesWanted = SidesWanted.ANY,
+    /** For a meal: the user's library sides, which AI may use by reference. */
+    val librarySides: List<LibraryDish> = emptyList(),
+    /** For a meal: the user's library rubs, marinades, glazes, dressings and sauces, each with its [LibrarySeasoning.kind]. */
+    val librarySeasonings: List<LibrarySeasoning> = emptyList(),
+    /** Minutes until the next meal, so the cookable-now idea avoids longer marinades; 0 when eating now, null when not known. */
+    val minutesToNextMeal: Int? = null,
 )
 
 /** A recipe read from photos of its pages (#17). */

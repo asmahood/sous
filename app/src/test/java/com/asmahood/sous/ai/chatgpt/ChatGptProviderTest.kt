@@ -2,6 +2,7 @@ package com.asmahood.sous.ai.chatgpt
 
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.ai.IdeaKind
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.ChatCard
 import com.asmahood.sous.ai.ChatReply
@@ -17,7 +18,6 @@ import com.asmahood.sous.ai.SubstituteRequest
 import com.asmahood.sous.data.settings.Settings
 import com.asmahood.sous.engine.model.DishRole
 import com.asmahood.sous.engine.model.Protein
-import com.asmahood.sous.engine.model.RecipeType
 import com.asmahood.sous.testing.SousTestRunner
 import com.asmahood.sous.ui.kitchen.FakeSettingsRepository
 import java.net.UnknownHostException
@@ -173,12 +173,27 @@ class ChatGptProviderTest {
         answer("""{"recipes":[$four]}""")
         val ideas = provider.generateRecipes(
             RecipeIdeasRequest(
-                type = RecipeType.MAIN, cuisine = null, maxMinutes = 30, portions = 2, mustUse = listOf("Spinach"),
-                inventory = listOf(InventoryLine("Spinach", useSoon = true)), avoidNames = emptyList(),
+                kind = IdeaKind.SNACK, cuisine = null, maxMinutes = 30, portions = 2, mustUse = listOf("Spinach"),
+                inventory = listOf(InventoryLine("Spinach", useSoon = true)), existing = emptyList(),
             ),
         )
         assertEquals(3, (ideas as AiResult.Success).value.size)
         assertTrue(sentBody(1).toString().contains("Spinach, use soon"))
+    }
+
+    @Test
+    fun `meal ideas are read in the meals shape, at most three (#398)`() = test { provider ->
+        listModels()
+        val four = (1..4).joinToString(",") { """{"main":{"name":"Meal $it","ingredients":["1 egg"]},"sides":[{"existing":"S1"}]}""" }
+        answer("""{"meals":[$four]}""")
+        val meals = provider.generateMeals(
+            RecipeIdeasRequest(
+                kind = IdeaKind.MEAL, cuisine = "Korean", maxMinutes = null, portions = 2, mustUse = emptyList(),
+                inventory = emptyList(), existing = emptyList(),
+            ),
+        )
+        assertEquals(listOf("Meal 1", "Meal 2", "Meal 3"), (meals as AiResult.Success).value.map { it.main.name })
+        assertTrue(sentBody().toString().contains("whole meals"))
     }
 
     @Test
@@ -305,8 +320,8 @@ class ChatGptProviderTest {
             """{"slug":"gpt-top","priority":1,"supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}],"input_modalities":["text","image"]}]}"""
 
     private val ideasRequest = RecipeIdeasRequest(
-        type = RecipeType.MAIN, cuisine = null, maxMinutes = 30, portions = 2, mustUse = emptyList(),
-        inventory = listOf(InventoryLine("Spinach", useSoon = true)), avoidNames = emptyList(),
+        kind = IdeaKind.SNACK, cuisine = null, maxMinutes = 30, portions = 2, mustUse = emptyList(),
+        inventory = listOf(InventoryLine("Spinach", useSoon = true)), existing = emptyList(),
     )
 
     private fun JsonObject.effort(): String? = (this["reasoning"] as? JsonObject)?.get("effort")?.jsonPrimitive?.content

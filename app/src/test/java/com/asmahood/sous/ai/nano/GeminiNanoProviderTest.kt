@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import com.asmahood.sous.ai.AiAvailability
 import com.asmahood.sous.ai.AiAvailability.Reason
 import com.asmahood.sous.ai.AiFailure
+import com.asmahood.sous.ai.IdeaKind
 import com.asmahood.sous.ai.AiRecipeDraft
 import com.asmahood.sous.ai.AiResult
 import com.asmahood.sous.ai.AiSubstituteDraft
@@ -409,7 +410,11 @@ class GeminiNanoProviderTest {
         val notSupported = AiResult.Unavailable(AiAvailability.Unavailable(Reason.NotSupported))
         assertEquals(
             notSupported,
-            provider.generateRecipes(RecipeIdeasRequest(RecipeType.MAIN, null, null, 2, emptyList(), emptyList(), emptyList())),
+            provider.generateRecipes(RecipeIdeasRequest(IdeaKind.SNACK, null, null, 2, emptyList(), emptyList(), emptyList())),
+        )
+        assertEquals(
+            notSupported,
+            provider.generateMeals(RecipeIdeasRequest(IdeaKind.MEAL, null, null, 2, emptyList(), emptyList(), emptyList())),
         )
         assertEquals(notSupported, provider.extractRecipeFromPhotos(PhotoExtractRequest(emptyList())))
         assertTrue(client.prompts.isEmpty())
